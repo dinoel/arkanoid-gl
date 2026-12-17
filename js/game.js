@@ -73,19 +73,17 @@
   const REGEN_T = 3.2;
   const PHASE_ON = 3.4, PHASE_FADE = 0.45, PHASE_OFF = 1.7, PHASE_T = PHASE_ON + PHASE_OFF + 2 * PHASE_FADE;
   const ZONE_B = AK.LevelGen.bounds.B;
-  // Уровень пройден: пауза до следующего CLEAR_T с. У картины (levelgen.js → art) — ART_CLEAR: когда стена разбита,
-  // в зале за ART_LIGHTS с зажигается свет (G.reveal от 0 до 1) и картину дают рассмотреть.
-  const CLEAR_T = 2.6, ART_CLEAR = 6, ART_LIGHTS = 1.5;
+  const CLEAR_T = 2.6; // уровень пройден: пауза до следующего
 
   const G = {
     W, H, L, R: RX, T, HUD, WALL, PADDLE_Y,
     state: 'serve', demo: true, paused: false, time: 0, acc: 0, gravity: true, gview: 1,
     dry: 0, lure: 0, lureEach: 0, // с без попаданий; прибавка к Gm всего и на каждый бьющийся кирпич
     magnet: 0, magLock: false,    // сила магнита 0…1; кнопка, которой запустили мяч, магнит не включает
-    score: 0, lives: 3, level: 1, seed: 1, combo: 0, prevGen: null, reveal: 0,
+    score: 0, lives: 3, level: 1, seed: 1, combo: 0, prevGen: null,
     shake: 0, flash: 0, aberr: 0,
     bricks: [], balls: [], debris: [], particles: [], powerups: [], lasers: [], waves: [], explQ: [], popups: [],
-    shots: [], boss: null, fishes: [],
+    shots: [], boss: null, fishes: [], food: [],
     streak: { n: 0, t: -9 },
     pw: { expand: 0, slow: 0, laser: 0, fire: 0 },
     input: { x: W / 2, fire: false, held: false },
@@ -105,7 +103,7 @@
       bx: s.x, by: s.y, bang: s.ang || 0, x: s.x, y: s.y, ang: s.ang || 0, vx: 0, vy: 0, w: 0,
       motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, color: s.color, note: s.note,
       flash: 0, cracks: [], alive: true, dirty: true, phase: Math.random() * TAU, boss: s.boss || null,
-      armor: s.armor || null, heal: 0, sap: s.hp, vis: 1, phOff: s.phOff || 0, glow: s.glow || 0,
+      armor: s.armor || null, heal: 0, sap: s.hp, vis: 1, phOff: s.phOff || 0,
     };
     const area = s.circle ? Math.PI * s.circle * s.circle : Math.abs(P.signedArea(local));
     b.mass = b.mass0 = area * (s.density || (TOUGH[s.kind] ? 0.8 + 0.5 * s.hp : DENSITY[s.kind]));
@@ -203,22 +201,23 @@
     G.paddle = newPaddle();
     G.fishes = [];
     G.startLevel();
-    spawnFish(); // рыбки живут в воде всегда; бонус делает одну из них золотой
+    spawnFish(); // рыбки живут в воде всегда; наевшись золотых крошек, рыбка золотеет
   };
 
   G.startLevel = function () {
     const lv = AK.LevelGen.generate(G.level, G.seed, G.prevGen);
     G.lv = lv; G.prevGen = lv.gen;
     G.bricks = lv.bricks.map(makeBrick);
+    markFood();
     G.spots = makeSpots(lv.seedInt);
     G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = [];
-    G.shots = [];
+    G.shots = []; G.food = [];
     G.boss = lv.boss || null;
     if (G.boss) G.boss.bind(G.bricks, bossApi);
     G.streak = { n: 0, t: -9 };
     G.lure = G.lureEach = 0;
     G.magnet = 0;
-    G.levelTime = 0; G.combo = 0; G.acc = 0; G.reveal = 0;
+    G.levelTime = 0; G.combo = 0; G.acc = 0;
     Wt.reset();
     AK.Seabed.reset();
     if (!G.paddle) G.paddle = newPaddle();
@@ -399,7 +398,9 @@
     }
     if (k.kind === 'explosive') G.explQ.push({ x: k.x, y: k.y, t: 0.07 });
     maybeDrop(k);
+    if (k.food) dropFood(k);
   }
+  G.destroyBrick = destroyBrick; // для тестов
 
   // Живой кирпич зарастает трещиной
   function healBrick(k) {
@@ -447,10 +448,10 @@
   }
 
   // ---------- Бонусы ----------
-  const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['life', 0.6], ['fish', 3]];
+  const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['life', 0.6]];
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],
-    laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85], fish: [0.2, 0.95, 0.85],
+    laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85],
   };
   function maybeDrop(k) {
     const gem = k.kind === 'crystal';
@@ -472,7 +473,6 @@
       case 'laser': G.pw.laser = 12; break;
       case 'fire': G.pw.fire = 9; break;
       case 'life': G.lives = Math.min(G.lives + 1, 6); break;
-      case 'fish': addFish(); break;
       case 'multi': {
         const add = [];
         for (const b of G.balls) {
@@ -864,13 +864,111 @@
   // ---------- Рыбка ----------
   // Рыбок две: вид сбоку — в fish.js, вид сверху — в fish-top.js; водоросли — в seabed.js; здесь — чем рыбки
   // действуют на игру
-  const fishApi = { sfx, pan, sparks, targetSpeed };
+  const fishApi = { sfx, pan, sparks, targetSpeed, food: nearestFood };
   function spawnFish() { G.fishes = [AK.FishTop.spawn(G, fishApi), AK.Fish.spawn(G, fishApi)]; }
-  // Бонус золотит одну рыбку, наугад; если одна уже золотая — добавляет время ей
-  function addFish() {
-    if (!G.fishes.length) spawnFish();
-    const f = G.fishes.find(f => f.left > 0) || G.fishes[(Math.random() * G.fishes.length) | 0];
+
+  // ---------- Золотые крошки ----------
+  // На уровне FOOD_MIN…FOOD_MAX кирпичей золотые — в них вросли самородки (draw.js). Разбитый роняет
+  // CRUMBS крошек: они падают сквозь ракетку в воду, тонут, покачиваясь, и через FOOD_LIFE с в воде тают.
+  // Рыбки чуют крошку, ещё пока она летит: ждут у поверхности, куда она упадёт, а в воде бросаются к ней
+  // и съедают (fish.js, fish-top.js); от осколков всё так же шарахаются, но быстрее возвращаются. Съевшая FEED крошек золотеет
+  // и ловит упущенный мяч (её время — FISH_T в fish.js), а у золотой каждая крошка прибавляет FOOD_T с.
+  // Сколько съедено, видно на самой рыбке: она золотеет понемногу (f.fed), и над ней — FEED точек (draw.js).
+  const FEED = 4, CRUMBS = 2, FOOD_MIN = 3, FOOD_MAX = 5, FOOD_LIFE = 10, FOOD_T = 4;
+  const FOOD_SINK = 38, FOOD_EAT = 15, GOLDEN = [1, 0.8, 0.3];
+  G.FEED = FEED;
+  let hintFood = false, hintGold = false; // подсказки — по разу за загрузку страницы
+  const surfAt = x => (Wt.on ? Wt.shoreAt(x) : G.paddle.y - 10); // где у рыбок начинается вода
+  function markFood() {
+    const ok = G.bricks.filter(k => !k.boss && k.kind !== 'steel' && k.kind !== 'explosive');
+    const n = Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))));
+    for (let i = 0; i < n; i++) {
+      const j = i + ((Math.random() * (ok.length - i)) | 0);
+      [ok[i], ok[j]] = [ok[j], ok[i]];
+      ok[i].food = true;
+    }
+  }
+  G.crumb = (x, y, vx = 0, vy = 0) => {
+    const c = { x, y, vx, vy, r: 3.3, t: 0, wet: 0, a: 1, ph: Math.random() * TAU, inW: false, dead: false,
+      rot: Math.random() * TAU, spin: rand(-9, 9) };
+    G.food.push(c);
+    return c;
+  };
+  function dropFood(k) {
+    for (let i = 0; i < CRUMBS; i++) G.crumb(k.x + rand(-6, 6), k.y + rand(-4, 4), rand(-70, 70), rand(-160, -60));
+    sparks(k.x, k.y, 14, GOLDEN, 260);
+    sfx('chime', pan(k.x));
+    if (!G.demo && !hintFood) {
+      hintFood = true;
+      AK.UI.banner('ЗОЛОТЫЕ КРОШКИ', `рыбка съест ${FEED} — станет золотой и будет спасать мяч`, 3.2);
+    }
+  }
+  // Куда рыбке плыть за крошкой (или null): к ближайшей в воде — чуть на опережение, она тонет; если в воде нет —
+  // под ту, что летит, к месту, где та упадёт. { x, y, wet }
+  function landing(c) {
+    let x = c.x, y = c.y, vx = c.vx, vy = c.vy;
+    for (let i = 0; i < 120 && y < surfAt(x); i++) {
+      vy = Math.min(vy + 620 / 30, 320); x = clamp(x + vx / 30, L + 6, RX - 6); y += vy / 30;
+    }
+    return x;
+  }
+  function nearestFood(f) {
+    if (f.hold) return null;
+    let best = null, bd = Infinity;
+    for (const c of G.food) {
+      if (c.dead) continue;
+      const x = c.inW ? c.x : landing(c), y = c.inW ? Math.min(c.y + c.vy * 0.2, H - 20) : surfAt(x) + 16;
+      const d = Math.hypot(x - f.x, y - f.y) + (c.inW ? 0 : 250); // в воде — первыми
+      if (d < bd) { bd = d; best = { x, y, wet: c.inW }; }
+    }
+    return best;
+  }
+  function eat(f, c) {
+    c.dead = true;
+    f.mouth = 1; f.ate = (f.ate || 0) + 1;
+    sparks(c.x, c.y, 8, GOLDEN, 140);
+    if (f.left > 0) { f.add(FOOD_T); sfx('gulp', pan(f.x)); return; }
+    f.food = (f.food || 0) + 1;
+    if (f.food < FEED) { f.fed = f.food / FEED; sfx('gulp', pan(f.x)); return; }
+    f.food = 0; f.fed = 0;
     f.add();
+    G.score += 100;
+    sfx('power', pan(f.x));
+    if (!G.demo) AK.UI.banner('ЗОЛОТАЯ РЫБКА', hintGold ? '' : 'поймает мяч, который ты упустишь', hintGold ? 1.4 : 3);
+    hintGold = true;
+  }
+  function updateFood(dt) {
+    for (const c of G.food) {
+      c.t += dt;
+      const inW = c.y > surfAt(c.x);
+      if (inW && !c.inW) {
+        if (Wt.on) Wt.splash(c.x, c.y, 0.12, 5);
+        c.vx *= 0.3; c.vy *= 0.25;
+      }
+      c.inW = inW;
+      if (inW) {
+        // тонет медленно, покачиваясь из стороны в сторону
+        c.wet += dt;
+        c.vy += (FOOD_SINK - c.vy) * (1 - Math.exp(-dt * 3));
+        c.vx *= Math.exp(-dt * 2);
+        c.x += Math.sin(c.t * 3 + c.ph) * 14 * dt;
+        c.spin *= Math.exp(-dt * 1.5);
+        if (c.wet > FOOD_LIFE) c.dead = true;
+      } else c.vy = Math.min(c.vy + 620 * dt, 320);
+      c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.spin * dt;
+      if (c.x < L + 6) { c.x = L + 6; c.vx = Math.abs(c.vx); }
+      if (c.x > RX - 6) { c.x = RX - 6; c.vx = -Math.abs(c.vx); }
+      if (c.y > H - 20) { c.y = H - 20; c.vy = 0; } // легла на дно
+      c.a = clamp(FOOD_LIFE - c.wet, 0, 1);
+      if (!inW || c.dead) continue;
+      let who = null, wd = FOOD_EAT + c.r; // достаётся той, что ближе
+      for (const f of G.fishes) {
+        const d = Math.hypot(f.x - c.x, f.y - c.y);
+        if (!f.hold && d <= wd) { who = f; wd = d; }
+      }
+      if (who) eat(who, c);
+    }
+    G.food = G.food.filter(c => !c.dead);
   }
   function updateFish(dt) {
     for (const f of G.fishes) f.update(dt);
@@ -1073,23 +1171,18 @@
     updateLasers(dt);
     updateShots(dt);
     updatePowerups(dt);
+    updateFood(dt);
     updateDebris(dt);
     updateParticles(dt);
 
     if (G.state === 'clear') {
       G.clearT -= dt;
-      if (G.lv.art) G.reveal = Math.min(1, G.reveal + dt / ART_LIGHTS);
       if (G.clearT <= 0) { G.level++; G.startLevel(); }
     } else if (rem === 0 && !G.explQ.length) {
       G.state = 'clear';
-      const art = G.lv.art && AK.Art.get(G.lv.art.id);
-      G.clearT = art ? ART_CLEAR : CLEAR_T;
+      G.clearT = CLEAR_T;
       const bonus = 1000 + 250 * G.level;
-      if (!G.demo) {
-        G.score += bonus;
-        if (art) AK.UI.banner(`«${art.title}»`, `${art.author}, ${art.year} · +${bonus}`, ART_CLEAR - 0.5, true);
-        else if (!G.boss) AK.UI.banner('УРОВЕНЬ ПРОЙДЕН', '+' + bonus, 2.4); // у босса свой баннер
-      }
+      if (!G.demo) { G.score += bonus; if (!G.boss) AK.UI.banner('УРОВЕНЬ ПРОЙДЕН', '+' + bonus, 2.4); } // у босса свой баннер
       sfx('clear');
       if (Wt.on && Wt.level < H) sfx('drain');
       G.flash = 0.2;

@@ -17,11 +17,9 @@
   const POWER_LABELS = { expand: 'ШИРЕ', slow: 'МЕДЛЕННО', laser: 'ЛАЗЕР', fire: 'ОГОНЬ' };
 
   AK.UI = {
-    // low — ниже обычного, под картиной (уровень-картина)
-    banner(title, sub, dur, low) {
+    banner(title, sub, dur) {
       $('bannerTitle').textContent = title;
       $('bannerSub').textContent = sub || '';
-      banner.style.top = low ? '68%' : '';
       banner.style.opacity = 1;
       clearTimeout(bannerTimer);
       bannerTimer = setTimeout(() => { banner.style.opacity = 0; }, (dur || 2.5) * 1000);
@@ -72,65 +70,122 @@
   }
 
   // ---------- Качество под видеокарту ----------
+  // Авто ходит по лестнице LADDER: сверху — лучшее, вниз — легче. Самое дорогое в кадре — свет (на встроенной
+  // Iris Xe высокий свет каждый кадр — 11 мс из 16), поэтому сначала он считается через кадр, потом проще;
+  // разрешение и сглаживание — потом, без света — для совсем слабых машин и рисования процессором.
+  const LADDER = [
+    { gi: 'high', rate: 1, res: 2, aa: 1 },
+    { gi: 'high', rate: 2, res: 2, aa: 1 },
+    { gi: 'medium', rate: 2, res: 2, aa: 1 },
+    { gi: 'medium', rate: 2, res: 1.5, aa: 1 },
+    { gi: 'medium', rate: 2, res: 1, aa: 1 }, // START_WEAK
+    { gi: 'low', rate: 2, res: 1, aa: 1 },
+    { gi: 'off', rate: 1, res: 1, aa: 1 },
+    { gi: 'off', rate: 1, res: 1, aa: 0 },    // START_SW
+    { gi: 'off', rate: 1, res: 0.75, aa: 0 },
+    { gi: 'off', rate: 1, res: 0.5, aa: 0 },
+  ];
+  // С чего авто начинает на этой машине: с лучшего; на встроенной (и мобильной) видеокарте — со среднего света
+  // через кадр и пикселя на точку (начинать с лучшего и снижать по ходу значит первые секунды каждой игры
+  // дёргаться); рисует процессор — без света и сглаживания: со светом там пара кадров в секунду.
+  const START_WEAK = 4, START_SW = 7;
+  const startLevel = () => (R.software ? START_SW : R.weakGpu ? START_WEAK : 0);
+  // lvl — где стоим; ceil — ступень, на которой уже не успевали: на неё и выше авто больше не поднимается.
+  // giWanted — свет не выключен клавишей L (авто его тогда не включает).
+  let lvl = 0, ceil = -1, giWanted = true;
+  // Как ступень выглядит на этом экране: разрешение выше плотности экрана ничего не добавляет, а без света
+  // неважны его качество и частота. Соседние ступени, которые выглядят одинаково, проходим разом.
+  function looks(i) {
+    const q = LADDER[i], gi = R.giAvailable && giWanted && q.gi !== 'off';
+    return [gi ? q.gi : 'off', gi ? q.rate : 1, Math.min(window.devicePixelRatio || 1, q.res), q.aa].join();
+  }
+  // Шаг по лестнице: dir 1 — легче, -1 — лучше. false — дальше некуда.
+  function step(dir) {
+    const now = looks(lvl);
+    let i = lvl;
+    do i += dir; while (i >= 0 && i < LADDER.length && looks(i) === now);
+    if (i < 0 || i >= LADDER.length || (dir < 0 && i <= ceil)) return false;
+    lvl = i;
+    setQuality(LADDER[i]);
+    if (!giWanted) R.giOn = false;
+    resize(); saveAuto(); syncQuality();
+    return true;
+  }
+
   // Раз в ~1,5 с (90 кадров, а если кадры долгие — сколько их наберётся за 1,5 с, но не меньше 10) проверяем,
   // успевает ли видеокарта. Частота экрана бывает любой (56, 60, 144 Гц), поэтому сравниваем с ней самой:
   // 10-й перцентиль интервалов между кадрами — это период экрана, когда кадр успевает. Есть замер видеокарты
-  // (R.gpu) — смотрим на него: если она рисует кадр дольше 80% периода, кадры то и дело опаздывают к смене кадра
-  // экрана и игра дёргается, хотя средний FPS почти полный. Замера нет — по самим интервалам: медиана заметно
-  // больше периода или больше 5% кадров опоздали. В обоих случаях — и если всё медленнее ~40 кадров/с — качество
-  // на ступень ниже (lower). Обратно не повышаем, чтобы оно не скакало. Отдельные сорванные кадры перцентиль
-  // и медиана не замечают, а вот долгие кадры подряд — это и есть медленная машина, их не выбрасываем.
+  // (R.gpu) — смотрим на него, на 75-й перцентиль (при свете через кадр кадры чередуются: лёгкий и со светом,
+  // судим по тяжёлому): дольше 80% периода — кадры то и дело опаздывают к смене кадра экрана и игра дёргается,
+  // хотя средний FPS почти полный. Замера нет — по самим интервалам: медиана заметно больше периода или больше 5%
+  // кадров опоздали. В обоих случаях — и если всё медленнее ~40 кадров/с — ступень вниз, и эта ступень
+  // запоминается как потолок. Обратно вверх — только по замеру видеокарты: три проверки подряд (4,5 с) она
+  // занята меньше 40% периода, и ступень выше — ниже потолка. Так качество не скачет: снизу вверх оно
+  // поднимается, пока не упрётся, и дальше стоит. Отдельные сорванные кадры перцентиль и медиана
+  // не замечают, а вот долгие кадры подряд — это и есть медленная машина, их не выбрасываем.
   // Всё это — только при «качество — авто» в настройках; иначе стоит выбранное там.
-  let dts = [], gms = [], span = 0, resumed = true;
+  let dts = [], gms = [], span = 0, resumed = true, roomy = 0;
   function adapt(dtMs) {
     if (!AK.S.qAuto) return;
     if (resumed) { resumed = false; return; } // первый кадр после запуска или скрытой вкладки — не в счёт
+    // Кадр в секунду и реже — это не слабая машина, а браузер придержал окно (оно закрыто другими или свёрнуто,
+    // а вкладка числится видимой): такие замеры выбрасываем, иначе авто выключило бы всё и запомнило это.
+    // Рисование процессором даёт 2–3 кадра в секунду — его это не задевает.
+    if (dtMs > 900) { dts = []; gms = []; span = 0; roomy = 0; return; }
     dts.push(dtMs); span += dtMs;
     if (R.gpu && R.gpu.frame > 0) gms.push(R.gpu.frame);
     if (dts.length < 90 && (span < 1500 || dts.length < 10)) return;
     dts.sort((a, b) => a - b);
     const p10 = dts[Math.floor(dts.length * 0.1)], med = dts[dts.length >> 1];
-    let slow = p10 > 24;
+    let slow = p10 > 24, spare = false;
     if (gms.length >= dts.length >> 1) {
       gms.sort((a, b) => a - b);
-      slow = slow || gms[gms.length >> 1] > p10 * 0.8;
+      const g75 = gms[Math.floor(gms.length * 0.75)];
+      slow = slow || g75 > p10 * 0.8;
+      spare = !slow && g75 < p10 * 0.4;
     } else slow = slow || med > p10 * 1.25 || dts.filter(d => d > p10 * 1.5).length > dts.length * 0.05;
     dts = []; gms = []; span = 0;
-    if (slow) lower();
+    if (slow) { roomy = 0; ceil = Math.max(ceil, lvl); step(1); }
+    else if (!spare) roomy = 0;
+    else if (++roomy >= 3) { roomy = 0; step(-1); }
   }
-  // Ступени: свет среднего качества, рисунок в полтора пикселя на точку вместо двух (на экранах с масштабом),
-  // свет низкого качества, рисунок в пиксель на точку; дальше — для слабых машин и рисования процессором:
-  // без света, без сглаживания, рисунок в ¾ и в ½ пикселя на точку. Свет выключен — его ступени пропускаются.
-  function lower() {
-    const GI = AK.GI, res = Math.min(window.devicePixelRatio || 1, renderCap);
-    if (R.gi && GI.quality === 'high') GI.setQuality('medium');
-    else if (res > 1.5) { renderCap = 1.5; resize(); }
-    else if (R.gi && GI.quality === 'medium') GI.setQuality('low');
-    else if (res > 1) { renderCap = 1; resize(); }
-    else if (R.gi) R.giOn = false;
-    else if (R.aa) { R.aa = false; resize(); }
-    else if (res > 0.75) { renderCap = 0.75; resize(); }
-    else if (res > 0.5) { renderCap = 0.5; resize(); }
-    else return;
-    syncQuality();
+  // Качество — { gi: high/medium/low/off, res: пикселей на точку, aa: 0/1, rate: свет раз в столько кадров }
+  const current = () => ({ gi: R.giOn ? AK.GI.quality : 'off', res: renderCap, aa: R.aa ? 1 : 0, rate: R.giEvery });
+  function setQuality(q) {
+    renderCap = q.res; R.giOn = q.gi !== 'off'; R.aa = !!q.aa; R.giEvery = q.rate;
+    // без света у процессора — низкое: включат клавишей L, пусть хоть как-то идёт
+    if (AK.GI.ready && (R.giOn || R.software)) AK.GI.setQuality(R.giOn ? q.gi : 'low');
   }
-  // Качество из настроек: вручную — ставим выбранное; авто — начинаем с лучшего и снова следим за видеокартой.
-  // Рисует процессор (R.software) — авто начинает без света и сглаживания: со светом там пара кадров в секунду.
-  function applyQuality() {
-    const S = AK.S, GI = AK.GI;
+  // Подобранное авто хранится вместе с названием видеокарты: другая видеокарта (или браузер) — подбор заново
+  const AUTO_KEY = 'arkanoid-gl.auto';
+  function saveAuto() {
+    try { localStorage.setItem(AUTO_KEY, JSON.stringify({ gpu: R.gpuName, sw: R.software, lvl, ceil })); } catch (e) { /* без хранилища */ }
+  }
+  function loadAuto() {
+    let q = null;
+    try { q = JSON.parse(localStorage.getItem(AUTO_KEY)); } catch (e) { return null; }
+    if (!q || q.gpu !== R.gpuName || q.sw !== R.software) return null;
+    const ok = (x, lo) => Number.isInteger(x) && x >= lo && x < LADDER.length;
+    return ok(q.lvl, 0) && ok(q.ceil, -1) && q.ceil < q.lvl ? q : null;
+  }
+  // Качество из настроек: вручную — ставим выбранное; авто — при запуске игры то, что подобрано раньше на этой
+  // машине (или стартовую ступень), и дальше следим за видеокартой. Галочку «авто» поставили заново — подбор
+  // с начала, потолок забыт.
+  function applyQuality(boot) {
+    const S = AK.S;
     if (S.qAuto) {
-      renderCap = 2; R.giOn = R.aa = !R.software;
-      if (GI.ready) GI.setQuality(R.software ? 'low' : 'high');
-    } else {
-      renderCap = S.res; R.giOn = S.giQ !== 'off'; R.aa = !!S.aa;
-      if (GI.ready && R.giOn) GI.setQuality(S.giQ);
-    }
-    dts = []; gms = []; span = 0;
+      const saved = boot === true ? loadAuto() : null;
+      lvl = saved ? saved.lvl : startLevel(); ceil = saved ? saved.ceil : -1;
+      setQuality(LADDER[lvl]);
+      if (!giWanted) R.giOn = false;
+      if (!saved) try { localStorage.removeItem(AUTO_KEY); } catch (e) { /* без хранилища */ }
+    } else setQuality({ gi: S.giQ, res: S.res, aa: S.aa, rate: S.giRate });
+    dts = []; gms = []; span = 0; roomy = 0;
     resize();
     syncQuality();
   }
   // Панели настроек — что стоит на самом деле
-  const syncQuality = () => AK.Settings.sync(R.giOn ? AK.GI.quality : 'off', renderCap, R.aa ? 1 : 0);
+  const syncQuality = () => { const q = current(); AK.Settings.sync(q.gi, q.res, q.aa, q.rate); };
   AK.Settings.onQuality = applyQuality;
 
   // ---------- Игра ----------
@@ -206,6 +261,7 @@
       }
       case 'KeyL': {
         const on = R.toggleGI();
+        giWanted = R.giOn;
         syncQuality();
         if (!R.giAvailable) AK.UI.banner('СВЕТ', 'глобальное освещение не поддерживается этим браузером', 1.6);
         else AK.UI.banner(on ? 'ГЛОБАЛЬНОЕ ОСВЕЩЕНИЕ' : 'ПРОСТОЕ ОСВЕЩЕНИЕ', on ? 'мягкие тени, свет от всего, что светится' : 'как раньше', 1.4);
@@ -236,7 +292,7 @@
     overlay.classList.add('hidden');
     return;
   }
-  applyQuality();
+  applyQuality(true);
   G.newGame(randomSeed(), true);
 
   // ---------- Счётчик кадров (F) ----------
@@ -249,7 +305,7 @@
     if (R.gpu) { fps.gpu += R.gpu.frame; fps.gi += R.gpu.gi; }
     if (fps.t < 500) return;
     if (fps.on) {
-      const n = fps.n, gi = R.gi ? `свет ${GI_LABELS[AK.GI.quality] || AK.GI.quality}` : 'свет выкл';
+      const n = fps.n, gi = R.gi ? `свет ${GI_LABELS[AK.GI.quality] || AK.GI.quality}` + (R.giEvery > 1 ? ' через кадр' : '') : 'свет выкл';
       const res = `разрешение ×${+renderDpr.toFixed(2)}`;
       el.fps.textContent = `${Math.round((n * 1000) / fps.t)} FPS · худший кадр ${Math.round(fps.worst)} мс\n` +
         `процессор: логика ${(fps.upd / n).toFixed(1)} · рисунок ${(fps.draw / n).toFixed(1)} мс\n` +

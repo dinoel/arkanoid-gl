@@ -1,9 +1,9 @@
 'use strict';
 // node --test tests/fish.test.cjs — the fish and the seaweed in a headless game with water. Two fish always live
 // under the paddle and mind their own business: the side-view one (fish.js) and the top-down one (fish-top.js).
-// The fish bonus turns one of them gold, at random, and then, while the paddle runs away from the ball, that fish
-// sends the ball back up for as long as its time lasts: the side-view one catches it and spits it out, the top-down
-// one bats it with its tail.
+// Golden bricks drop golden crumbs; they sink in the water, the fish swim over and eat them, and a fish that has
+// eaten four turns gold. Then, while the paddle runs away from the ball, that fish sends the ball back up for as
+// long as its time lasts: the side-view one catches it and spits it out, the top-down one bats it with its tail.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { game, frames } = require('./headless.cjs');
@@ -13,10 +13,9 @@ function level1(seed = 3) {
   G.newGame(seed, false, 1);
   return { AK, G };
 }
-// the capsule lands right on the paddle and is picked up on the next step
-function giveFish(G) {
-  const p = G.paddle;
-  G.powerups.push({ type: 'fish', x: p.x, y: p.y, vx: 0, vy: 0, a: 0, t: 0 });
+// a crumb right at the fish's mouth, under water: it is eaten on the next step
+function feed(G, f) {
+  G.crumb(f.x, f.y).inW = true;
   frames(G, 1 / 60);
 }
 // the paddle keeps to the far side of the field from the ball and never hits it
@@ -27,10 +26,10 @@ function dodge(G) {
 const KINDS = ['side', 'top'];
 const kind = f => ('yaw' in f ? 'side' : 'top');
 const fishOf = (G, k) => G.fishes.find(f => kind(f) === k);
-const goldOf = G => G.fishes.filter(f => f.left > 0);
 
 test('both fish are always there: they swim around under water, but without the bonus they do not catch the ball', () => {
   const { AK, G } = level1();
+  for (const k of G.bricks) k.food = false; // no crumbs: nobody turns gold
   assert.equal(G.fishes.map(kind).sort().join(), 'side,top', 'a new game has both fish');
   const fishes = G.fishes.slice();
   assert.ok(fishes.every(f => f.left === 0), 'with no help time');
@@ -55,21 +54,53 @@ test('both fish are always there: they swim around under water, but without the 
   assert.ok(G.fishes.length === 2 && fishes.every(f => G.fishes.includes(f)), 'the same fish are still there');
 });
 
-test('the bonus turns one fish gold, at random; more bonuses add time to it, up to 50 s', () => {
-  const picked = new Set();
-  for (let seed = 1; seed <= 12; seed++) {
+test('every level has a few golden bricks; a broken one drops crumbs that fall into the water', () => {
+  for (let seed = 1; seed <= 6; seed++) {
     const { G } = level1(seed);
-    giveFish(G);
-    const gold = goldOf(G);
-    assert.equal(gold.length, 1, 'one fish turns gold');
-    assert.equal(gold[0].left, 25, 'for 25 seconds');
-    picked.add(kind(gold[0]));
-    giveFish(G);
-    giveFish(G);
-    assert.deepEqual(goldOf(G), gold, 'the same fish gets the time, the other stays silver');
-    assert.equal(gold[0].left, 50, 'no more than 50 s');
+    const gold = G.bricks.filter(k => k.food);
+    assert.ok(gold.length >= 3 && gold.length <= 5, `seed ${seed}: ${gold.length} golden bricks`);
+    assert.ok(gold.every(k => k.kind !== 'steel'), 'none of them steel');
   }
-  assert.deepEqual([...picked].sort(), ['side', 'top'], 'either fish may be the one');
+  const { AK, G } = level1();
+  const k = G.bricks.find(b => b.food);
+  G.input.x = k.x < 360 ? 690 : 30; // the paddle stays out of the way: the crumbs fall through it anyway
+  G.destroyBrick(k, 0, 0, 0.5, true);
+  assert.equal(G.food.length, 2, 'two crumbs');
+  assert.ok(frames(G, 4, () => G.food.length && G.food.every(c => c.inW)), 'they fall into the water');
+  const y0 = Math.min(...G.food.map(c => c.y));
+  frames(G, 0.5);
+  if (G.food.length) assert.ok(Math.min(...G.food.map(c => c.y)) > y0, 'and slowly sink');
+  assert.ok(G.food.every(c => c.y > AK.Water.shoreAt(c.x)), 'under water');
+});
+
+test('the fish swim over to crumbs in the water and eat them', () => {
+  const { AK, G } = level1();
+  frames(G, 2);
+  const Wt = AK.Water;
+  for (const x of [200, 520]) G.crumb(x, Wt.shoreAt(x) + 30);
+  assert.ok(frames(G, 10, () => !G.food.length), 'the crumbs are eaten');
+  assert.ok(G.fishes.reduce((a, f) => a + f.ate, 0) === 2, 'by the fish');
+  assert.ok(G.fishes.every(f => f.left === 0), 'two crumbs are not enough to turn gold');
+});
+
+test('four crumbs turn a fish gold, a bit more with each, for 25 s; more crumbs add time to it, up to 50 s', () => {
+  for (const k of KINDS) {
+    const { G } = level1();
+    const f = fishOf(G, k), other = G.fishes.find(o => o !== f);
+    for (let i = 1; i <= 3; i++) {
+      feed(G, f);
+      assert.equal(f.food, i, `${k}: ${i} eaten`);
+      assert.equal(f.left, 0, 'not gold yet');
+    }
+    frames(G, 1);
+    assert.ok(f.gold > 0.25 && f.gold < 0.5, `${k}: a little golden already: ${f.gold.toFixed(2)}`);
+    feed(G, f);
+    assert.equal(f.left, 25, `${k}: the fourth one turns it gold for 25 seconds`);
+    assert.equal(f.food, 0);
+    for (let i = 0; i < 10; i++) feed(G, f);
+    assert.equal(f.left, 50, 'no more than 50 s');
+    assert.equal(other.left, 0, 'the other fish stays silver');
+  }
 });
 
 for (const k of KINDS) {
@@ -117,8 +148,8 @@ for (const k of KINDS) {
 
 test('the time runs only while the ball is in play', () => {
   const { G } = level1();
-  giveFish(G);
-  const [f] = goldOf(G);
+  const f = G.fishes[0];
+  f.add();
   frames(G, 2);
   assert.equal(G.state, 'serve');
   assert.equal(f.left, 25, 'the ball is still on the paddle');
@@ -129,8 +160,8 @@ test('the time runs only while the ball is in play', () => {
 
 test('the fish stay for the next level; a new game has plain fish', () => {
   const { G } = level1();
-  giveFish(G);
-  const [f] = goldOf(G), fishes = G.fishes.slice();
+  const f = G.fishes[0], fishes = G.fishes.slice();
+  f.add();
   G.skipLevel();
   assert.ok(G.fishes.every((o, i) => o === fishes[i]) && f.left === 25, 'the fish move on to the next level');
   G.newGame(5, false, 1);

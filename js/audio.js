@@ -18,8 +18,12 @@
     comp.threshold.value = -16; comp.knee.value = 14; comp.ratio.value = 5;
     comp.attack.value = 0.003; comp.release.value = 0.2;
     master = ctx.createGain(); master.gain.value = 0.85;
-    master.connect(comp); comp.connect(ctx.destination);
-    A.ctx = ctx; A.output = comp; // финальный микс — для анализатора и записи в music.html
+    // Компрессор — только для звуков игры: музыка идёт мимо него, иначе каждый громкий удар её бы «приседал».
+    // На выходе — ограничитель на случай, когда громкий звук совпал с громким местом музыки
+    const out = ctx.createDynamicsCompressor();
+    out.threshold.value = -3; out.knee.value = 2; out.ratio.value = 16; out.attack.value = 0.002; out.release.value = 0.1;
+    master.connect(comp); comp.connect(out); out.connect(ctx.destination);
+    A.ctx = ctx; A.output = out; // финальный микс — для анализатора и записи в music.html
 
     reverb = ctx.createConvolver();
     reverb.buffer = impulse(2.6, 3.2);
@@ -34,7 +38,7 @@
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
     A.ready = true;
-    AK.Music.init(ctx, master, reverb, noiseBuf);
+    AK.Music.init(ctx, out, reverb, noiseBuf);
   };
 
   function impulse(dur, decay) {

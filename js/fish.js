@@ -2,9 +2,9 @@
 // Рыбка живёт в воде под ракеткой всегда (game.js заводит её с новой игрой) вместе со второй, видной сверху
 // (fish-top.js). Обычно она серебристая и занята своим: плавает, щиплет водоросли (seabed.js), отдыхает у дна,
 // следит за мячом, глотает воздух у поверхности, а от мяча или осколка, плюхнувшегося рядом, шарахается; тонущий
-// осколок обплывает. Бонус «рыбка» золотит одну из двух, наугад (та, что сверху, мяч не ловит, а отбивает
-// хвостом); золотая она на FISH_T
-// секунд (ещё бонус — ещё столько же, но не больше FISH_MAX; время идёт, только пока мяч в игре), и тогда она
+// осколок обплывает, а к золотой крошке плывёт и съедает. Наевшись (game.js), рыбка золотеет (та, что сверху,
+// мяч не ловит, а отбивает хвостом); золотая она FISH_T
+// секунд (каждая крошка потом — ещё немного, но не больше FISH_MAX; время идёт, только пока мяч в игре), и тогда она
 // ловит мяч, который ракетка упустила: заранее плывёт туда, где падающий мяч пересечёт её дорожку, втягивает
 // его ртом, отплывает из-под ракетки, задирает нос к кирпичам и выплёвывает мяч вверх (b.rise: мяч проходит
 // ракетку снизу насквозь), а сама от отдачи сдаёт назад. Пока мяч у неё во рту, его нет в G.balls.
@@ -121,7 +121,7 @@
     const f = Object.create(proto);
     const x = rand(L + 80, RX - 80), y = (Math.min(surf(G, x) + MARGIN, BOT) + BOT) / 2, yaw = Math.random() < 0.5 ? 0 : Math.PI;
     Object.assign(f, {
-      G, api, left: 0, gold: 0, flare: 0, x, y, z: 0, yaw, yg: yaw, pitch: 0, pg: 0, oy: 0, op: 0,
+      G, api, left: 0, gold: 0, flare: 0, food: 0, fed: 0, ate: 0, x, y, z: 0, yaw, yg: yaw, pitch: 0, pg: 0, oy: 0, op: 0,
       dx: 1, dy: 0, dz: 0, ang: 0, sp: 0, acc: 0, vx: 0, vy: 0,
       t: 0, ph: 0, amp: 1, br: 0, hold: null, chew: 0, aim: null, aimT: 0, spitT: 0, suck: null, saves: 0,
       mouth: 0, gill: 0, full: 0, lean: 0, tg: 0, offT: 0, pecL: 0.3, pecR: 0.3, fold: 0, lookX: x, lookY: y, bub: [],
@@ -140,15 +140,15 @@
     return f;
   };
 
-  // Бонус: рыбка золотеет (с вспышкой и искрами) и получает ещё время
-  proto.add = function () {
+  // Наелась золотых крошек (game.js): золотеет (с вспышкой и искрами) и получает время; уже золотая — ещё t с
+  proto.add = function (t = FISH_T) {
     const f = this;
     if (f.left <= 0) {
       f.flare = 1; f.mode = null;
       f.api.sparks(f.x, f.y, 26, [1, 0.82, 0.35], 240);
       bubbles(f, 6);
     }
-    f.left = Math.min(f.left + FISH_T, FISH_MAX);
+    f.left = Math.min(f.left + t, FISH_MAX);
   };
   // Новый уровень: мяч во рту пропадает (подаётся новый)
   proto.reset = function () { this.hold = null; this.aim = null; this.suck = null; };
@@ -355,7 +355,8 @@
     const f = this, G = f.G, p = G.paddle, y0 = lane(G);
     f.t += dt;
     if (G.state === 'play') f.left = Math.max(0, f.left - dt);
-    f.gold += ((f.left > 0 ? 1 : 0) - f.gold) * (1 - Math.exp(-dt * 3));
+    // золотая — вся; без времени — чуть-чуть, по тому, сколько крошек съела (f.fed от game.js)
+    f.gold += ((f.left > 0 ? 1 : (f.fed || 0) * 0.5) - f.gold) * (1 - Math.exp(-dt * 3));
     f.flare = Math.max(0, f.flare - dt * 1.4);
     f.scare = Math.max(0, f.scare - dt);
     f.mouth = Math.max(0, f.mouth - dt * 3);
@@ -363,8 +364,8 @@
     f.spitT = Math.max(0, f.spitT - dt);
     f.jolt = Math.max(0, f.jolt - dt * 3);
     // осколок плюхнулся рядом: занятая мячом рыбка только вздрагивает, остальное — в idle
-    const hit = splash(f);
-    if (hit && (f.hold || f.left > 0)) flinch(f, 3.5);
+    const hit = splash(f), guard = f.left > 0 && !snack(f);
+    if (hit && (f.hold || guard)) flinch(f, 3.5);
     f.full += ((f.hold ? 1 : 0) - f.full) * (1 - Math.exp(-dt * 12));
     if (f.suck && (f.suck.t += dt) > 0.1) f.suck = null;
     let tx = f.x, ty = y0 + Math.sin(f.t * 0.9) * 3, head = null;
@@ -385,13 +386,13 @@
         const ok = Math.abs(f.pitch - f.pg) < 0.08 && Math.cos(f.yaw - f.yg) > 0.99; // повернулась и задрала нос
         if ((f.aimT > AIM && ok) || f.aimT > AIM_MAX) spit(f);
       }
-    } else if (f.left > 0) {
+    } else if (guard) {
       if (f.spitT <= 0.12) tx = target(f, y0); // только что плюнула — миг стоит
       else head = f.ang;
       f.mode = null;
       catchBall(f);
     }
-    if (f.hold || f.left > 0) swim(f, dt, clamp((tx - f.x) * ARRIVE, -V, V), clamp((ty - f.y) * 6, -240, 240), head, Math.abs(tx - f.x) < BACK_REACH);
+    if (f.hold || guard) swim(f, dt, clamp((tx - f.x) * ARRIVE, -V, V), clamp((ty - f.y) * 6, -240, 240), head, Math.abs(tx - f.x) < BACK_REACH);
     else if (f.spitT > 0.12) swim(f, dt, 0, 0, f.ang, false);
     else idle(f, dt, hit);
     keepIn(f);
@@ -499,25 +500,44 @@
     if ((sx > 0 ? RX - 40 - f.x : f.x - L - 40) < 60) sx = -sx;
     const gx = clamp(f.x + sx * rand(150, 220), L + 40, RX - 40);
     f.mode = f.last = 'dart'; f.goal = { x: gx, y: clamp(f.y + clamp(f.y - y, -60, 60), topAt(f.G, gx), BOT) };
-    f.vmax = v; f.modeT = 1.2; f.scare = 1.2; f.nib = null;
+    // когда есть корм, пугается ненадолго
+    const T = f.api.food(f) ? 0.4 : 1.2;
+    f.vmax = v; f.modeT = T; f.scare = T; f.nib = null;
     flinch(f, v > 400 ? 4.5 : 3);
   }
   // Пугается без дела: мяч или осколок (hit) плюхнулся в воду рядом — шарахается; осколок тонет вплотную к ней —
   // отплывает от него
+  // Учуяла крошку — голодная: смелее (пугается только того, что совсем рядом)
+  const isHungry = f => !!f.api.food(f);
+  // Золотой можно отвлечься на крошку, пока сторожить нечего: ни один мяч не летит вниз
+  const snack = f => {
+    const c = f.api.food(f);
+    return !!c && c.wet && f.G.balls.every(b => b.stuck || b.vy < 0 || b.y < H * 0.55);
+  };
   function startle(f, hit) {
     if (f.scare > 0) return;
-    if (hit) { flee(f, hit.x, hit.y, 620); return; }
+    // голодная (крошка уже в воде) пугается только того, что совсем рядом
+    const hungry = isHungry(f);
+    if (hit && (!hungry || near(f, hit.x, hit.y) < 80)) { flee(f, hit.x, hit.y, 620); return; }
     for (const b of f.G.balls) {
       if (b.stuck || AK.Water.depth(b.x, b.y) < -6 || Math.hypot(b.vx, b.vy) < 150) continue;
-      if (Math.hypot(f.x - b.x, f.y - b.y) < 100) { flee(f, b.x, b.y, 620); return; }
+      if (Math.hypot(f.x - b.x, f.y - b.y) < (hungry ? 50 : 100)) { flee(f, b.x, b.y, 620); return; }
     }
-    for (const d of f.G.debris) if (d.inW && near(f, d.x, d.y) < SINK_R + d.r) { flee(f, d.x, d.y, 300); return; }
+    for (const d of f.G.debris) if (d.inW && near(f, d.x, d.y) < (hungry ? 0.5 : 1) * SINK_R + d.r) { flee(f, d.x, d.y, 300); return; }
   }
   function idle(f, dt, hit) {
     const G = f.G, Wt = AK.Water, Sb = AK.Seabed;
     if (dry(G, f.x)) { swim(f, dt, 0, (H + 50 - f.y) * 3, null, false); f.mode = null; return; }
     if (!f.mode || (f.modeT -= dt) <= 0) pickMode(f);
     startle(f, hit);
+    // золотая крошка (game.js): учуяв, встрепенётся; пока летит — ждёт у поверхности, куда та упадёт, а в воде
+    // бросается к ней и разевает рот; съела ли — решает game.js
+    const c = f.scare > 0 ? null : f.api.food(f);
+    if (c) {
+      if (f.mode !== 'feed') { f.jolt = Math.max(f.jolt, 0.6); f.amp = Math.max(f.amp, 3); }
+      f.mode = 'feed'; f.goal = { x: c.x, y: c.y }; f.vmax = c.wet ? 620 : 300; f.modeT = 0.3; f.nib = null; f.peck = 0;
+      if (c.wet && Math.hypot(c.x - f.x, c.y - f.y) < 40) f.mouth = 1;
+    }
     let gx = f.goal.x, gy = f.goal.y, near = false;
     switch (f.mode) {
       case 'cruise': case 'dart':
@@ -561,7 +581,7 @@
         break;
       }
     }
-    const dx = gx - f.x, dy = gy - f.y, d = Math.hypot(dx, dy), sp = Math.min(f.vmax, d * 3.2);
+    const dx = gx - f.x, dy = gy - f.y, d = Math.hypot(dx, dy), sp = Math.min(f.vmax, d * (f.mode === 'feed' ? ARRIVE : 3.2));
     swim(f, dt, d > 0.5 ? (dx / d) * sp : 0, d > 0.5 ? (dy / d) * sp : 0, null, near && d < 14);
   }
 

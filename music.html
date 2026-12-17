@@ -103,7 +103,7 @@
       <section class="panel">
         <h3>Сейчас играет</h3>
         <div class="now">
-          <div class="stat"><div class="k">Стиль</div><div class="v" id="nStyle">—</div><div class="s" id="nTimbre"></div></div>
+          <div class="stat"><div class="k">Стиль</div><div class="v" id="nStyle">—</div><div class="s"></div></div>
           <div class="stat"><div class="k">Темп</div><div class="v" id="nBpm">—</div><div class="s" id="nSwing"></div></div>
           <div class="stat"><div class="k">Тональность</div><div class="v" id="nKey">—</div><div class="s" id="nMode"></div></div>
           <div class="stat"><div class="k">Секция</div><div class="v" id="nSec">—</div><div class="s" id="nBar"></div></div>
@@ -134,7 +134,7 @@
       <section class="panel">
         <h3>Композиция</h3>
         <div class="row"><label for="songSeed">Сид песни</label><input type="number" id="songSeed" min="0" max="4294967295" step="1" style="grid-column:span 2"><button id="replaySeed" title="Начать эту композицию заново с текущими настройками">Повторить</button></div>
-        <div class="row"><label>Стиль</label><select id="style"></select><label class="chk"><input type="checkbox" id="lockStyle">без дрейфа</label></div>
+        <div class="row"><label>Стиль</label><select id="style"></select><span></span></div>
         <div class="row"><label>Темп</label><input type="range" id="bpm" min="60" max="180" step="1"><span class="val" id="bpmV"></span><label class="chk"><input type="checkbox" id="bpmAuto">авто</label></div>
         <div class="row"><label>Тональность</label><select id="key"></select></div>
         <div class="row"><label>Лад</label><select id="mode"></select></div>
@@ -152,11 +152,14 @@
 
       <section class="panel hint">
         <kbd>Пробел</kbd> играть/стоп &nbsp; <kbd>N</kbd> новая песня &nbsp; <kbd>1</kbd>–<kbd>6</kbd> секции<br>
-        <b>Накал</b> — как в игре: плотность арпеджио, перкуссия и яркость тембров меняются со следующего такта.
+        <b>Накал</b> — как в игре: со следующего такта меняются плотность ударных и арпеджио, перкуссия, удвоение мелодии
+        и яркость новых нот (общий фильтр на музыку не ложится).
         Долгий высокий накал приближает нарастание и дроп; низкий даёт передышку.<br>
-        <b>Потеря мяча</b> уводит в брейк с ближайшей чётной тактовой черты; нарастание сначала доигрывает
+        <b>Потеря мяча</b> — музыка на миг отступает и уходит в брейк с ближайшей чётной тактовой черты; нарастание сначала доигрывает
         до короткого дропа. <b>Уровень пройден</b> — тарелка, а через 2,6 с новая песня, как в игре.<br>
-        <b>Сид песни</b> — повторяет тему, гармонию и аранжировку при тех же настройках и событиях.<br>
+        <b>Сид песни</b> — повторяет темы, гармонию и аранжировку при тех же настройках и событиях.<br>
+        <b>Грув</b> играет куплет (своя гармония и тема, в паузах ей отвечает аккомпанемент), <b>дроп</b> — припев,
+        <b>брейк</b> — тему припева без ударных, у <b>бриджа</b> свои аккорды и мелодия.<br>
         <b>Изменчивость</b> — как сильно материал мутирует каждые 4 такта (0 — стоит на месте).<br>
         <b>Модуляции</b> — как часто меняется тональность между секциями.<br>
         <b>Переходы</b> готовятся за пару тактов до конца секции: в строке «дальше» видно, как именно,
@@ -181,9 +184,9 @@
   const { A, MSynth: S } = AK, M = AK.Music;
   const $ = id => document.getElementById(id);
 
-  const STYLE_NAMES = { synthwave: 'Synthwave', techno: 'Techno / Acid', dnb: "Drum'n'Bass", lofi: 'Lo-fi', trap: 'Trap', chip: 'Chiptune' };
+  const STYLE_NAMES = { synthwave: 'Synthwave', house: 'House / Disco', techno: 'Techno / Acid', dnb: "Drum'n'Bass", lofi: 'Lo-fi', trap: 'Trap', chip: 'Chiptune' };
   const STYLE_COL = {
-    synthwave: ['#ff6ad5', '#8b6bff'], techno: ['#3cf0a0', '#2fb8ff'], dnb: ['#4aa8ff', '#7a5cff'],
+    synthwave: ['#ff6ad5', '#8b6bff'], house: ['#ffd24a', '#ff6a8b'], techno: ['#3cf0a0', '#2fb8ff'], dnb: ['#4aa8ff', '#7a5cff'],
     lofi: ['#ffb36b', '#ff7a8a'], trap: ['#ff4f6d', '#b45cff'], chip: ['#e8ff5a', '#4dffb8'],
   };
   const MODE_NAMES = {
@@ -199,24 +202,23 @@
     sus: 'задержание sus4', plagal: 'плагальный оборот', pedal: 'органный пункт в басу', none: 'прямой стык',
   };
   const TR_FX = [
-    ['pickup', 'затакт мелодии'], ['approach', 'подход баса'], ['hp', 'срез низов'], ['rise', 'фильтр раскрывается'],
+    ['pickup', 'затакт мелодии'], ['approach', 'подход баса'], ['hp', 'срез низов'],
     ['swell', 'обратная тарелка'], ['thr', 'эхо-бросок'], ['stagger', 'партии входят по очереди'],
   ];
   // [ключ, подпись, мин, макс, шаг, по умолчанию]
   const MIX = [
-    ['master', 'Громкость', 0, 0.8, 0.01, 0.27], ['drums', 'Барабаны', 0, 1.6, 0.01, 1], ['bass', 'Бас', 0, 1.6, 0.01, 1],
-    ['synth', 'Синты', 0, 1.6, 0.01, 1], ['low', 'Вес низов', -6, 12, 0.5, 2.5], ['reverb', 'Реверберация', 0, 1.6, 0.01, 0.8],
-    ['delay', 'Эхо', 0, 0.85, 0.01, 0.36],
+    ['master', 'Громкость', 0, 0.8, 0.01, 0.4], ['drums', 'Барабаны', 0, 1.6, 0.01, 1], ['bass', 'Бас', 0, 1.6, 0.01, 1],
+    ['synth', 'Синты', 0, 1.6, 0.01, 1], ['low', 'Вес низов', -6, 12, 0.5, 1.5], ['reverb', 'Реверберация', 0, 1.6, 0.01, 0.8],
+    ['delay', 'Эхо', 0, 0.85, 0.01, 0.34],
   ];
 
   // ---------- Настройки (localStorage) ----------
-  const STORE = 'arkanoid-music-lab';
-  const prefs = { style: '', lockStyle: false, bpm: null, key: null, mode: '', swing: null, intensity: 0.5, evolve: 1, modulate: 0.35, mute: {}, mix: {} };
+  const STORE = 'arkanoid-music-lab-2'; // новый микшер — прежние сохранённые уровни к нему не подходят
+  const prefs = { style: '', bpm: null, key: null, mode: '', swing: null, intensity: 0.5, evolve: 1, modulate: 0.35, mute: {}, mix: {} };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(STORE)) || {}); } catch (e) { /* без сохранения */ }
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(prefs)); } catch (e) { /* без сохранения */ } };
 
   M.set('style', prefs.style || null);
-  M.set('lockStyle', prefs.lockStyle);
   M.set('bpm', prefs.bpm);
   M.set('key', prefs.key);
   M.set('mode', prefs.mode || null);
@@ -300,9 +302,7 @@
   styleSel.innerHTML = '<option value="">случайный</option>' + M.styles.map(s => `<option value="${s}">${STYLE_NAMES[s] || s}</option>`).join('');
   styleSel.value = prefs.style;
   styleSel.onchange = () => { prefs.style = styleSel.value; save(); M.set('style', prefs.style || null); M.newSong(); };
-  $('lockStyle').checked = prefs.lockStyle;
   document.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => c.blur()));
-  $('lockStyle').onchange = e => { prefs.lockStyle = e.target.checked; save(); M.set('lockStyle', prefs.lockStyle); };
 
   const keySel = $('key');
   keySel.innerHTML = '<option value="">авто</option>' + NOTES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
@@ -415,7 +415,6 @@
       document.documentElement.style.setProperty('--acc2', c[1]);
     }
     setText('nStyle', STYLE_NAMES[st.style] || st.style);
-    setText('nTimbre', st.timbre ? 'тембры: ' + (STYLE_NAMES[st.timbre] || st.timbre) : '');
     setText('nBpm', st.bpm + ' bpm');
     setText('nSwing', st.swing > 0.004 ? 'свинг ' + swingCtl.fmt(st.swing) : 'ровно');
     setText('nKey', st.key);

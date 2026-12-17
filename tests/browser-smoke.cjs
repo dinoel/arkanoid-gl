@@ -80,7 +80,7 @@ async function connect(url) {
     }
     await ready('/tests/audio-render.html');
     const renders = [];
-    for (const style of ['synthwave', 'techno', 'dnb', 'lofi', 'trap', 'chip']) {
+    for (const style of ['synthwave', 'house', 'techno', 'dnb', 'lofi', 'trap', 'chip']) {
       const r = await evaluate(`renderMusic('${style}', 2026)`);
       if (r.wav) { fs.writeFileSync(path.join(out, 'music-showcase.wav'), Buffer.from(r.wav, 'base64')); delete r.wav; }
       assert.equal(r.nonfinite, 0, style + ' finite samples');
@@ -127,7 +127,7 @@ async function connect(url) {
     const shot = await tab.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, 'game-lights.png'), Buffer.from(shot.data, 'base64'));
     fs.writeFileSync(path.join(out, 'music-validation.json'), JSON.stringify({ renders, muted, game }, null, 2));
-    console.log('PASS: six offline renders, wet master mute, Music Lab controls, game and light show.');
+    console.log('PASS: seven offline renders, wet master mute, Music Lab controls, game and light show.');
   } finally {
     clearTimeout(killTimer); if (tab) tab.close(); if (child) child.kill(); server.close();
   }

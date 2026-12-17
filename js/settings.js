@@ -23,12 +23,14 @@
   const GI_Q = [['high', 'высокое'], ['medium', 'среднее'], ['low', 'низкое'], ['off', 'выкл']];
   const RES = [[2, '×2'], [1.5, '×1.5'], [1, '×1'], [0.75, '×0.75'], [0.5, '×0.5']];
   const AA = [[1, 'вкл'], [0, 'выкл']];
-  const QDEF = { qAuto: true, giQ: 'high', res: 2, aa: 1 };
+  const RATE = [[1, 'каждый кадр'], [2, 'через кадр']];
+  const QDEF = { qAuto: true, giQ: 'high', res: 2, aa: 1, giRate: 1 };
   S.qAuto = saved.qAuto !== false;
   S.giQ = GI_Q.some(q => q[0] === saved.giQ) ? saved.giQ : QDEF.giQ;
   S.res = RES.some(r => r[0] === saved.res) ? saved.res : QDEF.res;
   S.aa = AA.some(a => a[0] === saved.aa) ? saved.aa : QDEF.aa;
-  const cur = { giQ: S.giQ, res: S.res, aa: S.aa }; // что стоит на самом деле
+  S.giRate = RATE.some(a => a[0] === saved.giRate) ? saved.giRate : QDEF.giRate;
+  const cur = { giQ: S.giQ, res: S.res, aa: S.aa, giRate: S.giRate }; // что стоит на самом деле
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* без хранилища — до перезагрузки */ } }
 
   // ---- Панель ----
@@ -54,10 +56,11 @@
   const seg = (k, label, list) => `<div class="seg" data-k="${k}"><span>${label}</span>` +
     list.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('') + '</div>';
   qual.innerHTML = '<label class="chk"><input type="checkbox"><span>качество — авто</span></label>' +
-    '<small>само снижает, если видеокарта не успевает</small>' +
-    seg('giQ', 'свет', GI_Q) + seg('res', 'разрешение', RES) + seg('aa', 'сглаживание', AA) +
-    '<small>свет — глобальное освещение (L); разрешение — пикселей на точку экрана, ×2 и ×1.5 — на экранах ' +
-    'с масштабом</small>';
+    '<small>подбирает под видеокарту и запоминает подобранное; снять и снова поставить ' +
+    'галочку — подобрать заново</small>' +
+    seg('giQ', 'свет', GI_Q) + seg('giRate', 'счёт света', RATE) + seg('res', 'разрешение', RES) + seg('aa', 'сглаживание', AA) +
+    '<small>свет — глобальное освещение (L); через кадр — вдвое легче для видеокарты; разрешение — пикселей ' +
+    'на точку экрана, ×2 и ×1.5 — на экранах с масштабом</small>';
   const chk = qual.querySelector('input');
   function showQ() {
     chk.checked = S.qAuto;
@@ -98,6 +101,6 @@
     get open() { return !panel.classList.contains('hidden'); },
     toggle(on = !this.open) { panel.classList.toggle('hidden', !on); return on; },
     onQuality: null, // main.js: применить качество из S
-    sync(giQ, res, aa) { cur.giQ = giQ; cur.res = res; cur.aa = aa; showQ(); }, // что стоит на самом деле
+    sync(giQ, res, aa, giRate) { cur.giQ = giQ; cur.res = res; cur.aa = aa; cur.giRate = giRate; showQ(); }, // что стоит на самом деле
   };
 })(window.AK);
