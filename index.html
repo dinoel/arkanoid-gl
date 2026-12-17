@@ -58,6 +58,7 @@
   }
   #overlay .sub { margin: .6em 0 2.2em; letter-spacing: .3em; opacity: .7; font-size: .95em; }
   #overlay .go { font-size: 1.4em; letter-spacing: .2em; animation: pulse 1.6s ease-in-out infinite; }
+  #overlay .go.mine { font-size: 1.05em; margin-top: .9em; color: #ffb36b; animation-delay: .8s; cursor: pointer; }
   #overlay .keys { margin-top: 2.6em; font-size: .78em; line-height: 2; opacity: .6; letter-spacing: .06em; }
   #overlay .keys kbd {
     display: inline-block; padding: 0 .5em; border: 1px solid rgba(255,255,255,.35);
@@ -103,7 +104,7 @@
   <div id="hud">
     <div><span class="lbl">СЧЁТ</span><b id="score">0</b></div>
     <div id="combo"></div>
-    <div><span class="lbl">УРОВЕНЬ</span><b id="level">1</b></div>
+    <div><span class="lbl" id="levelLbl">УРОВЕНЬ</span><b id="level">1</b></div>
     <div id="lives"></div>
   </div>
   <div id="powers"></div>
@@ -114,18 +115,20 @@
     <h1>ARKANOID</h1>
     <div class="sub">WEBGL · ФИЗИКА · ПРОЦЕДУРНЫЕ УРОВНИ</div>
     <div class="go">КЛИК — НАЧАТЬ</div>
+    <div class="go mine" id="goMine">К — КРУШЕНИЕ</div>
     <div class="keys">
       <kbd>мышь</kbd> / <kbd>←</kbd><kbd>→</kbd> ракетка &nbsp;·&nbsp;
       <kbd>клик</kbd> / <kbd>пробел</kbd> запуск, лазер &nbsp;·&nbsp; зажать — магнит: ракетка притягивает мяч<br>
       лови ракеткой осколки кирпичей — за них очки, поимки подряд умножают<br>
       долго нет попаданий — кирпичи начинают притягивать мяч<br>
       стекло мяч пробивает насквозь · у брони бей в открытую грань · живой зарастает — добивай быстро · призрак иногда гаснет · кристалл роняет бонус<br>
-      золотые кирпичи (с самородками) роняют крошки: рыбка съест четыре — золотеет и 25 секунд ловит упущенные мячи<br>
+      золотые кирпичи выбрасывают самородки: лови ракеткой — очки; упущенные съедят рыбки, и съевшая четыре золотеет и 25 секунд ловит упущенные мячи<br>
       ракетка плавает: упавшие осколки поднимают воду и её вместе с ней; пойманные осколки и взрывы воду убавляют<br>
       каждый четвёртый уровень — босс из кирпичей: разбей ему глаз; он стреляет и пикирует к ракетке, выстрелы оглушают её, мяч их сбивает; от взгляда Горгоны уходи — окаменеешь<br>
       <kbd>P</kbd> пауза &nbsp;·&nbsp; <kbd>M</kbd> музыка &nbsp;·&nbsp; <kbd>G</kbd> гравитация &nbsp;·&nbsp; <kbd>L</kbd> свет &nbsp;·&nbsp; <kbd>W</kbd> вода &nbsp;·&nbsp;
       <kbd>N</kbd> пропустить уровень &nbsp;·&nbsp; <kbd>R</kbd> новая игра (новый сид) &nbsp;·&nbsp; <kbd>O</kbd> настройки &nbsp;·&nbsp; <kbd>F</kbd> счётчик кадров<br>
-      сид из адреса: <kbd>?seed=12345</kbd>, уровень: <kbd>?level=4</kbd>
+      крушение (<kbd>К</kbd> или клик по надписи): в море один за другим опускаются корабли пришельцев; разбирай обшивку — кирпич по ракетке стоит жизни, упавшие мимо в воду съедят рыбки; доберись до рубки и победи босса — корабль развалится, а за ним опустится следующий, длиннее и злее<br>
+      сид из адреса: <kbd>?seed=12345</kbd>, уровень: <kbd>?level=4</kbd>, крушение: <kbd>?mode=ship</kbd>
     </div>
   </div>
   <div id="err"></div>
@@ -141,6 +144,7 @@
 <script src="js/music.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/levelgen.js"></script>
+<script src="js/mine.js"></script>
 <script src="js/boss.js"></script>
 <script src="js/water.js"></script>
 <script src="js/seabed.js"></script>

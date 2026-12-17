@@ -124,6 +124,10 @@
       if (k.kind === 'explosive') {
         const q = (0.8 + 0.7 * Math.sin(t * 6 + k.phase)) * s;
         R.color(q + f, q * 0.42 + f, q * 0.1 + f, 1);
+      } else if (k.food) {
+        // золото в камне светит тёплым, чуть дышит
+        const q = (0.5 + 0.12 * Math.sin(t * 2.2 + k.phase)) * s;
+        R.color(GOLD[0] * q + f, GOLD[1] * q + f, GOLD[2] * q + f, 1);
       } else {
         const se = SELF[k.kind] * s;
         R.color(r * se + f, gg * se + f, b * se + f, 1);
@@ -283,6 +287,11 @@
 
     const gi = R.gi, lit = LIT_BRICK;
     if (!gi) { r *= FLAT; gg *= FLAT; b *= FLAT; }
+    // материал (FS_MAIN material): камень со сколами, сталь — шлифованный металл; стекло, призрак, кристалл
+    // и босс — без него. Узор у каждого кирпича свой (сдвиг по его фазе).
+    const mat = k.boss || glass || phase || k.kind === 'crystal' ? 0 : steel ? R.MAT_METAL : R.MAT_STONE;
+    const ou = k.phase * 83, ov = k.phase * 137, bw = k.bevel || 4.5;
+    const edg = mat ? k.edges || (k.edges = R.edges(k.local, k.inset, k.orient)) : null;
 
     // мягкое свечение вокруг (при глобальном освещении его даёт собственный свет кирпича)
     if (!gi) { R.color(r, gg, b, steel ? 0.04 : 0.09, 1); R.soft(k.x, k.y, k.rad * 2.1 * s); }
@@ -296,7 +305,12 @@
       const plate = k.armor && k.armor[i];
       const er = plate ? 0.6 : r, eg = plate ? 0.64 : gg, eb = plate ? 0.72 : b;
       const d = nx * LX + ny * LY;
-      if (gi) {
+      if (mat) {
+        // край с материалом: светотень подушки считает шейдер, здесь — цвет грани у края
+        const f = gi ? 0.8 : steel ? 0.85 + shimmer : 0.9;
+        if (gi) R.lit(lit, nx * 2, ny * 2, 1);
+        R.color(er * f, eg * f, eb * f, 1);
+      } else if (gi) {
         // Та же светотень, что без освещения, только мягче, — кирпич остаётся объёмным даже в ровном свете.
         // Свет берём снаружи ребра, и шейдер добавит своё: фаска, обращённая к настоящему источнику, светлее.
         const sh = 0.72 + 0.4 * d + shimmer;
@@ -308,7 +322,8 @@
         const hi = hardy || plate ? 0.22 * Math.max(0, d) ** 2 : 0.08 * Math.max(0, d);
         R.color(er * sh + hi, eg * sh + hi, eb * sh + hi, 1);
       }
-      R.quad(ax, ay, bx, by, wi[j * 2], wi[j * 2 + 1], wi[i * 2], wi[i * 2 + 1]);
+      if (mat) R.bevelM(wo, wi, k.local, k.inset, i, j, ou, ov, plate ? R.MAT_METAL : mat, edg);
+      else R.quad(ax, ay, bx, by, wi[j * 2], wi[j * 2 + 1], wi[i * 2], wi[i * 2 + 1]);
     }
     // грань (у стекла — ещё прозрачнее фаски)
     if (glass) R.fade(0.32);
@@ -316,12 +331,14 @@
       R.lit(lit, 0, 0, 1);
       R.color(r * 0.8, gg * 0.8, b * 0.8, 1);
       R.color2(r * 0.95, gg * 0.95, b * 0.95, 1);
-      R.polyShade(wi, k.x, k.y, LX, LY, 0.15);
+      if (mat) R.faceM(wi, k.inset, k.x, k.y, LX, LY, 0.15, ou, ov, mat, bw);
+      else R.polyShade(wi, k.x, k.y, LX, LY, 0.15);
     } else {
       const f = steel ? 0.85 + shimmer : 0.9;
       R.color(r * f, gg * f, b * f, 1);
       R.color2(Math.min(1, r * 1.1 + 0.03), Math.min(1, gg * 1.1 + 0.03), Math.min(1, b * 1.1 + 0.03), 1);
-      R.polyShade(wi, k.x, k.y, LX, LY, 0.2);
+      if (mat) R.faceM(wi, k.inset, k.x, k.y, LX, LY, 0.2, ou, ov, mat, bw);
+      else R.polyShade(wi, k.x, k.y, LX, LY, 0.2);
     }
     R.fade(fade);
 
@@ -426,7 +443,9 @@
   // ---------- Оснастка подвижных кирпичей ----------
   // Нити маятников с точками подвеса, рельсы конвейеров и оси роторов и колец — то, на чём держатся кирпичи.
   // Рисуется под кирпичами; оси, рельсы и подвесы остаются и тогда, когда всё, что на них было, разбито.
-  let rigFor = null, rig = null;
+  // В шахте (mine.js) кирпичи докладываются в тот же список, а их оснастка стоит в координатах шахты —
+  // на экране она ниже на g.mine.scroll.
+  let rigFor = null, rigN = 0, rig = null;
   function buildRig(bricks) {
     const pend = new Map(), tracks = new Map(), axles = new Map();
     for (const k of bricks) {
@@ -454,26 +473,28 @@
     R.color(0.1, 0.11, 0.16, 1); R.disc(x, y, r * 0.4);
   }
   function rigging(g) {
-    if (rigFor !== g.bricks) { rigFor = g.bricks; rig = buildRig(g.bricks); }
+    if (rigFor !== g.bricks || rigN !== g.bricks.length) { rigFor = g.bricks; rigN = g.bricks.length; rig = buildRig(g.bricks); }
     if (!rig.pend.length && !rig.tracks.length && !rig.axles.length) return;
+    const oy = g.mine ? g.mine.scroll : 0;
     R.lit(R.gi ? 1 : 0);
     for (const pts of rig.tracks) {
       for (const [w, c] of [[7, [0.06, 0.07, 0.11, 0.9]], [2, [0.32, 0.37, 0.5, 0.7]]]) {
         R.color(c[0], c[1], c[2], c[3]);
-        for (let i = 0; i + 3 < pts.length; i += 2) R.line(pts[i], pts[i + 1], pts[i + 2], pts[i + 3], w);
+        for (let i = 0; i + 3 < pts.length; i += 2) R.line(pts[i], pts[i + 1] + oy, pts[i + 2], pts[i + 3] + oy, w);
       }
     }
     // нить — до самого дальнего уцелевшего звена гирлянды
     for (const pd of rig.pend) {
       let far = null;
       for (const k of pd.bricks) if (k.alive && (!far || k.motion.l > far.motion.l)) far = k;
+      const py = pd.y + oy;
       if (far) {
-        R.color(0.05, 0.05, 0.08, 0.35); R.line(pd.x + 2, pd.y + 3, far.x + 2, far.y + 3, 2);
-        R.color(0.62, 0.66, 0.78, 0.9); R.line(pd.x, pd.y, far.x, far.y, 1.6);
+        R.color(0.05, 0.05, 0.08, 0.35); R.line(pd.x + 2, py + 3, far.x + 2, far.y + 3, 2);
+        R.color(0.62, 0.66, 0.78, 0.9); R.line(pd.x, py, far.x, far.y, 1.6);
       }
-      bolt(pd.x, pd.y, 4.5);
+      bolt(pd.x, py, 4.5);
     }
-    for (const [x, y] of rig.axles) bolt(x, y, 6);
+    for (const [x, y] of rig.axles) bolt(x, y + oy, 6);
     R.lit(0);
   }
 
@@ -776,39 +797,42 @@
     }
   }
   // ---------- Золото (game.js) ----------
-  // Самородок — неправильный многоугольник с гребнем не по центру: грани от гребня к рёбрам освещены каждая
-  // по своему наклону, как фаска кирпича, и на гребне иногда вспыхивает искра. В кирпиче самородки сидят
-  // в тёмных лунках (один крупный ближе к середине, мелкие — к краям), крошка — такой же осколок, вертится.
+  // Самородок — округлый многогранник с гребнем не по центру: грани от гребня к рёбрам освещены каждая по своему
+  // наклону, верхние — до белого блика, и на гребне иногда вспыхивает искра. Вокруг — тёплый ореол. Золотой
+  // кирпич — тёмный камень, в который вросли крупные самородки (один в середине, остальные по краям) в тёмных
+  // лунках. Выпавший самородок кувыркается; подскакивая к нам (c.z), он крупнее, ярче и отбрасывает тень на поле;
+  // пойманный вздувается и влетает в ракетку. Куски кирпичей, которые едят рыбки, — такие же, но цвета кирпича.
   const GOLD = [1, 0.74, 0.24];
   const rnd = (a, b) => a + Math.random() * (b - a);
-  // Форма вокруг (0, 0) радиуса около r: вершины по кругу с разбросом угла и длины, вытянута вдоль случайной оси
-  function nugget(r) {
-    const n = 5 + ((Math.random() * 3) | 0), rot = rnd(0, Math.PI * 2), e = rnd(1, 1.6), pts = new Float32Array(n * 2);
+  // Форма вокруг (0, 0) радиуса около r: вершины по кругу с небольшим разбросом, чуть вытянута вдоль случайной оси
+  function nugget(r, rough = 1) {
+    const n = 7 + ((Math.random() * 3) | 0), rot = rnd(0, Math.PI * 2), e = rnd(1, 1 + 0.4 * rough), pts = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
-      const a = rot + ((i + rnd(-0.3, 0.3)) / n) * Math.PI * 2, l = r * rnd(0.55, 1.1);
+      const a = rot + ((i + rnd(-0.25, 0.25)) / n) * Math.PI * 2, l = r * rnd(1 - 0.3 * rough, 1.05);
       const x = Math.cos(a - rot) * l * e, y = Math.sin(a - rot) * l / e;
       pts[i * 2] = x * Math.cos(rot) - y * Math.sin(rot); pts[i * 2 + 1] = x * Math.sin(rot) + y * Math.cos(rot);
     }
-    return { pts, ax: rnd(-0.3, 0.3) * r, ay: rnd(-0.3, 0.3) * r, ph: rnd(0, 40) };
+    return { pts, ax: rnd(-0.3, 0.1) * r, ay: rnd(-0.35, 0) * r, ph: rnd(0, 40) };
   }
   function nuggetsOf(k) {
     if (k.nug) return k.nug;
     const v = k.inset, n = v.length / 2, q = inradius(k), cnt = 3 + ((Math.random() * 3) | 0);
     k.nug = [];
     for (let m = 0; m < cnt; m++) {
-      // точка в треугольнике (центр, вершина i, вершина i+1): крупный — ближе к середине, мелкие — до самой фаски
-      const i = (Math.random() * n) | 0, j = (i + 1) % n, lim = m === 0 ? 0.35 : 0.95;
+      // точка в треугольнике (центр, вершина i, вершина i+1): крупный — ближе к середине, остальные — до фаски
+      const i = (Math.random() * n) | 0, j = (i + 1) % n, lim = m === 0 ? 0.2 : 0.8;
       let a = Math.random(), b = Math.random();
       if (a + b > 1) { a = 1 - a; b = 1 - b; }
-      const g = nugget(q * (m === 0 ? rnd(0.6, 0.75) : rnd(0.3, 0.45)));
+      const g = nugget(q * (m === 0 ? rnd(0.85, 0.95) : rnd(0.5, 0.65)), 0.8);
       g.x = (a * v[i * 2] + b * v[j * 2]) * lim; g.y = (a * v[i * 2 + 1] + b * v[j * 2 + 1]) * lim;
       k.nug.push(g);
     }
     return k.nug;
   }
   const NW = new Float32Array(32), NS = new Float32Array(32);
-  // Самородок g в (x, y), повёрнут на (c, sn), масштаб s, непрозрачность a; socket — с лункой
-  function goldShape(g, x, y, c, sn, s, a, t, gi, socket) {
+  // Самородок g в (x, y), повёрнут на (c, sn), масштаб s, непрозрачность a, цвет col; socket — с лункой;
+  // glow — сила ореола и бликов (1 — золото, 0 — без них)
+  function goldShape(g, x, y, c, sn, s, a, t, gi, socket, col = GOLD, glow = 1) {
     const p = g.pts, n = p.length / 2;
     for (let i = 0; i < n; i++) {
       NW[i * 2] = x + (p[i * 2] * c - p[i * 2 + 1] * sn) * s;
@@ -817,45 +841,68 @@
     const ax = x + (g.ax * c - g.ay * sn) * s, ay = y + (g.ax * sn + g.ay * c) * s;
     if (socket) {
       // лунка: тень от самородка вниз-вправо и тёмный ободок вокруг
-      R.color(0.05, 0.03, 0.01, 0.7 * a);
-      const o = 2 * s, w = 1.3;
+      R.color(0.04, 0.025, 0.01, 0.8 * a);
+      const o = 2 * s, w = 1.25;
       for (let i = 0; i < n; i++) { NS[i * 2] = x + (NW[i * 2] - x) * w - LX * o; NS[i * 2 + 1] = y + (NW[i * 2 + 1] - y) * w - LY * o; }
       R.poly(NS.subarray(0, n * 2));
+    }
+    if (glow > 0) {
+      R.lit(0);
+      const r = Math.hypot(p[0], p[1]) * s;
+      R.color(col[0], col[1] * 0.85, col[2] * 0.5, 0.32 * glow * a, 1); R.soft(x, y, r * 3.2);
+      R.lit(gi ? 0.4 : 0, 0, 0, 1);
     }
     let best = -2, bx = ax, by = ay;
     for (let i = 0; i < n; i++) {
       const j = i + 1 < n ? i + 1 : 0, x0 = NW[i * 2], y0 = NW[i * 2 + 1], x1 = NW[j * 2], y1 = NW[j * 2 + 1];
       let dx = (x0 + x1) / 2 - ax, dy = (y0 + y1) / 2 - ay;
       const l = Math.hypot(dx, dy) || 1, d = (dx * LX + dy * LY) / l;
-      const sh = (0.78 + 0.5 * d) * (0.9 + 0.2 * hash(g.ph + i)), hi = 0.5 * Math.max(0, d) ** 3;
-      R.color(GOLD[0] * sh + hi, GOLD[1] * sh + hi, GOLD[2] * sh + hi * 0.7, a);
+      // освещённые грани светлеют к белому, теневые темнеют в красноватый
+      const sh = (0.7 + 0.55 * d) * (0.9 + 0.2 * hash(g.ph + i)), hi = 0.65 * glow * Math.max(0, d) ** 2.5;
+      R.color(col[0] * sh + hi, col[1] * sh * (d < 0 ? 0.92 : 1) + hi, col[2] * sh * (d < 0 ? 0.7 : 1) + hi * 0.75, a);
       R.tri(ax, ay, x0, y0, x1, y1);
-      if (d > best) { best = d; bx = x0; by = y0; }
+      if (d > best) { best = d; bx = (ax + x0) / 2; by = (ay + y0) / 2; }
     }
-    // искра: редко и коротко, у вершины, обращённой к свету
-    const u = Math.max(0, Math.sin(t * 1.1 + g.ph)) ** 24;
+    if (glow <= 0) return;
+    // блик на гребне и искра: редко и коротко, у грани, обращённой к свету
+    R.lit(0);
+    R.color(1, 0.98, 0.85, 0.55 * glow * a, 1); R.disc(bx, by, 1.1 * s);
+    const u = Math.max(0, Math.sin(t * 1.1 + g.ph)) ** 20;
     if (u > 0.02) {
-      R.lit(0);
-      const z = (2 + 5 * u) * s;
+      const z = (3 + 6 * u) * s;
       R.color(1, 0.97, 0.8, 0.9 * u * a, 1); R.line(bx - z, by, bx + z, by, 1.1); R.line(bx, by - z, bx, by + z, 1.1);
       R.color(1, 0.85, 0.5, 0.5 * u * a, 1); R.soft(bx, by, z * 1.4);
-      R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
     }
+    R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
   }
   function nuggets(k, s, t, gi) {
     const c = Math.cos(k.ang), sn = Math.sin(k.ang);
     if (gi) R.lit(0.4, 0, 0, 1); // золото светится само сильнее кирпича
-    for (const g of nuggetsOf(k)) goldShape(g, k.x + (g.x * c - g.y * sn) * s, k.y + (g.x * sn + g.y * c) * s, c, sn, s, 1, t, gi, true);
+    for (const g of nuggetsOf(k)) goldShape(g, k.x + (g.x * c - g.y * sn) * s, k.y + (g.x * sn + g.y * c) * s, c, sn, s, 1, t, gi, true, GOLD, 0.75);
     R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
   }
-  // Крошка — маленький самородок в слабом ореоле, вертится; в воде темнее; над рыбкой, которая уже ела, —
-  // точки: сколько крошек съела из скольких нужно
+  // Выпавшее золото и куски кирпичей; над рыбкой, которая уже ела, — точки: сколько съела из скольких нужно
   function crumbs(g, t) {
+    const [BUB, FLY] = g.PICK;
     R.lit(0);
     for (const c of g.food) {
-      if (!c.shape) c.shape = nugget(c.r * 1.25);
-      R.color(1, 0.75, 0.25, 0.3 * c.a, 1); R.soft(c.x, c.y, 13);
-      goldShape(c.shape, c.x, c.y, Math.cos(c.rot || 0), Math.sin(c.rot || 0), 1, c.a, t, false, false);
+      if (!c.shape) c.shape = c.bit ? nugget(c.r * 1.2, 1.4) : nugget(c.r * 1.15, c.r > 4 ? 0.7 : 1);
+      // подскок: крупнее и тень на поле вниз-вправо, тем дальше, чем выше
+      let s = 1 + c.z / 110;
+      if (c.pick) {
+        const u = c.pick / BUB, v = (c.pick - BUB) / FLY;
+        s *= u < 1 ? 1 + 0.75 * Math.sin(u * Math.PI * 0.5) : 1.75 - 1.1 * clamp(v, 0, 1);
+      }
+      const x = c.x, y = c.y - c.z * 0.35;
+      if (c.z > 1 && !c.inW) {
+        R.color(0, 0, 0, 0.3 * clamp(c.z / 30, 0, 1) * c.a); R.soft(c.x - LX * c.z * 0.5, c.y - LY * c.z * 0.4, c.r * 2.2);
+      }
+      const cos = Math.cos(c.rot || 0), sin = Math.sin(c.rot || 0);
+      if (c.bit) goldShape(c.shape, x, y, cos, sin, s, c.a, t, false, false, c.color, 0);
+      else {
+        const bright = 1 + 0.6 * clamp(c.z / 40, 0, 1) + (c.pick ? 0.8 : 0);
+        goldShape(c.shape, x, y, cos, sin, s, c.a, t, false, false, GOLD, bright);
+      }
       R.lit(0);
       if (c.inW) underWater(c.x, c.y, 60, c.a, () => R.poly(NW.subarray(0, c.shape.pts.length)));
     }
@@ -922,6 +969,19 @@
     }
   }
 
+  let shipAlarm = 0; // тревога на корабле (бой в рубке), плавно 0…1 — для фона (renderer.js)
+  // ---------- Крушение: тревога над ракеткой ----------
+  // Кирпич над ракеткой близко (g.mine.danger 0…1): над ней краснеет столб, и чем ближе, тем чаще он пульсирует
+  function mineWarn(g, t) {
+    const d = g.mine.danger;
+    if (d <= 0) return;
+    const p = g.paddle, pulse = 0.5 + 0.5 * Math.sin(t * (4 + 10 * d));
+    const w = p.hw + p.r + 30, top = p.y - p.r - 210;
+    R.color(1, 0.15, 0.2, 0, 1); R.color2(1, 0.15, 0.2, 0.28 * d * (0.6 + 0.4 * pulse), 1);
+    R.rectV(p.x - w, top, w * 2, p.y - p.r - top);
+    R.color(1, 0.3, 0.3, 0.35 * d * pulse, 1); R.soft(p.x, p.y - p.r, w * 0.8);
+  }
+
   // ---------- Рамка ----------
   function frame(g, t) {
     const { W, H, HUD, WALL, L, R: RX, T } = g;
@@ -955,6 +1015,11 @@
       if (R.beginGI(sx, sy)) { giScene(g, t); R.endGI(SKY); }
       R.topLights(R.gi ? spotLights(g) : []);
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
+      if (g.mine) {
+        const m = g.mine, [a, b] = AK.Mine.hulls(m);
+        shipAlarm += ((m.phase === 'boss' && g.boss && !g.boss.dying ? 1 : 0) - shipAlarm) * 0.05;
+        R.ships({ scroll: m.scroll, a, b, bridge: AK.Mine.BRIDGE_H, n: m.ship, alarm: shipAlarm });
+      } else R.ships(null);
       R.begin(t, sx, sy, g.lv.c1, g.lv.c2);
       if (Wt.on) wetSpots();
       gravityGrid(g);
@@ -981,6 +1046,7 @@
       particles(g);
       if (Wt.on) droplets();
       popups(g);
+      if (g.mine) mineWarn(g, t);
       frame(g, t);
       spotFixtures(g);
       R.end(g.aberr, g.flash, [1, 0.92, 0.85]);

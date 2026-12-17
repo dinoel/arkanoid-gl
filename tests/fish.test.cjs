@@ -1,8 +1,8 @@
 'use strict';
 // node --test tests/fish.test.cjs — the fish and the seaweed in a headless game with water. Two fish always live
 // under the paddle and mind their own business: the side-view one (fish.js) and the top-down one (fish-top.js).
-// Golden bricks drop golden crumbs; they sink in the water, the fish swim over and eat them, and a fish that has
-// eaten four turns gold. Then, while the paddle runs away from the ball, that fish sends the ball back up for as
+// Golden bricks burst into gold nuggets: the paddle catches them for points, and the ones it misses sink in the
+// water, where the fish swim over and eat them; a fish that has eaten four turns gold. Then, while the paddle runs away from the ball, that fish sends the ball back up for as
 // long as its time lasts: the side-view one catches it and spits it out, the top-down one bats it with its tail.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -54,7 +54,7 @@ test('both fish are always there: they swim around under water, but without the 
   assert.ok(G.fishes.length === 2 && fishes.every(f => G.fishes.includes(f)), 'the same fish are still there');
 });
 
-test('every level has a few golden bricks; a broken one drops crumbs that fall into the water', () => {
+test('every level has a few golden bricks; a broken one bursts into nuggets, and the missed ones fall into the water', () => {
   for (let seed = 1; seed <= 6; seed++) {
     const { G } = level1(seed);
     const gold = G.bricks.filter(k => k.food);
@@ -63,14 +63,37 @@ test('every level has a few golden bricks; a broken one drops crumbs that fall i
   }
   const { AK, G } = level1();
   const k = G.bricks.find(b => b.food);
-  G.input.x = k.x < 360 ? 690 : 30; // the paddle stays out of the way: the crumbs fall through it anyway
+  G.input.x = k.x < 360 ? 690 : 30; // the paddle stays out of the way
+  frames(G, 1);
   G.destroyBrick(k, 0, 0, 0.5, true);
-  assert.equal(G.food.length, 2, 'two crumbs');
-  assert.ok(frames(G, 4, () => G.food.length && G.food.every(c => c.inW)), 'they fall into the water');
-  const y0 = Math.min(...G.food.map(c => c.y));
-  frames(G, 0.5);
-  if (G.food.length) assert.ok(Math.min(...G.food.map(c => c.y)) > y0, 'and slowly sink');
-  assert.ok(G.food.every(c => c.y > AK.Water.shoreAt(c.x)), 'under water');
+  assert.ok(G.food.length >= 4 && G.food.length <= 6, `${G.food.length} nuggets`);
+  assert.ok(G.food.every(c => c.vz > 0), 'they pop up towards us');
+  assert.ok(G.food.some(c => c.vy < 0), 'and burst out, partly upwards');
+  const ns = [...G.food];
+  frames(G, 5, () => { for (const c of ns) if (c.inW) c.wetOnce = true; });
+  assert.ok(ns.every(c => c.wetOnce && !c.pick), 'none caught: they all fall into the water');
+  assert.ok(G.fishes.reduce((a, f) => a + (f.ate || 0), 0) > 0, 'where the fish eat them');
+  assert.ok(G.food.every(c => c.y > AK.Water.shoreAt(c.x)), 'the rest is under water');
+});
+
+test('a nugget that touches the paddle is caught: it swells, flies into the paddle and scores', () => {
+  const { G } = level1();
+  frames(G, 1);
+  const p = G.paddle, score = G.score;
+  const c = G.crumb(p.x + 20, p.y - p.r - 9, 0, 40, 6);
+  frames(G, 1 / 30);
+  assert.ok(c.pick > 0, 'caught');
+  const [bub, fly] = G.PICK;
+  frames(G, bub + fly + 0.05);
+  assert.ok(c.dead && !G.food.includes(c), 'gone into the paddle');
+  assert.equal(G.gold, 1, 'counted');
+  assert.ok(G.score >= score + 60, 'points for it');
+  assert.ok(G.popups.length, 'with a "+N" over the paddle');
+  assert.ok(G.fishes.every(f => !f.ate), 'not eaten by the fish');
+  // small crumbs for the fish fall through the paddle
+  const small = G.crumb(p.x, p.y - p.r - 6, 0, 40);
+  frames(G, 1 / 30);
+  assert.ok(!small.pick, 'a crumb is not caught');
 });
 
 test('the fish swim over to crumbs in the water and eat them', () => {
@@ -129,6 +152,7 @@ for (const k of KINDS) {
 
   test(`the gold ${k} fish saves the ball again and again until its time runs out, then turns silver again`, () => {
     const { G } = level1();
+    for (const b of G.bricks) b.food = false; // no gold: eating it would add to the fish's time
     const f = fishOf(G, k);
     f.add();
     G.input.fire = true;

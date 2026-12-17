@@ -1,0 +1,208 @@
+'use strict';
+// node --test tests/mine.test.cjs — the mine (mine.js) in a headless game: pieces of brickwork from the room
+// library, the slow endless descent, a brick on the paddle costs a life, the fish eat bricks that slip into the
+// water, steel is ground above the paddle, pause while serving.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { game, frames: run } = require('./headless.cjs');
+const T = 72;
+
+function mine(seed = 4242, demo = true, opts) {
+  const AK = game(seed, opts), G = AK.G;
+  G.newGame(seed, demo, 1, 'mine');
+  return { AK, G, frames: (secs, each) => run(G, secs, each) };
+}
+const bottom = k => (k.circle ? k.y + k.circle : Math.max(...Array.from(k.world).filter((_, i) => i % 2)));
+
+test('rooms come and go with depth; a piece is the same for the same seed and depth', () => {
+  const { AK } = mine();
+  const LG = AK.LevelGen;
+  for (const name of LG.rooms) {
+    const best = Math.max(...[0, 50, 100, 200, 300, 400, 600, 800].map(d => LG.roomWeight(name, d)));
+    assert.ok(best > 0, `${name} turns up at some depth`);
+  }
+  assert.ok(LG.roomWeight('Обшивка', 0) > LG.roomWeight('Обшивка', 400), 'plain plating thins out with depth');
+  assert.equal(LG.roomWeight('Конвейер', 0), 0, 'conveyors only deep down');
+  assert.ok(LG.roomWeight('Конвейер', 600) > 0, 'conveyors deep down');
+
+  const key = c => JSON.stringify(c.bricks.map(s => [s.x, s.y, s.kind, s.hp]));
+  for (const [idx, depth] of [[0, 0], [5, 40], [20, 180], [60, 500]]) {
+    const a = LG.chunk(idx, depth, 77, null), b = LG.chunk(idx, depth, 77, null);
+    assert.equal(key(a), key(b), `piece ${idx} at ${depth} m is reproducible`);
+    assert.ok(a.bricks.length > 0, `piece ${idx} (${a.name}) has bricks`);
+    for (const s of a.bricks) assert.ok(s.y >= a.y0 - 1e-6 && s.y <= a.y1 + 1e-6, `${a.name}: bricks inside the reported span`);
+  }
+  assert.equal(LG.chunk(0, 0, 77, null).name, 'Обшивка', 'the first piece is always plain plating');
+  assert.notEqual(key(LG.chunk(9, 120, 77, null)), key(LG.chunk(9, 120, 78, null)), 'another seed, another mine');
+});
+
+test('pieces are laid above each other without touching, the first ones fill the screen', () => {
+  const { AK, G } = mine();
+  const m = G.mine;
+  assert.ok(m.idx >= 2, `${m.idx} pieces laid at the start`);
+  assert.ok(m.top + m.scroll <= T, 'brickwork reaches up behind the top wall');
+  const P = AK.P, still = G.bricks.filter(k => k.alive && !k.motion);
+  for (let i = 0; i < still.length; i++) for (let j = i + 1; j < still.length; j++) {
+    const a = still[i], b = still[j];
+    if (a.chunk === b.chunk || Math.abs(a.y - b.y) > a.rad + b.rad) continue;
+    assert.ok(!P.overlap(a.world, b.world, 0), `pieces ${a.chunk} and ${b.chunk} do not overlap`);
+  }
+});
+
+test('the brickwork stands still while the ball waits on the paddle', () => {
+  const { G, frames } = mine(5, false);
+  frames(5);
+  assert.equal(G.state, 'serve');
+  assert.equal(G.mine.scroll, 0, 'no descent before the serve');
+});
+
+test('the demo player digs down: the brickwork moves, new pieces arrive, the mine never ends', () => {
+  const { G, frames } = mine();
+  let cleared = false;
+  frames(90, () => { if (G.state === 'clear') cleared = true; });
+  const m = G.mine;
+  assert.ok(!cleared, 'no "level cleared" in the mine');
+  assert.ok(m.depth > 15, `dug down ${m.depth.toFixed(0)} m in 90 s`);
+  assert.ok(m.idx > 6, `${m.idx} pieces laid`);
+  assert.ok(m.v > 6 && m.v <= 30, `descent sped up to ${m.v.toFixed(1)} px/s`);
+  assert.ok(G.level >= 1 && G.level <= 6, 'ball speed grows only a little with depth');
+  assert.ok(G.bricks.length < 500, `${G.bricks.length} bricks kept: broken ones are dropped`);
+  for (const k of G.bricks) {
+    if (!k.alive || k.motion) continue;
+    assert.ok(Math.abs(k.y - (k.by + m.scroll)) < 1e-6, 'a brick sits where the descent has taken it');
+  }
+  assert.ok(G.balls.length <= 5, 'multiball is capped in the mine');
+});
+
+// Moves the brickwork so that the lowest breakable brick within the x range [x0, x1] has its bottom at y
+function lower(G, y, x0 = 0, x1 = 720) {
+  const ks = G.bricks.filter(k => k.alive && k.kind !== 'steel' && k.x >= x0 && k.x <= x1);
+  G.mine.scroll += y - Math.max(...ks.map(bottom));
+}
+// Keeps the paddle at x: in serve it follows the input
+function park(G, x, frames) { G.input.x = x; frames(1); }
+
+test('the brickwork comes down slowly, and only a little faster with time', () => {
+  const { G, frames } = mine();
+  frames(30);
+  const m = G.mine;
+  assert.ok(m.v >= 6 && m.v < 8, `${m.v.toFixed(1)} px/s after half a minute`);
+  m.playT = 3600;
+  frames(1 / 60);
+  assert.ok(m.v <= 30, 'never faster than 30 px/s');
+});
+
+test('a brick that lands on the paddle costs a life; the bricks around it crumble', () => {
+  const { AK, G, frames } = mine(11, false);
+  park(G, 360, frames);
+  const m = G.mine, p = G.paddle, lives = G.lives;
+  lower(G, p.y - p.r + 3, p.x - p.hw, p.x + p.hw); // a brick right above the paddle, already on it
+  frames(1 / 60);
+  assert.equal(m.hits, 1, 'one hit');
+  assert.equal(G.lives, lives - 1, 'it costs a life');
+  assert.equal(G.state, 'serve', 'the ball is back on the paddle');
+  for (const k of G.bricks) if (k.alive) assert.ok(bottom(k) <= p.y - p.r - AK.Mine.CLEAR + 1, 'nothing is left near the paddle');
+});
+
+test('a brick that slips past the paddle into the water is eaten by the fish', () => {
+  const { AK, G, frames } = mine(12, false, { water: true });
+  park(G, 60, frames); // the paddle far left, and nothing above it
+  for (const k of G.bricks) if (k.x < 320) k.alive = false;
+  const m = G.mine, lives = G.lives, score = G.score, ate = G.fishes.reduce((a, f) => a + (f.ate || 0), 0);
+  lower(G, AK.Water.shoreAt(560) + 12, 480, 680); // bricks on the right are under the surface now
+  frames(1 / 60);
+  assert.ok(m.eaten > 0, `${m.eaten} bricks went into the water`);
+  assert.equal(G.lives, lives, 'no life lost');
+  assert.equal(G.score, score, 'no points');
+  assert.equal(m.hits, 0, 'the paddle was not hit');
+  const bits = G.food.filter(c => c.bit);
+  assert.ok(bits.length >= 2, `${bits.length} pieces in the water`);
+  assert.ok(frames(12, () => G.fishes.reduce((a, f) => a + (f.ate || 0), 0) > ate), 'the fish eat them');
+  assert.ok(G.fishes.every(f => !f.left), 'pieces of brick do not turn a fish gold');
+});
+
+test('steel above the paddle is ground up without a penalty', () => {
+  const { G, frames } = mine(12, false);
+  park(G, 360, frames);
+  const m = G.mine;
+  for (const k of G.bricks) if (k.alive) k.kind = 'steel';
+  const lives = G.lives;
+  m.scroll += m.line - Math.max(...G.bricks.filter(k => k.alive).map(bottom)) + 10;
+  frames(1 / 60);
+  assert.equal(m.hits, 0, 'steel never hits the paddle');
+  assert.equal(G.lives, lives, 'no life lost');
+  for (const k of G.bricks) if (k.alive) assert.ok(bottom(k) <= m.line + 1, 'no steel left below the line');
+});
+
+test('the last hit ends the run and keeps the depth as the record', () => {
+  const { AK, G, frames } = mine(13, false);
+  let over = null;
+  AK.UI.gameOver = (score, level, record) => { over = { depth: Math.floor(G.mine.depth), record }; };
+  park(G, 360, frames);
+  G.lives = 1;
+  G.mine.scroll += 400; // some depth
+  const m = G.mine, p = G.paddle;
+  lower(G, p.y - p.r + 3, p.x - p.hw, p.x + p.hw);
+  frames(1 / 60);
+  assert.ok(over, 'game over');
+  assert.equal(G.lives, 0);
+  assert.ok(G.demo, 'the demo player takes over behind the overlay, as after an ordinary game');
+  assert.ok(over.depth > 0 && over.record, `new record ${over.depth} m`);
+  assert.equal(m.best, over.depth, 'the record is the depth of the run');
+  frames(3);
+  assert.equal(G.lives, 0, 'hits in the demo cost nothing');
+  assert.equal(m.best, over.depth, 'the demo does not set records');
+});
+
+test('in the mine the water seeps away instead of only rising', () => {
+  const { AK, G, frames } = mine(14, false, { water: true });
+  const Wt = AK.Water;
+  Wt.add(120); // flood it
+  const lv = Wt.levelT;
+  frames(10);
+  assert.ok(Wt.levelT > lv + 5, `water target went down from ${lv.toFixed(0)} to ${Wt.levelT.toFixed(0)}`);
+  assert.ok(G.mine.line < G.paddle.y - G.paddle.r, 'steel is ground above the floating paddle');
+});
+
+// Brings the ship down to its bridge quickly (pieces keep being laid on the way)
+// (meanwhile it is the demo: plates dropped onto the paddle by the jumps cost no lives)
+function toBridge(AK, G, frames) {
+  const m = G.mine, demo = G.demo;
+  G.demo = true;
+  while (m.phase === 'ship') { m.scroll += Math.max(5, Math.min(200, (AK.Mine.toBridge(G) - 2) * AK.Mine.MPX)); frames(1 / 60); }
+  G.demo = demo;
+}
+
+test('a ship is finite: plates stop below the bridge, and when the bridge comes into view the ship halts and a boss flies out', () => {
+  const { AK, G, frames } = mine(21, false);
+  const m = G.mine;
+  assert.equal(AK.Mine.toBridge(G), Math.ceil((G.T + 10 - m.hullTop) / AK.Mine.MPX), 'the HUD counts down the metres to the bridge');
+  G.input.fire = true;
+  toBridge(AK, G, frames);
+  assert.equal(m.phase, 'boss');
+  assert.ok(G.boss, 'a boss in the bridge');
+  const bridgeEnd = m.hullTop + m.scroll + AK.Mine.BRIDGE_H;
+  for (const k of G.bricks) if (k.alive && k.mine) assert.ok(k.y > bridgeEnd - 40, 'no plates in the bridge');
+  const s = m.scroll;
+  frames(3);
+  assert.equal(m.scroll, s, 'the ship stands still during the fight');
+  assert.ok(G.boss.born, 'the boss has assembled');
+});
+
+test('the boss beaten, the ship falls apart, sinks, and a longer one comes down; the ship is worth a bonus and a life', () => {
+  const { AK, G, frames } = mine(22, false);
+  const m = G.mine;
+  G.input.fire = true;
+  toBridge(AK, G, frames);
+  const lives = G.lives, len0 = m.bow - m.hullTop;
+  G.destroyBrick(G.boss.core, 0, 0, 1, false);
+  assert.ok(frames(15, () => m.phase === 'sink'), 'the ship falls apart and goes down');
+  assert.equal(G.boss, null, 'the boss is gone');
+  assert.ok(!G.bricks.some(k => k.alive && k.mine && k.ship === 0), 'nothing is left of the first ship');
+  assert.equal(G.lives, Math.min(lives + 1, 6), 'a life for the ship');
+  assert.equal(m.ship, 1, 'the second ship is coming');
+  assert.ok(m.bow - m.hullTop > len0, 'and it is longer');
+  assert.ok(frames(15, () => m.phase === 'ship'), 'it comes down into place');
+  assert.ok(G.bricks.some(k => k.alive && k.mine && k.ship === 1), 'with its own plates');
+  assert.ok(m.old, 'the wreck is still sinking out of sight');
+});

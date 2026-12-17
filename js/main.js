@@ -4,11 +4,12 @@
   const { R, A, G } = AK;
   const $ = id => document.getElementById(id);
   const wrap = $('wrap'), canvas = $('gl'), overlay = $('overlay'), banner = $('banner');
-  const el = { score: $('score'), level: $('level'), lives: $('lives'), combo: $('combo'), powers: $('powers'), music: $('music'), fps: $('fps') };
+  const el = { score: $('score'), level: $('level'), levelLbl: $('levelLbl'), lives: $('lives'), combo: $('combo'), powers: $('powers'), music: $('music'), fps: $('fps') };
 
   const params = new URLSearchParams(location.search);
   let urlSeed = parseInt(params.get('seed'), 10);
   let urlLevel = parseInt(params.get('level'), 10); // ?level=4 — начать с этого уровня (например, с босса)
+  let mode = /^(mine|ship)$/.test(params.get('mode')) ? 'mine' : 'classic'; // ?mode=ship — крушение (mine.js)
   const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
 
   let bannerTimer = 0;
@@ -24,17 +25,24 @@
       clearTimeout(bannerTimer);
       bannerTimer = setTimeout(() => { banner.style.opacity = 0; }, (dur || 2.5) * 1000);
     },
-    gameOver(score, level) {
+    gameOver(score, level, record) {
+      const m = G.mine;
+      const sub = m ? `КОРАБЛЬ ${m.ship + 1} · ГЛУБИНА ${Math.floor(m.depth)} М · ${record ? 'НОВЫЙ РЕКОРД' : 'РЕКОРД ' + m.best + ' М'} · СИД ${G.seed}`
+        : `УРОВЕНЬ ${level} · СИД ${G.seed}`;
       overlay.innerHTML =
         `<h1>GAME OVER</h1><div class="score">${score.toLocaleString('ru-RU')}</div>` +
-        `<div class="sub">УРОВЕНЬ ${level} · СИД ${G.seed}</div><div class="go">КЛИК — ЕЩЁ РАЗ</div>`;
+        `<div class="sub">${sub}</div><div class="go">КЛИК — ЕЩЁ РАЗ</div>` +
+        `<div class="go mine" id="goMine">${m ? 'К — КРУШЕНИЕ ЕЩЁ РАЗ' : 'К — КРУШЕНИЕ'}</div>`;
       overlay.classList.remove('hidden');
       banner.style.opacity = 0;
     },
     hud() {
       const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
       set('score', G.score, v => { el.score.textContent = v.toLocaleString('ru-RU'); });
-      set('level', G.level, v => { el.level.textContent = v; });
+      // в крушении: номер корабля и сколько метров до рубки (в бою — «рубка»)
+      const m = G.mine;
+      set('levelLbl', m ? 'КОРАБЛЬ ' + (m.ship + 1) : 'УРОВЕНЬ', v => { el.levelLbl.textContent = v; });
+      set('level', m ? (m.phase === 'ship' ? AK.Mine.toBridge(G) + ' м' : m.phase === 'boss' ? 'рубка' : '✓') : G.level, v => { el.level.textContent = v; });
       set('lives', G.lives, v => { el.lives.textContent = '●'.repeat(Math.max(0, v)); });
       set('combo', G.combo >= 3 ? G.combo : 0, v => { el.combo.textContent = v ? `КОМБО ×${v}` : ''; });
       let pw = '';
@@ -46,10 +54,12 @@
     },
     // Накал игры для музыки: мультимяч, комбо, бонусы и близость к концу уровня
     intensity() {
+      // близость к концу уровня, а в шахте — к обвалу
       let alive = 0, total = 0;
       for (const k of G.bricks) if (k.kind !== 'steel') { total++; if (k.alive) alive++; }
+      const near = G.mine ? 0.15 + 0.4 * G.mine.danger : 0.3 * (1 - alive / Math.max(1, total));
       const x = 0.2 + 0.12 * Math.min(G.balls.length - 1, 4) + Math.min(G.combo, 12) * 0.035
-        + (G.pw.fire > 0 ? 0.15 : 0) + (G.pw.laser > 0 ? 0.08 : 0) + 0.3 * (1 - alive / Math.max(1, total))
+        + (G.pw.fire > 0 ? 0.15 : 0) + (G.pw.laser > 0 ? 0.08 : 0) + near
         + (G.boss ? 0.25 + 0.2 * G.boss.dive : 0);
       AK.Music.setIntensity(x);
     },
@@ -190,14 +200,16 @@
 
   // ---------- Игра ----------
   let playing = false;
-  function start() {
+  // m — режим: 'mine' или 'classic'; без него — тот же, что в прошлый раз
+  function start(m) {
+    if (m) mode = m;
     showSettings(false);
     A.init();
     A.playing = true;
     const seed = Number.isFinite(urlSeed) ? urlSeed : randomSeed();
     const level = Number.isFinite(urlLevel) ? urlLevel : 1;
     urlSeed = urlLevel = NaN;
-    G.newGame(seed, false, level);
+    G.newGame(seed, false, level, mode);
     playing = true;
     overlay.classList.add('hidden');
     A.start();
@@ -233,7 +245,8 @@
   window.addEventListener('pointerup', () => { G.input.held = false; });
   overlay.addEventListener('pointerdown', e => {
     e.preventDefault();
-    if (AK.Settings.open) showSettings(false); else start();
+    if (AK.Settings.open) showSettings(false);
+    else start(e.target.closest('#goMine') ? 'mine' : 'classic');
   });
 
   window.addEventListener('keydown', e => {
@@ -241,11 +254,11 @@
     switch (e.code) {
       case 'Space':
         e.preventDefault();
-        if (!overlay.classList.contains('hidden')) { start(); break; }
+        if (!overlay.classList.contains('hidden')) { start('classic'); break; }
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
         break;
-      case 'Enter': if (!overlay.classList.contains('hidden')) start(); break;
+      case 'Enter': if (!overlay.classList.contains('hidden')) start('classic'); break;
       case 'Escape': if (AK.Settings.open) { showSettings(false); break; } // fallthrough
       case 'KeyP': setPaused(!G.paused); break;
       case 'KeyO': if (!e.repeat) showSettings(); break;
@@ -274,7 +287,10 @@
       }
       case 'KeyF': fps.on = !fps.on; el.fps.style.display = fps.on ? '' : 'none'; break;
       case 'KeyN': if (playing && !G.demo && !G.paused) G.skipLevel(); break;
-      case 'KeyR': if (playing && !G.demo) { urlSeed = NaN; start(); } break;
+      case 'KeyR': // на заставке — крушение (К на русской раскладке), в игре — заново
+        if (!overlay.classList.contains('hidden') && !AK.Settings.open) start('mine');
+        else if (playing && !G.demo) { urlSeed = NaN; start(); }
+        break;
     }
   });
   window.addEventListener('keyup', e => {

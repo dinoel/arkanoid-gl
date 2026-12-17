@@ -97,13 +97,14 @@
   function makeBrick(s) {
     const local = s.local;
     const b = {
-      local, inset: P.inset(local, s.bevel || 4.5), orient: Math.sign(P.signedArea(local)) || 1,
+      local, inset: P.inset(local, s.bevel || 4.5), bevel: s.bevel || 4.5, orient: Math.sign(P.signedArea(local)) || 1,
       circle: s.circle || 0, n: local.length / 2, rad: Math.max(P.radius(local), s.circle || 0),
       world: new Float32Array(local.length), worldIn: new Float32Array(local.length),
       bx: s.x, by: s.y, bang: s.ang || 0, x: s.x, y: s.y, ang: s.ang || 0, vx: 0, vy: 0, w: 0,
       motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, color: s.color, note: s.note,
       flash: 0, cracks: [], alive: true, dirty: true, phase: Math.random() * TAU, boss: s.boss || null,
       armor: s.armor || null, heal: 0, sap: s.hp, vis: 1, phOff: s.phOff || 0,
+      mine: !!s.mine, t0: s.t0 || 0, // кирпич шахты (mine.js): стоит в координатах шахты, движение — с t0
     };
     const area = s.circle ? Math.PI * s.circle * s.circle : Math.abs(P.signedArea(local));
     b.mass = b.mass0 = area * (s.density || (TOUGH[s.kind] ? 0.8 + 0.5 * s.hp : DENSITY[s.kind]));
@@ -121,7 +122,7 @@
   G.field = function (x, y, out, base = true) {
     let ax = 0, ay = 0;
     for (const k of G.bricks) {
-      if (!k.alive) continue;
+      if (!k.alive || k.y + k.rad < T) continue; // ещё за верхней стенкой (шахта) — не тянет
       const dx = k.x - x, dy = k.y - y, d2 = dx * dx + dy * dy + k.soft2;
       const f = brickGm(k, base, true) / (d2 * Math.sqrt(d2));
       ax += dx * f; ay += dy * f;
@@ -133,7 +134,7 @@
   G.potential = function (x, y, base = true, lure = true) {
     let u = 0;
     for (const k of G.bricks) {
-      if (!k.alive) continue;
+      if (!k.alive || k.y + k.rad < T) continue;
       const dx = k.x - x, dy = k.y - y;
       u -= brickGm(k, base, lure) / Math.sqrt(dx * dx + dy * dy + k.soft2);
     }
@@ -143,8 +144,14 @@
   const pulled = () => G.gravity || G.lureEach > 0;
   G.toggleGravity = () => { G.gravity = !G.gravity; return G.gravity; };
 
+  // Кирпич шахты: на экране он ниже своего места на то, сколько кладка спустилась (G.mine.scroll), и едет вниз
+  // вместе с ней; движение отсчитывается от того, когда кусок уложили (его проверяли с этого момента).
   function pose(b, t) {
-    if (b.motion) P.pose(b.motion, b.bx, b.by, b.bang, t, b);
+    if (b.mine) {
+      if (b.motion) P.pose(b.motion, b.bx, b.by, b.bang, t - b.t0, b);
+      else { b.y = b.by; b.vy = 0; }
+      b.y += G.mine.scroll; b.vy += G.mine.vNow;
+    } else if (b.motion) P.pose(b.motion, b.bx, b.by, b.bang, t, b);
     else if (!b.dirty) return;
     b.dirty = false;
     P.transform(b.local, b.x, b.y, b.ang, b.world);
@@ -195,8 +202,11 @@
 
   function resetPowers() { for (const k in G.pw) G.pw[k] = 0; }
 
-  G.newGame = function (seed, demo, level = 1) {
+  // mode: 'mine' — шахта (mine.js), иначе обычные уровни
+  G.newGame = function (seed, demo, level = 1, mode) {
     G.demo = !!demo; G.seed = seed;
+    G.mine = mode === 'mine' ? AK.Mine.create(seed) : null;
+    G.gold = 0; // пойманных самородков за игру
     G.level = Math.max(1, level | 0); G.score = 0; G.lives = 3; G.prevGen = null; G.paused = false;
     G.paddle = newPaddle();
     G.fishes = [];
@@ -205,7 +215,7 @@
   };
 
   G.startLevel = function () {
-    const lv = AK.LevelGen.generate(G.level, G.seed, G.prevGen);
+    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen);
     G.lv = lv; G.prevGen = lv.gen;
     G.bricks = lv.bricks.map(makeBrick);
     markFood();
@@ -225,13 +235,15 @@
     serve();
     for (const f of G.fishes) f.reset();
     G.state = 'serve';
+    if (G.mine) AK.Mine.start(G, mineApi);
     A.newSong(lv.rng);
     if (G.demo) return;
-    if (G.boss) AK.UI.banner(`БОСС · ${G.boss.name}`, `уровень ${G.level} · бей в глаз`, 3.2);
+    if (G.mine) AK.UI.banner('КРУШЕНИЕ', `корабль пришельцев падает в море · разбей его до рубки · ${Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)} м`, 3.4);
+    else if (G.boss) AK.UI.banner(`БОСС · ${G.boss.name}`, `уровень ${G.level} · бей в глаз`, 3.2);
     else AK.UI.banner(`${lv.title} · ${lv.name}`, `уровень ${G.level} · сид ${G.seed}`, 3.2);
   };
 
-  G.skipLevel = function () { G.level++; G.startLevel(); };
+  G.skipLevel = function () { if (G.mine) return; G.level++; G.startLevel(); };
 
   // ---------- Скорость мяча ----------
   function targetSpeed() {
@@ -449,6 +461,7 @@
 
   // ---------- Бонусы ----------
   const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['life', 0.6]];
+  const MULTI_MINE = 5;
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],
     laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85],
@@ -474,11 +487,12 @@
       case 'fire': G.pw.fire = 9; break;
       case 'life': G.lives = Math.min(G.lives + 1, 6); break;
       case 'multi': {
-        const add = [];
+        // в шахте мячи не сбрасываются концом уровня и копились бы без конца — там их меньше
+        const add = [], cap = G.mine ? MULTI_MINE : 12;
         for (const b of G.balls) {
           if (b.stuck) { launch(b); }
           for (const s of [-0.38, 0.38]) {
-            if (G.balls.length + add.length >= 12) break;
+            if (G.balls.length + add.length >= cap) break;
             const c = Math.cos(s), sn = Math.sin(s);
             const nb = newBall(b.x, b.y, b.vx * c - b.vy * sn, b.vx * sn + b.vy * c);
             nb.w = -b.w; add.push(nb);
@@ -755,6 +769,12 @@
     if (d.y - d.r < T) { d.y = T + d.r; P.resolve(d, d.r, 0, 1, 0, 0, e, mu, 0.5); }
   }
 
+  // Надпись над ракеткой: поимки, идущие кучно, складываются в одну (t — с последней поимки)
+  function popup(x, pts, n, color) {
+    const last = G.popups[G.popups.length - 1];
+    if (last && last.t < 0.35) { last.v += pts; last.t = 0; last.x += (x - last.x) * 0.3; last.n = n; last.color = color; }
+    else G.popups.push({ x, v: pts, t: 0, age: 0, n, color });
+  }
   // Пойманный осколок: очки с множителем серии и всплывающая надпись над ракеткой. Поимки, идущие кучно,
   // складываются в одну надпись, и она растёт, пока поток осколков не кончится.
   function catchShard(d) {
@@ -765,9 +785,7 @@
     st.t = G.time;
     const pts = Math.round(d.pts * Math.min(1 + 0.1 * (st.n - 1), STREAK_MAX));
     G.score += pts;
-    const last = G.popups[G.popups.length - 1];
-    if (last && last.t < 0.35) { last.v += pts; last.t = 0; last.x += (d.x - last.x) * 0.3; last.n = st.n; last.color = d.color; }
-    else G.popups.push({ x: d.x, v: pts, t: 0, age: 0, n: st.n, color: d.color }); // t — с последней поимки
+    popup(d.x, pts, st.n, d.color);
     p.flash = Math.max(p.flash, 0.4);
     sparks(d.x, p.y - p.r, 5, d.color, 200, 0, -1, 1.1);
     sfx('shard', st.n, pan(d.x));
@@ -775,6 +793,8 @@
 
   function updateDebris(dt) {
     const p = G.paddle, dr = Math.exp(-SHARD_DRAG * dt), drW = Math.exp(-SHARD_DRAG_WET * dt);
+    // ниже кирпичей осколку не во что удариться: на уровне — ниже зоны раскладки, в шахте — ниже нижнего кирпича
+    const zone = G.mine ? G.mine.floor + 12 : ZONE_B + 60;
     for (const d of G.debris) {
       // в воде — пока не выше кромки на 6 px: кромка плещется, и осколок у самой кромки не должен то входить, то выходить
       const inW = Wt.depth(d.x, d.y) > (d.inW ? -6 : 0);
@@ -798,7 +818,7 @@
       d.x += d.vx * dt; d.y += d.vy * dt;
       d.a += d.w * dt;
       bodyVsWalls(d, 0.35, 0.5);
-      if (d.y < ZONE_B + 60) {
+      if (d.y < zone) {
         for (const k of G.bricks) {
           if (!k.alive || k.ghost) continue;
           const rr = k.rad + d.r;
@@ -867,43 +887,86 @@
   const fishApi = { sfx, pan, sparks, targetSpeed, food: nearestFood };
   function spawnFish() { G.fishes = [AK.FishTop.spawn(G, fishApi), AK.Fish.spawn(G, fishApi)]; }
 
-  // ---------- Золотые крошки ----------
-  // На уровне FOOD_MIN…FOOD_MAX кирпичей золотые — в них вросли самородки (draw.js). Разбитый роняет
-  // CRUMBS крошек: они падают сквозь ракетку в воду, тонут, покачиваясь, и через FOOD_LIFE с в воде тают.
-  // Рыбки чуют крошку, ещё пока она летит: ждут у поверхности, куда она упадёт, а в воде бросаются к ней
-  // и съедают (fish.js, fish-top.js); от осколков всё так же шарахаются, но быстрее возвращаются. Съевшая FEED крошек золотеет
-  // и ловит упущенный мяч (её время — FISH_T в fish.js), а у золотой каждая крошка прибавляет FOOD_T с.
+  // ---------- Золото ----------
+  // На уровне FOOD_MIN…FOOD_MAX кирпичей золотые: тёмный камень с вросшими светящимися самородками (draw.js).
+  // Разбитый выбрасывает горсть самородков: они разлетаются веером, подскакивают к нам (z — высота над полем,
+  // от неё они крупнее и отбрасывают тень), кувыркаются и падают. Самородок, коснувшийся ракетки, пойман:
+  // вздувается, влетает в неё и лопается искрами — GOLD_PTS очков с множителем серии (общей с осколками).
+  // Упущенный тонет в воде, покачиваясь, и через FOOD_LIFE с тает — если его раньше не съест рыбка.
+  // Рыбки чуют золото, ещё пока оно летит: ждут у поверхности, куда оно упадёт, а в воде бросаются к нему
+  // (fish.js, fish-top.js); от осколков всё так же шарахаются, но быстрее возвращаются. Съевшая FEED самородков
+  // золотеет и ловит упущенный мяч (её время — FISH_T в fish.js), а у золотой каждый прибавляет FOOD_T с.
   // Сколько съедено, видно на самой рыбке: она золотеет понемногу (f.fed), и над ней — FEED точек (draw.js).
-  const FEED = 4, CRUMBS = 2, FOOD_MIN = 3, FOOD_MAX = 5, FOOD_LIFE = 10, FOOD_T = 4;
+  // Выходит выбор: поймать золото ракеткой — очки сейчас, упустить рыбкам — спасённый мяч потом.
+  // Рыбки едят и кирпичи: в шахте (mine.js) кирпич, ушедший мимо ракетки в воду, крошится на куски (bit) —
+  // они такие же, но золотеть от них рыбки не золотеют.
+  const FEED = 4, FOOD_MIN = 3, FOOD_MAX = 5, FOOD_LIFE = 10, FOOD_T = 4;
   const FOOD_SINK = 38, FOOD_EAT = 15, GOLDEN = [1, 0.8, 0.3];
+  const GOLD_PTS = 60;                 // очков за пойманный самородок (до множителя серии)
+  const POP_V = [170, 260], POP_G = 760; // подскок самородка к нам: начальная скорость и тяжесть, px/s, px/s²
+  const PICK_BUB = 0.13, PICK_FLY = 0.15; // пойманный: с вздувается, с летит в ракетку
+  const ROCK = [0.4, 0.34, 0.28];      // камень золотого кирпича
   G.FEED = FEED;
+  G.PICK = [PICK_BUB, PICK_FLY];
   let hintFood = false, hintGold = false; // подсказки — по разу за загрузку страницы
   const surfAt = x => (Wt.on ? Wt.shoreAt(x) : G.paddle.y - 10); // где у рыбок начинается вода
-  function markFood() {
-    const ok = G.bricks.filter(k => !k.boss && k.kind !== 'steel' && k.kind !== 'explosive');
-    const n = Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))));
+  G.surfAt = surfAt;
+  // В шахте золото раздаётся каждому куску: на кусок — по кирпичу на FOOD_MINE бьющихся, но не больше двух
+  const FOOD_MINE = 24;
+  function markFood(list = G.bricks) {
+    const ok = list.filter(k => !k.boss && k.kind !== 'steel' && k.kind !== 'explosive');
+    const n = G.mine ? Math.min(2, Math.round(ok.length / FOOD_MINE))
+      : Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))));
     for (let i = 0; i < n; i++) {
       const j = i + ((Math.random() * (ok.length - i)) | 0);
       [ok[i], ok[j]] = [ok[j], ok[i]];
-      ok[i].food = true;
+      const k = ok[i], v = rand(0.85, 1.1);
+      k.food = true;
+      k.color = ROCK.map(c => c * v); // осколки и пыль от него — каменные
     }
   }
-  G.crumb = (x, y, vx = 0, vy = 0) => {
-    const c = { x, y, vx, vy, r: 3.3, t: 0, wet: 0, a: 1, ph: Math.random() * TAU, inW: false, dead: false,
-      rot: Math.random() * TAU, spin: rand(-9, 9) };
+  function food(x, y, vx, vy, r) {
+    const c = { x, y, vx, vy, r, t: 0, wet: 0, a: 1, ph: Math.random() * TAU, inW: false, dead: false,
+      rot: Math.random() * TAU, spin: rand(-9, 9), z: 0, vz: 0, pick: 0 };
     G.food.push(c);
     return c;
-  };
+  }
+  // Самородок (тесты и рыбки кладут их и сами)
+  G.crumb = (x, y, vx = 0, vy = 0, r = 3.3) => food(x, y, vx, vy, r);
+  // Кусок кирпича цвета col — рыбкам на корм
+  G.bit = (x, y, vx, vy, col) => Object.assign(food(x, y, vx, vy, rand(4.2, 6)), { bit: true, color: col });
   function dropFood(k) {
-    for (let i = 0; i < CRUMBS; i++) G.crumb(k.x + rand(-6, 6), k.y + rand(-4, 4), rand(-70, 70), rand(-160, -60));
-    sparks(k.x, k.y, 14, GOLDEN, 260);
+    const n = 3 + (k.rad > 28 ? 2 : 1) + (Math.random() < 0.4 ? 1 : 0), a0 = Math.random();
+    for (let i = 0; i < n; i++) {
+      // веером во все стороны, но больше вверх — чтобы золото успело покрасоваться
+      const a = (i / n + a0 + rand(-0.06, 0.06)) * TAU, sp = rand(80, 190);
+      const c = food(k.x + Math.cos(a) * 6, k.y + Math.sin(a) * 4, Math.cos(a) * sp + k.vx * 0.5, Math.sin(a) * sp * 0.7 - rand(140, 230), rand(6.5, 9));
+      c.vz = rand(POP_V[0], POP_V[1]); c.spin = rand(-7, 7);
+    }
+    sparks(k.x, k.y, 22, GOLDEN, 300);
+    puff(k.x, k.y, GOLDEN, k.rad * 2.6, 0.35);
     sfx('chime', pan(k.x));
     if (!G.demo && !hintFood) {
       hintFood = true;
-      AK.UI.banner('ЗОЛОТЫЕ КРОШКИ', `рыбка съест ${FEED} — станет золотой и будет спасать мяч`, 3.2);
+      AK.UI.banner('ЗОЛОТО', `лови ракеткой — очки; упустишь — съедят рыбки, а съевшая ${FEED} станет золотой и спасёт мяч`, 3.6);
     }
   }
-  // Куда рыбке плыть за крошкой (или null): к ближайшей в воде — чуть на опережение, она тонет; если в воде нет —
+  // Пойман ракеткой: очки с множителем серии, надпись над ракеткой — как у осколков
+  function catchGold(c) {
+    const p = G.paddle, st = G.streak;
+    c.dead = true;
+    st.n = G.time - st.t < STREAK_GAP ? st.n + 1 : 1;
+    st.t = G.time;
+    const pts = Math.round(GOLD_PTS * Math.min(1 + 0.1 * (st.n - 1), STREAK_MAX));
+    G.score += pts;
+    G.gold = (G.gold || 0) + 1;
+    popup(c.x, pts, st.n, GOLDEN);
+    p.flash = Math.max(p.flash, 0.6);
+    sparks(c.x, p.y - p.r, 16, GOLDEN, 300, 0, -1, 1.4);
+    puff(c.x, p.y - p.r, GOLDEN, 40, 0.3);
+    sfx('nugget', st.n, pan(c.x));
+  }
+  // Куда рыбке плыть за едой (или null): к ближайшей в воде — чуть на опережение, она тонет; если в воде нет —
   // под ту, что летит, к месту, где та упадёт. { x, y, wet }
   function landing(c) {
     let x = c.x, y = c.y, vx = c.vx, vy = c.vy;
@@ -916,7 +979,7 @@
     if (f.hold) return null;
     let best = null, bd = Infinity;
     for (const c of G.food) {
-      if (c.dead) continue;
+      if (c.dead || c.pick) continue;
       const x = c.inW ? c.x : landing(c), y = c.inW ? Math.min(c.y + c.vy * 0.2, H - 20) : surfAt(x) + 16;
       const d = Math.hypot(x - f.x, y - f.y) + (c.inW ? 0 : 250); // в воде — первыми
       if (d < bd) { bd = d; best = { x, y, wet: c.inW }; }
@@ -926,6 +989,7 @@
   function eat(f, c) {
     c.dead = true;
     f.mouth = 1; f.ate = (f.ate || 0) + 1;
+    if (c.bit) { sparks(c.x, c.y, 5, c.color, 110); sfx('gulp', pan(f.x)); return; }
     sparks(c.x, c.y, 8, GOLDEN, 140);
     if (f.left > 0) { f.add(FOOD_T); sfx('gulp', pan(f.x)); return; }
     f.food = (f.food || 0) + 1;
@@ -938,28 +1002,54 @@
     hintGold = true;
   }
   function updateFood(dt) {
+    const p = G.paddle;
     for (const c of G.food) {
       c.t += dt;
+      if (c.pick) {
+        // пойман: вздувается на месте, потом с разгоном влетает в ракетку
+        c.pick += dt;
+        const u = (c.pick - PICK_BUB) / PICK_FLY;
+        if (u >= 1) { catchGold(c); continue; }
+        if (u > 0) {
+          const e = u * u;
+          c.x = c.sx + (p.x + c.off - c.sx) * e; c.y = c.sy + (p.y - p.r * 0.3 - c.sy) * e;
+        }
+        c.rot += c.spin * 2 * dt;
+        continue;
+      }
+      // подскок к нам: в воде гаснет
+      c.z += c.vz * dt; c.vz -= POP_G * dt;
+      if (c.z < 0) { c.z = 0; c.vz = c.vz < -90 ? -c.vz * 0.3 : 0; }
       const inW = c.y > surfAt(c.x);
       if (inW && !c.inW) {
         if (Wt.on) Wt.splash(c.x, c.y, 0.12, 5);
-        c.vx *= 0.3; c.vy *= 0.25;
+        c.vx *= 0.3; c.vy *= 0.25; c.vz = 0;
       }
       c.inW = inW;
       if (inW) {
         // тонет медленно, покачиваясь из стороны в сторону
         c.wet += dt;
+        c.z *= Math.exp(-dt * 8);
         c.vy += (FOOD_SINK - c.vy) * (1 - Math.exp(-dt * 3));
         c.vx *= Math.exp(-dt * 2);
         c.x += Math.sin(c.t * 3 + c.ph) * 14 * dt;
         c.spin *= Math.exp(-dt * 1.5);
         if (c.wet > FOOD_LIFE) c.dead = true;
-      } else c.vy = Math.min(c.vy + 620 * dt, 320);
+      } else {
+        c.vy = Math.min(c.vy + 620 * dt, 320);
+        c.vx *= Math.exp(-dt * 0.6);
+      }
       c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.spin * dt;
       if (c.x < L + 6) { c.x = L + 6; c.vx = Math.abs(c.vx); }
       if (c.x > RX - 6) { c.x = RX - 6; c.vx = -Math.abs(c.vx); }
+      if (c.y < T + 6) { c.y = T + 6; c.vy = Math.abs(c.vy) * 0.4; }
       if (c.y > H - 20) { c.y = H - 20; c.vy = 0; } // легла на дно
       c.a = clamp(FOOD_LIFE - c.wet, 0, 1);
+      // золото над водой ловит ракетка (крупное — то, что выпало из кирпича, а не крошки рыбкам)
+      if (!inW && !c.bit && c.r > 4 && G.state !== 'over' && c.y < p.y + p.r && P.circleVsCapsule(c.x, c.y, c.r + 4, p.x, p.y, p.hw, p.r)) {
+        c.pick = 1e-6; c.sx = c.x; c.sy = c.y; c.off = clamp(c.x - p.x, -p.hw, p.hw) * 0.6;
+        continue;
+      }
       if (!inW || c.dead) continue;
       let who = null, wd = FOOD_EAT + c.r; // достаётся той, что ближе
       for (const f of G.fishes) {
@@ -1116,6 +1206,14 @@
     },
   };
 
+  function gameOver() {
+    G.state = 'over';
+    A.playing = false;
+    const record = G.mine ? AK.Mine.saveBest(G) : false;
+    AK.UI.gameOver(G.score, G.level, record);
+    G.demo = true;
+    serve();
+  }
   function loseLife() {
     if (G.demo) { serve(); return; }
     G.lives--;
@@ -1124,26 +1222,93 @@
     resetPowers();
     G.powerups = []; G.lasers = []; G.shots = [];
     G.paddle.stone = G.paddle.stare = 0;
-    if (G.lives <= 0) {
-      G.state = 'over';
-      A.playing = false;
-      AK.UI.gameOver(G.score, G.level);
-      G.demo = true;
-      serve();
-      return;
-    }
+    if (G.lives <= 0) { gameOver(); return; }
     serve();
     G.state = 'serve';
   }
+
+  // ---------- Шахта (mine.js) ----------
+  // Обвал и перемолотая сталь очков не дают: кирпичи рушатся, но счёт возвращается
+  function crush(k, power) {
+    const s = G.score;
+    destroyBrick(k, rand(-160, 160), rand(-300, -80), power, true);
+    G.score = s;
+  }
+  const mineApi = {
+    makeBrick,
+    markFood,
+    crush: k => { crush(k, 400); sparks(k.x, k.y, 8, [1, 0.55, 0.25], 240); },
+    grind(k) {
+      crush(k, 200);
+      sparks(k.x, k.y, 18, [1, 0.8, 0.45], 320);
+      sfx('steam', pan(k.x));
+    },
+    surfAt,
+    // Кирпич ушёл мимо ракетки в воду: крошится на куски, рыбкам на корм (из золотого — ещё и самородки).
+    // Очков нет, осколков тоже — только всплеск и муть.
+    eatBrick(k) {
+      k.alive = false;
+      const n = clamp(Math.round(k.rad / 8), 2, 6), w = k.world, nv = w.length / 2, y = surfAt(k.x);
+      for (let i = 0; i < n; i++) {
+        const j = (Math.random() * nv) | 0, u = rand(0.15, 0.8);
+        const x = k.x + (w[j * 2] - k.x) * u, by = Math.max(y + 4, k.y + (w[j * 2 + 1] - k.y) * u);
+        G.bit(x, by, rand(-40, 40) + k.vx * 0.3, rand(10, 50), k.color);
+      }
+      if (k.food) for (let i = 0; i < 3; i++) G.crumb(k.x + rand(-k.rad, k.rad) * 0.6, y + rand(6, 16), rand(-30, 30), 20);
+      if (Wt.on) { Wt.splash(k.x, y, 0.3, k.rad); Wt.push(k.x, y, 0.8, k.rad); }
+      puff(k.x, y, k.color, k.rad * 1.6, 0.4);
+      sfx('splash', 0.3, pan(k.x));
+    },
+    // Рубка въехала на экран: из неё вылетает босс корабля номер n — змей, медуза, скат, Горгона по кругу
+    startBoss(n) {
+      const lvl = AK.Boss.EVERY * (n + 1);
+      const bs = AK.Boss.create(lvl, U.rng(U.seedFrom(G.seed, 'bridge' + n)));
+      const parts = bs.specs.map(makeBrick);
+      G.bricks.push(...parts);
+      bs.bind(parts, bossApi);
+      G.boss = bs;
+      sfx('bossRoar', 0);
+      if (!G.demo) AK.UI.banner(`РУБКА · ${bs.name}`, `корабль ${n + 1} · бей в глаз`, 3);
+    },
+    // Босс повержен — корабль рассыпается: кирпичи бьются как обычно (очки, золото, бонусы)
+    wreck(k, loud) {
+      destroyBrick(k, rand(-200, 200), rand(-260, 40), 600, !loud);
+      sparks(k.x, k.y, 6, [1, 0.6, 0.3], 260);
+    },
+    // Корабль разбит: бонус и жизнь
+    shipDown(n, bonus) {
+      G.shake = Math.min(G.shake + 10, 18); G.flash = 0.25;
+      G.waves.push({ x: W / 2, y: T + 200, t: 0, max: 1, r: 420 });
+      sfx('clear');
+      if (G.demo) return;
+      G.score += bonus;
+      G.lives = Math.min(G.lives + 1, 6);
+      AK.UI.banner(`КОРАБЛЬ ${n + 1} РАЗБИТ`, `+${bonus} · +1 жизнь`, 2.6);
+    },
+    // Следующий корабль опустился на место
+    shipIn(n, len) {
+      if (!G.demo) AK.UI.banner(`КОРАБЛЬ ${n + 1}`, `${len} м до рубки`, 2.4);
+    },
+    // Кирпич задел ракетку: кирпичи вокруг неё уже рассыпались (mine.js), теперь — жизнь, как за упущенный мяч
+    paddleHit(k) {
+      G.shake = 18; G.aberr = 1.8; G.flash = 0.3;
+      G.waves.push({ x: G.paddle.x, y: G.paddle.y, t: 0, max: 0.9, r: 300 });
+      sparks(G.paddle.x, G.paddle.y - G.paddle.r, 30, [1, 0.4, 0.3], 380, 0, -1, 1.5);
+      const last = G.lives <= 1;
+      loseLife();
+      if (!G.demo && !last) AK.UI.banner('РАКЕТКУ ЗАВАЛИЛО', 'кирпич по ракетке · −1 жизнь', 2.2);
+    },
+  };
 
   function step(dt) {
     G.levelTime += dt;
     for (const k in G.pw) G.pw[k] = Math.max(0, G.pw[k] - dt);
     if (G.boss) G.boss.update(dt, G);
+    if (G.mine && G.state !== 'over') AK.Mine.step(G, dt, mineApi);
     let rem = 0;
     for (const k of G.bricks) {
       if (!k.alive) continue;
-      if (k.motion) pose(k, G.levelTime);
+      if (k.motion || k.mine) pose(k, G.levelTime);
       k.flash = Math.max(0, k.flash - dt * 5);
       if (k.kind === 'phase') phaseBrick(k);
       else if (k.kind === 'regen' && k.sap > 0 && k.hp < k.maxHp && (k.heal += dt) >= REGEN_T) healBrick(k);
@@ -1158,6 +1323,7 @@
     G.lureEach = rem ? G.lure / rem : 0;
     Wt.step(dt, G);
     updatePaddle(dt);
+    if (G.mine && G.state !== 'over') AK.Mine.check(G, mineApi);
     G.phiRef = pulled() ? G.potential(W / 2, PADDLE_Y, G.gravity, true) : 0;
     for (const b of G.balls) updateBall(b, dt);
     ballBall();
@@ -1175,7 +1341,7 @@
     updateDebris(dt);
     updateParticles(dt);
 
-    if (G.state === 'clear') {
+    if (G.mine) { /* шахта не кончается */ } else if (G.state === 'clear') {
       G.clearT -= dt;
       if (G.clearT <= 0) { G.level++; G.startLevel(); }
     } else if (rem === 0 && !G.explQ.length) {

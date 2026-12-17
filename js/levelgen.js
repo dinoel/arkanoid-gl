@@ -1026,6 +1026,144 @@
     return kind === 'strong' ? c.map(x => x * 0.72) : c;
   }
 
+  // Раскладка после проверки движения (settle) — в готовые кирпичи: тип и прочность (заданные раскладкой или
+  // по хэшу ключа), сталь не запирает бьющиеся (openUp), броня там, где к открытым рёбрам можно подлететь,
+  // цвет, нота удара (выше — выше нота), сдвиг фазы призрака
+  function finish(raw, seedInt, d, hue, spread) {
+    const kinds = raw.map(s => {
+      if (s.kind) return [s.kind, s.hp];
+      const k = kindOf(hash3(seedInt, s.key[0], s.key[1]), hash3(seedInt + 1, s.key[0], s.key[1]), d, s.boost || 1);
+      return k[0] === 'steel' && s.noSteel ? ['strong', 2] : k;
+    });
+    openUp(raw, kinds);
+    const walls = raw.filter((s, i) => kinds[i][0] === 'steel' && !s.motion && !s.circle).map(s => {
+      const w = P.transform(s.local, s.x, s.y, s.ang || 0, new Float32Array(s.local.length));
+      return { w, o: Math.sign(P.signedArea(w)) || 1 };
+    });
+    return raw.map((s, i) => {
+      let [kind, hp] = kinds[i], armor = null;
+      if (kind === 'armor' && !(armor = armorOf(s, hash3(seedInt + 2, s.key[0], s.key[1]), walls))) [kind, hp] = ['strong', 2];
+      const bh = hue + s.t * spread;
+      const note = clamp(Math.round((1 - (s.y - B.T) / (B.B - B.T)) * 9), 0, 9);
+      // призраки гаснут волной от оси к краям
+      const phOff = kind === 'phase' ? (Math.abs(s.x - CX) / 360) * 1.8 : 0;
+      return Object.assign({}, s, { kind, hp, armor, color: brickColor(s, kind, bh, hue), note, phOff });
+    });
+  }
+
+  // ---------- Крушение: куски кладки (mine.js) ----------
+  // Корабль пришельцев собирается из кусков, которые по одному подъезжают сверху. Кусок — отсек из библиотеки ROOMS:
+  // нарисованная строками (12 клеток в ряд), собранная кодом (make) или целая раскладка обычного уровня (gen).
+  // У каждой комнаты кривая веса по глубине w: точки [метры, вес], между ними — линейно, за краями — крайний
+  // вес. Так мелкие комнаты к глубине уходят, а сложные появляются. Знаки строк: # — кирпич, тип которого
+  // решает глубина (как на обычном уровне номер), + обычный, = прочный, % прочный в три удара, S сталь,
+  // * взрывной, g стекло, c кристалл, a броня, r живой, p призрак, точка — пусто. Строка с ~ в конце
+  // качается вбок (соседние такие строки — навстречу). merge — знаки, одинаковые соседи которых сливаются
+  // в один длинный кирпич.
+  const MCOLS = 12, MCW = (B.R - B.L) / MCOLS, MROW = 30, MBH = 26, MGAP = 4;
+  const SYM = {
+    '#': null, '+': ['normal', 1], '=': ['strong', 2], '%': ['strong', 3], S: ['steel', 1], '*': ['explosive', 1],
+    g: ['glass', 1], c: ['crystal', 2], a: ['armor', 1], r: ['regen', 2], p: ['phase', 1],
+  };
+  function fromRows(room, rng, d) {
+    const out = [], rows = room.rows, n = rows.length;
+    const f = rng.range(0.55, 0.8) + d * 0.02;
+    let slid = 0;
+    rows.forEach((row, r) => {
+      const slide = row.endsWith('~');
+      const cells = slide ? row.slice(0, -1) : row;
+      const motion = slide ? { type: 'slide', amp: 38 * (slid++ % 2 ? -1 : 1), f, ph: 0 } : null;
+      for (let c = 0; c < MCOLS; c++) {
+        const ch = cells[c];
+        if (!ch || ch === '.') continue;
+        let len = 1;
+        if (room.merge && room.merge.includes(ch)) while (cells[c + len] === ch) len++;
+        const w = MCW * len - MGAP, x = B.L + MCW * (c + len / 2), y = B.T + MROW * r + MBH / 2;
+        const sym = SYM[ch];
+        const s = { x, y, local: P.rect(w, MBH), ang: 0, key: [c, r], t: n > 1 ? r / (n - 1) : 0, motion };
+        if (sym) { s.kind = sym[0]; s.hp = sym[1]; }
+        out.push(s);
+        c += len - 1;
+      }
+    });
+    return out;
+  }
+  // Турбины: два зеркальных ротора — спицы-кирпичи на орбите вокруг взрывной втулки
+  function rotors(rng, d) {
+    const out = [], n = rng.int(4, 6), r = 54, cx = CX - rng.range(140, 190), cy = B.T + 80;
+    const w = rng.range(0.8, 1.3) * (rng.chance(0.5) ? 1 : -1) * (1 + d * 0.03);
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * TAU;
+      pushSym(out, place({ x: cx, y: cy, local: P.rect(44, 18), ang: a0, key: [i, 0], t: i / n,
+        motion: { type: 'orbit', cx, cy, r, a0, w } }));
+    }
+    pushSym(out, { x: cx, y: cy, circle: 20, local: P.ngon(24, 20), ang: 0, key: [9, 9], t: 0, kind: 'explosive', hp: 1 });
+    return out;
+  }
+  const ROOMS = [
+    { name: 'Обшивка', w: [[0, 3], [80, 1], [250, 0.4]], rows: ['############', '############', '############'] },
+    { name: 'Решётка', w: [[0, 1.5], [150, 0.8]], rows: ['#.#.#.#.#.#.', '.#.#.#.#.#.#', '#.#.#.#.#.#.', '.#.#.#.#.#.#'] },
+    { name: 'Сопло', w: [[0, 1], [200, 0.8]], rows: ['.....##.....', '...######...', '..###**###..', '...######...', '.....##.....'] },
+    { name: 'Пояс зарядов', w: [[20, 0], [60, 1], [300, 0.7]], rows: ['##*##**##*##', '############'] },
+    { name: 'Переходы', w: [[40, 0], [120, 0.8], [400, 0.6]], merge: '=', rows: ['===.====.===', '#.#.#..#.#.#'] },
+    { name: 'Иллюминаторы', w: [[30, 0], [100, 0.9], [400, 0.6]], rows: ['g.g.g.g.g.g.', '.g.g.g.g.g.g', '############'] },
+    { name: 'Створки', w: [[50, 0], [120, 1], [500, 0.8]], rows: ['.##########.~', '............', '.##########.~'] },
+    { name: 'Стеллажи', w: [[40, 0], [120, 1], [400, 0.7]], rows: ['..cc....cc..', '..==....==..', 'SSSS....SSSS'] },
+    { name: 'Шпангоуты', w: [[60, 0], [150, 0.9], [400, 0.8]], rows: ['S==S....S==S', 'S##S.##.S##S', 'S##S.##.S##S', 'S##S....S##S'] },
+    { name: 'Бронепояс', w: [[40, 0], [120, 0.8], [500, 0.7]], rows: ['aaaaaaaaaaaa', '############'] },
+    { name: 'Турбины', w: [[80, 0], [200, 1], [600, 0.9]], make: rotors },
+    { name: 'Заборник', w: [[120, 0], [250, 0.8]], rows: ['%%%%....%%%%', '.%%%%..%%%%.', '..%%%..%%%..', '...%%..%%...'] },
+    { name: 'Накопитель', w: [[100, 0], [220, 0.8]],
+      rows: ['..%%%%%%%%..', '.%........%.', '%...c..c...%', '.%........%.', '..%%%%%%%%..'] },
+    { name: 'Инкубатор', w: [[150, 0], [300, 0.7]], rows: ['..rr....rr..', '.rrrr..rrrr.', '..rrrrrrrr..', '....rrrr....', '.....rr.....'] },
+    { name: 'Маскировка', w: [[200, 0], [350, 0.7]], rows: ['pppppppppppp', '#=#=#=#=#=#='] },
+  ];
+  // Целые раскладки обычных уровней — отсеки покрупнее, глубже
+  for (const [gen, w] of [
+    ['grid', [[30, 0], [90, 0.5], [400, 0.4]]], ['honeycomb', [[60, 0], [150, 0.4]]], ['triangles', [[80, 0], [180, 0.35]]],
+    ['rings', [[100, 0], [220, 0.4]]], ['spiral', [[150, 0], [300, 0.3]]], ['mosaic', [[60, 0], [160, 0.35]]],
+    ['fortress', [[250, 0], [450, 0.3]]], ['wave', [[60, 0], [160, 0.35]]], ['dartboard', [[150, 0], [300, 0.3]]],
+    ['pixel', [[100, 0], [220, 0.3]]], ['parquet', [[80, 0], [200, 0.3]]], ['mechanism', [[180, 0], [350, 0.45]]],
+    ['pendulums', [[220, 0], [400, 0.45]]], ['conveyor', [[300, 0], [500, 0.4]]],
+  ]) ROOMS.push({ name: NAMES_RU[gen], w, gen });
+
+  function weightAt(curve, m) {
+    if (m <= curve[0][0]) return curve[0][1];
+    for (let i = 1; i < curve.length; i++) {
+      const [m1, w1] = curve[i];
+      if (m <= m1) { const [m0, w0] = curve[i - 1]; return w0 + ((w1 - w0) * (m - m0)) / (m1 - m0); }
+    }
+    return curve[curve.length - 1][1];
+  }
+  // Высота, которую кирпич занимает за всё время: подвижный — с тем, что заметает его центр
+  function spanY(s) {
+    const rad = Math.max(P.radius(s.local), s.circle || 0);
+    if (s.motion) { const sw = sweep(s); return [sw[2] - rad, sw[3] + rad]; }
+    if (s.circle) return [s.y - s.circle, s.y + s.circle];
+    const w = P.transform(s.local, s.x, s.y, s.ang || 0, wa.subarray(0, s.local.length));
+    let y0 = Infinity, y1 = -Infinity;
+    for (let i = 1; i < w.length; i += 2) { y0 = Math.min(y0, w[i]); y1 = Math.max(y1, w[i]); }
+    return [y0, y1];
+  }
+  // Кусок номер idx на глубине depth (м): комната, готовые кирпичи (в координатах обычного уровня),
+  // их вертикальный размах [y0, y1] и зазор до предыдущего куска. prev — имя прошлой комнаты: подряд
+  // одна и та же выпадает реже. Первый кусок — всегда простая обшивка.
+  function chunk(idx, depth, seed, prev) {
+    const seedInt = U.seedFrom(seed, 'mine' + idx);
+    const rng = U.rng(seedInt);
+    const d = Math.min(Math.floor(depth / 30), 10);
+    const room = idx === 0 ? ROOMS[0]
+      : rng.weighted(ROOMS.map(r => [r, weightAt(r.w, depth) * (r.name === prev ? 0.25 : 1)]).filter(o => o[1] > 0));
+    const specs = room.gen ? GENS[room.gen](rng, d, U.noise(rng)) : room.make ? room.make(rng, d) : fromRows(room, rng, d);
+    // окраска пород медленно меняется с глубиной
+    const hue = (((0.08 + depth / 700 + rng.range(-0.04, 0.04)) % 1) + 1) % 1;
+    const spread = rng.range(0.1, 0.3) * (rng.chance(0.5) ? 1 : -1);
+    const bricks = finish(settle(specs), seedInt, d, hue, spread);
+    let y0 = Infinity, y1 = -Infinity;
+    for (const s of bricks) { const [a, b] = spanY(s); y0 = Math.min(y0, a); y1 = Math.max(y1, b); }
+    return { bricks, y0, y1, name: room.name, hue, gap: idx === 0 ? 0 : rng.range(36, 80) };
+  }
+
   function pickGen(level, rng, prev) {
     if (level === 1) return 'grid';
     const opts = [['grid', 0.6], ['honeycomb', 0.8], ['triangles', 0.7], ['rings', 0.9], ['spiral', 0.8], ['mosaic', 1],
@@ -1050,27 +1188,7 @@
       for (let attempt = 0; attempt < 6; attempt++) {
         gen = forceGen || (attempt < 5 ? pickGen(level, rng, prevGen) : 'grid');
         const noise = U.noise(rng);
-        const specs = GENS[gen](rng, d, noise);
-        const raw = settle(specs);
-        const kinds = raw.map(s => {
-          if (s.kind) return [s.kind, s.hp];
-          const k = kindOf(hash3(seedInt, s.key[0], s.key[1]), hash3(seedInt + 1, s.key[0], s.key[1]), d, s.boost || 1);
-          return k[0] === 'steel' && s.noSteel ? ['strong', 2] : k;
-        });
-        openUp(raw, kinds);
-        const walls = raw.filter((s, i) => kinds[i][0] === 'steel' && !s.motion && !s.circle).map(s => {
-          const w = P.transform(s.local, s.x, s.y, s.ang || 0, new Float32Array(s.local.length));
-          return { w, o: Math.sign(P.signedArea(w)) || 1 };
-        });
-        bricks = raw.map((s, i) => {
-          let [kind, hp] = kinds[i], armor = null;
-          if (kind === 'armor' && !(armor = armorOf(s, hash3(seedInt + 2, s.key[0], s.key[1]), walls))) [kind, hp] = ['strong', 2];
-          const bh = hue + s.t * spread;
-          const note = clamp(Math.round((1 - (s.y - B.T) / (B.B - B.T)) * 9), 0, 9);
-          // призраки гаснут волной от оси к краям
-          const phOff = kind === 'phase' ? (Math.abs(s.x - CX) / 360) * 1.8 : 0;
-          return Object.assign({}, s, { kind, hp, armor, color: brickColor(s, kind, bh, hue), note, phOff });
-        });
+        bricks = finish(settle(GENS[gen](rng, d, noise)), seedInt, d, hue, spread);
         if (bricks.filter(b => b.kind !== 'steel').length >= 18) break;
       }
       return {
@@ -1084,5 +1202,8 @@
     },
     gens: Object.keys(GENS),
     settle,
+    chunk,
+    rooms: ROOMS.map(r => r.name),
+    roomWeight: (name, depth) => weightAt(ROOMS.find(r => r.name === name).w, depth),
   };
 })(window.AK);
