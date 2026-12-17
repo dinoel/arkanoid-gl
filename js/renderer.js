@@ -1,14 +1,14 @@
 'use strict';
 // WebGL2-рендерер: пакетная отрисовка треугольников (сплошные, мягкие спрайты, AA-диски, шаровое
-// затенение), процедурный фон, глобальное освещение (gi.js), HDR-bloom в два уровня и финальный композит.
+// затенение), морская панорама и процедурная обшивка, глобальное освещение (gi.js), HDR-bloom в два уровня и финальный композит.
 (function (AK) {
   const W = 720, H = 960;
   const R = { W, H, ok: false };
   const MAX_TOP = 12; // прожекторов, которые светят на верх кирпичей
   const TOP_H = 60;   // на сколько px лампы выше верха кирпичей
   const TOP_K = 0.7;  // доля света на верх: светлый кирпич не должен пересвечиваться до белого
-  // Материалы кирпичей (FS_MAIN material): камень со сколами по краю, камень без сколов, металл
-  const MAT_STONE = 100, MAT_SOLID = 300, MAT_METAL = 500;
+  // Материалы кирпичей (FS_MAIN material): полированный камень, металл
+  const MAT_STONE = 100, MAT_METAL = 500;
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
   const ROUND = "4.5"; // px: радиус скругления углов кирпича (не больше ширины фаски)
   const PILLOW = '4.5'; // px: ширина подушки у края
@@ -39,24 +39,7 @@
 
   // ---- Материалы кирпичей: камень и металл ----
   // Вершина с материалом: uv.xy — точка в координатах кирпича (px; со сдвигом-сидом, чтобы кирпичи не были
-  // одинаковыми), uv.z = MAT + d, где d — px до внешнего края (на фаске растёт от 0 до её ширины, на грани
-  // постоянно). Узор привязан к кирпичу и вращается вместе с ним.
-  float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-  vec2 hash22(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
-  float vnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + 1.0), u.x), u.y);
-  }
-  float fbm(vec2 p) {
-    float s = 0.0, a = 0.5;
-    for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
-    return s;
-  }
-  float fbm3(vec2 p) {
-    float s = 0.0, a = 0.55;
-    for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.45; }
-    return s;
-  }
+  // одинаковыми), uv.z — материал. Узор привязан к кирпичу и вращается вместе с ним.
   // Край кирпича — подушка, как у обтёсанного камня: v_edge — px до своего ребра и до прямых соседних рёбер
   // (affine, интерполируются точно; 99 — угол тупой, его не скругляем). Из них — расстояние до края со
   // скруглёнными углами и направление внутрь (в px поля).
@@ -75,50 +58,35 @@
     return r;
   }
   vec4 material(float m) {
-    float base = m < ${MAT_SOLID - 0.5} ? ${MAT_STONE}.0 : m < ${MAT_METAL - 0.5} ? ${MAT_SOLID}.0 : ${MAT_METAL}.0;
-    bool metal = base > ${MAT_METAL - 1}.0;
+    bool metal = m >= ${MAT_METAL - 0.5};
     vec2 p = v_uv.xy, dx = dFdx(p), dy = dFdy(p);
-    float px = max(length(dx), 1e-4);                     // px кирпича на пиксель экрана
-    vec2 g;                                               // наклон поверхности в координатах кирпича
-    float tone, hgt = 0.5;
-    if (metal) {
-      // металл: шлифовка вдоль кирпича, редкие царапины и мелкие вмятины
-      float br = vnoise(vec2(p.x * 0.05, p.y * 1.9)) + 0.5 * vnoise(vec2(p.x * 0.11, p.y * 4.1));
-      float sc = smoothstep(0.965, 0.99, vnoise(vec2(p.x * 0.6 + p.y * 0.25, p.y * 0.02 - p.x * 0.012) * vec2(0.35, 9.0)));
-      tone = 0.86 + 0.14 * br + 0.35 * sc;
-      float h0 = fbm(p * 0.07), e = 0.7;
-      g = vec2(fbm((p + vec2(e, 0.0)) * 0.07) - h0, fbm((p + vec2(0.0, e)) * 0.07) - h0) / e * 3.0;
-    } else {
-      // камень: запечённая текстура (FS_STONE) — наклон, тон, высота
-      vec4 st = texture(u_stone, p / ${STONE_P}.0);
-      g = (st.rg - 0.5) * 4.0;
-      tone = st.b * 2.0;
-      hgt = st.a;
-    }
-    vec2 gf = vec2(dot(g, dx), -dot(g, dy)) / px;         // наклон — в координаты поля (y вниз)
-
-    // Край: скруглённые углы, потёртости (у камня край местами сбит глубже), подушка к краю, тёмный кант
+    float px = max(length(dx), 1e-4);
+    // На стали ту же карту вытягиваем вдоль шлифовки. Все неровности и сколы
+    // читаются из одной текстуры, в том числе у вращающихся плит.
+    vec4 st = texture(u_stone, p * (metal ? vec2(0.12, 3.0) : vec2(1.0)) / ${STONE_P}.0);
+    vec2 g = (st.rg - 0.5) * (metal ? vec2(0.15, 1.5) : vec2(2.1));
+    float tone = st.b * 2.0;
+    vec2 gf = vec2(dot(g, dx), -dot(g, dy)) / px;
     vec3 es = edgeSd(px);
-    // сбит край там, где камень ниже (трещины, впадины), и местами крупнее
-    float wear = metal ? 0.0 : clamp((fbm3(p * 0.09 + 5.0) - 0.45) * 6.0 + (0.5 - hgt) * 5.0, 0.0, 2.8) + 0.4 * vnoise(p * 0.5);
+    float wear = metal ? 0.0 : clamp((0.42 - st.a) * 4.0, 0.0, 1.25);
     float sd = es.x - wear;
-    float W = ${PILLOW}, w = px * 0.75;
-    float cut = smoothstep(-w, w, sd);
-    float x = clamp(sd / W, 0.0, 1.0);
-    float slope = min((1.0 - x) / sqrt(max(1.0 - (1.0 - x) * (1.0 - x), 1e-3)), 4.0) * (metal ? 0.9 : 1.0);
-    gf += es.yz * slope;                                  // подушка: к краю поверхность скатывается
-    tone *= mix(0.42, 1.0, smoothstep(0.0, 1.5, sd));     // кант
-    if (!metal) tone *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 2.0, es.x - wear * 0.3)) * step(0.4, wear); // сбитое темнее
+    float cut = smoothstep(-0.65 * px, 0.65 * px, sd);
+    float x = clamp(sd / ${PILLOW}, 0.0, 1.0);
 
-    vec3 n = normalize(vec3(-gf, 1.0)), L = normalize(vec3(-0.45, -0.89, 0.9));
-    float sh = clamp(dot(n, L) / L.z, 0.3, 1.8);
-    // кромка: на стороне к свету по скату идёт светлая полоска, на теневой скат темнеет сильнее
-    float face = dot(-es.yz, vec2(-0.45, -0.89)), band = smoothstep(0.15, 0.4, x) * (1.0 - smoothstep(0.55, 0.9, x));
-    sh += band * (max(face, 0.0) * 0.55 - max(-face, 0.0) * 0.35);
-    float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), metal ? 18.0 : 10.0) * (metal ? 0.6 : 0.4);
-    // как у художника: на свету теплее, в тени холоднее
-    vec3 tint = mix(vec3(0.9, 0.95, 1.1), vec3(1.07, 1.0, 0.9), smoothstep(0.6, 1.4, sh));
-    return vec4(v_col.rgb * tone * sh * (metal ? vec3(1.0) : tint) + spec * v_col.a * (0.25 + 0.75 * v_col.rgb), v_col.a) * cut;
+    // Полированная кромка в два ската: тёмная оправа, отражение неба сверху,
+    // тонкая цветная полоска отражённого света по нижнему краю.
+    vec3 n = normalize(vec3(-gf - es.yz * (1.0 - x) * 1.65, 1.0));
+    vec3 L = normalize(vec3(-0.45, -0.89, 0.9));
+    float sh = clamp(dot(n, L) / L.z, 0.23, 1.45);
+    float face = dot(es.yz, vec2(0.45, 0.89));
+    float lip = 1.0 - smoothstep(0.04, 0.28, abs(x - 0.43));
+    float spec = max(dot(n, normalize(L + vec3(0,0,1))), 0.0);
+    spec *= spec; spec *= spec; spec *= spec; spec *= spec; spec *= spec;
+    vec3 paint = v_col.rgb * tone * sh * mix(vec3(0.57,0.68,0.96), vec3(1.12,1.08,1.05), smoothstep(0.38,1.1,sh));
+    paint += lip * (max(face,0.0) * vec3(0.62,0.76,0.91) + max(-face,0.0) * v_col.rgb * 0.72);
+    paint += spec * (metal ? vec3(0.95) : 0.31 + v_col.rgb * 0.32);
+    paint *= mix(0.16, 1.0, smoothstep(0.0, 0.3, x));
+    return vec4(paint, v_col.a) * cut;
   }
   // Прямой свет прожекторов на верх кирпича. На пол свет считают каскады, и кирпич его заслоняет; но лампы
   // висят выше кирпичей, так что на их верх свет попадает, и друг от друга кирпичи его не загораживают.
@@ -217,57 +185,22 @@
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
   }
-  float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += vn(p) * a; p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+  uniform sampler2D u_sky;
   // мягкое плечо: тёмные и средние тона как есть, яркие плавно упираются в потолок
   vec3 shoulder(vec3 col) {
     float l = lum(col), kn = 0.2, mx = 0.55;
     return l > kn ? col * (kn + (mx - kn) * (1.0 - exp(-(l - kn) / (mx - kn)))) / l : col;
   }
-  // Пол в точке p (px, с параллаксом); uv — откуда брать глобальный свет
+  // Панорама за игровым полем. Центральная часть тише краёв, чтобы даже
+  // на гребне волны были видны мяч и осколки. Преломление воды сдвигает p.
   vec3 floorBase(vec2 p, vec2 uv) {
-    float t = u_time;
-    vec2 q = p * 0.0032;
-    float n = fbm(q + vec2(t * 0.012, -t * 0.02) + fbm(q * 1.7 - t * 0.01));
-    vec3 col = mix(u_c1 * 0.025, u_c2 * 0.16, smoothstep(0.35, 0.85, n));
-    col += u_c1 * 0.06 * pow(smoothstep(0.55, 0.95, n), 3.0);
-    // гекс-сетка
-    vec2 g = p / 40.0;
-    vec2 r = vec2(1.0, 1.7320508);
-    vec2 a = mod(g, r) - r * 0.5, b = mod(g - r * 0.5, r) - r * 0.5;
-    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
-    vec2 ag = abs(gv);
-    float hd = max(dot(ag, normalize(vec2(1.0, 1.7320508))), ag.x);
-    float line = smoothstep(0.47, 0.5, hd);
-    float pulse = 0.5 + 0.5 * sin(p.y * 0.012 - t * 1.3);
-    vec2 sc = floor(p / 3.0);
-    float s = h21(sc);
-    float tw = 0.6 + 0.4 * sin(t * 2.0 + s * 40.0);
-    if (u_gi > 0.5) {
-      // Пол: тёмные шестигранные плитки с фаской. Направление на свет — по градиенту освещённости:
-      // фаска, обращённая к мячу, ловит свет, противоположная уходит в тень.
-      vec3 Lc = texture(u_light, uv).rgb;
-      vec2 e = 1.5 / vec2(textureSize(u_light, 0));
-      vec2 gd = vec2(lum(texture(u_light, uv + vec2(e.x, 0.0)).rgb) - lum(texture(u_light, uv - vec2(e.x, 0.0)).rgb),
-                     lum(texture(u_light, uv - vec2(0.0, e.y)).rgb) - lum(texture(u_light, uv + vec2(0.0, e.y)).rgb));
-      float gm = length(gd);
-      vec2 ld = gm > 1e-6 ? gd / gm : vec2(0.0);
-      float dk = clamp(gm / (lum(Lc) + 0.03) * 2.5, 0.0, 1.0);
-      float cell = h21(floor((g - gv) * 2.0 + 0.5));
-      vec3 alb = vec3(0.15, 0.155, 0.19) * (0.8 + 0.4 * cell) + mix(u_c1 * 0.02, u_c2 * 0.05, smoothstep(0.35, 0.85, n));
-      float bev = smoothstep(0.3, 0.46, hd) * (1.0 - line);
-      float facing = dot(gv / max(length(gv), 1e-4), ld) * dk;
-      alb *= (1.0 + bev * (1.1 * facing - 0.12)) * (1.0 - 0.65 * line);
-      // плечо: пол у самого мяча остаётся градиентом, а не белым пятном, и мяч на нём виден
-      col = shoulder(alb * (u_amb + Lc));
-      col += u_c2 * line * (0.006 + 0.01 * pulse);
-      col += vec3(0.8, 0.9, 1.0) * step(0.9975, s) * tw * 0.25;
-      return col;
-    }
-    col += u_c2 * line * (0.025 + 0.03 * pulse);
-    // звёзды
-    col += vec3(0.8, 0.9, 1.0) * step(0.9975, s) * tw * 0.5;
-    // светлое пятно к низу (подсветка ракетки)
-    col += u_c2 * 0.05 * exp(-pow((p.y - 960.0) / 260.0, 2.0));
+    vec2 q = p / vec2(720.0, 960.0);
+    vec3 art = textureLod(u_sky, vec2(0.25 + 0.5 * q.x, q.y * 0.96), 0.0).rgb;
+    vec3 col = art * vec3(0.37, 0.49, 0.62) + vec3(0.005, 0.017, 0.053) + 0.013 * u_c1;
+    float s = h21(floor(p * 0.5));
+    float tw = 0.6 + 0.4 * sin(u_time * 2.0 + s * 40.0);
+    col += vec3(0.5, 0.8, 1.0) * step(0.9988, s) * tw * 0.38;
+    if (u_gi > 0.5) col += shoulder(texture(u_light, uv).rgb * (0.105 + 0.18 * art));
     return col;
   }
   // ---- Корпус корабля пришельцев ----
@@ -286,17 +219,17 @@
     vec2 f = pq - cell * vec2(90.0, 60.0);
     vec2 e = min(f, vec2(90.0, 60.0) - f);
     float h = h21(cell + idx * 17.3);
-    vec3 alb = vec3(0.12, 0.13, 0.16) * (0.75 + 0.5 * h);
+    vec3 alb = vec3(0.055, 0.116, 0.21) * (0.76 + 0.44 * h);
     float lo = 1.0 - smoothstep(2.0, 6.0, min(f.x, f.y));
     float hi = 1.0 - smoothstep(2.0, 6.0, min(90.0 - f.x, 60.0 - f.y));
     alb *= 1.0 + 0.45 * lo - 0.35 * hi;
     alb *= 1.0 - 0.75 * (1.0 - smoothstep(0.8, 2.0, min(e.x, e.y)));
-    alb += vec3(0.1, 0.105, 0.12) * (1.0 - smoothstep(1.0, 2.0, length(e - vec2(6.0))));
+    alb += vec3(0.045, 0.075, 0.11) * (1.0 - smoothstep(1.0, 2.0, length(e - vec2(6.0))));
     if (h > 0.78 && h < 0.86 && e.x > 14.0 && e.y > 12.0) alb *= 1.0 - 0.5 * step(0.5, fract(f.y / 5.0));
     float rx = abs(mod(p.x - 120.0, 240.0) - 120.0);
-    alb = mix(alb, vec3(0.07, 0.075, 0.095) * (1.0 + 0.7 * (1.0 - rx / 8.0)), 1.0 - smoothstep(7.0, 8.5, rx));
+    alb = mix(alb, vec3(0.019, 0.048, 0.088) * (1.0 + 0.7 * (1.0 - rx / 8.0)), 1.0 - smoothstep(7.0, 8.5, rx));
     vec3 em = vec3(0.0);
-    vec3 lampC = mix(u_c2, vec3(1.0, 0.12, 0.1), alarm);
+    vec3 lampC = mix(vec3(0.09,0.76,1.0), vec3(1.0, 0.12, 0.1), alarm);
     // ходовые огни
     float ly = mod(q.y, 240.0) - 120.0;
     if (abs(ly) < 5.0) {
@@ -310,8 +243,8 @@
     if (h > 0.93) {
       float pr = length(f - vec2(45.0, 30.0));
       float glass = 1.0 - smoothstep(8.5, 9.5, pr), ring = 1.0 - smoothstep(11.5, 12.5, pr) - glass;
-      alb = mix(alb, vec3(0.24, 0.25, 0.29), ring) * (1.0 - glass);
-      em += (vec3(1.0, 0.72, 0.38) * (0.45 + 0.3 * h21(cell + 3.1)) * alive + vec3(0.015, 0.02, 0.03)) * glass;
+      alb = mix(alb, vec3(0.11, 0.17, 0.24), ring) * (1.0 - glass);
+      em += (vec3(1.0, 0.45, 0.14) * (0.23 + 0.13 * h21(cell + 3.1)) * smoothstep(0.4,1.7,abs(f.x - 45.0)) * alive + vec3(0.015, 0.02, 0.03)) * glass;
     }
     // рубка: панорамное окно
     float by = p.y - top;
@@ -328,7 +261,11 @@
     float dt = p.y - ty, db = bot - p.y;
     em += lampC * 0.45 * (1.0 - smoothstep(0.0, 3.0, abs(dt - 1.5))) * alive;
     alb *= 1.0 - 0.4 * (1.0 - smoothstep(3.0, 9.0, dt));
-    if (db < 18.0) alb = mix(vec3(0.04, 0.04, 0.05), vec3(0.3, 0.24, 0.05), 0.7 * step(0.5, fract((p.x + q.y) / 26.0))) * smoothstep(0.0, 4.0, db);
+    if (db < 18.0) {
+      float slat = step(0.5, fract((abs(p.x - 360.0) + db) / 26.0));
+      alb = mix(vec3(0.025,0.046,0.085), vec3(0.37,0.16,0.06), slat * step(5.0, db) * step(db, 15.0));
+      em += lampC * alive * (1.0 - smoothstep(0.5, 2.0, abs(db - 2.5))) * 0.66;
+    }
     vec3 col = u_gi > 0.5 ? shoulder(alb * (u_amb + texture(u_light, uv).rgb) * 1.6) : alb * 0.75;
     col = col * (alive > 0.5 ? 1.0 : 0.6) + em;
     float m = smoothstep(ty - 1.0, ty + 1.0, p.y) * (1.0 - smoothstep(bot - 1.0, bot + 1.0, p.y));
@@ -634,6 +571,9 @@
       const di = gl.getExtension('WEBGL_debug_renderer_info');
       R.gpuName = String(gl.getParameter(di ? di.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
     } catch (e) { R.gpuName = ''; }
+    // Некоторые браузеры выдают программный контекст даже при
+    // failIfMajorPerformanceCaveat. Не запускаем на нём авто с тяжёлого света.
+    if (/SwiftShader|llvmpipe|softpipe|Microsoft Basic Render Driver/i.test(R.gpuName)) R.software = true;
     R.weakGpu = /Intel|Mali|Adreno|PowerVR|Radeon\(TM\) Graphics|Radeon Graphics|Vega \d+ Graphics/i.test(R.gpuName)
       && !/\bArc\b/i.test(R.gpuName);
     pMain = program(VS_MAIN, FS_MAIN);
@@ -664,16 +604,40 @@
     gl.bindVertexArray(null);
     // глобальное освещение — только при float-целях рендера
     if (hdr && AK.GI) {
-      try { AK.GI.init(gl, program, full, VS_FULL); } catch (e) { console.warn('Глобальное освещение недоступно:', e); }
+      try { AK.GI.init(gl, program, full, VS_FULL, R.software ? 'low' : 'high'); } catch (e) { console.warn('Глобальное освещение недоступно:', e); }
     }
     R.giAvailable = !!(AK.GI && AK.GI.ready);
     bakeStone();
+    initSky();
     R.ok = true;
     return true;
   };
 
+  // Одна и та же панорама в меню и WebGL. До загрузки или при открытии
+  // с file:// оставляем однотонное небо со звёздами.
+  let skyTex;
+  function initSky() {
+    skyTex = gl.createTexture();
+    bindTex(6, skyTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([5,20,48,255]));
+    const img = document.getElementById('sky');
+    if (!img || location.protocol === 'file:') return;
+    function upload() {
+      bindTex(6, skyTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    }
+    if (img.naturalWidth) upload();
+    else img.addEventListener('load', upload, { once: true });
+  }
+
   R.resize = function (pw, ph) {
     if (!R.ok) return;
+    // Частота и детализация света могут измениться без изменения буферов сцены.
+    if (T && T.scene.w === pw && T.scene.h === ph && targetAA === R.aa) return;
+    targetAA = R.aa;
     canvas.width = pw; canvas.height = ph;
     if (T) for (const k in T) freeTarget(T[k]);
     const w2 = Math.max(1, pw >> 1), h2 = Math.max(1, ph >> 1);
@@ -699,7 +663,7 @@
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   };
-  let msaa = null;
+  let msaa = null, targetAA = null;
   R.aa = true; R.software = false; R.weakGpu = false; R.gpuName = '';
 
   // Запекает текстуру камня (FS_STONE) в STONE_N² с мипмапами, бесшовную
@@ -862,6 +826,8 @@
     gl.uniform4f(pBg.u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
     gl.uniform4f(pBg.u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
     gl.uniform4f(pBg.u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, 0);
+    gl.uniform1i(pBg.u.u_sky, 6);
+    bindTex(6, skyTex);
     waterUniforms();
     full();
     const t = msaa || T.scene;
@@ -1041,16 +1007,21 @@
   // ---- Кирпич с материалом (FS_MAIN material) ----
   // Ребро фаски i (вершины i → j): снаружи (A, B) — край, внутри (C, D) — грань. lo — внешний многоугольник
   // в координатах кирпича, li — внутренний, (ou, ov) — сдвиг-сид узора, eg — R.edges кирпича.
-  R.MAT_STONE = MAT_STONE; R.MAT_SOLID = MAT_SOLID; R.MAT_METAL = MAT_METAL;
+  R.MAT_STONE = MAT_STONE; R.MAT_METAL = MAT_METAL;
+  function bevelVert(world, local, i, u, v, mat, eg, e) {
+    ce0 = eg[e]; ce1 = eg[e + 1]; ce2 = eg[e + 2];
+    vert(world[i], world[i + 1], cr, cg, cb, ca, local[i] + u, local[i + 1] + v, mat);
+  }
   R.bevelM = (wo, wi, lo, li, i, j, ou, ov, mat, eg) => {
     ensure(6);
     const i2 = i * 2, j2 = j * 2, e = i * 12;
-    const P = [[wo[i2], wo[i2 + 1], lo[i2], lo[i2 + 1], 0], [wo[j2], wo[j2 + 1], lo[j2], lo[j2 + 1], 3],
-               [wi[j2], wi[j2 + 1], li[j2], li[j2 + 1], 6], [wi[i2], wi[i2 + 1], li[i2], li[i2 + 1], 9]];
-    for (const q of [P[0], P[1], P[2], P[0], P[2], P[3]]) {
-      ce0 = eg[e + q[4]]; ce1 = eg[e + q[4] + 1]; ce2 = eg[e + q[4] + 2];
-      vert(q[0], q[1], cr, cg, cb, ca, q[2] + ou, q[3] + ov, mat);
-    }
+    // Шесть вершин без временных массивов на каждое ребро.
+    bevelVert(wo, lo, i2, ou, ov, mat, eg, e);
+    bevelVert(wo, lo, j2, ou, ov, mat, eg, e + 3);
+    bevelVert(wi, li, j2, ou, ov, mat, eg, e + 6);
+    bevelVert(wo, lo, i2, ou, ov, mat, eg, e);
+    bevelVert(wi, li, j2, ou, ov, mat, eg, e + 6);
+    bevelVert(wi, li, i2, ou, ov, mat, eg, e + 9);
     ce0 = ce1 = ce2 = 0;
   };
   // Расстояния у вершин фасок до краёв: на ребро 12 чисел — у A, B, C, D (до своего ребра, до прямой

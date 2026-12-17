@@ -55,16 +55,16 @@
         gw[i] = Wt.on ? clamp(1 - Wt.depth(x, y) / 40, 0.12, 1) : 1; // под водой сетка тонет
       }
     }
-    const c = g.lv.c2;
+    const c = [0.26, 0.72, 1];
     for (let r = 0, i = 0; r < rows; r++) {
       for (let cc = 0; cc < cols; cc++, i++) {
         if (cc + 1 < cols) {
-          R.color(c[0], c[1], c[2], (0.03 * k + 0.2 * (gi[i] + gi[i + 1])) * Math.min(gw[i], gw[i + 1]), 1);
+          R.color(c[0], c[1], c[2], (0.018 * k + 0.064 * (gi[i] + gi[i + 1])) * Math.min(gw[i], gw[i + 1]), 1);
           R.line(gx[i], gy[i], gx[i + 1], gy[i + 1], 1);
         }
         if (r + 1 < rows) {
           const j = i + cols;
-          R.color(c[0], c[1], c[2], (0.03 * k + 0.2 * (gi[i] + gi[j])) * Math.min(gw[i], gw[j]), 1);
+          R.color(c[0], c[1], c[2], (0.018 * k + 0.064 * (gi[i] + gi[j])) * Math.min(gw[i], gw[j]), 1);
           R.line(gx[i], gy[i], gx[j], gy[j], 1);
         }
       }
@@ -98,12 +98,12 @@
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2 }; // собственное свечение кирпичей
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
-  const LIT_BRICK = 0.8;             // кирпич на 80% освещается и на 20% светится сам — всегда различим
+  const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
   // Без глобального освещения кирпич освещён ровным светом FLAT_LIGHT — столько в среднем достаётся ему от каскадов.
   // Без этого он весь светился бы сам: стена вдвое ярче, чем со светом, и треть её выгорает до белого.
   const FLAT_LIGHT = 0.5, FLAT = 1 - LIT_BRICK + LIT_BRICK * FLAT_LIGHT;
 
-  function giScene(g, t) {
+  function giScene(g, t, spots) {
     const { H, L, R: RX, T } = g;
     const c2 = g.lv.c2;
     // неоновая кромка поля — мягкий цветной свет по краям
@@ -112,7 +112,7 @@
     R.rect(L - 4, T, 4, H - T); R.rect(RX, T, 4, H - T); R.rect(L - 4, T - 4, RX - L + 8, 4);
     // прожекторы светят только в свой конус (см. gi.js); в список источников — раньше мячей, чтобы при
     // мультиболе в растр уходили лишние мячи, а не прожекторы. Источник — чуть впереди линзы, целиком в поле.
-    for (const s of spotLights(g)) R.giSpot(s.x, s.y, s.r, s.col[0], s.col[1], s.col[2], s.ang, s.half, s.soft);
+    for (const s of spots) R.giSpot(s.x, s.y, s.r, s.col[0], s.col[1], s.col[2], s.ang, s.half, s.soft);
     // кирпичи заслоняют свет и слабо светятся своим цветом; взрывные тлеют оранжевым; удар вспыхивает.
     // Стекло свет пропускает, растаявший призрак — тоже.
     for (const k of g.bricks) {
@@ -144,12 +144,12 @@
       R.poly(capsule(u.x, u.y + Math.sin(u.t * 6) * 1.5, 9, 9.5, cap));
     }
     for (const f of g.fishes) f.gi();
-    // ракетка светится цветом уровня (под магнитом — ярче), торцы — красным
+    // ракетка светится голубым (под магнитом — ярче), торцы — оранжевым
     const p = g.paddle, pe = E_PADDLE * (1 + p.flash * 1.5 + g.magnet * 1.5) * (p.stone > 0 ? 0.1 : 1); // камень не светится
-    R.color(c2[0] * pe, c2[1] * pe, c2[2] * pe, 1);
+    R.color(0.1 * pe, 0.78 * pe, pe, 1);
     R.poly(capsule(p.x, p.y, p.hw, p.r, cap));
     const ce = E_CAP * (0.45 + 0.15 * Math.sin(t * 5) + p.flash * 0.5) * (p.stone > 0 ? 0.1 : 1);
-    R.color(ce, ce * 0.28, ce * 0.35, 1);
+    R.color(ce, ce * 0.32, ce * 0.06, 1);
     R.disc(p.x - p.hw, p.y, p.r); R.disc(p.x + p.hw, p.y, p.r);
     for (const z of g.lasers) { R.color(E_LASER, E_LASER * 0.4, E_LASER * 0.4, 1); R.line(z.x, z.y, z.x, z.y + 18, 4); }
     if (g.boss) g.boss.gi(t);
@@ -276,6 +276,8 @@
     const wo = s < 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
     const wi = s < 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;
     let [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color;
+    // Синие камни на фоне моря должны читаться и в тени прожекторов.
+    if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
     if (TOUGH[k.kind]) { const f = 0.7 + 0.3 * (k.hp / k.maxHp); r *= f; gg *= f; b *= f; }
     else if (k.kind === 'steel') { const f = 0.62 + 0.38 * (k.mass / k.mass0); r *= f; gg *= f; b *= f; } // сталь тускнеет, теряя массу
     const steel = k.kind === 'steel', hardy = steel || TOUGH[k.kind];
@@ -294,7 +296,7 @@
     const edg = mat ? k.edges || (k.edges = R.edges(k.local, k.inset, k.orient)) : null;
 
     // мягкое свечение вокруг (при глобальном освещении его даёт собственный свет кирпича)
-    if (!gi) { R.color(r, gg, b, steel ? 0.04 : 0.09, 1); R.soft(k.x, k.y, k.rad * 2.1 * s); }
+    if (!gi) { R.color(r, gg, b, steel ? 0.028 : 0.076, 1); R.soft(k.x, k.y, k.rad * 1.45 * s); }
 
     // фаска: каждое ребро освещено по своей нормали; бронированные рёбра — стальные
     for (let i = 0; i < n; i++) {
@@ -662,25 +664,38 @@
   // ---------- Ракетка ----------
   function paddle(g, t) {
     const p = g.paddle;
-    const c2 = g.lv.c2;
-    const gi = R.gi;
-    for (let s = -1; s <= 1; s += 0.5) { R.color(c2[0], c2[1], c2[2], (0.05 + p.flash * 0.06) * (gi ? 0.6 : 1), 1); R.soft(p.x + s * p.hw, p.y + 2, 40); }
-    // корпус отражает свет мяча; полоса и торцы светятся сами
-    R.lit(gi ? 0.85 : 0);
-    R.color(0.12, 0.14, 0.2, 1);
-    R.poly(capsule(p.x, p.y, p.hw, p.r, cap));
-    R.color(0.34, 0.38, 0.48, 1);
-    R.color2(0.6, 0.64, 0.74, 1);
-    R.polyShade(capsule(p.x, p.y, p.hw, p.r - 2.2, cap), p.x, p.y - p.r * 0.35, LX, LY, gi ? 0.12 : 0.35);
-    R.color(1, 1, 1, 0.3); R.rect(p.x - p.hw, p.y - p.r + 3.2, p.hw * 2, 1.6);
-    R.lit(0);
-    R.color(c2[0], c2[1], c2[2], 1); R.rect(p.x - p.hw * 0.45, p.y - 1.5, p.hw * 0.9, 4);
-    R.color(c2[0], c2[1], c2[2], 0.4 + p.flash * 0.6, 1); R.rect(p.x - p.hw * 0.45, p.y - 1.5, p.hw * 0.9, 4);
+    const { x, y, hw, r } = p;
     const glow = 0.45 + 0.15 * Math.sin(t * 5) + p.flash * 0.5;
+    // Катер: весь корпус и боковые двигатели вписаны в физическую капсулу.
+    R.color(0.04, 0.66, 1, 0.22 + p.flash * 0.15, 1); R.soft(x, y, 52);
+    R.lit(R.gi ? 0.48 : 0);
+    R.color(0.025, 0.055, 0.12, 1); R.poly(capsule(x, y, hw, r, cap));
+    R.color(0.19, 0.35, 0.56, 1); R.color2(0.9, 0.97, 1, 1);
+    R.polyShade(capsule(x, y, hw, r - 1.2, cap), x, y - 5, LX, LY, 0.68);
+    R.color(0.92, 0.98, 1, 1); R.color2(0.21, 0.39, 0.59, 1);
+    R.rectV(x - hw, y - r + 1, 2 * hw, 14);
+    R.color(0.018, 0.048, 0.12, 1); R.rect(x - hw, y - 4, 2 * hw, 10);
+    R.lit(0);
+    R.color(0.55, 1, 1, 1); R.rect(x - hw, y - r + 1, 2 * hw, 1.6);
+    R.color(0.02, 0.68 + glow * 0.52, 1.2, 1); R.rect(x - hw, y - 2, 2 * hw, 3.2);
+    // Фонарь кабины с двойной гранью, воздухозаборники, жар сопел
     for (const sx of [-1, 1]) {
-      const ex = p.x + sx * p.hw;
-      R.color(1, 0.28, 0.35, 1); R.disc(ex, p.y, p.r - 4.5);
-      R.color(1, 0.3, 0.4, glow * 0.6, 1); R.soft(ex, p.y, p.r * 2.4);
+      const ex = x + sx * hw;
+      R.color(0.08, 0.16, 0.28, 1);
+      R.quad(x, y - 9, x + sx * 9, y - 9, x + sx * 18, y + 6, x, y + 8);
+      R.color(0.32, 1, 1, 1); R.color2(0.01, 0.18, 0.48, 1);
+      R.quadG(x, y - 7, x + sx * 7, y - 7, x + sx * 13, y + 3, x, y + 5);
+      R.color(0.7, 0.92, 1, 1); R.line(x + sx * 9, y - 8, x + sx * 17, y + 5, 1.5);
+      R.color(0.025, 0.07, 0.14, 1);
+      for (let k = 0; k < 3; k++) {
+        const a = ex - sx * (12 + k * 4);
+        R.line(a, y - 6, a - sx * 4, y + 4, 2);
+      }
+      R.disc(ex, y, r - 1.2);
+      R.color(1, 0.25, 0.025, 1); R.ring(ex, y, r - 2, 0.22);
+      R.color(1, 0.43, 0.08, 1); R.sphere(ex, y, r - 5);
+      R.color(1, 0.88, 0.47, 1); R.disc(ex, y, 2.6);
+      R.color(1, 0.24, 0.04, glow * 0.75, 1); R.soft(ex, y, r * 2.3);
       if (g.pw.laser > 0) {
         R.lit(gi ? 0.85 : 0);
         R.color(0.25, 0.28, 0.35, 1); R.rect(ex - 3.5, p.y - p.r - 7, 7, 9);
@@ -754,8 +769,8 @@
   // ---------- Мячи ----------
   function balls(g, t) {
     const fire = g.pw.fire > 0;
-    const col = fire ? [1, 0.55, 0.2] : [0.6, 0.85, 1];
-    const S = AK.S, kt = 0.22 * S.ballTrail, kh = 0.32 * S.ballHalo, kb = S.ballBright; // см. settings.js
+    const col = fire ? [1, 0.55, 0.2] : [0.16, 0.82, 1];
+    const S = AK.S, kt = 0.34 * S.ballTrail, kh = 0.47 * S.ballHalo, kb = S.ballBright; // см. settings.js
     for (const b of g.balls) {
       const tr = b.trail, m = kt > 0 ? tr.length / 2 : 0;
       for (let i = 0; i < m; i++) {
@@ -766,6 +781,8 @@
       if (kh > 0) { R.color(col[0], col[1], col[2], kh, 1); R.soft(b.x, b.y, b.r * 3.4); }
       if (fire) R.color(kb, 0.72 * kb, 0.4 * kb, 1); else R.color(0.9 * kb, 0.94 * kb, kb, 1);
       R.sphere(b.x, b.y, b.r);
+      R.color(col[0] * kb, col[1] * kb, col[2] * kb, 0.95, 1);
+      R.ring(b.x, b.y, b.r + 1.5, 0.17);
       for (const off of [0, Math.PI]) {
         const a = b.ang + off;
         R.color(0.08, 0.15, 0.35, 0.55);
@@ -985,7 +1002,7 @@
   // ---------- Рамка ----------
   function frame(g, t) {
     const { W, H, HUD, WALL, L, R: RX, T } = g;
-    const c2 = g.lv.c2;
+    const c2 = [0.12, 0.62, 1];
     R.color(0.012, 0.015, 0.03, 1); R.color2(0.035, 0.045, 0.08, 1); R.rectV(0, 0, W, HUD);
     // стенки освещаются тем, что рядом с ними
     R.lit(R.gi ? 1 : 0);
@@ -1012,8 +1029,10 @@
       const g = AK.G;
       const sx = (Math.random() * 2 - 1) * g.shake, sy = (Math.random() * 2 - 1) * g.shake;
       AK.Show.update(g, t);
-      if (R.beginGI(sx, sy)) { giScene(g, t); R.endGI(SKY); }
-      R.topLights(R.gi ? spotLights(g) : []);
+      const updateGI = R.beginGI(sx, sy);
+      const spots = R.gi ? spotLights(g) : [];
+      if (updateGI) { giScene(g, t, spots); R.endGI(SKY); }
+      R.topLights(spots);
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
       if (g.mine) {
         const m = g.mine, [a, b] = AK.Mine.hulls(m);

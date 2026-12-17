@@ -14,7 +14,7 @@
 
   let bannerTimer = 0;
   const last = {};
-  const fps = { on: true, n: 0, t: 0, worst: 0, upd: 0, draw: 0, gpu: 0, gi: 0 }; // счётчик кадров (F), см. meter()
+  const fps = { on: false, n: 0, t: 0, worst: 0, upd: 0, draw: 0, gpu: 0, gi: 0 }; // счётчик кадров (F), см. meter()
   const POWER_LABELS = { expand: 'ШИРЕ', slow: 'МЕДЛЕННО', laser: 'ЛАЗЕР', fire: 'ОГОНЬ' };
 
   AK.UI = {
@@ -29,10 +29,18 @@
       const m = G.mine;
       const sub = m ? `КОРАБЛЬ ${m.ship + 1} · ГЛУБИНА ${Math.floor(m.depth)} М · ${record ? 'НОВЫЙ РЕКОРД' : 'РЕКОРД ' + m.best + ' М'} · СИД ${G.seed}`
         : `УРОВЕНЬ ${level} · СИД ${G.seed}`;
-      overlay.innerHTML =
-        `<h1>GAME OVER</h1><div class="score">${score.toLocaleString('ru-RU')}</div>` +
-        `<div class="sub">${sub}</div><div class="go">КЛИК — ЕЩЁ РАЗ</div>` +
-        `<div class="go mine" id="goMine">${m ? 'К — КРУШЕНИЕ ЕЩЁ РАЗ' : 'К — КРУШЕНИЕ'}</div>`;
+      playing = false;
+      const title = overlay.querySelector('h1');
+      title.className = 'over';
+      title.textContent = 'GAME OVER';
+      overlay.querySelector('.sub').textContent = sub;
+      let scoreLine = overlay.querySelector('.score');
+      if (!scoreLine) {
+        scoreLine = document.createElement('div');
+        scoreLine.className = 'score';
+        title.after(scoreLine);
+      }
+      scoreLine.textContent = score.toLocaleString('ru-RU');
       overlay.classList.remove('hidden');
       banner.style.opacity = 0;
     },
@@ -43,7 +51,7 @@
       const m = G.mine;
       set('levelLbl', m ? 'КОРАБЛЬ ' + (m.ship + 1) : 'УРОВЕНЬ', v => { el.levelLbl.textContent = v; });
       set('level', m ? (m.phase === 'ship' ? AK.Mine.toBridge(G) + ' м' : m.phase === 'boss' ? 'рубка' : '✓') : G.level, v => { el.level.textContent = v; });
-      set('lives', G.lives, v => { el.lives.textContent = '●'.repeat(Math.max(0, v)); });
+      set('lives', G.lives, v => { el.lives.textContent = '◆'.repeat(Math.max(0, v)); });
       set('combo', G.combo >= 3 ? G.combo : 0, v => { el.combo.textContent = v ? `КОМБО ×${v}` : ''; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${POWER_LABELS[k]} ${Math.ceil(G.pw[k])}</span>`;
@@ -203,6 +211,8 @@
   // m — режим: 'mine' или 'classic'; без него — тот же, что в прошлый раз
   function start(m) {
     if (m) mode = m;
+    $('exitDemo').hidden = true;
+    if (overlay.contains(document.activeElement)) document.activeElement.blur();
     showSettings(false);
     A.init();
     A.playing = true;
@@ -225,6 +235,7 @@
   let settingsPause = false;
   function showSettings(on) {
     on = AK.Settings.toggle(on);
+    overlay.inert = on;
     if (on && playing && !G.demo && !G.paused) { G.paused = true; A.playing = false; settingsPause = true; }
     else if (!on && settingsPause) { settingsPause = false; if (G.paused) setPaused(false); }
   }
@@ -242,14 +253,37 @@
     if (G.paused) { setPaused(false); return; }
     G.input.fire = true; G.input.held = true;
   });
+  $('wrap').addEventListener('pointerdown', e => {
+    if (e.target === wrap && AK.Settings.open) showSettings(false);
+  });
   window.addEventListener('pointerup', () => { G.input.held = false; });
+  const help = $('help');
+  function exitDemo() {
+    $('exitDemo').hidden = true;
+    overlay.classList.remove('hidden');
+    showSettings(false);
+  }
+  $('demo').addEventListener('click', () => {
+    showSettings(false);
+    G.newGame(randomSeed(), true, 1, mode);
+    overlay.classList.add('hidden');
+    $('exitDemo').hidden = false;
+  });
+  $('exitDemo').addEventListener('click', exitDemo);
+  $('guide').addEventListener('click', () => help.showModal());
+  $('closeSettings').addEventListener('click', () => showSettings(false));
+  $('options').addEventListener('click', () => showSettings());
+  $('goClassic').addEventListener('click', () => start('classic'));
+  $('goMine').addEventListener('click', () => start('mine'));
   overlay.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    if (AK.Settings.open) showSettings(false);
-    else start(e.target.closest('#goMine') ? 'mine' : 'classic');
+    if (e.target.closest('button')) return;
+    start();
   });
 
   window.addEventListener('keydown', e => {
+    if (help.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
+    if (e.code === 'Escape' && !$('exitDemo').hidden && !AK.Settings.open) { exitDemo(); return; }
+    if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
     keys[e.code] = true;
     switch (e.code) {
       case 'Space':
@@ -258,7 +292,7 @@
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
         break;
-      case 'Enter': if (!overlay.classList.contains('hidden')) start('classic'); break;
+      case 'Enter': if (!overlay.classList.contains('hidden')) start(); break;
       case 'Escape': if (AK.Settings.open) { showSettings(false); break; } // fallthrough
       case 'KeyP': setPaused(!G.paused); break;
       case 'KeyO': if (!e.repeat) showSettings(); break;
@@ -334,6 +368,14 @@
 
   let lastT = performance.now();
   function frame(now) {
+    // На заставке видна только панорама. Скрытая сцена не расходует GPU
+    // и не участвует в подборе качества.
+    if (!overlay.classList.contains('hidden')) {
+      lastT = now;
+      resumed = true;
+      requestAnimationFrame(frame);
+      return;
+    }
     const raw = now - lastT, dt = Math.min(raw / 1000, 0.05);
     adapt(raw);
     lastT = now;
@@ -342,7 +384,7 @@
       if (Math.abs(G.input.x - G.paddle.x) > 120) G.input.x = G.paddle.x;
       G.input.x = Math.max(0, Math.min(720, G.input.x + dir * 900 * dt));
     }
-    if (G.state === 'over' && playing) playing = false;
+
     const t0 = performance.now();
     G.update(dt);
     const t1 = performance.now();

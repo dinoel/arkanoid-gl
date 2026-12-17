@@ -37,7 +37,7 @@
   const panel = document.createElement('div');
   panel.id = 'settings';
   panel.className = 'hidden';
-  panel.innerHTML = '<h3>НАСТРОЙКИ</h3>';
+  panel.innerHTML = '<button id="closeSettings" aria-label="Закрыть настройки">×</button><h3>НАСТРОЙКИ</h3>';
   const rows = DEFS.map(d => {
     const row = document.createElement('label');
     row.className = 'row';

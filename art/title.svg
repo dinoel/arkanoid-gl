@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 756 148">
+  <defs>
+    <linearGradient id="chrome" x2="0" y2="1">
+      <stop stop-color="#f6ffff"/>
+      <stop offset=".25" stop-color="#9befff"/>
+      <stop offset=".48" stop-color="#efffff"/>
+      <stop offset=".505" stop-color="#68d5ff"/>
+      <stop offset=".56" stop-color="#159bea"/>
+      <stop offset=".88" stop-color="#65faff"/>
+      <stop offset="1" stop-color="#efffff"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="white"/>
+      <stop offset=".55" stop-color="#c5ffff"/>
+      <stop offset="1" stop-color="#00bce4"/>
+    </linearGradient>
+    <radialGradient id="flare">
+      <stop stop-color="white"/><stop offset="1" stop-color="#04eaff" stop-opacity="0"/>
+    </radialGradient>
+    <path id="a" d="M0 94 26 0H82L96 94H68L66 74H34L29 94ZM40 52H63L59 22H48Z"/>
+    <g id="letters" fill-rule="evenodd">
+      <use xlink:href="#a"/>
+      <path transform="translate(101)" d="M0 94V0H73L87 14V51L73 63 91 94H60L43 65H28V94ZM28 43H59V22H28Z"/>
+      <path transform="translate(198)" d="M0 94V0H28V36H38L60 0H92L60 46 90 94H57L37 59H28V94Z"/>
+      <use xlink:href="#a" x="286"/>
+      <path transform="translate(387)" d="M0 94V0H30L62 50V0H88V94H60L26 43V94Z"/>
+      <path transform="translate(484)" d="M0 78V16L16 0H73L89 16V78L73 94H16ZM28 71H61V23H28Z"/>
+      <path transform="translate(582)" d="M0 0H28V94H0Z"/>
+      <path transform="translate(619)" d="M0 94V0H70L89 19V75L70 94ZM28 71H56L61 66V28L56 23H28Z"/>
+    </g>
+    <g id="star">
+      <ellipse rx="74" ry="5" fill="url(#flare)"/>
+      <circle r="23" fill="url(#flare)"/>
+      <path fill="white" d="M-39 0 -3-2 0-19 2-2 39 0 2 2 0 19 -3 2Z"/>
+    </g>
+  </defs>
+  <g transform="translate(34 21) skewX(-11)" stroke-linejoin="round">
+    <use xlink:href="#letters" y="6" stroke="#001329" stroke-width="12" fill="#001329"/>
+    <use xlink:href="#letters" y="8" stroke="#058db1" stroke-width="4" fill="#09478f"/>
+    <use xlink:href="#letters" y="5" stroke="#022752" stroke-width="5" fill="#024080"/>
+    <use xlink:href="#letters" stroke="url(#edge)" stroke-width="3" fill="url(#chrome)"/>
+  </g>
+  <use xlink:href="#star" x="170" y="21"/>
+  <use xlink:href="#star" x="558" y="115"/>
+</svg>

@@ -11,17 +11,28 @@
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     user-select: none; -webkit-user-select: none; touch-action: none;
   }
+  #sky {
+    position: absolute; width: 100%; height: 100%; pointer-events: none; opacity: .43;
+    transition: opacity .45s;
+  }
   #wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-  #gl { display: block; width: 100%; height: 100%; cursor: none; }
+  body:has(#overlay:not(.hidden)) #sky { opacity: 1; }
+  @media (max-aspect-ratio: 3/2) {
+    #sky { object-fit: cover; object-position: 79% center; }
+    body:has(#overlay:not(.hidden)) #sky { opacity: .72; }
+  }
+  @media (min-aspect-ratio: 5/2) { #sky { object-fit: cover; } }
+  #gl { display: block; width: 100%; height: 100%; cursor: none; box-shadow: 0 0 6em 2em #000b1fd9, 0 0 0 1px #57dffe66; }
+  #wrap:has(#overlay:not(.hidden)) > :is(#gl,#hud,#music,#powers,#fps,#banner) { visibility: hidden; }
   #hud {
     position: absolute; left: 0; right: 0; top: 0; height: 5.833%;
     display: flex; align-items: center; justify-content: space-between;
     padding: 0 3.5%; box-sizing: border-box; pointer-events: none;
     font-size: 1.05em; letter-spacing: .08em; text-shadow: 0 0 .6em rgba(120,180,255,.6);
   }
-  #hud .lbl { opacity: .55; font-size: .7em; margin-right: .5em; }
-  #hud b { font-weight: 600; font-variant-numeric: tabular-nums; }
-  #lives { color: #ff9ad8; letter-spacing: .25em; }
+  #hud .lbl { color: #87c6e8; font-size: .73em; margin-right: .9em; letter-spacing: .16em; font-weight: 600; }
+  #hud b { font-size: 1.24em; font-weight: 750; font-variant-numeric: tabular-nums; color: #f3fcff; }
+  #lives { color: #ff9550; letter-spacing: .23em; text-shadow: 0 0 .65em #ff4d00; }
   #combo { color: #ffd36b; min-width: 4em; text-align: center; }
   #powers {
     position: absolute; left: 3%; bottom: 1.2%; font-size: .75em; letter-spacing: .1em;
@@ -38,46 +49,94 @@
   }
   #banner {
     position: absolute; left: 0; right: 0; top: 62%; text-align: center; pointer-events: none;
-    opacity: 0; transition: opacity .5s;
+    opacity: 0; transition: opacity .5s; text-shadow: 0 2px 6px #000b1f;
   }
-  #banner h2 { margin: 0; font-size: 2.2em; letter-spacing: .25em; font-weight: 300;
+  #banner h2 { margin: 0; font-size: 2.2em; letter-spacing: .17em; font-weight: 750; font-style: italic;
     text-shadow: 0 0 .5em rgba(120,200,255,.9); }
-  #banner p { margin: .4em 0 0; opacity: .7; letter-spacing: .2em; font-size: .9em; }
+  #banner p { margin: .4em 0 0; color: #c1eaff; letter-spacing: .08em; font-size: 1em; }
   #overlay {
     position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; text-align: center;
-    background: radial-gradient(ellipse at center, rgba(6,10,24,.55), rgba(2,3,8,.88));
-    transition: opacity .4s; cursor: pointer;
+    cursor: pointer; text-shadow: 0 .12em .4em #000a1f;
   }
-  #overlay.hidden { opacity: 0; pointer-events: none; }
-  #overlay h1 {
-    margin: 0; font-size: 4.2em; font-weight: 200; letter-spacing: .3em; padding-left: .3em;
-    background: linear-gradient(180deg, #fff 0%, #9fd0ff 45%, #ff7ad9 100%);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-    filter: drop-shadow(0 0 .25em rgba(120,170,255,.7));
+  .hidden { visibility: hidden; pointer-events: none; }
+  #overlay h1 { width: 102%; margin: 0; font-size: 1em; filter: drop-shadow(0 .3em 1.2em #008cd88a); }
+  #overlay h1 img { display: block; width: 100%; }
+  #overlay .sub {
+    display: flex; align-items: center; justify-content: center; gap: .9em; margin: .7em 0 4.7em;
+    font-size: .86em; font-weight: 700; color: #beefff; letter-spacing: .36em;
   }
-  #overlay .sub { margin: .6em 0 2.2em; letter-spacing: .3em; opacity: .7; font-size: .95em; }
-  #overlay .go { font-size: 1.4em; letter-spacing: .2em; animation: pulse 1.6s ease-in-out infinite; }
-  #overlay .go.mine { font-size: 1.05em; margin-top: .9em; color: #ffb36b; animation-delay: .8s; cursor: pointer; }
-  #overlay .keys { margin-top: 2.6em; font-size: .78em; line-height: 2; opacity: .6; letter-spacing: .06em; }
-  #overlay .keys kbd {
-    display: inline-block; padding: 0 .5em; border: 1px solid rgba(255,255,255,.35);
-    border-radius: .3em; font-family: inherit; margin: 0 .15em;
+  #overlay .sub::before, #overlay .sub::after {
+    content: ""; width: 6em; height: 2px; background: linear-gradient(90deg, transparent, #50e8ff);
   }
-  #overlay .score { font-size: 1.6em; margin: .2em 0 1.5em; letter-spacing: .15em; }
-  @keyframes pulse { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
+  #overlay .sub::after { transform: scaleX(-1); }
+  #overlay button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; }
+  #overlay .go {
+    isolation: isolate; --accent: #61f6ff; --base: #075388; --cut: polygon(4% 0,100% 0,96% 100%,0 100%);
+    display: flex; position: relative; align-items: center; padding: 0 2em; gap: 1.2em;
+    width: 19em; height: 3.5em; margin: .36em 0; font-size: 1.26em;
+    font-weight: 800; letter-spacing: .15em; color: white; text-shadow: inherit;
+    transition: transform .18s, filter .18s;
+  }
+  #overlay .go::before, #overlay .go::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; clip-path: var(--cut); background: var(--accent);
+  }
+  #overlay .go::after {
+    inset: 1.5px 3px; background: linear-gradient(100deg, var(--base), #04172f 62%, #092342);
+    border-left: .95em solid var(--accent);
+  }
+  #overlay .go.mine { --accent: #ffac56; --base: #9e3314; }
+  #overlay .go:is(:hover,:focus-visible) { transform: scale(1.055); filter: drop-shadow(0 0 .52em var(--accent)); }
+  #overlay .go svg { width: 1.65em; color: var(--accent); fill: currentColor; }
+  #overlay .go kbd {
+    margin-left: auto; font: 600 .65em "Segoe UI", sans-serif; letter-spacing: .06em; color: var(--accent);
+    padding: .24em .55em; border: 1px solid; border-radius: .28em;
+  }
+  #overlay .tools { margin: 2em 0 4em; display: flex; gap: 1.8em; }
+  #overlay .tools button { font-size: .95em; font-weight: 600; letter-spacing: .07em; text-shadow: inherit; }
+  #overlay .tools button:hover { color: #64f6ff; }
+  #overlay .tools button::before { content: "◇"; margin-right: .55em; color: #6efcff; }
+  #overlay .score { font-size: 2em; margin: .2em 0 1.1em; letter-spacing: .15em; }
+  #overlay .over { font-size: 4.3em; font-weight: 900; font-style: italic; letter-spacing: .07em; }
+  #overlay .over ~ .sub { max-width: 90%; margin: 0 0 2em; letter-spacing: .08em; text-wrap: balance; }
+  #overlay .over ~ .sub::before, #overlay .over ~ .sub::after { display: none; }
+  #exitDemo {
+    position: absolute; bottom: 12%; left: 50%; transform: translateX(-50%);
+    border: 1px solid #6bfaff; background: #041429de; color: white; font: inherit;
+    padding: .6em 1.4em; cursor: pointer;
+  }
+  #help {
+    color: #e2f5ff; background: #041429fa; border: 1px solid #60d9ee77; width: min(32em,80vw);
+    padding: 1.6em; font-size: clamp(14px,1.8vh,19px); line-height: 1.55; max-height: 74vh;
+    touch-action: pan-y; scrollbar-color: #34688a #071831;
+  }
+  #help::backdrop { background: #010818bf; }
+  #help h2 { margin: 0; font-size: 1.3em; color: #7bfaff; }
+  #help button { float: right; background: none; border: 0; font-size: 1.5em; color: white; cursor: pointer; }
+  #help kbd { color: #ffbe77; font-family: inherit; font-weight: bold; }
+  @media (max-aspect-ratio: 3/2) {
+    #overlay { background: radial-gradient(ellipse, #02122ce0, transparent 70%); }
+    #overlay h1 { width: 97%; }
+    #overlay .go { font-size: 1.64em; }
+    #overlay .tools { font-size: 1.34em; }
+    #overlay .sub { font-size: 1.02em; }
+  }
+  @media (prefers-reduced-motion: reduce) { #sky, #overlay .go { transition: none; } }
   #settings {
-    position: absolute; right: 3%; top: 8%; width: 19em; padding: .9em 1.1em 1em; box-sizing: border-box;
-    background: rgba(6,9,22,.9); border: 1px solid rgba(140,180,255,.22); border-radius: .7em;
-    box-shadow: 0 0 2em rgba(0,0,0,.6); font-size: .8em; letter-spacing: .04em; cursor: default;
+    position: absolute; right: 3%; top: 6%; width: min(94%, 26em); max-height: 88%; overflow: auto; padding: .9em 1.1em 1em; box-sizing: border-box;
+    background: #041429fa; border: 1px solid #60d9ee77; scrollbar-color: #34688a #071831;
+    box-shadow: 0 0 2em rgba(0,0,0,.6); font-size: max(.92em, 13px); letter-spacing: .025em; cursor: default; touch-action: pan-y;
     transition: opacity .2s;
   }
   #settings.hidden { opacity: 0; pointer-events: none; }
-  #settings h3 { margin: 0 0 .9em; font-size: .85em; font-weight: 600; letter-spacing: .3em; opacity: .6; }
+  #wrap:has(#settings:not(.hidden)) #overlay { opacity: .25; }
+  #settings #closeSettings { float: right; font-size: 1.35em; line-height: 1; padding: .18em .35em; }
+  #settings input[type=range] { touch-action: none; }
+  #settings h3 { margin: 0 0 .9em; font-size: .85em; font-weight: 600; letter-spacing: .24em; line-height: 2; color: #7bfaff; }
   #settings .row { display: grid; grid-template-columns: 1fr 3.4em; align-items: center; column-gap: .6em; margin-bottom: .7em; }
   #settings .row span { grid-column: 1 / -1; opacity: .85; }
   #settings .row b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; color: #9fd0ff; }
-  #settings .row small { grid-column: 1 / -1; opacity: .45; font-size: .82em; }
+  #settings .row small { grid-column: 1 / -1; opacity: .72; font-size: .86em; }
   #settings input[type=range] { width: 100%; margin: .3em 0; accent-color: #7fb6ff; cursor: pointer; }
   #settings .foot { display: flex; justify-content: space-between; align-items: center; margin-top: .3em; font-size: .9em; opacity: .75; }
   #settings button {
@@ -87,11 +146,11 @@
   #settings .qual { margin: .1em 0 .8em; padding-top: .7em; border-top: 1px solid rgba(255,255,255,.1); }
   #settings .chk { display: flex; align-items: center; gap: .5em; cursor: pointer; }
   #settings .chk input { margin: 0; accent-color: #7fb6ff; cursor: pointer; }
-  #settings .qual small { display: block; opacity: .45; font-size: .82em; margin: .25em 0 .6em; }
+  #settings .qual small { display: block; opacity: .72; font-size: .86em; margin: .25em 0 .6em; }
   #settings .seg { display: flex; flex-wrap: wrap; gap: .3em; margin-bottom: .5em; }
   #settings .seg span { flex: 1 0 100%; opacity: .85; }
   #settings .seg button { flex: 1 1 auto; padding: .15em .2em; }
-  #settings .seg button.on { background: rgba(127,182,255,.32); border-color: #7fb6ff; color: #fff; }
+  #settings .seg button.on { background: #075388; border-color: #61f6ff; color: #fff; }
   #settings .qual.auto .seg button { opacity: .55; }
   #settings kbd { padding: 0 .45em; border: 1px solid rgba(255,255,255,.35); border-radius: .3em; font-family: inherit; }
   #err { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
@@ -99,6 +158,7 @@
 </style>
 </head>
 <body>
+<img id="sky" src="art/tide.webp" alt="">
 <div id="wrap">
   <canvas id="gl"></canvas>
   <div id="hud">
@@ -112,25 +172,31 @@
   <div id="fps"></div>
   <div id="banner"><h2 id="bannerTitle"></h2><p id="bannerSub"></p></div>
   <div id="overlay">
-    <h1>ARKANOID</h1>
-    <div class="sub">WEBGL · ФИЗИКА · ПРОЦЕДУРНЫЕ УРОВНИ</div>
-    <div class="go">КЛИК — НАЧАТЬ</div>
-    <div class="go mine" id="goMine">К — КРУШЕНИЕ</div>
-    <div class="keys">
-      <kbd>мышь</kbd> / <kbd>←</kbd><kbd>→</kbd> ракетка &nbsp;·&nbsp;
-      <kbd>клик</kbd> / <kbd>пробел</kbd> запуск, лазер &nbsp;·&nbsp; зажать — магнит: ракетка притягивает мяч<br>
-      лови ракеткой осколки кирпичей — за них очки, поимки подряд умножают<br>
-      долго нет попаданий — кирпичи начинают притягивать мяч<br>
-      стекло мяч пробивает насквозь · у брони бей в открытую грань · живой зарастает — добивай быстро · призрак иногда гаснет · кристалл роняет бонус<br>
-      золотые кирпичи выбрасывают самородки: лови ракеткой — очки; упущенные съедят рыбки, и съевшая четыре золотеет и 25 секунд ловит упущенные мячи<br>
-      ракетка плавает: упавшие осколки поднимают воду и её вместе с ней; пойманные осколки и взрывы воду убавляют<br>
-      каждый четвёртый уровень — босс из кирпичей: разбей ему глаз; он стреляет и пикирует к ракетке, выстрелы оглушают её, мяч их сбивает; от взгляда Горгоны уходи — окаменеешь<br>
-      <kbd>P</kbd> пауза &nbsp;·&nbsp; <kbd>M</kbd> музыка &nbsp;·&nbsp; <kbd>G</kbd> гравитация &nbsp;·&nbsp; <kbd>L</kbd> свет &nbsp;·&nbsp; <kbd>W</kbd> вода &nbsp;·&nbsp;
-      <kbd>N</kbd> пропустить уровень &nbsp;·&nbsp; <kbd>R</kbd> новая игра (новый сид) &nbsp;·&nbsp; <kbd>O</kbd> настройки &nbsp;·&nbsp; <kbd>F</kbd> счётчик кадров<br>
-      крушение (<kbd>К</kbd> или клик по надписи): в море один за другим опускаются корабли пришельцев; разбирай обшивку — кирпич по ракетке стоит жизни, упавшие мимо в воду съедят рыбки; доберись до рубки и победи босса — корабль развалится, а за ним опустится следующий, длиннее и злее<br>
-      сид из адреса: <kbd>?seed=12345</kbd>, уровень: <kbd>?level=4</kbd>, крушение: <kbd>?mode=ship</kbd>
+    <h1><img src="art/title.svg" alt="Arkanoid"></h1>
+    <div class="sub">ОРБИТАЛЬНАЯ АРКАДА</div>
+    <button class="go" id="goClassic">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 5h13v6H2zm15 0h13v6H17zM2 13h8v6H2zm10 0h12v6H12zm14 0h4v6h-4zM7 25h18v3H7z"/><circle cx="19" cy="22" r="2"/></svg>
+      КЛАССИКА <kbd>Пробел</kbd>
+    </button>
+    <button class="go mine" id="goMine">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 31 24 20 20 16 26 12 20 1 24ZM16 9 12 17 16 15 20 17ZM4 26l7-3-3 6H2zm24 0 3 3h-7l-3-6z" fill-rule="evenodd"/></svg>
+      КРУШЕНИЕ <kbd>К / R</kbd>
+    </button>
+    <div class="tools">
+      <button id="guide">Как играть</button><button id="demo">Демо</button><button id="options">Настройки</button>
     </div>
   </div>
+  <button id="exitDemo" hidden>Вернуться в меню</button>
+  <dialog id="help">
+    <form method="dialog"><button aria-label="Закрыть">×</button></form>
+    <h2>Как играть</h2>
+    <p>Двигай ракетку мышью, пальцем или клавишами <kbd>←</kbd> и <kbd>→</kbd>. Клик или <kbd>Пробел</kbd> запускает мяч и стреляет из лазера. Зажми, чтобы притянуть мяч магнитом.</p>
+    <p><b>Классика.</b> Разбей все кирпичи. Каждый четвёртый уровень охраняет босс. Целься в глаз, отбивай снаряды мячом и уходи от взгляда Горгоны.</p>
+    <p><b>Крушение.</b> Пробей броню корабля и победи босса у рубки. Плита, задевшая ракетку, отнимает жизнь. Следующий корабль будет длиннее.</p>
+    <p>Лови осколки и золото за очки. Пойманные осколки и взрывы понижают уровень воды. Рыбка, съевшая четыре самородка, на 25 секунд становится золотой и спасает упущенные мячи.</p>
+    <p>Стекло мяч пробивает насквозь. Бей по открытой грани брони, добивай живые кирпичи до заживления. Призраки иногда гаснут, кристаллы дают бонусы. Долгая серия промахов усиливает притяжение мяча к кирпичам.</p>
+    <p><kbd>P</kbd> пауза · <kbd>M</kbd> музыка · <kbd>G</kbd> гравитация · <kbd>L</kbd> свет · <kbd>W</kbd> вода · <kbd>O</kbd> настройки · <kbd>F</kbd> счётчик кадров · <kbd>N</kbd> пропуск уровня в классике · <kbd>R</kbd> новая игра</p>
+  </dialog>
   <div id="err"></div>
 </div>
 <script src="js/util.js"></script>

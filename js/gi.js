@@ -23,33 +23,35 @@
   const BLUR_R = 12;     // радиус нормированного размытия (σ = 5 текселей)
   const MAXS = 16;       // источников-дисков, которые считаются аналитически; остальные рисуются в растр
 
+  // В поле расстояний достаточно двух каналов RG16F. Пустая точка
+  // дальше диагонали поля и самого длинного луча (1024 текселя).
   const FS_SEED = `#version 300 es
-  precision highp float;
+  precision highp float; precision highp sampler2D;
   uniform sampler2D u_scene; uniform float u_thr;
   out vec4 o;
   void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 s = texelFetch(u_scene, p, 0);
     bool surf = s.a > 0.5 || max(s.r, max(s.g, s.b)) > u_thr;
-    o = surf ? vec4(vec2(p) + 0.5, 0.0, 1.0) : vec4(0.0);
+    o = vec4(surf ? vec2(p) + 0.5 : vec2(-2048.0), 0.0, 1.0);
   }`;
 
   // Шаг jump flooding: из 9 кандидатов на расстоянии u_step берём ближайшую поверхность.
   const FS_JFA = `#version 300 es
-  precision highp float;
+  precision highp float; precision highp sampler2D;
   uniform sampler2D u_tex; uniform int u_step; uniform ivec2 u_size;
   out vec4 o;
   void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec2 fp = vec2(p) + 0.5;
     vec4 best = texelFetch(u_tex, p, 0);
-    float bd = best.w > 0.5 ? dot(best.xy - fp, best.xy - fp) : 1e20;
+    float bd = dot(best.xy - fp, best.xy - fp);
+    if (bd == 0.0) { o = best; return; }
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
       if (x == 0 && y == 0) continue;
       ivec2 q = p + ivec2(x, y) * u_step;
       if (q.x < 0 || q.y < 0 || q.x >= u_size.x || q.y >= u_size.y) continue;
       vec4 s = texelFetch(u_tex, q, 0);
-      if (s.w < 0.5) continue;
       vec2 d = s.xy - fp;
       float dd = dot(d, d);
       if (dd < bd) { bd = dd; best = s; }
@@ -69,7 +71,7 @@
   void main() {
     float sp = float(1 << u_n);
     vec2 probe = (floor(gl_FragCoord.xy) + 0.5) * sp;
-    float p4 = pow(4.0, float(u_n));
+    float p4 = float(1 << (2 * u_n));
     float t0 = u_r0 * (p4 - 1.0) / 3.0, t1 = u_r0 * (p4 * 4.0 - 1.0) / 3.0;
     float slack = 3.0 * sp + 1.0;
     int near = 0;
@@ -91,7 +93,7 @@
   // с сам свет, а нулевой каскад сразу даёт освещённость (среднее по всем направлениям).
   // Раскладка «сначала направление»: текстура разбита на блоки по направлениям, в блоке — сетка зондов.
   const FS_CASC = `#version 300 es
-  precision highp float; precision highp int;
+  precision highp float; precision highp sampler2D; precision highp int;
   uniform sampler2D u_jfa; uniform sampler2D u_scene; uniform sampler2D u_up; uniform sampler2D u_near;
   uniform ivec2 u_size; uniform int u_n; uniform int u_top; uniform float u_r0; uniform vec3 u_sky;
   // источники-диски: центр и радиус в текселях (радиус < 0 — прозрачный источник), излучение и направленность:
@@ -100,32 +102,37 @@
   out vec4 o;
   const float PI = 3.14159265359, TAU = 6.28318530718;
 
+  // GLSL ES 3.00 не имеет findLSB. Для маски из 16 бит младшая единица —
+  // точная степень двойки, её индекс равен порядку float без смещения.
+  int firstBit(int mask) { return (floatBitsToInt(float(mask & -mask)) >> 23) - 127; }
+
   // rgb — свет, собранный на отрезке a→b; a — прозрачность (1, если луч ни во что не упёрся).
   // Луч — конус с полушириной h (радиан), который начался за t0 текселей до a; bm — битовая маска мячей,
   // которые могут в него попасть.
-  vec4 march(vec2 a, vec2 b, float h, float t0, int bm) {
+  vec4 march(vec2 a, vec2 b, float h, float t0, int bm, float step0) {
     vec2 dl = b - a;
     float len = length(dl);
     if (len < 1e-4) return vec4(0.0, 0.0, 0.0, 1.0);
     vec2 dir = dl / len, sz = vec2(u_size);
     // растровая сцена: поле расстояний
-    float t = 0.0, tHit = len;
-    vec3 hitE = vec3(0.0);
-    bool hit = false;
-    for (int i = 0; i < 40; i++) {
+    float t = step0;
+    vec2 surface = vec2(-1.0);
+    for (int i = 1; i < 40 && t < len; i++) {
       vec2 p = a + dir * t;
       if (p.x < 0.0 || p.y < 0.0 || p.x >= sz.x || p.y >= sz.y) break;
-      vec4 s = texelFetch(u_jfa, ivec2(p), 0);
-      float d = s.w > 0.5 ? length(s.xy - p) : 1e4;
-      if (d < 1.0) {
-        // на сглаженном краю излучение домножено на покрытие — берём излучение самого материала
-        vec4 e = texelFetch(u_scene, ivec2(s.xy), 0);
-        hitE = e.rgb / max(e.a, 0.25); tHit = t; hit = true;
-        break;
-      }
+      vec2 s = texelFetch(u_jfa, ivec2(p), 0).xy;
+      float d = length(s - p);
+      if (d < 1.0) { surface = s; break; }
       t += max(d - 0.75, 0.5);
-      if (t >= len) break;
     }
+    // Берём цвет в точке попадания один раз, вне цикла трассировки.
+    bool hit = surface.x >= 0.0;
+    vec3 hitE = vec3(0.0);
+    if (hit) {
+      vec4 e = texelFetch(u_scene, ivec2(surface), 0);
+      hitE = e.rgb / max(e.a, 0.25);
+    }
+    if (bm == 0) return vec4(hitE, hit ? 0.0 : 1.0);
     // Источники-диски. cv — доля конуса, которую закрывает диск; считаем её вдоль самого луча (с поправкой
     // он чуть повёрнут) — тогда на стыке с каскадом выше ширина нашего конуса равна суммарной ширине его
     // четырёх. Кому из каскадов достаётся диск, решаем не скачком, а по доле его протяжённости вдоль луча,
@@ -134,10 +141,9 @@
     vec3 rad = vec3(0.0);
     float T = 1.0;
     vec2 apex = a - dir * t0;
-    float end = min(len, tHit);
-    for (int i = 0; i < ${MAXS}; i++) {
-      if ((bm >> i) == 0) break;
-      if (((bm >> i) & 1) == 0) continue;
+    float end = hit ? t : len;
+    for (; bm != 0; bm &= bm - 1) {
+      int i = firstBit(bm);
       float r = abs(u_src[i].z);
       bool opaque = u_src[i].z > 0.0;
       vec4 sd = u_sdir[i];
@@ -168,13 +174,16 @@
 
   void main() {
     ivec2 tc = ivec2(gl_FragCoord.xy);
+    // Последний проход сразу готовит освещённость для нормированного размытия.
+    float free = u_n == 0 ? 1.0 - clamp(texelFetch(u_scene, tc, 0).a, 0.0, 1.0) : 1.0;
+    if (free == 0.0) { o = vec4(0.0); return; }
     int sp = 1 << u_n;                      // шаг зондов, текселей; столько же блоков по стороне текстуры
     ivec2 pg = u_size / sp;
     ivec2 blk = tc / pg, pi = tc - blk * pg;
     int dp = blk.y * sp + blk.x;            // направление каскада ниже, в которое сольются наши четыре
     float nd = float(4 << (2 * u_n));       // своих направлений: 4^(n+1)
     vec2 probe = (vec2(pi) + 0.5) * float(sp);
-    float p4 = pow(4.0, float(u_n));
+    float p4 = float(1 << (2 * u_n));
     float t0 = u_r0 * (p4 - 1.0) / 3.0, t1 = u_r0 * (p4 * 4.0 - 1.0) / 3.0;
     // четыре соседних зонда каскада выше и их билинейные веса
     int sp1 = sp * 2;
@@ -187,97 +196,116 @@
     float slack = 1.5 * float(sp1) + 1.0;
     ivec2 nm = ivec2(texelFetch(u_near, pi, 0).rg);
     int near = nm.x | (nm.y << 8);
+    // Четыре направления одного зонда проверяем вместе. Положение и
+    // расстояние до диска не зависят от того, в какую сторону смотрим.
+    float h = PI / nd;
+    vec4 ang = TAU * (float(dp * 4) + vec4(0.5, 1.5, 2.5, 3.5)) / nd;
+    vec4 dx = cos(ang), dy = sin(ang);
+    ivec4 masks = ivec4(0);
+    for (int mask = near; mask != 0; mask &= mask - 1) {
+      int i = firstBit(mask);
+      vec2 cp = u_src[i].xy - probe;
+      float r = abs(u_src[i].z) + slack;
+      vec4 along = cp.x * dx + cp.y * dy, across = cp.x * dy - cp.y * dx;
+      bvec4 ahead = greaterThan(along, vec4(-r));
+      bvec4 close = lessThan(abs(across), vec4(r + length(cp) * h));
+      masks |= (ivec4(ahead) & ivec4(close)) << i;
+    }
     vec3 sum = vec3(0.0);
     for (int c = 0; c < 4; c++) {
       int d = dp * 4 + c;
-      float ang = TAU * (float(d) + 0.5) / nd;
-      vec2 dir = vec2(cos(ang), sin(ang));
+      vec2 dir = vec2(dx[c], dy[c]);
       vec2 a = probe + dir * t0;
-      float h = PI / nd;
-      int bm = 0;
-      for (int i = 0; i < ${MAXS}; i++) {
-        if ((near >> i) == 0) break;
-        if (((near >> i) & 1) == 0) continue;
-        vec2 cp = u_src[i].xy - probe;
-        float r = abs(u_src[i].z) + slack;
-        if (dot(cp, dir) > -r && abs(cp.x * dir.y - cp.y * dir.x) < r + length(cp) * h) bm |= 1 << i;
+      int bm = masks[c];
+      // Начало одно на четыре отрезка. За полем растровая трассировка
+      // заканчивается сразу, но аналитические источники ещё нужно проверить.
+      float step0 = 1e4;
+      if (all(greaterThanEqual(a, vec2(0.0))) && all(lessThan(a, vec2(u_size)))) {
+        vec4 seed = texelFetch(u_jfa, ivec2(a), 0);
+        float dist = length(seed.xy - a);
+        if (dist < 1.0) {
+          // При tHit = 0 диск не даёт света (we == wb), кроме нулевого
+          // каскада: там wb = 0, и диск может перекрывать начало луча.
+          if (u_n > 0 || bm == 0) {
+            vec4 e = texelFetch(u_scene, ivec2(seed.xy), 0);
+            sum += e.rgb / max(e.a, 0.25);
+            continue;
+          }
+          step0 = 0.0;
+        } else step0 = max(dist - 0.75, 0.5);
       }
       if (u_top == 1) {
-        vec4 r = march(a, probe + dir * t1, h, t0, bm);
+        if (bm == 0 && step0 > t1) { sum += u_sky; continue; }
+        vec4 r = march(a, probe + dir * t1, h, t0, bm, step0);
         sum += r.rgb + r.a * u_sky;
         continue;
       }
       // «билинейная поправка»: луч тянется к концу отрезка каждого из соседних зондов выше.
       // Без неё вокруг маленьких ярких источников на границах каскадов проступают кольца.
       ivec2 ub = ivec2(d % sp1, d / sp1) * pg1;
+      // Поправка сдвигает конец максимум на 0.75 шага по каждой оси.
+      // Если первый прыжок покрывает даже самый длинный отрезок, все
+      // четыре луча свободны и верхний каскад можно прочитать за один раз.
+      // 1.061 — округлённая вверх длина диагонали квадрата со стороной 0.75.
+      if (bm == 0 && step0 >= t1 - t0 + 1.061 * float(sp1)) {
+        vec2 q = clamp(g, vec2(0.0), vec2(pg1 - 1));
+        sum += textureLod(u_up, (vec2(ub) + q + 0.5) / vec2(u_size), 0.0).rgb;
+        continue;
+      }
       for (int k = 0; k < 4; k++) {
         ivec2 off = ivec2(k & 1, k >> 1);
         ivec2 q = clamp(b0 + off, ivec2(0), pg1 - 1);
         vec2 w2 = mix(1.0 - f, f, vec2(off));
-        vec4 r = march(a, (vec2(q) + 0.5) * float(sp1) + dir * t1, h, t0, bm);
+        vec4 r = march(a, (vec2(q) + 0.5) * float(sp1) + dir * t1, h, t0, bm, step0);
         vec3 up = r.a > 0.0 ? texelFetch(u_up, ub + q, 0).rgb : vec3(0.0);
         sum += w2.x * w2.y * (r.rgb + r.a * up);
       }
     }
-    o = vec4(sum * 0.25, 1.0);
+    o = vec4(sum * (0.25 * free), free);
   }`;
 
-  // Освещённость из нулевого каскада. Для нормированного размытия сразу домножаем на «свободно»
-  // (1 − заслонка) и кладём его в альфу.
-  const FS_FLU = `#version 300 es
-  precision highp float;
-  uniform sampler2D u_c0; uniform sampler2D u_scene;
-  out vec4 o;
-  void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy);
-    float free = 1.0 - clamp(texelFetch(u_scene, p, 0).a, 0.0, 1.0);
-    o = vec4(texelFetch(u_c0, p, 0).rgb * free, free);
-  }`;
-
+  // Размытие по горизонтали и вертикали. Второй проход нужен только
+  // внутри заслонок, сразу смешиваем его со светом открытой части.
   const FS_BLUR = `#version 300 es
-  precision highp float;
-  uniform sampler2D u_tex; uniform ivec2 u_dir; uniform ivec2 u_size;
+  precision highp float; precision highp sampler2D;
+  uniform sampler2D u_tex; uniform sampler2D u_flu;
+  uniform ivec2 u_dir; uniform ivec2 u_size;
   out vec4 o;
   void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 f = vec4(0.0);
+    if (u_dir.y != 0) {
+      f = texelFetch(u_flu, p, 0);
+      if (f.a == 1.0) { o = f; return; }
+    }
     vec4 s = vec4(0.0);
     for (int i = -${BLUR_R}; i <= ${BLUR_R}; i++) {
       ivec2 q = clamp(p + u_dir * i, ivec2(0), u_size - 1);
       s += exp(-float(i * i) / 50.0) * texelFetch(u_tex, q, 0);
     }
-    o = s;
-  }`;
-
-  // Снаружи заслонок — посчитанная освещённость, внутри — средняя освещённость вокруг (размытая по свободным пикселям).
-  const FS_MIX = `#version 300 es
-  precision highp float;
-  uniform sampler2D u_flu; uniform sampler2D u_blur;
-  out vec4 o;
-  void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy);
-    vec4 f = texelFetch(u_flu, p, 0), b = texelFetch(u_blur, p, 0);
-    vec3 inside = b.a > 1e-5 ? b.rgb / b.a : vec3(0.0);
+    if (u_dir.y == 0) { o = s; return; }
+    vec3 inside = s.a > 1e-5 ? s.rgb / s.a : vec3(0.0);
     o = vec4(f.rgb + (1.0 - f.a) * inside, 1.0);
   }`;
 
   // Отладка: показать промежуточную текстуру на весь экран
   const FS_SHOW = `#version 300 es
-  precision highp float;
+  precision highp float; precision highp sampler2D;
   in vec2 v_uv; out vec4 o;
   uniform sampler2D u_tex; uniform int u_mode; uniform float u_exp; uniform vec2 u_size;
   void main() {
     vec4 s = texture(u_tex, v_uv);
-    vec3 c = u_mode == 2 ? vec3(s.a) : u_mode == 3 ? vec3(s.w > 0.5 ? length(s.xy - v_uv * u_size) / 64.0 : 1.0) : s.rgb * u_exp;
+    vec3 c = u_mode == 2 ? vec3(s.a) : u_mode == 3 ? vec3(s.x > 0.0 ? length(s.xy - v_uv * u_size) / 64.0 : 1.0) : s.rgb * u_exp;
     o = vec4(c / (1.0 + c), 1.0);
   }`;
 
   let gl, full, T = null;
   const P = {};
 
-  function tex(w, h, linear) {
+  function tex(w, h, linear, rg = false) {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, rg ? gl.RG16F : gl.RGBA16F, w, h, 0, rg ? gl.RG : gl.RGBA, gl.HALF_FLOAT, null);
     const f = linear ? gl.LINEAR : gl.NEAREST;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
@@ -293,21 +321,20 @@
   function src(unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.tex); }
   function use(p) { gl.useProgram(p.p); return p.u; }
 
-  GI.init = function (ctx, program, fullFn, vsFull) {
+  GI.init = function (ctx, program, fullFn, vsFull, quality = GI.quality) {
     gl = ctx; full = fullFn;
     P.seed = program(vsFull, FS_SEED);
     P.jfa = program(vsFull, FS_JFA);
     P.near = program(vsFull, FS_NEAR);
     P.casc = program(vsFull, FS_CASC);
-    P.flu = program(vsFull, FS_FLU);
     P.blur = program(vsFull, FS_BLUR);
-    P.mix = program(vsFull, FS_MIX);
     P.show = program(vsFull, FS_SHOW);
-    GI.setQuality(GI.quality);
+    GI.setQuality(quality);
     GI.ready = true;
   };
 
   GI.setQuality = function (q) {
+    if (T && GI.quality === q) return;
     if (T) for (const k in T) { gl.deleteTexture(T[k].tex); gl.deleteFramebuffer(T[k].fb); }
     const [w, h] = QUALITY[q];
     GI.quality = q; GI.w = w; GI.h = h;
@@ -316,9 +343,8 @@
     while ((R0 * (Math.pow(4, n) - 1)) / 3 < Math.hypot(w, h)) n++;
     GI.cascades = n;
     T = {
-      scene: tex(w, h, false), jfaA: tex(w, h, false), jfaB: tex(w, h, false),
-      cA: tex(w, h, false), cB: tex(w, h, false), near: tex(w, h, false),
-      flu: tex(w, h, false), blA: tex(w, h, false), blB: tex(w, h, false),
+      scene: tex(w, h, false), jfaA: tex(w, h, false, true), jfaB: tex(w, h, false, true),
+      cA: tex(w, h, true), cB: tex(w, h, true),
       light: tex(w, h, true),
     };
     GI.scene = T.scene; GI.light = T.light;
@@ -354,7 +380,8 @@
       to(b); src(0, a); gl.uniform1i(u.u_step, st); full();
       [a, b] = [b, a];
     }
-    const jfa = a;
+    // Поле осталось в a. Свободный буфер b того же формата отдаём маскам.
+    const jfa = a, near = b;
     // каскады сверху вниз; перед каждым — маска источников для его зондов
     const un = use(P.near);
     gl.uniform1f(un.u_r0, R0); gl.uniform1i(un.u_ns, GI.ns);
@@ -363,30 +390,25 @@
     gl.uniform1i(u.u_jfa, 0); gl.uniform1i(u.u_scene, 1); gl.uniform1i(u.u_up, 2); gl.uniform1i(u.u_near, 3);
     gl.uniform2i(u.u_size, w, h); gl.uniform1f(u.u_r0, R0); gl.uniform3fv(u.u_sky, sky);
     gl.uniform3fv(u.u_src, srcPos); gl.uniform3fv(u.u_scol, srcCol); gl.uniform4fv(u.u_sdir, srcDir);
-    src(0, jfa); src(1, T.scene);
+    src(0, jfa); src(1, T.scene); src(3, near);
     let cur = T.cA, up = T.cB;
     for (let n = GI.cascades - 1; n >= 0; n--) {
       use(P.near);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, T.near.fb); gl.viewport(0, 0, w >> n, h >> n);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, near.fb); gl.viewport(0, 0, w >> n, h >> n);
       gl.uniform1i(un.u_n, n);
       full();
       use(P.casc);
-      to(cur); src(2, up); src(3, T.near);
+      to(cur); src(2, up);
       gl.uniform1i(u.u_n, n); gl.uniform1i(u.u_top, n === GI.cascades - 1 ? 1 : 0);
       full();
       [cur, up] = [up, cur];
     }
-    const c0 = up;
-    // освещённость и свет внутри заслонок
-    u = use(P.flu); to(T.flu); src(0, c0); src(1, T.scene);
-    gl.uniform1i(u.u_c0, 0); gl.uniform1i(u.u_scene, 1);
-    full();
+    // Нулевой каскад лежит в up, буфер старшего свободен для размытия.
+    const flu = up, blur = cur;
     u = use(P.blur); gl.uniform1i(u.u_tex, 0); gl.uniform2i(u.u_size, w, h);
-    to(T.blA); src(0, T.flu); gl.uniform2i(u.u_dir, 1, 0); full();
-    to(T.blB); src(0, T.blA); gl.uniform2i(u.u_dir, 0, 1); full();
-    u = use(P.mix); to(T.light); src(0, T.flu); src(1, T.blB);
-    gl.uniform1i(u.u_flu, 0); gl.uniform1i(u.u_blur, 1);
-    full();
+    gl.uniform1i(u.u_flu, 1); src(1, flu);
+    to(blur); src(0, flu); gl.uniform2i(u.u_dir, 1, 0); full();
+    to(T.light); src(0, blur); gl.uniform2i(u.u_dir, 0, 1); full();
     GI.jfa = jfa;
   };
 
