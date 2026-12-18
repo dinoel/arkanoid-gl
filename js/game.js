@@ -4,17 +4,25 @@
 // которые ловятся ракеткой, бонусы, лазеры, взрывы, боссы (boss.js) и их снаряды.
 (function (AK) {
   const { U, P, A } = AK;
+  const fx = AK.Shards.rng;
   const { clamp, TAU } = U;
   const Wt = AK.Water;
   const W = 720, H = 960, HUD = 56, WALL = 16;
   const L = WALL, RX = W - WALL, T = HUD + WALL;
   const PADDLE_Y = 900, STEP = 1 / 120, BALL_R = 8;
+  let sub = 1; // длина текущего шага в обычных шагах: в замедлении меньше единицы (см. SLOW)
   const KM = 0.0045;          // коэффициент эффекта Магнуса
   // Осколки разбитых кирпичей падают с сопротивлением воздуха — не камнем, а так, чтобы их можно было
   // поймать ракеткой. За каждый пойманный — очки, а поимки подряд, без долгих пауз, их умножают.
   const SHARD_G = 1000, SHARD_DRAG = 2.6;     // скорость падения выходит на SHARD_G / SHARD_DRAG ≈ 385 px/s
-  const SHARD_FADE = 0.6;                     // с, за сколько гаснет осколок, улёгшийся на кирпич
+  // Сами осколки не исчезают: упавшие на кирпичи лежат, пока те целы, утонувшие уходят за нижний край экрана.
+  // Когда их больше SHARD_MAX, старые соскальзывают с кирпичей и падают; SHARD_HARD — крайний предел.
+  const SHARD_MAX = 200, SHARD_HARD = 420;
   const SHARD_PTS = { normal: 10, strong: 15, explosive: 20, glass: 5, armor: 15, regen: 15, crystal: 30, phase: 15 };
+  // Кирпич разваливается на 4–8 кусков, но очков, серии и убыли воды от него столько, сколько от SHARD_SHARE
+  // (у треугольников и прямоугольников — от 3 и 4): на столько делится всё, что дают его осколки.
+  const SHARD_SHARE = 6;
+  const SHARD_CROWD = 130;                    // осколков на поле, при которых кирпичи бьются уже на куски покрупнее
   const STREAK_GAP = 1.2;                     // с между поимками, после которых серия прерывается
   const STREAK_MAX = 3;                       // предельный множитель серии
   // Притяжение кирпичей по закону всемирного тяготения. Масса = площадь × плотность материала;
@@ -59,7 +67,7 @@
   // ещё и свой объём. Взрыв выпаривает WATER_BOIL px.
   const PADDLE_DRAFT = 0, PADDLE_SINK = 14, PADDLE_KICK = 0.06, FLOAT_K = 70, FLOAT_C = 4.2;
   const SHARD_VOL = 0.35, WATER_CATCH = 0.5, WATER_BOIL = 8;
-  const SHARD_G_WET = 110, SHARD_DRAG_WET = 6;
+  const SHARD_G_WET = 110, SHARD_DRAG_WET = 6, SHARD_DIVE = 0.4; // SHARD_DIVE — какую долю скорости оставляет удар о воду
   // Боссы (boss.js) стреляют в ракетку. Мяч и лазер снаряд сбивают (SHOT_PTS очков), вода гасит, а попавший
   // в ракетку оглушает её на STUN с: она еле ползёт за курсором (пружина STUN_K вместо обычной), и мяч легко
   // упустить. Сердце босса за один удар теряет не больше CORE_HIT — огненный мяч не убивает его с налёта.
@@ -81,7 +89,9 @@
 
   const G = {
     W, H, L, R: RX, T, HUD, WALL, PADDLE_Y, STEP,
-    state: 'serve', demo: true, paused: false, time: 0, acc: 0, gravity: true, gview: 1,
+    state: 'serve', demo: true, paused: false, time: 0, lag: 0, acc: 0, // lag — на сколько замедления отстали часы игры от настоящих
+    pace: 1, slo: { pace: 1, hold: 0, used: 0, tired: false }, // ход времени; замедление взрывов (blastPace)
+    gravity: true, gview: 1,
     dry: 0, lure: 0, lureEach: 0, // с без попаданий; прибавка к Gm всего и на каждый бьющийся кирпич
     magnet: 0, magLock: false,    // сила магнита 0…1; кнопка, которой запустили мяч, магнит не включает
     score: 0, lives: 3, level: 1, seed: 1, combo: 0, prevGen: null,
@@ -164,7 +174,7 @@
   }
 
   function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: 44, r: 11, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE }; }
-  function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: BALL_R, stuck: false, off: 0, trail: [], dead: false, flame: 0 }; }
+  function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: BALL_R, stuck: false, off: 0, trail: [], tt: 0, dead: false, flame: 0 }; }
 
   // ---------- Прожекторы ----------
   // Разноцветные прожекторы на стенах светят конусом в поле: только свет и украшение, мяч их не задевает.
@@ -239,6 +249,7 @@
     G.lure = G.lureEach = 0;
     G.magnet = 0;
     G.levelTime = 0; G.combo = 0; G.acc = 0;
+    G.slo = { pace: 1, hold: 0, used: 0, tired: false }; G.pace = 1;
     Wt.reset();
     AK.Seabed.reset();
     if (!G.paddle) G.paddle = newPaddle();
@@ -334,31 +345,24 @@
   // ---------- Эффекты ----------
   function sparks(x, y, n, col, speed, nx, ny, spread) {
     for (let i = 0; i < n; i++) {
-      const a = nx !== undefined ? Math.atan2(ny, nx) + rand(-spread, spread) : rand(0, TAU);
-      const s = rand(0.25, 1) * speed;
-      const life = rand(0.2, 0.55);
-      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, max: life, size: rand(1.2, 2.6), col, g: 700, drag: 2.2, type: 0 });
+      const a = nx !== undefined ? Math.atan2(ny, nx) + fx.range(-spread, spread) : fx.range(0, TAU);
+      const s = fx.range(0.25, 1) * speed;
+      const life = fx.range(0.2, 0.55);
+      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, max: life, size: fx.range(1.2, 2.6), col, g: 700, drag: 2.2, type: 0 });
     }
   }
   function puff(x, y, col, size, life, type = 1) {
-    G.particles.push({ x, y, vx: 0, vy: type === 2 ? -30 : 0, life, max: life, size, col, g: 0, drag: 1, type });
+    G.particles.push({ x, y, vx: 0, vy: type === 2 ? -30 : 0, life, max: life, size, col, g: 0, drag: 1, type, glare: type === 1 });
   }
 
   // ---------- Кирпичи ----------
-  function addCrack(k, px, py) {
-    const c = Math.cos(-k.ang), s = Math.sin(-k.ang);
-    const lx = (px - k.x) * c - (py - k.y) * s, ly = (px - k.x) * s + (py - k.y) * c;
-    for (let br = 0; br < 2; br++) {
-      const pts = [lx * 0.95, ly * 0.95];
-      const segs = 3 + ((Math.random() * 2) | 0);
-      const ex = rand(-0.3, 0.3) * k.rad, ey = rand(-0.3, 0.3) * k.rad;
-      for (let i = 1; i <= segs; i++) {
-        const t = i / segs;
-        pts.push(U.lerp(lx, ex, t) * 0.95 + rand(-3, 3), U.lerp(ly, ey, t) * 0.95 + rand(-3, 3));
-      }
-      k.cracks.push(pts);
-    }
+  // Точка поля в координатах кирпича
+  function toBrick(k, x, y) {
+    const c = Math.cos(k.ang), s = Math.sin(k.ang), dx = x - k.x, dy = y - k.y;
+    return [dx * c + dy * s, dy * c - dx * s];
   }
+  // Кирпич трескается по тем линиям, по которым потом развалится (shards.js)
+  const addCrack = (k, px, py) => AK.Shards.crack(k, ...toBrick(k, px, py));
 
   const SCORE = { normal: 50, strong: 60, explosive: 100, steel: 0, glass: 30, armor: 70, regen: 60, crystal: 150, phase: 80,
     door: 0, switch: 0, gate: 0, key: 120, heart: 300 };
@@ -402,7 +406,7 @@
     unlure(ball);
     G.combo++;
     const note = Math.min(k.note + Math.floor(G.combo / 2), 14);
-    if (k.hp <= 0) destroyBrick(k, ivx, ivy, power, false, note);
+    if (k.hp <= 0) destroyBrick(k, ivx, ivy, power, false, note, { x: px, y: py });
     else {
       addCrack(k, px, py);
       G.score += 10;
@@ -411,15 +415,17 @@
     }
   }
 
-  function destroyBrick(k, ivx, ivy, power, quiet, note) {
+  // at — куда пришёлся удар (точка поля); без него — с той стороны, откуда толчок (ivx, ivy)
+  function destroyBrick(k, ivx, ivy, power, quiet, note, at) {
     if (!k.alive) return;
     k.alive = false;
     unlure();
     const base = SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1);
     G.score += Math.round((base * (1 + G.combo * 0.15)) / 10) * 10;
-    spawnDebris(k, ivx, ivy);
-    sparks(k.x, k.y, 10, k.color, 260);
-    puff(k.x, k.y, k.color, k.rad * 2.2, 0.3);
+    spawnDebris(k, ivx, ivy, at);
+    // вспышка короткая: видно должно быть, как кирпич разваливается
+    sparks(k.x, k.y, 5, k.color, 260);
+    puff(k.x, k.y, k.color, k.rad * 1.5, 0.12);
     if (k.kind === 'glass') sparks(k.x, k.y, 16, [0.9, 0.97, 1], 340);
     if (k.kind === 'crystal') { sparks(k.x, k.y, 22, U.hsl(G.time * 0.3, 0.9, 0.7), 420); puff(k.x, k.y, [1, 1, 1], k.rad * 3, 0.35); }
     if (!quiet) {
@@ -454,30 +460,42 @@
     k.ghost = !solid;
   }
 
-  function spawnDebris(k, ivx, ivy) {
-    const n = k.n, g = Math.max(1, Math.round(n / 6)), wv = k.world;
-    for (let i = 0; i < n; i += g) {
-      const cnt = Math.min(g, n - i);
-      const poly = [k.x, k.y];
-      for (let j = 0; j <= cnt; j++) { const id = (i + j) % n; poly.push(wv[id * 2], wv[id * 2 + 1]); }
-      const m = poly.length / 2;
-      let cx = 0, cy = 0;
-      for (let q = 0; q < m; q++) { cx += poly[q * 2]; cy += poly[q * 2 + 1]; }
-      cx /= m; cy /= m;
-      const local = [];
-      for (let q = 0; q < m; q++) local.push(poly[q * 2] - cx, poly[q * 2 + 1] - cy);
-      const dx = cx - k.x, dy = cy - k.y, dl = Math.hypot(dx, dy) || 1;
-      const sp = rand(60, 210);
-      const bvx = k.vx - k.w * (cy - k.y), bvy = k.vy + k.w * (cx - k.x);
+  // Кирпич разваливается на куски (shards.js), из которых он сложен: в первый миг они стоят на своих местах,
+  // трещина добегает от удара до дальних — и те отрываются чуть позже. Дальше они расходятся от середины, как
+  // раздвинутая мозаика, и поворачиваются не спеша: пока летят, видно, что это был за кирпич.
+  function spawnDebris(k, ivx, ivy, at) {
+    const iv = Math.hypot(ivx, ivy);
+    const [hx, hy] = at ? toBrick(k, at.x, at.y) : iv > 1 ? toBrick(k, k.x - (ivx / iv) * k.rad, k.y - (ivy / iv) * k.rad) : [0, 0];
+    const { pieces, cuts } = AK.Shards.split(k, hx, hy, G.debris.length > SHARD_CROWD);
+    // Очки и вода — за кирпич, а не за число кусков: на share делится то, что даёт каждый (см. SHARD_SHARE)
+    const share = Math.min(k.n, SHARD_SHARE) / pieces.length;
+    const c = Math.cos(k.ang), s = Math.sin(k.ang), spread = fx.range(3.2, 4.4);
+    for (const q of pieces) {
+      const rx = q.x * c - q.y * s, ry = q.x * s + q.y * c;
+      const ex = q.x - hx, ey = q.y - hy, el = Math.hypot(ex, ey) || 1, kick = 70 * Math.exp(-el / 22) / el;
+      const bvx = k.vx - k.w * ry, bvy = k.vy + k.w * rx;
+      const local = AK.Shards.outline(q);
       G.debris.push({
-        local, world: new Float32Array(local.length), x: cx, y: cy,
-        vx: bvx + (dx / dl) * sp + ivx * 0.22, vy: bvy + (dy / dl) * sp + ivy * 0.22 - 60,
-        a: k.ang, w: rand(-9, 9) + k.w, r: Math.max(3, P.radius(local) * 0.7), life: SHARD_FADE,
-        color: k.color, kind: k.kind, pts: SHARD_PTS[k.kind] || 10, rest: 0, age: 0, caught: false,
-        vol: Math.min(Math.abs(P.signedArea(local)) * SHARD_VOL / 100, 4),
+        k, piece: q, mesh: null, local, world: new Float32Array(local.length), x: k.x + rx, y: k.y + ry,
+        vx: bvx + rx * spread + (ex * c - ey * s) * kick + ivx * 0.2 + fx.range(-14, 14),
+        vy: bvy + ry * spread + (ex * s + ey * c) * kick + ivy * 0.2 - 50 + fx.range(-14, 14),
+        hold: 0.05 * Math.min(1, el / (2 * k.rad)), hvx: bvx, hvy: bvy,
+        a: k.ang, w: k.w + fx.range(-2.6, 2.6), r: Math.max(3, Math.sqrt(q.area / Math.PI) * 0.95), rad: q.rad,
+        color: k.color, kind: k.kind, pts: Math.max(1, Math.round((SHARD_PTS[k.kind] || 10) * share)), share,
+        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * SHARD_VOL) / 100, 4),
       });
     }
-    if (G.debris.length > 260) G.debris.splice(0, G.debris.length - 260);
+    for (let i = 0, n = G.debris.length - SHARD_MAX; i < n; i++) { G.debris[i].loose = true; G.debris[i].still = 0; }
+    if (G.debris.length > SHARD_HARD) G.debris.splice(0, G.debris.length - SHARD_HARD);
+    // крошка из трещин; у стекла и кристалла вместо неё — искры (destroyBrick)
+    if (k.kind === 'glass' || k.kind === 'crystal') return;
+    const col = AK.Shards.raw(k.color);
+    for (const l of cuts) {
+      const i = 2 * ((fx() * (l.length / 2)) | 0), rx = l[i] * c - l[i + 1] * s, ry = l[i] * s + l[i + 1] * c;
+      const life = fx.range(0.35, 0.75), v = fx.range(0.7, 1);
+      G.particles.push({ x: k.x + rx, y: k.y + ry, vx: k.vx + rx * 5 + fx.range(-60, 60) + ivx * 0.15, vy: k.vy + ry * 5 + fx.range(-90, 30) + ivy * 0.15,
+        life, max: life, size: fx.range(0.8, 1.9), col: col.map(x => x * v), g: 900, drag: 1.5, type: 3 });
+    }
   }
 
   // ---------- Бонусы ----------
@@ -528,6 +546,7 @@
   // ---------- Взрывы ----------
   function explode(x, y) {
     const RAD = 66;
+    G.slo.hold = BLAST_HOLD;
     G.waves.push({ x, y, t: 0, max: 0.55, r: RAD * 1.35 });
     G.shake = Math.min(G.shake + 9, 18);
     G.aberr = Math.min(G.aberr + 0.8, 1.5);
@@ -542,7 +561,7 @@
       const d = Math.hypot(k.x - x, k.y - y) - k.rad * 0.5;
       if (d >= RAD) continue;
       // взрыв наносит 2 единицы урона: обычные и двухударные рушатся, трёхударные трескаются
-      if (k.hp <= 2) destroyBrick(k, (k.x - x) * 3, (k.y - y) * 3, 600, true);
+      if (k.hp <= 2) destroyBrick(k, (k.x - x) * 3, (k.y - y) * 3, 600, true, undefined, { x, y });
       else { k.hp -= 2; k.flash = 1; addCrack(k, (k.x + x) / 2, (k.y + y) / 2); }
     }
     // ударная волна толкает мячи и обломки
@@ -553,7 +572,7 @@
     }
     for (const p of G.debris) {
       const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1;
-      if (d < 220) { const f = 700 * (1 - d / 220); p.vx += (dx / d) * f; p.vy += (dy / d) * f; p.w += rand(-12, 12); }
+      if (d < 220) { const f = 700 * (1 - d / 220); p.vx += (dx / d) * f; p.vy += (dy / d) * f; p.w += fx.range(-12, 12); p.still = 0; }
     }
   }
 
@@ -745,8 +764,13 @@
     }
     b.ang += b.w * dt;
     regulate(b, dt, fall2);
-    b.trail.push(b.x, b.y);
-    if (b.trail.length > 36) b.trail.splice(0, 2);
+    // точка хвоста — раз в STEP времени игры: в замедлении хвост той же длины; b.tt — сколько прошло с последней
+    b.tt += dt;
+    if (b.tt > STEP * 0.999) {
+      b.tt = Math.max(0, b.tt - STEP);
+      b.trail.push(b.x - b.vx * b.tt, b.y - b.vy * b.tt);
+      if (b.trail.length > 36) b.trail.splice(0, 2);
+    }
     ballWater(b, dt);
     // пламя огненного мяча — ровным потоком, а не случайными клочьями
     if (G.pw.fire > 0) {
@@ -767,7 +791,7 @@
       Wt.splash(b.x, b.y, inW ? 0.55 : 0.35, 10);
       sfx('splash', inW ? 0.6 : 0.35, pan(b.x));
     }
-    if (inW) { b.wet = 1; Wt.push(b.x, b.y, -0.7, 9, 0.05); }
+    if (inW) { b.wet = 1; Wt.push(b.x, b.y, -0.7 * sub, 9, 0.05 * sub); }
     else if (b.wet > 0) {
       b.wet = Math.max(0, b.wet - dt / 4);
       if (Math.random() < b.wet * dt * 14) Wt.drip(b.x, b.y, b.vx, b.vy);
@@ -812,24 +836,112 @@
   // Пойманный осколок: очки с множителем серии и всплывающая надпись над ракеткой. Поимки, идущие кучно,
   // складываются в одну надпись, и она растёт, пока поток осколков не кончится.
   function catchShard(d) {
-    const p = G.paddle, st = G.streak;
+    const p = G.paddle, st = G.streak, share = d.share || 1;
     d.caught = true;
-    Wt.add(-WATER_CATCH - (d.inW ? d.vol : 0));
-    st.n = G.time - st.t < STREAK_GAP ? st.n + 1 : 1;
+    Wt.add(-WATER_CATCH * share - (d.inW ? d.vol : 0));
+    st.n = G.time - st.t < STREAK_GAP ? st.n + share : 1;
     st.t = G.time;
     const pts = Math.round(d.pts * Math.min(1 + 0.1 * (st.n - 1), STREAK_MAX));
     G.score += pts;
     popup(d.x, pts, st.n, d.color);
     p.flash = Math.max(p.flash, 0.4);
     sparks(d.x, p.y - p.r, 5, d.color, 200, 0, -1, 1.1);
-    sfx('shard', st.n, pan(d.x));
+    sfx('shard', Math.round(st.n), pan(d.x));
+  }
+
+  // Осколок d упёрся в кирпич k: удар и трение приходятся в ту точку контура, которой он касается, так что кусок
+  // опрокидывается и ложится на бок, а не стоит на углу.
+  const LIE = 0.8; // px: вершины контура, которые ниже прочих не больше чем на столько, лежат на кирпиче вместе
+  function shardHit(d, k) {
+    const R = d.rad;
+    const h = k.circle ? P.circleVsCircle(d.x, d.y, R, k.x, k.y, k.circle) : P.circleVsPoly(d.x, d.y, R, k.world, k.orient);
+    if (!h) return;
+    const { nx, ny } = h, dist = R - h.pen, v = d.local, c = Math.cos(d.a), s = Math.sin(d.a);
+    let corner = false; // ближе всего угол кирпича: сторона осколка может лежать на нём серединой
+    if (!k.circle) for (let i = 0; i < k.world.length && !corner; i += 2) corner = Math.abs(k.world[i] - h.px) + Math.abs(k.world[i + 1] - h.py) < 1e-3;
+    let reach = 0, t = 0;
+    if (corner) {
+      // докуда контур достаёт в сторону угла: пересечение с лучом из центра
+      for (let i = 0; i < v.length; i += 2) {
+        const j = i + 2 < v.length ? i + 2 : 0;
+        const ax = v[i] * c - v[i + 1] * s, ay = v[i] * s + v[i + 1] * c, bx = v[j] * c - v[j + 1] * s, by = v[j] * s + v[j + 1] * c;
+        const p = ay * nx - ax * ny, q = by * nx - bx * ny; // поперёк луча
+        if (p > 0 === q > 0) continue;
+        const f = p / (p - q);
+        reach = Math.max(reach, -(ax + (bx - ax) * f) * nx - (ay + (by - ay) * f) * ny);
+      }
+    } else {
+      for (let i = 0; i < v.length; i += 2) reach = Math.max(reach, -(v[i] * c - v[i + 1] * s) * nx - (v[i] * s + v[i + 1] * c) * ny);
+      // опора — отрезок между крайними нижними вершинами; если центр над ним, осколок лежит
+      let t0 = Infinity, t1 = -Infinity;
+      for (let i = 0; i < v.length; i += 2) {
+        const x = v[i] * c - v[i + 1] * s, y = v[i] * s + v[i + 1] * c;
+        if (-x * nx - y * ny < reach - LIE) continue;
+        const q = y * nx - x * ny;
+        if (q < t0) t0 = q;
+        if (q > t1) t1 = q;
+      }
+      t = clamp(0, t0, t1);
+      if (t === 0 && t1 - t0 > 3 && reach > dist) d.w *= sub === 1 ? 0.85 : 0.85 ** sub;
+    }
+    const pen = reach - dist;
+    if (pen <= 0) return;
+    if (d.on.length < 4) d.on.push(k);
+    d.x += nx * pen; d.y += ny * pen;
+    // точка касания от центра осколка; вдоль кирпича — (−ny, nx)
+    const ox = -nx * reach - ny * t, oy = -ny * reach + nx * t, I = 0.5 * d.r * d.r;
+    const vx = d.vx - d.w * oy - k.vx + k.w * (d.y + oy - k.y), vy = d.vy + d.w * ox - k.vy - k.w * (d.x + ox - k.x);
+    const vn = vx * nx + vy * ny;
+    if (vn >= 0) return;
+    const ln = ox * ny - oy * nx, lt = ox * nx + oy * ny; // плечи удара и трения
+    const j = (-(1 + (vn < -60 ? 0.3 : 0)) * vn) / (1 + (ln * ln) / I);
+    const f = clamp(-(vy * nx - vx * ny) / (1 + (lt * lt) / I), -0.6 * j, 0.6 * j);
+    d.vx += j * nx - f * ny; d.vy += j * ny + f * nx;
+    d.w = clamp(d.w + (ln * j + lt * f) / I, -14, 14);
+  }
+  // Улёгшийся осколок спит: не считается, а только смотрит, всё ли по-прежнему. Будят его пропавшая или сдвинутая
+  // опора, подвижный кирпич рядом, вода, мяч (kickShard) и взрыв. В шахте он едет вниз вместе с опорой.
+  const SLEEP_T = 0.4;  // с покоя, после которых осколок засыпает
+  const moving = [];    // подвижные кирпичи в этом шаге
+  function asleep(d) {
+    const k = d.on[0], dx = k.x - d.sx, dy = k.y - d.sy;
+    for (const b of d.on) if (!b.alive || b.ghost) return false;
+    if (Math.abs(dx) > 1e-6) return false;
+    d.y += dy; d.sy = k.y;
+    if (d.y > G.paddle.y - 60 || Wt.depth(d.x, d.y) > 0) return false;
+    for (const b of moving) if (Math.abs(d.x - b.x) < b.rad + d.rad && Math.abs(d.y - b.y) < b.rad + d.rad) return false;
+    return !kickShard(d);
+  }
+  // Мяч, пролетая, раскидывает лежащие осколки; ему самому они не помеха
+  function kickShard(d) {
+    let hit = false;
+    for (const b of G.balls) {
+      const dx = d.x - b.x, dy = d.y - b.y, l = Math.hypot(dx, dy) || 1;
+      if (b.stuck || l > b.r + d.r) continue;
+      const v = ((b.vx - d.vx) * dx + (b.vy - d.vy) * dy) / l;
+      if (v <= 0) continue;
+      const q = sub === 1 ? 0.5 : 1 - 0.5 ** sub;
+      d.vx += (dx / l) * v * q; d.vy += (dy / l) * v * q; d.w += fx.range(-4, 4) * Math.sqrt(sub);
+      hit = true;
+    }
+    return hit;
   }
 
   function updateDebris(dt) {
     const p = G.paddle, dr = Math.exp(-SHARD_DRAG * dt), drW = Math.exp(-SHARD_DRAG_WET * dt);
     // ниже кирпичей осколку не во что удариться: на уровне — ниже зоны раскладки, в шахте — ниже нижнего кирпича
     const zone = G.mine ? G.mine.floor + 12 : ZONE_B + 60;
+    moving.length = 0;
+    if (G.debris.length) for (const k of G.bricks) if (k.motion && k.alive && !k.ghost) moving.push(k);
     for (const d of G.debris) {
+      if (d.still >= SLEEP_T) {
+        if (asleep(d)) continue;
+        d.still = 0;
+      }
+      if (d.hold > 0) { // трещина сюда ещё не дошла: кусок на своём месте в кирпиче
+        d.hold -= dt; d.x += d.hvx * dt; d.y += d.hvy * dt; d.a += d.k.w * dt;
+        continue;
+      }
       // в воде — пока не выше кромки на 6 px: кромка плещется, и осколок у самой кромки не должен то входить, то выходить
       const inW = Wt.depth(d.x, d.y) > (d.inW ? -6 : 0);
       if (inW !== !!d.inW) {
@@ -837,14 +949,17 @@
           const sp = Math.hypot(d.vx, d.vy);
           Wt.splash(d.x, d.y, clamp(sp / 900, 0.12, 0.6), 6 + d.r);
           sfx('splash', clamp(sp / 900, 0.1, 0.45), pan(d.x));
+          d.vx *= SHARD_DIVE; d.vy *= SHARD_DIVE;
         }
         Wt.add(inW ? d.vol : -d.vol); // осколок вытесняет воду
       }
       d.inW = inW;
       if (inW) {
-        d.vy += SHARD_G_WET * dt;
+        // ушёл под ракетку — уже не поймать: тонет быстрее; по пути покачивается
+        d.vy += SHARD_G_WET * (d.y > p.y + p.r + d.r ? 1.5 : 1) * dt;
+        d.w += 3 * Math.sin(d.age * 2.1 + d.r * 7) * dt;
         d.vx *= drW; d.vy *= drW; d.w *= drW;
-        if (Math.random() < dt * 3) Wt.push(d.x, d.y, -0.3, 6);
+        if (fx() < dt * 3) Wt.push(d.x, d.y, -0.3, 6);
       } else {
         d.vy += SHARD_G * dt;
         d.vx *= dr; d.vy *= dr;
@@ -852,39 +967,41 @@
       d.x += d.vx * dt; d.y += d.vy * dt;
       d.a += d.w * dt;
       bodyVsWalls(d, 0.35, 0.5);
-      if (d.y < zone) {
+      if (d.y < zone && !d.loose) {
+        d.on.length = 0;
         for (const k of G.bricks) {
           if (!k.alive || k.ghost) continue;
-          const rr = k.rad + d.r;
-          if (Math.abs(d.x - k.x) > rr || Math.abs(d.y - k.y) > rr) continue;
-          const h = k.circle ? P.circleVsCircle(d.x, d.y, d.r, k.x, k.y, k.circle) : P.circleVsPoly(d.x, d.y, d.r, k.world, k.orient);
-          if (!h) continue;
-          d.x += h.nx * h.pen; d.y += h.ny * h.pen;
-          const cvx = k.vx - k.w * (h.py - k.y), cvy = k.vy + k.w * (h.px - k.x);
-          P.resolve(d, d.r, h.nx, h.ny, cvx, cvy, 0.3, 0.6, 0.5);
+          const rr = k.rad + d.rad;
+          if (Math.abs(d.x - k.x) < rr && Math.abs(d.y - k.y) < rr) shardHit(d, k);
         }
+        if (d.age > 0.3) kickShard(d);
+        // лежит ли: опора неподвижна, и скорость относительно неё почти нулевая
+        const k = d.on[0];
+        if (k && Math.abs(d.vx - k.vx) + Math.abs(d.vy - k.vy) < 16 && Math.abs(d.w) < 0.3 && d.on.every(b => !b.motion && !b.boss)) {
+          d.still += dt; d.sx = k.x; d.sy = k.y;
+        } else d.still = 0;
       }
       if (P.circleVsCapsule(d.x, d.y, d.r + 3, p.x, p.y, p.hw, p.r)) { catchShard(d); continue; }
-      // В полёте осколок живёт, пока его не поймают или он не упадёт за край; улёгшийся на кирпич — гаснет
       d.age += dt;
-      if (inW && d.y > p.y + p.r + d.r) d.life -= dt; // утонул ниже ракетки — уже не поймать
-      d.rest = !inW && Math.hypot(d.vx, d.vy) < 40 ? d.rest + dt : 0; // тонущий медленно — не улёгшийся
-      if (d.rest > 0.5 || d.age > 12) d.life -= dt;
     }
-    G.debris = G.debris.filter(d => !d.caught && d.life > 0 && d.y < H + 60);
+    G.debris = G.debris.filter(d => !d.caught && d.y < H + d.rad);
   }
 
+  // Вспышки (puff и середина взрыва) слепят, поэтому в замедлении гаснут быстрее мира: иначе белое пятно больше секунды
+  // закрывало бы осколки и волну. На обычной скорости — ровно dt.
+  const GLARE = 0.3;
   function updateParticles(dt) {
+    const glare = dt + GLARE * (STEP - dt);
     for (const p of G.particles) {
       p.vy += p.g * dt;
       const dr = Math.exp(-p.drag * dt);
       p.vx *= dr; p.vy *= dr;
       p.x += p.vx * dt; p.y += p.vy * dt;
-      p.life -= dt;
+      p.life -= p.glare ? glare : dt;
     }
     G.particles = G.particles.filter(p => p.life > 0);
     if (G.particles.length > 1400) G.particles.splice(0, G.particles.length - 1400);
-    for (const w of G.waves) w.t += dt;
+    for (const w of G.waves) { w.t += dt; w.f = (w.f || 0) + glare; }
     G.waves = G.waves.filter(w => w.t < w.max);
     for (const q of G.popups) { q.t += dt; q.age += dt; }
     G.popups = G.popups.filter(q => q.t < 1.1);
@@ -968,8 +1085,8 @@
   }
   // Самородок (тесты и рыбки кладут их и сами)
   G.crumb = (x, y, vx = 0, vy = 0, r = 3.3) => food(x, y, vx, vy, r);
-  // Кусок кирпича цвета col — рыбкам на корм
-  G.bit = (x, y, vx, vy, col) => Object.assign(food(x, y, vx, vy, rand(4.2, 6)), { bit: true, color: col });
+  // Кусок piece кирпича k (shards.js) — рыбкам на корм
+  G.bit = (x, y, vx, vy, k, piece) => Object.assign(food(x, y, vx, vy, rand(4.2, 6)), { bit: true, color: k.color, k, piece, rot: k.ang, spin: rand(-2, 2) });
   function dropFood(k) {
     const n = 3 + (k.rad > 28 ? 2 : 1) + (Math.random() < 0.4 ? 1 : 0), a0 = Math.random();
     for (let i = 0; i < n; i++) {
@@ -999,7 +1116,7 @@
     p.flash = Math.max(p.flash, 0.6);
     sparks(c.x, p.y - p.r, 16, GOLDEN, 300, 0, -1, 1.4);
     puff(c.x, p.y - p.r, GOLDEN, 40, 0.3);
-    sfx('nugget', st.n, pan(c.x));
+    sfx('nugget', Math.round(st.n), pan(c.x));
   }
   // Куда рыбке плыть за едой (или null): к ближайшей в воде — чуть на опережение, она тонет; если в воде нет —
   // под ту, что летит, к месту, где та упадёт. { x, y, wet }
@@ -1014,7 +1131,7 @@
     if (f.hold) return null;
     let best = null, bd = Infinity;
     for (const c of G.food) {
-      if (c.dead || c.pick) continue;
+      if (c.dead || c.pick || c.wet > FOOD_LIFE) continue;
       const x = c.inW ? c.x : landing(c), y = c.inW ? Math.min(c.y + c.vy * 0.2, H - 20) : surfAt(x) + 16;
       const d = Math.hypot(x - f.x, y - f.y) + (c.inW ? 0 : 250); // в воде — первыми
       if (d < bd) { bd = d; best = { x, y, wet: c.inW }; }
@@ -1069,7 +1186,7 @@
         c.vx *= Math.exp(-dt * 2);
         c.x += Math.sin(c.t * 3 + c.ph) * 14 * dt;
         c.spin *= Math.exp(-dt * 1.5);
-        if (c.wet > FOOD_LIFE) c.dead = true;
+        if (c.bit ? c.y > H + c.piece.rad : c.wet > FOOD_LIFE) c.dead = true;
       } else {
         c.vy = Math.min(c.vy + 620 * dt, 320);
         c.vx *= Math.exp(-dt * 0.6);
@@ -1078,8 +1195,9 @@
       if (c.x < L + 6) { c.x = L + 6; c.vx = Math.abs(c.vx); }
       if (c.x > RX - 6) { c.x = RX - 6; c.vx = -Math.abs(c.vx); }
       if (c.y < T + 6) { c.y = T + 6; c.vy = Math.abs(c.vy) * 0.4; }
-      if (c.y > H - 20) { c.y = H - 20; c.vy = 0; } // легла на дно
-      c.a = clamp(FOOD_LIFE - c.wet, 0, 1);
+      // ложится на дно; несъеденный кусок кирпича потом уходит ниже, за край, а золото тает
+      if (c.y > H - 20 && !(c.bit && c.wet > FOOD_LIFE)) { c.y = H - 20; c.vy = 0; }
+      c.a = c.bit ? 1 : clamp(FOOD_LIFE - c.wet, 0, 1);
       // золото над водой ловит ракетка (крупное — то, что выпало из кирпича, а не крошки рыбкам)
       if (!inW && !c.bit && c.r > 4 && G.state !== 'over' && c.y < p.y + p.r && P.circleVsCapsule(c.x, c.y, c.r + 4, p.x, p.y, p.hw, p.r)) {
         c.pick = 1e-6; c.sx = c.x; c.sy = c.y; c.off = clamp(c.x - p.x, -p.hw, p.hw) * 0.6;
@@ -1285,11 +1403,11 @@
     // Очков нет, осколков тоже — только всплеск и муть.
     eatBrick(k) {
       k.alive = false;
-      const n = clamp(Math.round(k.rad / 8), 2, 6), w = k.world, nv = w.length / 2, y = surfAt(k.x);
-      for (let i = 0; i < n; i++) {
-        const j = (Math.random() * nv) | 0, u = rand(0.15, 0.8);
-        const x = k.x + (w[j * 2] - k.x) * u, by = Math.max(y + 4, k.y + (w[j * 2 + 1] - k.y) * u);
-        G.bit(x, by, rand(-40, 40) + k.vx * 0.3, rand(10, 50), k.color);
+      const y = surfAt(k.x), c = Math.cos(k.ang), s = Math.sin(k.ang);
+      const bits = AK.Shards.split(k, 0, 0, true).pieces.slice().sort((p, q) => q.area - p.area).slice(0, 6);
+      for (const q of bits) {
+        const dx = q.x * c - q.y * s, dy = q.x * s + q.y * c;
+        G.bit(k.x + dx, Math.max(y + 4, k.y + dy), dx * 1.5 + rand(-15, 15) + k.vx * 0.3, rand(10, 50), k, q);
       }
       if (k.food) for (let i = 0; i < 3; i++) G.crumb(k.x + rand(-k.rad, k.rad) * 0.6, y + rand(6, 16), rand(-30, 30), 20);
       if (Wt.on) { Wt.splash(k.x, y, 0.3, k.rad); Wt.push(k.x, y, 0.8, k.rad); }
@@ -1338,6 +1456,7 @@
   };
 
   function step(dt) {
+    sub = dt / STEP;
     G.levelTime += dt;
     for (const k in G.pw) G.pw[k] = Math.max(0, G.pw[k] - dt);
     if (G.boss) G.boss.update(dt, G);
@@ -1406,10 +1525,59 @@
     }
   }
 
+  // Замедленная съёмка: то же самое, снятое с большей частотой. За секунду экрана шагов физики столько же, но каждый
+  // короче, поэтому любой кадр — посчитанное состояние, а не повтор прошлого. Значит, всё, что меняется
+  // «на столько-то за шаг», надо пересчитывать на длину шага — sub.
+  const SLOW = 0.1; // ход времени, когда фокус даёт прицелиться (focus.js)
+
+  // Взрывы — тоже в замедлении. Время плавно тормозит, когда мяч вот-вот ударит во взрывчатку, стоит, пока горит
+  // фитиль и расходится волна, и плавно разгоняется обратно. LEAD — с игры, остальное — с экрана.
+  const BLAST = 0.15;                     // ход времени во время взрыва
+  const LEAD = 0.1;                       // за сколько до удара начинать
+  const SLOW_IN = 0.2, SLOW_OUT = 0.6;    // торможение и разгон
+  const BLAST_HOLD = 0.7;                 // сколько держать после взрыва
+  const BLAST_MAX = 3;                    // дольше не тянуть, даже если рвётся цепочка; потом столько же отдыхать
+
+  // Ударит ли какой-нибудь мяч во взрывчатку за ближайшие LEAD секунд: идём по его пути до первой преграды
+  function fuseAhead() {
+    for (const b of G.balls) {
+      const len = b.stuck ? 0 : Math.hypot(b.vx, b.vy) * LEAD;
+      const close = k => k.alive && !k.ghost && Math.hypot(k.x - b.x, k.y - b.y) < len + k.rad + b.r;
+      if (!len || !G.bricks.some(k => k.kind === 'explosive' && close(k))) continue;
+      const list = G.bricks.filter(close), n = Math.ceil(len / 4);
+      path: for (let i = 1; i <= n; i++) {
+        const t = (LEAD * i) / n, x = b.x + b.vx * t, y = b.y + b.vy * t;
+        if (x < L + b.r || x > RX - b.r || y < T + b.r) break;
+        for (const k of list) {
+          const u = x - k.vx * t, v = y - k.vy * t; // кирпич к этому времени тоже сдвинется
+          const h = k.circle ? P.circleVsCircle(u, v, b.r, k.x, k.y, k.circle) : P.circleVsPoly(u, v, b.r, k.world, k.orient);
+          if (!h) continue;
+          if (k.kind === 'explosive') return true;
+          const through = k.kind === 'glass' || (G.pw.fire > 0 && !FIXED[k.kind]) || (k.kind === 'gate' && AK.Puzzle.passes(k, b, h.nx, h.ny));
+          if (!through) break path;
+        }
+      }
+    }
+    return false;
+  }
+
+  function blastPace(dt) {
+    const s = G.slo, want = s.hold > 0 || G.explQ.length > 0 || fuseAhead();
+    s.hold = Math.max(0, s.hold - dt);
+    s.used = clamp(s.used + (want ? dt : -dt), 0, BLAST_MAX);
+    if (s.used === BLAST_MAX) s.tired = true; else if (s.used === 0) s.tired = false;
+    s.pace = want && !s.tired ? Math.max(BLAST, s.pace * BLAST ** (dt / SLOW_IN)) : Math.min(1, s.pace * BLAST ** (-dt / SLOW_OUT));
+    return s.pace;
+  }
+
   G.update = function (dt) {
-    G.time += dt;
+    const over = G.challenge && G.state === 'over';
+    const live = !G.paused && !over && !G.focus?.aim;
+    const pace = live ? Math.min(blastPace(dt), G.focus?.slow > 0 ? SLOW : 1) : 1;
+    if (live) G.pace = pace;
+    G.time += dt * pace; G.lag += dt * (1 - pace);
     if (G.paused) { if (G.magnet) { G.magnet = 0; sfx('magnet', 0, 0); } return; }
-    if (G.challenge && G.state === 'over') return;
+    if (over) return;
     if (G.focus?.aim) {
       // На подаче можно дождаться просвета, не сдвигая ракетку. В полёте
       // останавливаем всё, иначе створка могла бы наехать на застывший мяч.
@@ -1422,16 +1590,15 @@
       }
       return;
     }
-    if (G.focus?.slow > 0) {
-      G.focus.slow = Math.max(0, G.focus.slow - dt);
-      dt *= 0.1;
-    }
-    G.acc = Math.min(G.acc + dt, STEP * 10);
-    while (G.acc >= STEP) { step(STEP); G.acc -= STEP; }
+    if (G.focus?.slow > 0) G.focus.slow = Math.max(0, G.focus.slow - dt);
+    G.acc = Math.min(G.acc + dt, STEP * 10); // время экрана: на каждые STEP — шаг
+    while (G.acc >= STEP) { step(STEP * pace); G.acc -= STEP; }
+    G.flash *= Math.exp(-dt * 5); // вспышка слепит глаз, а не мир: гаснет по часам экрана
+    dt *= pace;
     // гул магнита глушим и в демо: если проиграть с зажатой кнопкой, иначе он так и гудел бы
     A.magnet(G.demo ? 0 : G.magnet, pan(G.paddle.x));
     const f = Math.exp(-dt * 7);
-    G.shake *= f; G.aberr *= f; G.flash *= Math.exp(-dt * 5);
+    G.shake *= f; G.aberr *= f;
     G.gview += ((G.gravity ? 1 : 0) - G.gview) * (1 - Math.exp(-dt * 4)); // сетка поля плавно распрямляется
   };
 

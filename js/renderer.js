@@ -1067,6 +1067,33 @@
     ce0 = ce1 = ce2 = 0;
   };
 
+  // Деталь осколка (shards.js S.mesh): вершины v по 8 чисел; центр осколка в (x, y), поворот — (c, s). Цвет идёт
+  // от color2 в центре кирпича к color у края грани, и край, обращённый к свету (lx, ly), светлее на k, — так же,
+  // как в R.faceM; у фаски и скола цвет один. Узор и края — те же, что были у целого кирпича. sc — масштаб.
+  R.shard = (v, x, y, c, s, sc, lx, ly, k, ou, ov, mat) => {
+    const n = v.length;
+    ensure(n / 8);
+    for (let i = 0; i < n; i += 8) {
+      const px = v[i] * sc, py = v[i + 1] * sc, u = v[i + 2], w = v[i + 3], t = v[i + 7], e = 1 - t;
+      let f = t;
+      if (k) f *= 1 + (k * ((u * c - w * s) * lx + (u * s + w * c) * ly)) / (Math.hypot(u, w) || 1);
+      ce0 = v[i + 4]; ce1 = v[i + 5]; ce2 = v[i + 6];
+      vert(x + px * c - py * s, y + px * s + py * c, cr * f + dr * e, cg * f + dg * e, cb * f + db * e, ca, u + ou, w + ov, mat);
+    }
+    ce0 = ce1 = ce2 = 0;
+  };
+  // Контур v, видный целиком из точки (x, y): веер из неё — для невыпуклых осколков
+  R.fan = (v, x, y) => {
+    const n = v.length;
+    ensure((n / 2) * 3);
+    for (let i = 0; i < n; i += 2) {
+      const j = i + 2 < n ? i + 2 : 0;
+      vert(x, y, cr, cg, cb, ca, 0, 0, 0);
+      vert(v[i], v[i + 1], cr, cg, cb, ca, 0, 0, 0);
+      vert(v[j], v[j + 1], cr, cg, cb, ca, 0, 0, 0);
+    }
+  };
+
   R.poly = v => {
     const n = v.length / 2;
     ensure((n - 2) * 3);

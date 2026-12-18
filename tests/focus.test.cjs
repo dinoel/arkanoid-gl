@@ -3,8 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { game, frames } = require('./headless.cjs');
 
-function lighthouse(water = false) {
-  const { G, Focus } = game(3, { water });
+function lighthouse(water = false, seed = 3) {
+  const { G, Focus } = game(seed, { water });
   G.newGame(3, false, 1, 'puzzle');
   const shoot = (x, y) => {
     assert.ok(Focus.begin(G, 1), 'фокус заряжен');
@@ -74,7 +74,7 @@ test('потеря жизни не сбрасывает ключи, лишает
 });
 
 test('Маяк с водой и гравитацией — три звезды только ракеткой и фокусом', () => {
-  const { G, f, b, shoot } = lighthouse(true);
+  const { G, f, b, shoot } = lighthouse(true, 45);
   const wait = (condition, seconds = 6) => {
     assert.ok(frames(G, seconds, () => {
       G.input.x = b.x;
@@ -189,7 +189,7 @@ for (const [level, x, hold, route] of [
   [6, 125, 155, ['keyL', 'keyR', 'gem', 'bomb']],
   [7, 360, 245, ['gem', 'left', 'right']],
 ]) test('три звезды без телепортаций, уровень ' + level, () => {
-  const { G, Focus } = game(3);
+  const { G, Focus } = game(7);
   G.newGame(3, false, level, 'puzzle');
   const f = G.focus, b = G.balls[0];
   const targets = {

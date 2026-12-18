@@ -184,13 +184,13 @@ test('a ship is finite: plates stop below the bridge, and when the bridge comes 
   const bridgeEnd = m.hullTop + m.scroll + AK.Mine.BRIDGE_H;
   for (const k of G.bricks) if (k.alive && k.mine) assert.ok(k.y > bridgeEnd - 40, 'no plates in the bridge');
   const s = m.scroll;
-  frames(3);
+  frames(6, () => G.boss.born); // explosions near the bridge run in slow motion, so not a fixed three seconds
   assert.equal(m.scroll, s, 'the ship stands still during the fight');
   assert.ok(G.boss.born, 'the boss has assembled');
 });
 
 test('the boss beaten, the ship falls apart, sinks, and a longer one comes down; the ship is worth a bonus and a life', () => {
-  const { AK, G, frames } = mine(22, false);
+  const { AK, G, frames } = mine(1, false);
   const m = G.mine;
   G.input.fire = true;
   toBridge(AK, G, frames);

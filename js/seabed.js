@@ -15,8 +15,8 @@
   const FILM = [0.03, 0.13, 0.16];   // цвет толщи воды (как в draw.js): глубже — гуще
   const BUOY = 300;                  // px/s²: плавучесть кончика (у корня — треть)
   const CUR = 130;                   // px/s²: течение у кончика
-  const KEEP = 0.985;                // доля скорости узла, что остаётся за шаг: вода вязкая
-  const STEP = 1 / 120;
+  const KEEP = 0.985;                // доля скорости узла, что остаётся за обычный шаг: вода вязкая
+  const STEP = 1 / 120;              // обычный шаг физики; в замедлении он короче (game.js, SLOW)
   const MOTES = 28;                  // пылинок взвеси
   const rand = (a, b) => a + Math.random() * (b - a);
   // n — узлов, len — предельная длина, frac — доля глубины, до которой тянется, w — ширина, stiff — жёсткость
@@ -28,7 +28,7 @@
   };
 
   const Sb = { fronds: [], stones: [], bub: [], motes: [] };
-  let time = 0, gen = 0;
+  let time = 0, gen = 0, last = STEP; // last — длина прошлого шага: скорость узла — сдвиг за него
   const shore = x => AK.Water.shoreAt(x);
   const reach = fr => clamp(Math.min(fr.max, (fr.y0 - shore(fr.x0)) * fr.frac), 6, fr.max);
 
@@ -98,6 +98,11 @@
     if (!Wt.on) return;
     time += dt;
     pushers(G);
+    const sub = dt / STEP, keep = (sub === 1 ? KEEP : KEEP ** sub) * (dt / last);
+    last = dt;
+    // поправка места почти не становится скоростью: в обычном шаге — на десятую часть, в коротком — во столько же раз
+    // меньше, ведь за то же время их больше (иначе в замедлении листья дрожат)
+    const hush = 1 - 0.1 * sub;
     for (const fr of Sb.fronds) {
       const n = fr.n, p = fr.p, o = fr.o;
       fr.len += (reach(fr) - fr.len) * (1 - Math.exp(-dt * 0.7));
@@ -106,7 +111,7 @@
         const u = j / (n - 1), i = j * 2;
         const ax = CUR * (Math.sin(time * 0.5 + fr.x0 * 0.011 + fr.ph) + 0.4 * Math.sin(time * 1.3 + u * 2.5 + fr.ph * 2)) * u;
         const ay = -BUOY * fr.buoy * (0.3 + 0.7 * u);
-        const vx = (p[i] - o[i]) * KEEP, vy = (p[i + 1] - o[i + 1]) * KEEP;
+        const vx = (p[i] - o[i]) * keep, vy = (p[i + 1] - o[i + 1]) * keep;
         o[i] = p[i]; o[i + 1] = p[i + 1];
         p[i] += vx + ax * dt * dt; p[i + 1] += vy + ay * dt * dt;
       }
@@ -120,22 +125,23 @@
           // сдвиг узла почти не становится скоростью (иначе кончик хлещет), а толчок передаёт долю скорости
           const d = Math.sqrt(d2) || 1, ex = px + (dx / d) * r - p[i], ey = py + (dy / d) * r - p[i + 1];
           p[i] += ex; p[i + 1] += ey;
-          o[i] += ex * 0.9 - PUSH[k + 3] * dt * 0.3; o[i + 1] += ey * 0.9 - PUSH[k + 4] * dt * 0.3;
+          o[i] += ex * hush - PUSH[k + 3] * dt * 0.3 * sub; o[i + 1] += ey * hush - PUSH[k + 4] * dt * 0.3 * sub;
         }
       }
       // длины — от корня к кончику; жёсткие стебли тянутся вдоль предыдущего звена. Поправка длины сдвигает
       // и прошлое положение узла — как в DFTL, иначе каждая поправка добавляла бы скорости и кончик раскачивался
       p[0] = fr.x0; p[1] = fr.y0;
+      const stiff = sub === 1 ? fr.stiff : 1 - (1 - fr.stiff) ** sub;
       let tx = 0, ty = -1;
       for (let j = 1; j < n; j++) {
         const i = j * 2;
         let dx = p[i] - p[i - 2], dy = p[i + 1] - p[i - 1];
         let l = Math.hypot(dx, dy) || 1;
-        dx = lerp(dx / l, tx, fr.stiff); dy = lerp(dy / l, ty, fr.stiff);
+        dx = lerp(dx / l, tx, stiff); dy = lerp(dy / l, ty, stiff);
         l = Math.hypot(dx, dy) || 1;
         tx = dx / l; ty = dy / l;
         const nx = p[i - 2] + tx * seg, ny = p[i - 1] + ty * seg;
-        o[i] += (nx - p[i]) * 0.9; o[i + 1] += (ny - p[i + 1]) * 0.9;
+        o[i] += (nx - p[i]) * hush; o[i + 1] += (ny - p[i + 1]) * hush;
         p[i] = nx; p[i + 1] = ny;
         // под поверхностью и в поле
         const top = shore(p[i]) + 3;
@@ -177,7 +183,7 @@
   Sb.poke = function (nib, vx, vy) {
     if (!nib || nib.gen !== gen) return;
     const o = nib.fr.o, n = nib.fr.n;
-    for (let j = Math.max(1, nib.j - 1); j < Math.min(n, nib.j + 2); j++) { o[j * 2] -= vx * STEP; o[j * 2 + 1] -= vy * STEP; }
+    for (let j = Math.max(1, nib.j - 1); j < Math.min(n, nib.j + 2); j++) { o[j * 2] -= vx * last; o[j * 2 + 1] -= vy * last; }
   };
 
   // ---------- Рисунок ----------

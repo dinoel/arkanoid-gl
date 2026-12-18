@@ -243,8 +243,11 @@
       for (let j = 0; j <= r.n; j++) { r.x[j] = r.px[j] = ax + (gx / gl) * j * r.len; r.y[j] = r.py[j] = ay + (gy / gl) * j * r.len; }
     }
     r.x[0] = ax; r.y[0] = ay; r.px[0] = ax; r.py[0] = ay;
+    // доля скорости, что остаётся за обычный шаг (1/120 с); в замедлении шаг короче, и от кадра к кадру он меняется
+    const sub = dt * 120, keep = (sub === 1 ? 0.985 : 0.985 ** sub) * (dt / (r.dt || dt));
+    r.dt = dt;
     for (let j = 1; j <= r.n; j++) {
-      const vx = (r.x[j] - r.px[j]) * 0.985, vy = (r.y[j] - r.py[j]) * 0.985, s = amp * Math.sin(ph + j * 0.55);
+      const vx = (r.x[j] - r.px[j]) * keep, vy = (r.y[j] - r.py[j]) * keep, s = amp * Math.sin(ph + j * 0.55);
       r.px[j] = r.x[j]; r.py[j] = r.y[j];
       r.x[j] += vx + (gx + nx * s) * dt2; r.y[j] += vy + (gy + ny * s) * dt2;
     }

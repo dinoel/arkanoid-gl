@@ -15,6 +15,8 @@
   const NS = 64, SDX = (RX - L) / (NS - 1); // узлы кромки
   const DAMP = 0.965;            // затухание ряби за шаг сетки (60 Гц): за треть секунды — вдвое
   const GZ = 1500;               // ускорение падения капель, px/s²
+  const STEP = 1 / 120;          // обычный шаг физики; в замедлении он короче (game.js, SLOW)
+  const RIP = STEP * 2;          // шаг сетки ряби
   const HULL_MASS = 0.15;        // какую долю силы плавучести ракетки вода получает обратно
   const BOW = 0.5;               // вал по кромке у носа: сила BOW·v²/1000 px/s² на узел (v — до 1000 px/s)
   const WAKE_CREST = 2, WAKE_DIP = 1.5, WAKE_FOAM = 0.03; // на ходу: горб у носа, впадина у кормы, пена
@@ -29,7 +31,7 @@
   let h = new Float32Array(COLS * ROWS), hp = new Float32Array(COLS * ROWS);
   const foam = new Float32Array(COLS * ROWS);
   const s = new Float32Array(NS), sv = new Float32Array(NS); // смещение кромки от уровня и его скорость
-  let time = 0, tick = 0;
+  let time = 0, rip = 0; // rip — сколько прошло с последнего шага ряби
 
   // Плеск в покое — сумма двух медленных бегущих волн
   const lap = x => 1.1 * Math.sin(x * 0.017 + time * 0.8) + 0.6 * Math.sin(x * 0.041 - time * 1.2);
@@ -104,8 +106,9 @@
         if (fs >= 0 && fs < NS) sv[fs] += 0.6 * a * k;
       }
     }
+    const sub = dt / STEP, press = w => (sub === 1 ? 0.3 * w : 1 - (1 - 0.3 * w) ** sub);
     const M = 10, mv = Math.min(sp / 600, 1.6);
-    const depth = 1.4 + WAKE_DIP * mv - clamp(f * 0.004, -1.2, 2.5), crest = WAKE_CREST * mv, fo = mv * WAKE_FOAM;
+    const depth = 1.4 + WAKE_DIP * mv - clamp(f * 0.004, -1.2, 2.5), crest = WAKE_CREST * mv, fo = mv * WAKE_FOAM * sub;
     const r0 = Math.max(1, Math.floor((y - r - M - GY0) / CELL)), r1 = Math.min(ROWS - 2, Math.ceil((y + r + M - GY0) / CELL));
     const c0 = Math.max(1, Math.floor((x - hw - r - M - L) / CELL)), c1 = Math.min(COLS - 2, Math.ceil((x + hw + r + M - L) / CELL));
     for (let row = r0; row <= r1; row++) {
@@ -114,7 +117,7 @@
         const px = L + (c + 0.5) * CELL, dist = Math.hypot(Math.max(Math.abs(px - x) - hw, 0), py - y) - r;
         if (dist > M) continue;
         const i = row * COLS + c, w = dist < 0 ? 1 : 1 - dist / M, u = clamp(((px - x) * dir) / (hw + r), -1.3, 1.3);
-        h[i] += ((crest * u - depth) * w - h[i]) * 0.3 * w;
+        h[i] += ((crest * u - depth) * w - h[i]) * press(w);
         if (fo && dist > -4) foam[i] = Math.min(1.5, foam[i] + fo * (1 - Math.abs(dist) / M) * (u > 0.6 ? 1.5 : u < -0.6 ? 1 : 0.4));
       }
     }
@@ -182,6 +185,9 @@
     shoreNodes();
   }
 
+  // Сколько верхних клеток столбца c сухие — выше кромки
+  const dryRows = c => Math.min(ROWS, Math.floor((Wt.shoreAt(L + (c + 0.5) * CELL) - GY0) / CELL));
+
   // Шаг ряби (классическая схема: h' = (сумма соседей)/2 − h_prev) и сухой пол выше кромки
   function updateRipple() {
     const C = COLS;
@@ -196,7 +202,7 @@
     // Сухое — выше кромки. Обнуляем полосу над ней: кромка за шаг смещается на px, а всплеск у самой кромки
     // задевает клетки не дальше своего радиуса; что выше, обнулено раньше.
     for (let c = 0; c < C; c++) {
-      const dry = Math.min(ROWS, Math.floor((Wt.shoreAt(L + (c + 0.5) * CELL) - GY0) / CELL));
+      const dry = dryRows(c);
       for (let r = Math.max(0, dry - 8), i = r * C + c; r < dry; r++, i += C) { h[i] = 0; hp[i] = 0; foam[i] = 0; }
     }
     const fd = Math.exp(-0.9 / 60);
@@ -221,7 +227,7 @@
     if (Wt.spots.length > 160) Wt.spots.splice(0, Wt.spots.length - 160);
   }
 
-  // Шаг физики (120 Гц). Уровень плавно идёт к заданному; пройденный уровень вода покидает.
+  // Шаг физики (120 раз в секунду экрана). Уровень плавно идёт к заданному; пройденный уровень вода покидает.
   Wt.step = (dt, g) => {
     if (!Wt.on) return;
     time += dt;
@@ -231,14 +237,20 @@
     Wt.wet = Math.min(Wt.level, Wt.wet + 4 * dt); // полоса, откуда вода ушла, сохнет
     updateShore(dt);
     hull1 = -1;
-    if (++tick % 2 === 0) updateRipple();
+    if ((rip += dt) > RIP * 0.999) { rip = Math.max(0, rip - RIP); updateRipple(); }
     updateDrops(dt);
   };
 
-  // Раз в кадр: данные для текстуры ряби (r — высота, g — пена)
+  // Раз в кадр: данные для текстуры ряби (r — высота, g — пена). Между двумя посчитанными состояниями сетки рябь
+  // переходит плавно: в замедлении от шага до шага сетки проходит десяток кадров.
   Wt.frame = () => {
-    const tx = Wt.tex;
-    for (let i = 0, j = 0; i < h.length; i++, j += 2) { tx[j] = h[i]; tx[j + 1] = foam[i]; }
+    const tx = Wt.tex, k = Math.min(1, rip / RIP);
+    for (let i = 0, j = 0; i < h.length; i++, j += 2) { tx[j] = hp[i] + (h[i] - hp[i]) * k; tx[j + 1] = foam[i]; }
+    // корпус ракетки продавливает и клетки над кромкой, а шаг ряби их обнуляет — чтобы не мигали, там всегда ноль
+    for (let c = 0; c < COLS; c++) {
+      const dry = dryRows(c);
+      for (let r = Math.max(0, dry - 8), j = (r * COLS + c) * 2; r < dry; r++, j += COLS * 2) tx[j] = 0;
+    }
     return Wt;
   };
 

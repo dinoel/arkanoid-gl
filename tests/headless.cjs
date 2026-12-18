@@ -19,7 +19,7 @@ function game(seed = 1, { water = false } = {}) {
   const sandbox = { window: {}, console, Math: math };
   vm.createContext(sandbox);
   const load = file => vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', file), 'utf8'), sandbox, { filename: file });
-  load('util.js'); load('physics.js');
+  load('util.js'); load('physics.js'); load('shards.js');
   const AK = sandbox.window.AK;
   AK.A = { newSong() {}, magnet() {}, playing: false };
   AK.UI = { banner() {}, gameOver() {} };

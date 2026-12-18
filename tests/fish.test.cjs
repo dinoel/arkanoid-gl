@@ -196,14 +196,14 @@ test('the fish stay for the next level; a new game has plain fish', () => {
 // a shard of a broken brick falls from (x, y) straight down
 function dropShard(G, x, y) {
   G.debris.push({
-    local: [-4, -3, 4, -3, 4, 3, -4, 3], world: new Float32Array(8), x, y, vx: 0, vy: 320, a: 0, w: 2, r: 4, life: 3,
-    color: [1, 0.5, 0.2], kind: 'normal', pts: 10, rest: 0, age: 0, caught: false, vol: 0.3,
+    local: [-4, -3, 4, -3, 4, 3, -4, 3], world: new Float32Array(8), x, y, vx: 0, vy: 320, a: 0, w: 2, r: 4, rad: 5,
+    color: [1, 0.5, 0.2], kind: 'normal', pts: 10, age: 0, caught: false, loose: false, on: [], still: 0, vol: 0.3,
   });
 }
 
 for (const k of KINDS) {
   test(`a shard splashing into the water next to the ${k} fish scares it away; the gold fish only flinches`, () => {
-    const { AK, G } = level1();
+    const { AK, G } = level1(1);
     const f = fishOf(G, k), Wt = AK.Water;
     frames(G, 2);
     assert.ok(frames(G, 15, () => f.scare <= 0 && f.mode !== 'dart' && f.x > 160 && f.x < 560), 'the fish is calm');

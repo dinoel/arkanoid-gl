@@ -144,9 +144,11 @@
       R.poly(wo);
     }
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
+    // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
-      R.color(0, 0, 0, clamp(d.life / 0.6, 0, 1));
-      R.poly(P.transform(d.local, d.x, d.y, d.a, d.world));
+      const [r, gg, b] = tint(d.k, t), e = SELF[d.kind];
+      R.color(r * e, gg * e, b * e, 1);
+      R.fan(P.transform(d.local, d.x, d.y, d.a, d.world), d.x, d.y);
     }
     for (const u of g.powerups) {
       const c = g.PU_COLORS[u.type];
@@ -175,7 +177,8 @@
     for (const w of g.waves) {
       const k = w.t / w.max, e2 = 1 - (1 - k) * (1 - k), q = 6 * (1 - k);
       R.color(q, q * 0.7, q * 0.35, 1); R.ring(w.x, w.y, w.r * (0.15 + 0.85 * e2), 0.07 + 0.1 * (1 - k));
-      if (k < 0.3) { const f = (0.3 - k) * 40; R.color(f, f * 0.85, f * 0.6, 1); R.disc(w.x, w.y, w.r * 0.22); }
+      const kf = (w.f || 0) / w.max; // вспышка в середине
+      if (kf < 0.3) { const f = (0.3 - kf) * 40; R.color(f, f * 0.85, f * 0.6, 1); R.disc(w.x, w.y, w.r * 0.22); }
     }
     // мячи — главный источник; считаются аналитически, в растр — только если их слишком много.
     // Яркость задаётся в настройках; без света мяч остаётся непрозрачным диском и отбрасывает мягкую тень.
@@ -253,6 +256,11 @@
       for (let i = 0; i < n * 2; i += 2) { tmpS[i] = k.x + (w[i] - k.x) * s + 7; tmpS[i + 1] = k.y + (w[i + 1] - k.y) * s + 9; }
       R.poly(tmpS.subarray(0, n * 2));
     }
+    for (const d of g.debris) {
+      if (d.inW) continue;
+      R.color(0, 0, 0, 0.34);
+      R.fan(P.transform(d.local, d.x + 7, d.y + 9, d.a, d.world), d.x + 7, d.y + 9);
+    }
     const p = g.paddle;
     R.color(0, 0, 0, 0.38);
     if (!hullInWater(g)) R.poly(capsule(p.x + 7, p.y + 9, p.hw, p.r, cap)); // на воде тень рисует FS_BG
@@ -279,19 +287,30 @@
     }
     return (k.inr = m);
   }
+  // Цвет кирпича и его осколков
+  const tinted = [0, 0, 0];
+  function tint(k, t) {
+    let [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color;
+    // Синие камни на фоне моря должны читаться и в тени прожекторов.
+    if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
+    const f = TOUGH[k.kind] ? 0.7 + 0.3 * (Math.max(0, k.hp) / k.maxHp)
+      : k.kind === 'steel' ? 0.62 + 0.38 * (k.mass / k.mass0) : 1; // сталь тускнеет, теряя массу
+    tinted[0] = r * f; tinted[1] = gg * f; tinted[2] = b * f;
+    return tinted;
+  }
+  // Материал (FS_MAIN material): камень со сколами, сталь — шлифованный металл; стекло, призрак, кристалл
+  // и босс — без него
+  const isMetal = k => k.kind === 'steel' || k.kind === 'door' || k.kind === 'switch';
+  const matOf = k => (k.boss || k.kind === 'glass' || k.kind === 'gate' || k.kind === 'phase' || k.kind === 'crystal' ? 0 : isMetal(k) ? R.MAT_METAL : R.MAT_STONE);
   function brick(g, k, t) {
     const s = appear(g, k);
     if (s <= 0) return;
     const n = k.n;
     const wo = s < 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
     const wi = s < 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;
-    let [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color;
-    // Синие камни на фоне моря должны читаться и в тени прожекторов.
-    if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
-    if (TOUGH[k.kind]) { const f = 0.7 + 0.3 * (k.hp / k.maxHp); r *= f; gg *= f; b *= f; }
-    else if (k.kind === 'steel') { const f = 0.62 + 0.38 * (k.mass / k.mass0); r *= f; gg *= f; b *= f; } // сталь тускнеет, теряя массу
+    let [r, gg, b] = tint(k, t);
     const steel = k.kind === 'steel', hardy = steel || TOUGH[k.kind] || k.kind === 'door' || k.kind === 'switch';
-    const metal = steel || k.kind === 'door' || k.kind === 'switch', field = k.kind === 'gate';
+    const field = k.kind === 'gate';
     const glass = k.kind === 'glass', phase = k.kind === 'phase';
     const shimmer = steel ? 0.12 * Math.sin(t * 1.7 + k.x * 0.025 - k.y * 0.01) : 0;
     // стекло полупрозрачное, призрак тает почти до нуля
@@ -301,9 +320,8 @@
 
     const gi = R.gi, lit = LIT_BRICK;
     if (!gi) { r *= FLAT; gg *= FLAT; b *= FLAT; }
-    // материал (FS_MAIN material): камень со сколами, сталь — шлифованный металл; стекло, призрак, кристалл
-    // и босс — без него. Узор у каждого кирпича свой (сдвиг по его фазе).
-    const mat = k.boss || glass || field || phase || k.kind === 'crystal' ? 0 : metal ? R.MAT_METAL : R.MAT_STONE;
+    // узор материала у каждого кирпича свой (сдвиг по его фазе)
+    const mat = matOf(k);
     const ou = k.phase * 83, ov = k.phase * 137, bw = k.bevel || 4.5;
     const edg = mat ? k.edges || (k.edges = R.edges(k.local, k.inset, k.orient)) : null;
 
@@ -514,31 +532,55 @@
   }
 
   // ---------- Обломки ----------
-  function debris(g) {
-    for (const d of g.debris) {
-      const a = clamp(d.life / 0.6, 0, 1);
-      const w = P.transform(d.local, d.x, d.y, d.a, d.world);
-      const [r, gg, b] = d.color;
-      // летящий осколок чуть светится — его можно поймать
-      R.lit(0);
-      if (d.rest < 0.3) { R.color(r, gg, b, (0.16 + 0.07 * Math.sin(d.age * 9 + d.x)) * a * (d.inW ? 0.45 : 1), 1); R.soft(d.x, d.y, d.r * 3.2); }
-      R.lit(R.gi ? 0.9 : 0, 0, 0, 1);
-      R.color(r * 0.8, gg * 0.8, b * 0.8, a);
-      R.poly(w);
-      const n = w.length / 2;
-      const o = Math.sign(P.signedArea(w)) || 1;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        const ex = w[j * 2] - w[i * 2], ey = w[j * 2 + 1] - w[i * 2 + 1], l = Math.hypot(ex, ey) || 1;
-        const nx = (o * ey) / l, ny = (-o * ex) / l;
-        const sh = (R.gi ? 0.75 : 0.55) + (R.gi ? 0.4 : 0.6) * (nx * LX + ny * LY);
-        if (R.gi) R.lit(0.9, nx * 3, ny * 3, 1);
-        R.color(Math.min(1, r * sh), Math.min(1, gg * sh), Math.min(1, b * sh), a);
-        R.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 1.6);
+  // Осколок d — вырезанный кусок кирпича d.k (shards.js): та же грань с тем же узором и те же фаски, что рисует
+  // brick, только повёрнутые вместе с ним; вдоль излома — скол, где видно некрашеный камень. Место (x, y),
+  // угол ang, масштаб sc, непрозрачность a.
+  function shard(d, x, y, ang, sc, a, t) {
+    const k = d.k, gi = R.gi, lit = LIT_BRICK, c = Math.cos(ang), s = Math.sin(ang);
+    const mesh = d.mesh || (d.mesh = AK.Shards.mesh(k, d.piece));
+    let [r, gg, b] = tint(k, t);
+    if (!gi) { r *= FLAT; gg *= FLAT; b *= FLAT; }
+    const glass = k.kind === 'glass', clear = glass || k.kind === 'crystal', mat = matOf(k), ou = k.phase * 83, ov = k.phase * 137;
+    const fade = a * (glass ? 0.6 : k.kind === 'phase' ? 0.1 + 0.9 * k.vis : 1);
+    const raw = AK.Shards.raw([r, gg, b]);
+    for (const q of mesh) {
+      const nx = q.nx * c - q.ny * s, ny = q.nx * s + q.ny * c, l = nx * LX + ny * LY;
+      if (q.part === 'face') {
+        R.fade(glass ? fade * 0.55 : fade);
+        R.lit(gi ? lit : 0, 0, 0, 1);
+        const e = gi ? 0.8 : 0.9, m = gi ? 0.95 : 0.99; // край и середина — как у грани кирпича
+        R.color(r * e, gg * e, b * e, 1);
+        R.color2(r * m, gg * m, b * m, 1);
+        R.shard(q.v, x, y, c, s, sc, LX, LY, gi ? 0.15 : 0.2, ou, ov, mat);
+        continue;
       }
-      if (d.inW) underWater(d.x, d.y, 70, a, () => R.poly(w));
+      R.fade(fade);
+      if (q.part === 'bevel') {
+        const plate = k.armor && k.armor[q.i], er = plate ? 0.6 : r, eg = plate ? 0.64 : gg, eb = plate ? 0.72 : b;
+        const sh = mat ? (gi ? 0.8 : 0.9) : gi ? 0.72 + 0.4 * l : 0.6 + 0.55 * l, out = mat ? 2 : 4;
+        R.lit(gi ? lit : 0, nx * out, ny * out, 1);
+        R.color(er * sh, eg * sh, eb * sh, 1);
+        R.shard(q.v, x, y, c, s, sc, 0, 0, 0, ou, ov, plate && mat ? R.MAT_METAL : mat);
+      } else if (clear) {
+        // кромка стекла ловит свет
+        R.lit(0);
+        R.color(0.75 + 0.25 * r, 0.75 + 0.25 * gg, 0.75 + 0.25 * b, 0.35 + 0.5 * Math.max(0, l), 1);
+        R.shard(q.v, x, y, c, s, sc, 0, 0, 0, ou, ov, 0);
+      } else {
+        const sh = (gi ? 0.72 : 0.66) + 0.46 * l;
+        R.lit(gi ? lit : 0, nx * 3, ny * 3, 1);
+        R.color(raw[0] * sh, raw[1] * sh, raw[2] * sh, 1);
+        R.shard(q.v, x, y, c, s, sc, 0, 0, 0, ou, ov, mat);
+      }
     }
+    R.fade(1);
     R.lit(0);
+  }
+  function debris(g, t) {
+    for (const d of g.debris) {
+      shard(d, d.x, d.y, d.a, 1, 1, t);
+      if (d.inW) underWater(d.x, d.y, 70, 1, () => R.fan(P.transform(d.local, d.x, d.y, d.a, d.world), d.x, d.y));
+    }
   }
 
   // ---------- Вода ----------
@@ -785,12 +827,15 @@
     const col = fire ? [1, 0.55, 0.2] : [0.16, 0.82, 1];
     const S = AK.S, kt = 0.34 * S.ballTrail, kh = 0.47 * S.ballHalo, kb = S.ballBright; // см. settings.js
     for (const b of g.balls) {
-      const tr = b.trail, m = kt > 0 ? tr.length / 2 : 0;
+      // e — доля пути до следующей точки хвоста (в замедлении): старые точки за это время тускнеют, а у мяча
+      // проступает новая
+      const tr = b.trail, m = kt > 0 ? tr.length / 2 : 0, e = m ? Math.min(1, b.tt * 120) : 0, full = m >= 18;
       for (let i = 0; i < m; i++) {
-        const k = (i + 1) / m;
+        const k = full ? (i + 1 - e) / m : (i + 1) / (m + e);
         R.color(col[0], col[1], col[2], kt * k * k, 1);
         R.soft(tr[i * 2], tr[i * 2 + 1], b.r * (0.5 + 1.1 * k));
       }
+      if (e > 0) { R.color(col[0], col[1], col[2], kt * e, 1); R.soft(b.x, b.y, b.r * 1.6); }
       if (kh > 0) { R.color(col[0], col[1], col[2], kh, 1); R.soft(b.x, b.y, b.r * 3.4); }
       if (fire) R.color(kb, 0.72 * kb, 0.4 * kb, 1); else R.color(0.9 * kb, 0.94 * kb, kb, 1);
       R.sphere(b.x, b.y, b.r);
@@ -916,7 +961,13 @@
     const [BUB, FLY] = g.PICK;
     R.lit(0);
     for (const c of g.food) {
-      if (!c.shape) c.shape = c.bit ? nugget(c.r * 1.2, 1.4) : nugget(c.r * 1.15, c.r > 4 ? 0.7 : 1);
+      if (c.bit) { // кусок кирпича: размокая, сжимается до размера, который рыбка проглотит
+        const z = U.lerp(1, Math.min(1, (c.r * 1.5) / Math.sqrt(c.piece.area / Math.PI)), U.smooth(clamp(c.t / 0.8, 0, 1)));
+        shard(c, c.x, c.y, c.rot, z, c.a, t);
+        if (c.inW) underWater(c.x, c.y, 60, c.a, () => R.disc(c.x, c.y, c.r * 1.2));
+        continue;
+      }
+      if (!c.shape) c.shape = nugget(c.r * 1.15, c.r > 4 ? 0.7 : 1);
       // подскок: крупнее и тень на поле вниз-вправо, тем дальше, чем выше
       let s = 1 + c.z / 110;
       if (c.pick) {
@@ -928,11 +979,8 @@
         R.color(0, 0, 0, 0.3 * clamp(c.z / 30, 0, 1) * c.a); R.soft(c.x - LX * c.z * 0.5, c.y - LY * c.z * 0.4, c.r * 2.2);
       }
       const cos = Math.cos(c.rot || 0), sin = Math.sin(c.rot || 0);
-      if (c.bit) goldShape(c.shape, x, y, cos, sin, s, c.a, t, false, false, c.color, 0);
-      else {
-        const bright = 1 + 0.6 * clamp(c.z / 40, 0, 1) + (c.pick ? 0.8 : 0);
-        goldShape(c.shape, x, y, cos, sin, s, c.a, t, false, false, GOLD, bright);
-      }
+      const bright = 1 + 0.6 * clamp(c.z / 40, 0, 1) + (c.pick ? 0.8 : 0);
+      goldShape(c.shape, x, y, cos, sin, s, c.a, t, false, false, GOLD, bright);
       R.lit(0);
       if (c.inW) underWater(c.x, c.y, 60, c.a, () => R.poly(NW.subarray(0, c.shape.pts.length)));
     }
@@ -981,8 +1029,9 @@
         R.color(c[0], c[1], c[2], 0.5 * a, 1);
         R.soft(p.x, p.y, p.size * (1.4 - 0.4 * a));
       } else if (p.type === 3) { // каменная крошка
+        const f = R.gi ? 1 : FLAT;
         R.lit(R.gi ? 1 : 0);
-        R.color(c[0], c[1], c[2], Math.min(1, a * 2));
+        R.color(c[0] * f, c[1] * f, c[2] * f, Math.min(1, a * 2));
         R.disc(p.x, p.y, p.size);
         R.lit(0);
       } else {
@@ -995,7 +1044,8 @@
     for (const w of g.waves) {
       const k = w.t / w.max, e = 1 - (1 - k) * (1 - k);
       R.color(1, 0.7, 0.35, (1 - k) * 0.9, 1); R.ring(w.x, w.y, w.r * (0.15 + 0.85 * e), 0.07 + 0.1 * (1 - k));
-      if (k < 0.3) { R.color(1, 0.9, 0.7, (0.3 - k) * 2.5, 1); R.soft(w.x, w.y, w.r * 0.9); }
+      const kf = (w.f || 0) / w.max;
+      if (kf < 0.3) { R.color(1, 0.9, 0.7, (0.3 - kf) * 2.5, 1); R.soft(w.x, w.y, w.r * 0.9); }
     }
   }
 
@@ -1037,11 +1087,24 @@
     R.color(1, 0.15, 0.3, 0, 1); R.color2(1, 0.15, 0.3, 0.1, 1); R.rectV(L, H - 36, RX - L, 36);
   }
 
+  // Тряска: 60 раз за секунду игры — новое случайное направление, между ними — плавно. На обычной скорости это дрожь,
+  // а в замедлении экран раскачивается.
+  const jolt = { n: 0, x0: 0, y0: 0, x1: 0, y1: 0 };
+  function shakeAt(t) {
+    const n = Math.floor(t * 60), f = t * 60 - n, r = () => Math.random() * 2 - 1;
+    if (n !== jolt.n) {
+      if (n === jolt.n + 1) { jolt.x0 = jolt.x1; jolt.y0 = jolt.y1; } else { jolt.x0 = r(); jolt.y0 = r(); }
+      jolt.x1 = r(); jolt.y1 = r(); jolt.n = n;
+    }
+    return [jolt.x0 + (jolt.x1 - jolt.x0) * f, jolt.y0 + (jolt.y1 - jolt.y0) * f];
+  }
+
   AK.Draw = {
     frame(t) {
       const g = AK.G;
-      const sx = (Math.random() * 2 - 1) * g.shake, sy = (Math.random() * 2 - 1) * g.shake;
-      AK.Show.update(g, t);
+      const [jx, jy] = shakeAt(t), amp = g.shake * (0.3 + 0.7 * g.pace); // в замедлении — слабее: иначе экран укачивает
+      const sx = jx * amp, sy = jy * amp;
+      AK.Show.update(g, t + g.lag); // прожекторы — под музыку, а она не замедляется
       // При входе в фокус фиксируем свет у мяча. Пока физика стоит, обновляем
       // карту раз в четыре кадра ради цветомузыки. У самого прицела полная частота.
       const aim = g.focus?.aim;
@@ -1068,7 +1131,7 @@
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) brick(g, k, t);
       if (g.focus) AK.Focus.markers(g, t);
-      debris(g);
+      debris(g, t);
       if (g.boss) g.boss.over(t);
       powerups(g, t);
       crumbs(g, t);
