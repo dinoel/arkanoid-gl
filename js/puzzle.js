@@ -55,7 +55,7 @@
   // Свойства механизма из знака или детали
   function pzOf(sym) {
     const pz = {};
-    for (const k of ['group', 'fires', 'open', 'run', 'once']) if (sym[k] != null) pz[k] = sym[k];
+    for (const k of ['group', 'fires', 'open', 'run', 'once', 'star', 'track']) if (sym[k] != null) pz[k] = sym[k];
     if (sym.pass) pz.pass = PASS[sym.pass] || sym.pass;
     if (sym.kind === 'heart') pz.target = true;
     return Object.keys(pz).length ? pz : null;
@@ -103,8 +103,8 @@
         const sym = Object.assign({ kind: 'steel' }, legend[p.sym] || {}, p);
         const n = p.n || 4, r = p.r || 60;
         for (let i = 0; i < n; i++) {
-          const a0 = (i / n) * Math.PI * 2;
-          const motion = { type: 'orbit', cx: x, cy: y, r, a0, w: p.w || 1 };
+          const a0 = (p.offset || 0) + (i / n) * Math.PI * 2;
+          const motion = { type: 'orbit', cx: x, cy: y, r, a0, w: p.w || 1, lead: i === 0 };
           const s = spec(sym, x + r * Math.cos(a0), y + r * Math.sin(a0), P.rect(p.len || 50, p.thick || 16), { ang: a0 + Math.PI / 2, key: [i, 99], t: i / n, motion });
           out.push(s);
         }
@@ -120,7 +120,7 @@
     return {
       bricks, gen: 'puzzle', seedInt, title: def.title, name: def.name, hint: def.hint,
       c1: U.hsl(hue, 0.7, 0.5), c2: U.hsl(hue + 0.08, 0.75, 0.55), rng,
-      puzzle: { portals, goal: bricks.some(b => b.kind === 'heart') ? 'hearts' : 'all', say: def.say || {} },
+      puzzle: { portals, goal: bricks.some(b => b.kind === 'heart') ? 'hearts' : 'all', say: def.say || {}, focus: def.focus },
     };
   }
 
@@ -153,13 +153,14 @@
   function start(G, lv) {
     G.puzzle = {
       portals: lv.puzzle.portals.map(p => Object.assign({}, p, { glow: 0 })), goal: lv.puzzle.goal,
-      flip: {}, pulses: [], idle: 0, say: lv.puzzle.say, said: {},
+      flip: {}, pulses: [], rails: [], idle: 0, say: lv.puzzle.say, said: {},
     };
     for (const k of G.bricks) {
       // механизмы не притягивают мяч: иначе он скатывается в ямы у стальных стен и прилипает к ним
-      if (FIXED[k.kind]) k.nograv = true;
+      if (FIXED[k.kind] || k.pz?.track) k.nograv = true;
       if (!k.pz) continue;
       if (k.motion) k.pz.mt = 0;
+      if (k.pz.track && (k.motion.type === 'slide' || k.motion.lead)) G.puzzle.rails.push(k);
       k.pz.cool = 0;
       if (k.kind === 'door') { k.ghost = doorOpen(G, k); k.vis = k.ghost ? 0 : 1; }
     }
@@ -178,7 +179,10 @@
     api.sfx('chime', api.pan(from.x));
     // этап пройден: уровень может сказать, что дальше (say: { группа: [заголовок, подсказка] }), один раз
     const say = pz.say[g];
-    if (say && pz.flip[g] && !pz.said[g] && !G.demo) { pz.said[g] = true; AK.UI.banner(say[0], say[1], 4.5); }
+    if (say && pz.flip[g] && !pz.said[g] && !G.demo) {
+      pz.said[g] = true;
+      AK.UI.banner(say[0], say[1], 2.4);
+    }
   }
 
   function step(G, dt, api) {
@@ -216,7 +220,7 @@
       }
     }
     for (const q of pz.pulses) q.t += dt;
-    pz.pulses = pz.pulses.filter(q => q.t < 0.7);
+    if (pz.pulses.length) pz.pulses = pz.pulses.filter(q => q.t < 0.7);
     // мяч летает, не задевая ни ракетку, ни кирпичи, — видно, заперт: двери открываются
     if (G.state === 'play' && G.balls.some(b => !b.stuck)) pz.idle += dt;
     if (pz.idle > IDLE_T) {
@@ -240,6 +244,10 @@
       if (!q || !portalOn(G, q)) continue;
       b.x = q.x + dx; b.y = q.y + dy;
       b.skip = q;
+      if (G.focus) {
+        b.precise = false;
+        if (p.pull) AK.Focus.enter(G, q);
+      }
       b.trail.length = 0;
       p.glow = q.glow = 1;
       api.sparks(p.x, p.y, 10, GROUP.c, 220);
@@ -263,10 +271,17 @@
     // Дребезг: каждый удар продлевает паузу, так что мяч, зажатый у переключателя, щёлкает им один раз
     const ready = k.pz.cool <= 0;
     k.pz.cool = SW_COOL;
-    if (ready) toggle(G, k.pz.fires, k, api, k.pz.once); // once — только включает, обратно не переключает
+    if (ready) {
+      if (G.focus && (!k.pz.once || !flipped(G, k.pz.fires))) AK.Focus.charge(G, k);
+      toggle(G, k.pz.fires, k, api, k.pz.once); // once — только включает, обратно не переключает
+    }
   }
   // Разбит кирпич: последний ключ группы переключает её насовсем
   function destroyed(G, k, api) {
+    if (G.focus) {
+      G.focus.gridDirty = true;
+      if (k.kind === 'key' || k.kind === 'heart' || k.kind === 'crystal') AK.Focus.charge(G, k);
+    }
     if (k.kind !== 'key' || !k.pz || !k.pz.fires) return;
     const g = k.pz.fires;
     if (!G.bricks.some(o => o.alive && o.kind === 'key' && o.pz && o.pz.fires === g)) toggle(G, g, k, api, true);
@@ -283,9 +298,31 @@
 
   // ---------- Рисование ----------
   const R = () => AK.R;
+  // Направляющая одна на всё кольцо. Для заслонки метки показывают крайние положения центра.
+  function rails(G, r) {
+    r.lit(0);
+    for (const k of G.puzzle.rails) {
+      if (!k.alive) continue;
+      const m = k.motion, c = GROUP[k.pz.track];
+      if (m.type === 'orbit') {
+        r.color(...c, 0.11, 1); r.ring(m.cx, m.cy, m.r + 4, 8 / (m.r + 4));
+        r.color(...c, 0.48, 1); r.ring(m.cx, m.cy, m.r + 1, 2 / (m.r + 1));
+        for (let i = 0; i < 24; i++) {
+          const a = i * Math.PI / 12;
+          r.disc(m.cx + Math.cos(a) * m.r, m.cy + Math.sin(a) * m.r, i % 3 ? 1.4 : 2.8);
+        }
+      } else {
+        const x = k.bx, y = k.by, len = Math.abs(m.amp);
+        r.color(...c, 0.16, 1); r.line(x - len, y, x + len, y, 7);
+        r.color(...c, 0.62, 1); r.line(x - len, y, x + len, y, 1.6);
+        for (const end of [x - len, x + len]) r.line(end, y - 6, end, y + 6, 2.6);
+      }
+    }
+  }
   // Порталы и импульсы связей — под кирпичами
   function drawUnder(G, t) {
     const r = R();
+    if (G.puzzle.rails.length) rails(G, r);
     for (const p of G.puzzle.portals) {
       const on = portalOn(G, p), c = GROUP.c, a = on ? 1 : 0.25, gl = p.glow;
       r.lit(0);
@@ -317,11 +354,24 @@
   }
   // Значки на деталях — поверх кирпича (draw.js brick)
   function deco(G, k, s, t, gi) {
-    const r = R(), gc = GROUP[(k.pz.group || k.pz.fires)] || GROUP.a;
+    const r = R(), gc = GROUP[k.pz.track || k.pz.group || k.pz.fires] || GROUP.a;
     const c = Math.cos(k.ang), sn = Math.sin(k.ang);
     const toW = (lx, ly) => [k.x + (lx * c - ly * sn) * s, k.y + (lx * sn + ly * c) * s];
     r.lit(0);
-    if (k.kind === 'gate') {
+    if (k.kind === 'steel' && k.pz.track) {
+      const hw = -k.local[0] - 7, on = running(G, k);
+      const x = hw * c, y = hw * sn;
+      r.color(0.01, 0.03, 0.09, 0.95); r.line(k.x - x, k.y - y, k.x + x, k.y + y, 8);
+      r.color(...gc, on ? 0.95 : 0.2, 1); r.line(k.x - x, k.y - y, k.x + x, k.y + y, 3.2);
+      if (on) {
+        const u = k.motion.type === 'orbit' ? Math.sign(k.motion.w) : Math.sign(k.vx);
+        r.color(...gc, 0.6, 1); r.soft(k.x + u * x, k.y + u * y, 12);
+        r.color(1, 1, 1, 0.95, 1); r.disc(k.x + u * x, k.y + u * y, 2.1);
+      } else {
+        r.color(...gc, 1);
+        for (const a of [-3, 3]) r.line(...toW(a, -4), ...toW(a, 4), 3);
+      }
+    } else if (k.kind === 'gate') {
       // шевроны по направлению прохода, бегут вперёд
       const [px, py] = k.pz.pass, hw = Math.max(...k.local.filter((_, i) => i % 2 === 0)), hh = Math.max(...k.local.filter((_, i) => i % 2 === 1));
       const along = Math.abs(px) > 0 ? hh : hw; // поперёк прохода
@@ -362,13 +412,25 @@
         const [ax, ay] = toW(sx * 14, -5), [bx, by] = toW(sx * 19, 0), [ex, ey] = toW(sx * 14, 5);
         r.color(gc[0], gc[1], gc[2], 0.6, 1); r.line(ax, ay, bx, by, 1.6); r.line(bx, by, ex, ey, 1.6);
       }
+    } else if (k.pz.star) {
+      // Звезда на кристалле в роторе.
+      r.color(0.09, 0.03, 0.12, 0.95); r.disc(k.x, k.y, 11 * s);
+      r.color(1, 0.77, 0.25, 1);
+      for (let i = 0; i < 5; i++) {
+        const a = i * Math.PI * 0.4;
+        const point = (angle, radius) => toW(Math.sin(angle) * radius, -Math.cos(angle) * radius);
+        r.tri(...point(a - 0.63, 4), ...point(a, 10), ...point(a + 0.63, 4));
+      }
+      r.disc(k.x, k.y, 4 * s);
     } else if (k.kind === 'key') {
       // ключ: кольцо и бородка
-      const [hx, hy] = toW(-8, 0), [ex, ey] = toW(10, 0), [t1x, t1y] = toW(6, 5), [t2x, t2y] = toW(10, 5);
-      r.color(1, 0.95, 0.75, 0.9, 1); r.ring(hx, hy, 5.5 * s, 0.35);
-      r.line(hx + 5 * c * s, hy + 5 * sn * s, ex, ey, 2);
-      r.line(...toW(6, 0), t1x, t1y, 2); r.line(...toW(10, 0), t2x, t2y, 2);
-      r.color(gc[0], gc[1], gc[2], 0.25 + 0.15 * Math.sin(t * 3 + k.phase), 1); r.soft(k.x, k.y, 26 * s);
+      const [hx, hy] = toW(-8, 0), [ex, ey] = toW(10, 0), [t2x, t2y] = toW(10, 5);
+      r.color(0.05, 0.07, 0.14, 0.97);
+      r.rect(k.x - 12 * s, k.y - 10 * s, 24 * s, 20 * s);
+      for (const side of [-1, 1]) r.disc(k.x + side * 12 * s, k.y, 10 * s);
+      r.color(1, 0.78, 0.2, 1); r.ring(hx, hy, 6 * s, 0.44);
+      r.line(hx + 5 * c * s, hy + 5 * sn * s, ex, ey, 3 * s);
+      r.line(...toW(5, 0), ...toW(5, 5), 2.5 * s); r.line(...toW(10, 0), t2x, t2y, 3 * s);
     } else if (k.kind === 'heart') {
       // сердце бьётся: два толчка и пауза
       const f = (t * 1.1 + k.phase) % 1, beat = Math.exp(-((f - 0.1) ** 2) * 500) + 0.6 * Math.exp(-((f - 0.28) ** 2) * 500);

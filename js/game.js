@@ -80,7 +80,7 @@
   const CLEAR_T = 2.6; // уровень пройден: пауза до следующего
 
   const G = {
-    W, H, L, R: RX, T, HUD, WALL, PADDLE_Y,
+    W, H, L, R: RX, T, HUD, WALL, PADDLE_Y, STEP,
     state: 'serve', demo: true, paused: false, time: 0, acc: 0, gravity: true, gview: 1,
     dry: 0, lure: 0, lureEach: 0, // с без попаданий; прибавка к Gm всего и на каждый бьющийся кирпич
     magnet: 0, magLock: false,    // сила магнита 0…1; кнопка, которой запустили мяч, магнит не включает
@@ -201,6 +201,7 @@
     const b = newBall(p.x, p.y - p.r - BALL_R - 0.5, 0, 0);
     b.stuck = true; b.off = rand(-12, 12);
     G.balls = [b];
+    if (G.focus) { G.focus.ready = true; G.focus.aim = null; G.focus.slow = 0; }
     G.serveT = 0;
     G.dry = 0;
   }
@@ -211,6 +212,8 @@
   G.newGame = function (seed, demo, level = 1, mode) {
     G.demo = !!demo; G.seed = seed;
     G.mine = mode === 'mine' ? AK.Mine.create(seed) : null;
+    G.challenge = mode === 'puzzle' && !G.demo;
+    if (mode === 'puzzle' && AK.Puzzle.handIndex(level) < 0) level = AK.Puzzle.levelOf(0);
     G.gold = 0; // пойманных самородков за игру
     G.level = Math.max(1, level | 0); G.score = 0; G.lives = 3; G.prevGen = null; G.paused = false;
     G.paddle = newPaddle();
@@ -225,6 +228,7 @@
     G.bricks = lv.bricks.map(makeBrick);
     G.puzzle = null;
     if (lv.puzzle) AK.Puzzle.start(G, lv);
+    G.focus = lv.puzzle?.focus && !G.demo ? AK.Focus.create(G) : null;
     markFood();
     G.spots = makeSpots(lv.seedInt);
     G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = [];
@@ -247,11 +251,12 @@
     if (G.demo) return;
     if (G.mine) AK.UI.banner('КРУШЕНИЕ', `корабль пришельцев падает в море · разбей его до рубки · ${Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)} м`, 3.4);
     else if (G.boss) AK.UI.banner(`БОСС · ${G.boss.name}`, `уровень ${G.level} · бей в глаз`, 3.2);
+    else if (G.focus) AK.UI.banner(lv.title.toUpperCase(), lv.hint, 3.2);
     else if (lv.puzzle) AK.UI.banner(`${lv.title} · ${lv.name}`, `уровень ${G.level} · ${lv.hint}`, 4.2);
     else AK.UI.banner(`${lv.title} · ${lv.name}`, `уровень ${G.level} · сид ${G.seed}`, 3.2);
   };
 
-  G.skipLevel = function () { if (G.mine) return; G.level++; G.startLevel(); };
+  G.skipLevel = function () { if (G.mine || G.challenge) return; G.level++; G.startLevel(); };
 
   // ---------- Скорость мяча ----------
   function targetSpeed() {
@@ -298,6 +303,7 @@
     // разгон после удара выглядит естественно, а долгое торможение в полёте — нет.
     const ns = sp + (tgt - sp) * (1 - Math.exp(-dt * (sp > tgt ? 5 : 1.8)));
     b.vx *= ns / sp; b.vy *= ns / sp;
+    if (b.precise) return;
     const minVy = ns * 0.22;
     if (Math.abs(b.vy) < minVy) {
       const s = b.vy < 0 || b.vy === 0 ? -1 : 1;
@@ -315,6 +321,7 @@
   }
 
   function launch(b) {
+    if (G.focus) G.focus.strokes++;
     const p = G.paddle, sp = targetSpeed();
     const a = -Math.PI / 2 + clamp(p.vx * 0.0006, -0.45, 0.45) + clamp(b.off / (p.hw + p.r), -1, 1) * 0.35 + rand(-0.06, 0.06);
     b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp;
@@ -322,6 +329,7 @@
     sfx('launch', pan(b.x));
     G.state = 'play';
   }
+  G.targetSpeed = targetSpeed;
 
   // ---------- Эффекты ----------
   function sparks(x, y, n, col, speed, nx, ny, spread) {
@@ -621,6 +629,7 @@
   function hitBallWall(b, nx, ny, px, py) {
     const j = P.resolve(b, b.r, nx, ny, 0, 0, 0.98, 0.18, 0.4);
     if (j > 0) {
+      if (b.precise) b.precise = false;
       sfx('wall', j, pan(px));
       sparks(px, py, 4, [0.6, 0.85, 1], 220, nx, ny, 1.1);
     }
@@ -655,6 +664,11 @@
           G.combo = 0;
           p.flash = 1;
           if (G.puzzle) G.puzzle.idle = 0;
+          if (G.focus && !G.focus.result && hny < -0.2) {
+            b.precise = false;
+            G.focus.strokes++;
+            AK.Focus.charge(G, p);
+          }
           sfx('paddle', j, pan(b.x));
           sparks(hpx, hpy, 6, [0.5, 0.9, 1], 260, hnx, hny, 1.0);
           // ракетка на воде мокрая: мяч с неё уходит в брызгах и сам намокает
@@ -692,7 +706,8 @@
       if (!j) j = P.resolve(b, b.r, nx, ny, cvx, cvy, 0.97, 0.22, 0.4);
       if (j > 0) {
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi); }
-        else damageBrick(k, 1, px, py, b.vx, b.vy, j, nx, ny, b);
+        else damageBrick(k, b.precise ? 2 : 1, px, py, b.vx, b.vy, j, nx, ny, b);
+        if (b.precise) b.precise = false;
       }
     }
   }
@@ -708,7 +723,7 @@
     const sp = Math.hypot(b.vx, b.vy);
     const n = Math.max(1, Math.ceil((sp * dt) / (b.r * 0.45)));
     const h = dt / n;
-    const tgt = targetSpeed(), fall2 = pulled() ? fallSpeed2(b, tgt) : 0;
+    const tgt = targetSpeed(), fall2 = !b.precise && pulled() ? fallSpeed2(b, tgt) : 0;
     for (let i = 0; i < n; i++) {
       let ax = -KM * b.w * b.vy, ay = KM * b.w * b.vx;
       if (fall2) {
@@ -722,7 +737,9 @@
       }
       b.vx += ax * h; b.vy += ay * h;
       if (G.magnet > 0.01) magnetTurn(b, h);
+      const y0 = b.y;
       b.x += b.vx * h; b.y += b.vy * h;
+      if (G.focus?.door) AK.Focus.checkDoor(G, b, y0);
       if (G.puzzle && G.puzzle.portals.length) AK.Puzzle.ball(G, b, pzApi);
       collideBall(b);
     }
@@ -771,6 +788,7 @@
         a.x += nx * pen; a.y += ny * pen; b.x -= nx * pen; b.y -= ny * pen;
         const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
         if (rv < 0) {
+          if (G.focus) a.precise = b.precise = false;
           a.vx -= rv * nx; a.vy -= rv * ny; b.vx += rv * nx; b.vy += rv * ny;
           const tw = (a.w + b.w) * 0.5; a.w = tw; b.w = tw;
           sfx('wall', -rv, pan(a.x));
@@ -931,7 +949,7 @@
   // В шахте золото раздаётся каждому куску: на кусок — по кирпичу на FOOD_MINE бьющихся, но не больше двух
   const FOOD_MINE = 24;
   function markFood(list = G.bricks) {
-    const ok = list.filter(k => !k.boss && !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart');
+    const ok = list.filter(k => !k.boss && !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star);
     const n = G.mine ? Math.min(2, Math.round(ok.length / FOOD_MINE))
       : Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))));
     for (let i = 0; i < n; i++) {
@@ -1234,6 +1252,7 @@
   }
   function loseLife() {
     if (G.demo) { serve(); return; }
+    if (G.focus) G.focus.clean = false;
     G.lives--;
     G.shake = 14; G.aberr = 1.5; G.flash = 0.25;
     sfx('lose');
@@ -1366,12 +1385,21 @@
 
     if (G.mine) { /* шахта не кончается */ } else if (G.state === 'clear') {
       G.clearT -= dt;
-      if (G.clearT <= 0) { G.level++; G.startLevel(); }
+      if (G.clearT <= 0) {
+        if (G.challenge) { gameOver(); G.acc = 0; }
+        else { G.level++; G.startLevel(); }
+      }
     } else if (goal === 0 && !G.explQ.length) {
       G.state = 'clear';
       G.clearT = CLEAR_T;
-      const bonus = 1000 + 250 * G.level;
-      if (!G.demo) { G.score += bonus; if (!G.boss) AK.UI.banner('УРОВЕНЬ ПРОЙДЕН', '+' + bonus, 2.4); } // у босса свой баннер
+      const bonus = 1000 + 250 * G.level + (G.focus ? AK.Focus.finish(G) : 0);
+      if (!G.demo) {
+        G.score += bonus;
+        if (G.focus) {
+          const n = G.focus.result.stars;
+          AK.UI.banner(G.focus.win.toUpperCase(), '★'.repeat(n) + '☆'.repeat(3 - n) + '   +' + bonus, 2.5);
+        } else if (!G.boss) AK.UI.banner('УРОВЕНЬ ПРОЙДЕН', '+' + bonus, 2.4);
+      }
       sfx('clear');
       if (Wt.on && Wt.level < H) sfx('drain');
       G.flash = 0.2;
@@ -1381,6 +1409,23 @@
   G.update = function (dt) {
     G.time += dt;
     if (G.paused) { if (G.magnet) { G.magnet = 0; sfx('magnet', 0, 0); } return; }
+    if (G.challenge && G.state === 'over') return;
+    if (G.focus?.aim) {
+      // На подаче можно дождаться просвета, не сдвигая ракетку. В полёте
+      // останавливаем всё, иначе створка могла бы наехать на застывший мяч.
+      if (G.focus.timed && G.focus.aim.b.stuck) {
+        for (const k of G.focus.motors) if (k.alive && AK.Puzzle.running(G, k)) {
+          k.pz.mt += dt * 0.4;
+          pose(k, k.pz.mt);
+        }
+        G.focus.aim.traced = null;
+      }
+      return;
+    }
+    if (G.focus?.slow > 0) {
+      G.focus.slow = Math.max(0, G.focus.slow - dt);
+      dt *= 0.1;
+    }
     G.acc = Math.min(G.acc + dt, STEP * 10);
     while (G.acc >= STEP) { step(STEP); G.acc -= STEP; }
     // гул магнита глушим и в демо: если проиграть с зажатой кнопкой, иначе он так и гудел бы

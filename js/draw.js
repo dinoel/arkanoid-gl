@@ -25,6 +25,7 @@
   }
   function appear(g, k) {
     if (k.boss) return k.show; // босс собирается сам (boss.js)
+    if (g.focus) return 1; // прицел доступен с первого кадра — все препятствия сразу видны
     const t0 = ((k.y - 100) / 460) * 0.55 + Math.abs(k.x - 360) / 360 * 0.15;
     return U.smooth(clamp((g.levelTime - t0) / 0.35, 0, 1));
   }
@@ -34,6 +35,7 @@
   // (с насыщением), а линии ярче там, где поле сильное, — так видны гравитационные колодцы.
   const GS = 32;
   let gx = null, gy = null, gi = null, gw = null, gcols = 0, grows = 0;
+  let gridFor = null, gridScale = 0;
   const fv = [0, 0];
   function gravityGrid(g) {
     const k = g.gview * (R.gi ? 0.65 : 1); // на освещённом полу сетка скромнее
@@ -44,15 +46,21 @@
       gx = new Float32Array(cols * rows); gy = new Float32Array(cols * rows); gi = new Float32Array(cols * rows);
       gw = new Float32Array(cols * rows);
     }
+    // У головоломок с фокусом движутся детали без гравитации. Поле меняется при разрушении
+    // кирпича или смене яркости сетки. Воду над сеткой всё равно проверяем каждый кадр.
+    const reuse = g.focus && gridFor === g.focus && gridScale === k && !g.focus.gridDirty;
+    gridFor = g.focus; gridScale = k;
+    if (g.focus) g.focus.gridDirty = false;
     for (let r = 0, i = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++, i++) {
         const x = g.L + c * GS, y = g.T + r * GS;
+        gw[i] = Wt.on ? clamp(1 - Wt.depth(x, y) / 40, 0.12, 1) : 1; // под водой сетка тонет
+        if (reuse) continue;
         g.field(x, y, fv);
         const a = Math.hypot(fv[0], fv[1]);
         const d = a > 0 ? (13 * k) / (a + 500) : 0; // смещение 13·a/(a+500) px вдоль поля
         gx[i] = x + fv[0] * d; gy[i] = y + fv[1] * d;
         gi[i] = k * Math.min(1, a / 1100);
-        gw[i] = Wt.on ? clamp(1 - Wt.depth(x, y) / 40, 0.12, 1) : 1; // под водой сетка тонет
       }
     }
     const c = [0.26, 0.72, 1];
@@ -794,7 +802,7 @@
         R.disc(b.x + Math.cos(a) * b.r * 0.55, b.y + Math.sin(a) * b.r * 0.55, b.r * 0.2);
       }
       if (b.inW) underWater(b.x, b.y, 90, 1, () => R.disc(b.x, b.y, b.r));
-      if (b.stuck && !g.demo) {
+      if (b.stuck && !g.demo && !g.focus) {
         const p = g.paddle;
         const a = -Math.PI / 2 + clamp(p.vx * 0.0006, -0.45, 0.45) + clamp(b.off / (p.hw + p.r), -1, 1) * 0.35;
         for (let i = 1; i <= 7; i++) {
@@ -1034,7 +1042,11 @@
       const g = AK.G;
       const sx = (Math.random() * 2 - 1) * g.shake, sy = (Math.random() * 2 - 1) * g.shake;
       AK.Show.update(g, t);
-      const updateGI = R.beginGI(sx, sy);
+      // При входе в фокус фиксируем свет у мяча. Пока физика стоит, обновляем
+      // карту раз в четыре кадра ради цветомузыки. У самого прицела полная частота.
+      const aim = g.focus?.aim;
+      const updateGI = R.beginGI(sx, sy, aim ? (aim.lit ? 4 : 1) : R.giEvery);
+      if (aim && updateGI) aim.lit = true;
       const spots = R.gi ? spotLights(g) : [];
       if (updateGI) { giScene(g, t, spots); R.endGI(SKY); }
       R.topLights(spots);
@@ -1055,6 +1067,7 @@
       AK.Seabed.draw(false);
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) brick(g, k, t);
+      if (g.focus) AK.Focus.markers(g, t);
       debris(g);
       if (g.boss) g.boss.over(t);
       powerups(g, t);
@@ -1071,6 +1084,7 @@
       particles(g);
       if (Wt.on) droplets();
       popups(g);
+      if (g.focus) AK.Focus.sight(g, t);
       if (g.mine) mineWarn(g, t);
       frame(g, t);
       spotFixtures(g);

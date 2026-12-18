@@ -32,8 +32,9 @@ test('ручные уровни идут вперемешку с генерат�
   const { AK } = puzzle(0);
   const camp = puzzle(0, 11, 'game').AK, cseq = [];
   for (let l = 1; l <= 8; l++) cseq.push(camp.Boss.isLevel(l) ? 'B' : camp.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
-  assert.equal(camp.Levels.length, 1);
-  assert.equal(cseq.join(''), 'gHgBgggB', 'в кампании «Маяк» — второй уровень, дальше только генератор');
+  assert.equal(camp.Levels.length, 4);
+  assert.equal(cseq.join(''), 'gHHBgHHB', 'ручные уровни идут парами, боссы остались на местах');
+  assert.deepEqual(Array.from(camp.Levels, (_, i) => camp.Puzzle.levelOf(i)), [2, 3, 6, 7]);
   const seq = [];
   for (let l = 1; l <= 16; l++) seq.push(AK.Boss.isLevel(l) ? 'B' : AK.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
   assert.equal(seq.join(''), 'gHHBgHHBgHHBgggB');

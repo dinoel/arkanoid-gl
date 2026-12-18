@@ -764,10 +764,10 @@
 
   // Сцена освещения: rgb — излучение, альфа — заслонка. Рисуется теми же примитивами в низком разрешении.
   let giShx = 0, giShy = 0;
-  R.beginGI = function (shx, shy) {
+  R.beginGI = function (shx, shy, every = R.giEvery) {
     R.gi = R.giOn && R.giAvailable;
     if (!R.gi) { giTex = null; return false; }
-    giPhase = (giPhase + 1) % Math.max(1, R.giEvery);
+    giPhase = (giPhase + 1) % Math.max(1, every);
     if (giPhase && giTex === AK.GI.light) return false; // этот кадр — со светом прошлого
     giTex = AK.GI.light; giPhase = 0;
     gpuStart('gi');

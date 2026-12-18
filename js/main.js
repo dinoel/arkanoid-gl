@@ -11,7 +11,9 @@
   let urlLevel = parseInt(params.get('level'), 10); // ?level=4 — начать с этого уровня (например, с босса)
   // ?puzzle=3 — начать с третьего ручного уровня (levels.js)
   if (params.has('puzzle')) urlLevel = AK.Puzzle.levelOf(parseInt(params.get('puzzle'), 10) - 1);
-  let mode = /^(mine|ship)$/.test(params.get('mode')) ? 'mine' : 'classic'; // ?mode=ship — крушение (mine.js)
+  let mode = /^(mine|ship)$/.test(params.get('mode')) ? 'mine' : params.get('mode') === 'puzzle' ? 'puzzle' : 'classic';
+  const picker = $('puzzlePicker'), list = $('puzzleList');
+  let puzzleIndex = Math.max(0, Number.isFinite(urlLevel) && urlLevel > 0 ? AK.Puzzle.handIndex(urlLevel) : 0);
   const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
   // Заставка: экран конца игры (AK.UI.gameOver) ставит на её место «GAME OVER» и счёт; showTitle возвращает
   // логотип и подзаголовок — перед новой игрой и при выходе из демо в меню.
@@ -28,6 +30,52 @@
   const last = {};
   const fps = { on: false, n: 0, t: 0, worst: 0, upd: 0, draw: 0, gpu: 0, gi: 0 }; // счётчик кадров (F), см. meter()
   const POWER_LABELS = { expand: 'ШИРЕ', slow: 'МЕДЛЕННО', laser: 'ЛАЗЕР', fire: 'ОГОНЬ' };
+  const stars = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+  const records = {};
+  const bestKey = id => 'arkanoid-gl.' + id; // прежний рекорд «Маяка» остаётся на месте
+  for (const { focus: { id } } of AK.Levels) {
+    records[id] = { stars: 0, strokes: 0 };
+    try {
+      const saved = JSON.parse(localStorage.getItem(bestKey(id)));
+      if ([1, 2, 3].includes(saved?.stars) && Number.isInteger(saved.strokes) && saved.strokes > 0) records[id] = saved;
+    } catch (e) { /* без хранилища */ }
+  }
+  function totalStars() {
+    const n = Object.values(records).reduce((s, r) => s + r.stars, 0);
+    $('bestStars').textContent = `★ ${n}/${3 * AK.Levels.length}`;
+  }
+  totalStars();
+  function recordPuzzle(r) {
+    const best = records[r.id];
+    if (r.stars < best.stars || (r.stars === best.stars && r.strokes >= best.strokes)) return;
+    records[r.id] = { stars: r.stars, strokes: r.strokes };
+    totalStars();
+    try { localStorage.setItem(bestKey(r.id), JSON.stringify(records[r.id])); } catch (e) { /* только на эту сессию */ }
+  }
+
+  function focusHud(f, set) {
+    const stage = AK.Focus.objective(G);
+    const broken = list => list.reduce((n, k) => n + !k.alive, 0) + '/' + list.length;
+    const task = stage === 'keys' ? 'КЛЮЧИ' : stage === 'switch' ? 'РУБИЛЬНИК' : 'СЕРДЦА';
+    set('levelLbl', task, v => { el.levelLbl.textContent = v; });
+    set('level', stage === 'switch' ? '↗' : broken(f[stage]), v => { el.level.textContent = v; });
+    set('aim', !!f.aim, v => wrap.classList.toggle('aiming', v));
+    const crossing = !G.paused && G.state === 'play' && G.balls.some(b => b.y > 580 && b.y < 740);
+    set('crossing', crossing, v => wrap.classList.toggle('pass', v));
+    set('ready', f.ready, v => $('focusHint').classList.toggle('ready', v));
+    const aim = f.aim;
+    const flight = aim && f.timed && Number.isFinite(aim.distance)
+      ? (aim.distance / G.targetSpeed()).toFixed(1).replace('.', ',') + ' с' : '';
+    const hint = f.result ? '★ ' + f.win : flight ? (aim.clear ? '◎ Отпусти · ' : '◎ Преграда · ') + flight :
+      aim ? '◎ Отпусти для удара' :
+      f.slow > 0 ? (stage === 'switch' ? '◎ Целься в рубильник!' : '◎ Целься во взрывные!') :
+      G.state === 'serve' ? '◎ Зажми, прицелься и отпусти' :
+      f.ready ? '◎ Зажми, чтобы сменить курс' : '○ Отбей мяч для фокуса';
+    set('hint', hint, v => { $('focusHint').textContent = v; });
+    set('gem', f.result?.gem ?? !f.gem.alive, v => { $('starGem').textContent = (v ? '★' : '☆') + ' Кристалл'; $('starGem').classList.toggle('lit', v); });
+    set('clean', f.clean, v => { $('starClean').textContent = (v ? '★' : '×') + ' Без потерь'; $('starClean').classList.toggle('lit', v); });
+    if (f.result) set('result', f.result, recordPuzzle);
+  }
 
   AK.UI = {
     banner(title, sub, dur) {
@@ -38,21 +86,27 @@
       bannerTimer = setTimeout(() => { banner.style.opacity = 0; }, (dur || 2.5) * 1000);
     },
     gameOver(score, level, record) {
-      const m = G.mine;
+      const m = G.mine, result = G.challenge && G.focus?.result;
+      if (result) recordPuzzle(result);
+      const best = result && records[result.id];
       const sub = m ? `КОРАБЛЬ ${m.ship + 1} · ГЛУБИНА ${Math.floor(m.depth)} М · ${record ? 'НОВЫЙ РЕКОРД' : 'РЕКОРД ' + m.best + ' М'} · СИД ${G.seed}`
         : `УРОВЕНЬ ${level} · СИД ${G.seed}`;
       playing = false;
       const title = overlay.querySelector('h1');
       title.className = 'over';
-      title.textContent = 'GAME OVER';
-      overlay.querySelector('.sub').textContent = sub;
+      title.textContent = result ? G.focus.win.toUpperCase() : 'GAME OVER';
+      if (result) title.classList.add('solved');
+      overlay.querySelector('.sub').textContent = result
+        ? `СЧЁТ ${score.toLocaleString('ru-RU')} · УДАРЫ ${result.strokes} · ЛУЧШАЯ ИГРА ${stars(best.stars)} / ${best.strokes}`
+        : sub;
       let scoreLine = overlay.querySelector('.score');
       if (!scoreLine) {
         scoreLine = document.createElement('div');
         scoreLine.className = 'score';
         title.after(scoreLine);
       }
-      scoreLine.textContent = score.toLocaleString('ru-RU');
+      scoreLine.classList.toggle('stars', !!result);
+      scoreLine.textContent = result ? stars(result.stars) : score.toLocaleString('ru-RU');
       overlay.classList.remove('hidden');
       banner.style.opacity = 0;
     },
@@ -60,11 +114,16 @@
       const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
       set('score', G.score, v => { el.score.textContent = v.toLocaleString('ru-RU'); });
       // в крушении: номер корабля и сколько метров до рубки (в бою — «рубка»)
-      const m = G.mine;
-      set('levelLbl', m ? 'КОРАБЛЬ ' + (m.ship + 1) : 'УРОВЕНЬ', v => { el.levelLbl.textContent = v; });
-      set('level', m ? (m.phase === 'ship' ? AK.Mine.toBridge(G) + ' м' : m.phase === 'boss' ? 'рубка' : '✓') : G.level, v => { el.level.textContent = v; });
+      const m = G.mine, f = G.focus;
+      set('picker', G.challenge, v => { $('pickLevel').hidden = !v; });
+      set('focus', !!f, v => wrap.classList.toggle('lighthouse', v));
+      if (f) focusHud(f, set);
+      else {
+        set('levelLbl', m ? 'КОРАБЛЬ ' + (m.ship + 1) : 'УРОВЕНЬ', v => { el.levelLbl.textContent = v; });
+        set('level', m ? (m.phase === 'ship' ? AK.Mine.toBridge(G) + ' м' : m.phase === 'boss' ? 'рубка' : '✓') : G.level, v => { el.level.textContent = v; });
+      }
       set('lives', G.lives, v => { el.lives.textContent = '◆'.repeat(Math.max(0, v)); });
-      set('combo', G.combo >= 3 ? G.combo : 0, v => { el.combo.textContent = v ? `КОМБО ×${v}` : ''; });
+      set('combo', G.combo >= 3 ? `КОМБО ×${G.combo}` : f ? `УДАРЫ ${f.strokes}` : '', v => { el.combo.textContent = v; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${POWER_LABELS[k]} ${Math.ceil(G.pw[k])}</span>`;
       for (const f of G.fishes) if (f.left > 0) pw += `<span>РЫБКА ${Math.ceil(f.left)}</span>`;
@@ -220,7 +279,7 @@
 
   // ---------- Игра ----------
   let playing = false;
-  // m — режим: 'mine' или 'classic'; без него — тот же, что в прошлый раз
+  // m — режим: 'mine', 'puzzle' или 'classic'; без него — тот же, что в прошлый раз
   function start(m) {
     if (m) mode = m;
     showTitle();
@@ -230,8 +289,9 @@
     A.init();
     A.playing = true;
     const seed = Number.isFinite(urlSeed) ? urlSeed : randomSeed();
-    const level = Number.isFinite(urlLevel) ? urlLevel : 1;
+    const level = mode === 'puzzle' ? AK.Puzzle.levelOf(puzzleIndex) : Number.isFinite(urlLevel) ? urlLevel : 1;
     urlSeed = urlLevel = NaN;
+    G.input.held = G.input.fire = false;
     G.newGame(seed, false, level, mode);
     playing = true;
     overlay.classList.add('hidden');
@@ -239,6 +299,7 @@
   }
   function setPaused(p) {
     if (!playing || G.demo) return;
+    if (p) cancelAim();
     G.paused = p;
     A.playing = !p;
     if (p) AK.UI.banner('ПАУЗА', 'P — продолжить', 1e6);
@@ -248,6 +309,7 @@
   let settingsPause = false;
   function showSettings(on) {
     on = AK.Settings.toggle(on);
+    if (on) cancelAim();
     overlay.inert = on;
     if (on && playing && !G.demo && !G.paused) { G.paused = true; A.playing = false; settingsPause = true; }
     else if (!on && settingsPause) { settingsPause = false; if (G.paused) setPaused(false); }
@@ -259,17 +321,52 @@
     const r = canvas.getBoundingClientRect();
     return ((clientX - r.left) / r.width) * 720;
   }
-  window.addEventListener('pointermove', e => { G.input.x = toWorldX(e.clientX); });
+  function cancelAim() {
+    if (!G.focus) return;
+    G.focus.aim = null;
+    G.input.held = G.input.fire = false;
+  }
+  const worldY = e => {
+    const rect = canvas.getBoundingClientRect();
+    return (e.clientY - rect.top) * G.H / rect.height;
+  };
+  window.addEventListener('pointermove', e => {
+    const aim = G.focus?.aim;
+    if (!aim) G.input.x = toWorldX(e.clientX);
+    else if (aim.control === e.pointerId) AK.Focus.point(aim, toWorldX(e.clientX), worldY(e));
+  });
   canvas.addEventListener('pointerdown', e => {
-    G.input.x = toWorldX(e.clientX);
     if (AK.Settings.open) { showSettings(false); return; } // клик мимо панели закрывает её
     if (G.paused) { setPaused(false); return; }
+    if (G.focus?.aim) return;
+    // Внизу остаётся полоса для ведения ракетки пальцем, магнита и лазера.
+    if (G.focus && (G.state === 'serve' || worldY(e) < 720) && AK.Focus.begin(G, e.pointerId)) {
+      canvas.setPointerCapture(e.pointerId);
+      AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
+      return;
+    }
+    G.input.x = toWorldX(e.clientX);
     G.input.fire = true; G.input.held = true;
   });
   $('wrap').addEventListener('pointerdown', e => {
     if (e.target === wrap && AK.Settings.open) showSettings(false);
   });
-  window.addEventListener('pointerup', () => { G.input.held = false; });
+  window.addEventListener('pointerup', e => {
+    G.input.held = false;
+    if (G.focus?.aim?.control === e.pointerId) {
+      AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
+      AK.Focus.release(G);
+    }
+  });
+  window.addEventListener('pointercancel', e => {
+    if (G.focus?.aim?.control === e.pointerId) cancelAim();
+    G.input.held = false;
+  });
+  window.addEventListener('blur', () => {
+    if (G.focus?.aim) setPaused(true);
+    for (const key in keys) keys[key] = false;
+    G.input.held = false;
+  });
   const help = $('help');
   function exitDemo() {
     $('exitDemo').hidden = true;
@@ -289,12 +386,58 @@
   $('options').addEventListener('click', () => showSettings());
   $('goClassic').addEventListener('click', () => start('classic'));
   $('goMine').addEventListener('click', () => start('mine'));
+  let pickerPause = false;
+  function choosePuzzle(index) {
+    puzzleIndex = index;
+    pickerPause = false;
+    closePuzzles();
+    start('puzzle');
+  }
+  function openPuzzles() {
+    pickerPause = playing && !G.paused;
+    if (pickerPause) setPaused(true);
+    const tones = { lighthouse: '#ffcf77', twins: '#57efff', locks: '#ff9c65', eclipse: '#ef93ff' };
+    list.replaceChildren();
+    AK.Levels.forEach(({ title, name, focus: { id } }, i) => {
+      const b = document.createElement('button'), best = records[id];
+      b.style.setProperty('--tone', tones[id]);
+      b.innerHTML = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><use href="#icon-${id}"/></svg>
+        <b>${i + 1}. ${title}<small>${name}</small></b>
+        <span class="result">${stars(best.stars)}<small>${best.strokes ? 'Удары · ' + best.strokes : ''}</small></span>`;
+      b.addEventListener('click', () => choosePuzzle(i));
+      list.append(b);
+    });
+    picker.showModal();
+    list.children[puzzleIndex].focus();
+  }
+  function closePuzzles() {
+    // При выборе цифрой Chromium может оставить фокус на уже скрытой кнопке.
+    // Тогда первый пробел активирует кнопку повторно вместо прицеливания.
+    if (picker.contains(document.activeElement)) document.activeElement.blur();
+    picker.close();
+    if (pickerPause) { pickerPause = false; setPaused(false); }
+    $('pickLevel').blur();
+  }
+  picker.addEventListener('cancel', e => { e.preventDefault(); closePuzzles(); });
+  $('closeLevels').addEventListener('click', closePuzzles);
+  $('goPuzzle').addEventListener('click', openPuzzles);
+  $('pickLevel').addEventListener('click', openPuzzles);
   overlay.addEventListener('pointerdown', e => {
     if (e.target.closest('button')) return;
     start();
   });
 
   window.addEventListener('keydown', e => {
+    if (picker.open) {
+      const i = Number(e.key) - 1;
+      if (list.children[i]) choosePuzzle(i);
+      else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+        e.preventDefault();
+        const n = list.children.length, current = [...list.children].indexOf(document.activeElement);
+        list.children[(current + (e.code === 'ArrowDown' ? 1 : -1) + n) % n].focus();
+      }
+      return;
+    }
     if (help.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
     if (e.code === 'Escape' && !$('exitDemo').hidden && !AK.Settings.open) { exitDemo(); return; }
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
@@ -303,6 +446,7 @@
       case 'Space':
         e.preventDefault();
         if (!overlay.classList.contains('hidden')) { start('classic'); break; }
+        if (G.paused || G.focus?.aim || (!e.repeat && AK.Focus.begin(G, 'Space'))) break;
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
         break;
@@ -343,7 +487,10 @@
   });
   window.addEventListener('keyup', e => {
     keys[e.code] = false;
-    if (e.code === 'Space') G.input.held = false;
+    if (e.code === 'Space') {
+      G.input.held = false;
+      if (G.focus?.aim?.control === 'Space') AK.Focus.release(G);
+    }
   });
   document.addEventListener('visibilitychange', () => { resumed = true; if (document.hidden) setPaused(true); });
   window.addEventListener('resize', resize);
@@ -358,6 +505,7 @@
   }
   applyQuality(true);
   G.newGame(randomSeed(), true);
+  if (mode === 'puzzle') openPuzzles();
 
   // ---------- Счётчик кадров (F) ----------
   // Раз в полсекунды: кадров в секунду и самый долгий кадр; сколько в среднем заняли у процессора логика
@@ -394,7 +542,11 @@
     adapt(raw);
     lastT = now;
     const dir = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
-    if (dir) {
+    const aim = G.focus?.aim;
+    if (dir && aim) {
+      const speed = keys.ShiftLeft || keys.ShiftRight ? 0.36 : 1.65;
+      AK.Focus.steer(aim, aim.angle + dir * speed * dt);
+    } else if (dir) {
       if (Math.abs(G.input.x - G.paddle.x) > 120) G.input.x = G.paddle.x;
       G.input.x = Math.max(0, Math.min(720, G.input.x + dir * 900 * dt));
     }

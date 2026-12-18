@@ -23,7 +23,7 @@
   }
   @media (min-aspect-ratio: 5/2) { #sky { object-fit: cover; } }
   #gl { display: block; width: 100%; height: 100%; cursor: none; box-shadow: 0 0 6em 2em #000b1fd9, 0 0 0 1px #57dffe66; }
-  #wrap:has(#overlay:not(.hidden)) > :is(#gl,#hud,#music,#powers,#fps,#banner) { visibility: hidden; }
+  #wrap:has(#overlay:not(.hidden)) > :is(#gl,#hud,#music,#powers,#fps,#banner,#focusBar) { visibility: hidden; }
   #hud {
     position: absolute; left: 0; right: 0; top: 0; height: 5.833%;
     display: flex; align-items: center; justify-content: space-between;
@@ -54,6 +54,26 @@
   #banner h2 { margin: 0; font-size: 2.2em; letter-spacing: .17em; font-weight: 750; font-style: italic;
     text-shadow: 0 0 .5em rgba(120,200,255,.9); }
   #banner p { margin: .4em 0 0; color: #c1eaff; letter-spacing: .08em; font-size: 1em; }
+  #focusBar { display: none; }
+  .lighthouse #focusBar {
+    position: absolute; inset: auto 0 0; height: 4.1%; display: flex; padding: 0 3.5%;
+    align-items: center; gap: 1.15em; pointer-events: none; background: #041129eb;
+    color: #b7cde7; font-weight: 650; letter-spacing: .02em; font-size: 1.1em;
+    border-top: 1px solid #6befff45; white-space: nowrap;
+  }
+  #focusHint { margin-right: auto; }
+  #focusHint.ready { color: #72f9ff; text-shadow: 0 0 .65em #00d9ff8c; }
+  #focusBar .lit, #overlay .score.stars { color: #ffce68; text-shadow: 0 0 .6em #ff870075; }
+  .lighthouse #level { color: #ffdb82; font-size: 1.12em; }
+  .lighthouse #levelLbl { font-size: .9em; margin-right: .4em; }
+  .lighthouse #music { display: none; }
+  .lighthouse #powers { bottom: 4.4%; }
+  .lighthouse #banner { top: 65%; }
+  .lighthouse #banner p { font-size: 1.2em; font-weight: 600; letter-spacing: .03em; }
+  .lighthouse #banner > * { transition: opacity .08s; }
+  .lighthouse.pass #banner > * { opacity: .22; }
+  .lighthouse.aiming #banner { visibility: hidden; }
+  .lighthouse.aiming #gl { cursor: crosshair; }
   #overlay {
     position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; text-align: center;
@@ -86,6 +106,34 @@
     border-left: .95em solid var(--accent);
   }
   #overlay .go.mine { --accent: #ffac56; --base: #9e3314; }
+  #overlay .go.puzzle { --accent: #e3a2ff; --base: #6a2997; }
+  #overlay .go.puzzle kbd { border: none; font-size: .92em; padding: 0; letter-spacing: .12em; color: #ffda7c; }
+  #puzzlePicker {
+    font-size: clamp(13px, 2.1vh, 18px); padding: 1.15em; width: min(94vw, 29em); max-width: 100vw;
+    max-height: 94vh; box-sizing: border-box; touch-action: pan-y; color: #f0f9ff;
+    background: linear-gradient(150deg,#123259,#06152f 50%,#100e2c);
+    border: 1px solid #6beafa85; box-shadow: 0 0 5em #0d7bc343; border-radius: .85em;
+  }
+  #puzzlePicker::backdrop { background: #00091de8; }
+  #puzzlePicker h2 { font-size: 1.35em; font-style: italic; margin: .1em 0 .85em; letter-spacing: .08em; }
+  #puzzlePicker p { color: #bbdef7; font-size: .9em; margin: 1.1em .2em .3em; line-height: 1.4; }
+  #puzzlePicker button, #pickLevel {
+    border: 0; color: inherit; background: transparent; padding: 0; font: inherit; cursor: pointer;
+  }
+  #pickLevel { pointer-events: auto; line-height: 0; padding: .5em; color: #8cedff; }
+  #pickLevel svg { width: 1.38em; height: 1.38em; fill: currentColor; }
+  #puzzlePicker #closeLevels { float: right; font-size: 1.55em; width: 1.55em; line-height: 1; }
+  #puzzleList { display: grid; gap: .55em; }
+  #puzzleList button {
+    display: flex; align-items: center; gap: .92em; padding: .8em; text-align: left;
+    box-sizing: border-box; min-height: 4.7em; color: #fff; background: linear-gradient(110deg, #1a3254, #09182e);
+    border: 1px solid #739ac255; border-left: .23em solid var(--tone); border-radius: .4em;
+  }
+  #puzzleList button:is(:hover,:focus-visible) { border-color: var(--tone); background: #213960; outline: none; }
+  #puzzleList svg { width: 2.9em; flex: none; color: var(--tone); }
+  #puzzleList small { display: block; font-size: .78em; font-weight: 500; color: #b6d2f3; margin-top: .18em; }
+  #puzzleList b { font-size: 1.08em; }
+  #puzzleList .result { margin-left: auto; text-align: right; color: #ffd473; white-space: nowrap; }
   #overlay .go:is(:hover,:focus-visible) { transform: scale(1.055); filter: drop-shadow(0 0 .52em var(--accent)); }
   #overlay .go svg { width: 1.65em; color: var(--accent); fill: currentColor; }
   #overlay .go kbd {
@@ -98,6 +146,7 @@
   #overlay .tools button::before { content: "◇"; margin-right: .55em; color: #6efcff; }
   #overlay .score { font-size: 2em; margin: .2em 0 1.1em; letter-spacing: .15em; }
   #overlay .over { font-size: 4.3em; font-weight: 900; font-style: italic; letter-spacing: .07em; }
+  #overlay .over.solved { font-size: 3.2em; }
   #overlay .over ~ .sub { max-width: 90%; margin: 0 0 2em; letter-spacing: .08em; text-wrap: balance; }
   #overlay .over ~ .sub::before, #overlay .over ~ .sub::after { display: none; }
   #exitDemo {
@@ -162,6 +211,9 @@
 <div id="wrap">
   <canvas id="gl"></canvas>
   <div id="hud">
+    <button id="pickLevel" aria-label="Выбрать головоломку" title="Выбрать головоломку" hidden>
+      <svg viewBox="0 0 20 20"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>
+    </button>
     <div><span class="lbl">СЧЁТ</span><b id="score">0</b></div>
     <div id="combo"></div>
     <div><span class="lbl" id="levelLbl">УРОВЕНЬ</span><b id="level">1</b></div>
@@ -169,6 +221,9 @@
   </div>
   <div id="powers"></div>
   <div id="music"></div>
+  <div id="focusBar">
+    <span id="focusHint"></span><span id="starGem"></span><span id="starClean"></span>
+  </div>
   <div id="fps"></div>
   <div id="banner"><h2 id="bannerTitle"></h2><p id="bannerSub"></p></div>
   <div id="overlay">
@@ -182,17 +237,46 @@
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 31 24 20 20 16 26 12 20 1 24ZM16 9 12 17 16 15 20 17ZM4 26l7-3-3 6H2zm24 0 3 3h-7l-3-6z" fill-rule="evenodd"/></svg>
       КРУШЕНИЕ <kbd>К / R</kbd>
     </button>
+    <button class="go puzzle" id="goPuzzle">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 24 7H8zm-5 8h10v6h-3v-4h-4v4h-3zM8 16h16v3H8zm3 4h10l1 4-12 3zm11.4 6 1 5H8.6l.4-1.6zM0 7l9 4v2l-9 4zm32 0-9 4v2l9 4z"/></svg>
+      PUZZLE <kbd id="bestStars" aria-label="Всего звёзд"></kbd>
+    </button>
     <div class="tools">
       <button id="guide">Как играть</button><button id="demo">Демо</button><button id="options">Настройки</button>
     </div>
   </div>
   <button id="exitDemo" hidden>Вернуться в меню</button>
+  <dialog id="puzzlePicker" aria-labelledby="puzzleHeading">
+    <button id="closeLevels" aria-label="Закрыть">×</button>
+    <h2 id="puzzleHeading">ГОЛОВОЛОМКИ</h2>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="icon-lighthouse" viewBox="0 0 48 48">
+        <path d="M15 15 24 6l9 9zm3 1v9m12-9v9m-15 0h18m-14 0-4 16h18l-4-16M3 13l10 5v4L3 26m42-13-10 5v4l10 4"/>
+        <circle cx="24" cy="20" r="2" fill="currentColor"/>
+      </symbol>
+      <symbol id="icon-twins" viewBox="0 0 48 48">
+        <circle cx="13" cy="17" r="10" stroke-dasharray="11 4.7"/><circle cx="35" cy="17" r="10" stroke-dasharray="11 4.7"/>
+        <circle cx="24" cy="35" r="7"/><circle cx="13" cy="17" r="2"/><circle cx="35" cy="17" r="2"/>
+      </symbol>
+      <symbol id="icon-locks" viewBox="0 0 48 48">
+        <path d="M3 10h42M3 24h42M3 38h42" opacity=".5"/><path d="M6 10h17m4 14h15M10 38h19" stroke-width="7"/>
+      </symbol>
+      <symbol id="icon-eclipse" viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="20" stroke-dasharray="14 7"/><circle cx="24" cy="24" r="12" stroke-dasharray="12 7"/>
+        <circle cx="24" cy="24" r="4" fill="currentColor"/>
+      </symbol>
+    </svg>
+    <div id="puzzleList"></div>
+    <p>Зажми и наведи луч. Золотой контур показывает преграду, голубой — куда она сдвинется, освобождая путь.</p>
+  </dialog>
   <dialog id="help">
     <form method="dialog"><button aria-label="Закрыть">×</button></form>
     <h2>Как играть</h2>
     <p>Двигай ракетку мышью, пальцем или клавишами <kbd>←</kbd> и <kbd>→</kbd>. Клик или <kbd>Пробел</kbd> запускает мяч и стреляет из лазера. Зажми, чтобы притянуть мяч магнитом.</p>
     <p><b>Классика.</b> Разбей все кирпичи. Каждый четвёртый уровень охраняет босс. Целься в глаз, отбивай снаряды мячом и уходи от взгляда Горгоны.</p>
-    <p><b>Головоломки.</b> Среди обычных уровней попадаются ручные. Порталы переносят мяч в парное кольцо, ворота пропускают только по стрелке, переключатель открывает двери и останавливает механизмы, разбитые ключи открывают сейф. Если на уровне есть сердца, бить надо только их.</p>
+    <p><b>Puzzle.</b> Разбей сердца. На «Маяке» и в «Шлюзах» сначала собери ключи. В новых головоломках до подачи механизмы движутся медленно, пока ты целишься. Лови просвет. После подачи прицел останавливает время. Золотой контур показывает будущее положение преграды, голубой — точку попадания по цели.</p>
+    <p>Получи звезду за победу, ещё по одной за кристалл со звездой и за игру без потери жизни. Для каждой головоломки сохраняется лучший результат за одну попытку.</p>
+    <p><b>Фокус.</b> Голубое кольцо у мяча значит, что можно сменить курс. Зажми мышь или палец на поле, прицелься и отпусти. На клавиатуре удерживай <kbd>Пробел</kbd> и поворачивай луч стрелками. Подача бесплатна. Отбей мяч ракеткой или разбей ключ, кристалл или сердце, чтобы вернуть заряд. Для магнита и лазера зажимай нижнюю часть поля.</p>
     <p><b>Крушение.</b> Пробей броню корабля и победи босса у рубки. Плита, задевшая ракетку, отнимает жизнь. Следующий корабль будет длиннее.</p>
     <p>Лови осколки и золото за очки. Пойманные осколки и взрывы понижают уровень воды. Рыбка, съевшая четыре самородка, на 25 секунд становится золотой и спасает упущенные мячи.</p>
     <p>Стекло мяч пробивает насквозь. Бей по открытой грани брони, добивай живые кирпичи до заживления. Призраки иногда гаснут, кристаллы дают бонусы. Долгая серия промахов усиливает притяжение мяча к кирпичам.</p>
@@ -212,6 +296,7 @@
 <script src="js/audio.js"></script>
 <script src="js/levelgen.js"></script>
 <script src="js/puzzle.js"></script>
+<script src="js/focus.js"></script>
 <script src="js/levels.js"></script>
 <script src="js/mine.js"></script>
 <script src="js/boss.js"></script>
