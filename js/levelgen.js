@@ -1181,6 +1181,9 @@
         const boss = AK.Boss.create(level, rng);
         return { bricks: boss.specs, gen: 'boss', seedInt, title: 'Босс', name: boss.name, c1: boss.c1, c2: boss.c2, rng, boss };
       }
+      // ручной уровень-головоломка (puzzle.js, levels.js), если по расписанию кампании он здесь
+      const hand = !forceGen && AK.Puzzle ? AK.Puzzle.handIndex(level) : -1;
+      if (hand >= 0) return AK.Puzzle.build(AK.Levels[hand], seedInt);
       const d = level - 1;
       const hue = rng();
       const spread = rng.range(0.15, 0.45) * (rng.chance(0.5) ? 1 : -1);
@@ -1201,6 +1204,7 @@
       };
     },
     gens: Object.keys(GENS),
+    colorFor,
     settle,
     chunk,
     rooms: ROOMS.map(r => r.name),

@@ -9,8 +9,20 @@
   const params = new URLSearchParams(location.search);
   let urlSeed = parseInt(params.get('seed'), 10);
   let urlLevel = parseInt(params.get('level'), 10); // ?level=4 — начать с этого уровня (например, с босса)
+  // ?puzzle=3 — начать с третьего ручного уровня (levels.js)
+  if (params.has('puzzle')) urlLevel = AK.Puzzle.levelOf(parseInt(params.get('puzzle'), 10) - 1);
   let mode = /^(mine|ship)$/.test(params.get('mode')) ? 'mine' : 'classic'; // ?mode=ship — крушение (mine.js)
   const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
+  // Заставка: экран конца игры (AK.UI.gameOver) ставит на её место «GAME OVER» и счёт; showTitle возвращает
+  // логотип и подзаголовок — перед новой игрой и при выходе из демо в меню.
+  const titleHTML = overlay.querySelector('h1').innerHTML, subText = overlay.querySelector('.sub').textContent;
+  function showTitle() {
+    const title = overlay.querySelector('h1');
+    title.className = '';
+    title.innerHTML = titleHTML;
+    overlay.querySelector('.sub').textContent = subText;
+    overlay.querySelector('.score')?.remove();
+  }
 
   let bannerTimer = 0;
   const last = {};
@@ -64,7 +76,7 @@
     intensity() {
       // близость к концу уровня, а в шахте — к обвалу
       let alive = 0, total = 0;
-      for (const k of G.bricks) if (k.kind !== 'steel') { total++; if (k.alive) alive++; }
+      for (const k of G.bricks) if (!G.isFixed(k)) { total++; if (k.alive) alive++; }
       const near = G.mine ? 0.15 + 0.4 * G.mine.danger : 0.3 * (1 - alive / Math.max(1, total));
       const x = 0.2 + 0.12 * Math.min(G.balls.length - 1, 4) + Math.min(G.combo, 12) * 0.035
         + (G.pw.fire > 0 ? 0.15 : 0) + (G.pw.laser > 0 ? 0.08 : 0) + near
@@ -211,6 +223,7 @@
   // m — режим: 'mine' или 'classic'; без него — тот же, что в прошлый раз
   function start(m) {
     if (m) mode = m;
+    showTitle();
     $('exitDemo').hidden = true;
     if (overlay.contains(document.activeElement)) document.activeElement.blur();
     showSettings(false);
@@ -260,6 +273,7 @@
   const help = $('help');
   function exitDemo() {
     $('exitDemo').hidden = true;
+    showTitle();
     overlay.classList.remove('hidden');
     showSettings(false);
   }

@@ -77,7 +77,7 @@
     const I = clamp(g.lureEach / 2e7, 0, 1);
     if (I < 0.02) return;
     for (const k of g.bricks) {
-      if (!k.alive || k.kind === 'steel') continue;
+      if (!k.alive || g.isFixed(k)) continue;
       const c = k.color;
       for (let i = 0; i < 3; i++) {
         const f = (t * 0.8 + i / 3 + k.phase) % 1;           // 0 — кольцо далеко, 1 — у самого кирпича
@@ -96,7 +96,8 @@
   const E_BALL = 26, E_FIRE = 30, E_PADDLE = 1.6, E_CAP = 3, E_LASER = 6, E_SPARK = 3, E_EDGE = 0.6, E_HIT = 2;
   const E_SPOT = 60; // прожекторы на стенах
   const E_SHOT = 4;  // снаряды босса
-  const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2 }; // собственное свечение кирпичей
+  const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
+    door: 0.05, switch: 0, gate: 0.3, key: 0.35, heart: 0.6 };
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
   // Без глобального освещения кирпич освещён ровным светом FLAT_LIGHT — столько в среднем достаётся ему от каскадов.
@@ -116,7 +117,7 @@
     // кирпичи заслоняют свет и слабо светятся своим цветом; взрывные тлеют оранжевым; удар вспыхивает.
     // Стекло свет пропускает, растаявший призрак — тоже.
     for (const k of g.bricks) {
-      if (!k.alive || k.kind === 'glass' || k.ghost) continue;
+      if (!k.alive || k.kind === 'glass' || k.kind === 'gate' || k.ghost) continue;
       const s = appear(g, k);
       if (s <= 0) continue;
       const wo = s < 1 ? scaled(k.world, k.n, k.x, k.y, s, tmpO) : k.world;
@@ -134,6 +135,7 @@
       }
       R.poly(wo);
     }
+    if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     for (const d of g.debris) {
       R.color(0, 0, 0, clamp(d.life / 0.6, 0, 1));
       R.poly(P.transform(d.local, d.x, d.y, d.a, d.world));
@@ -280,18 +282,20 @@
     if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
     if (TOUGH[k.kind]) { const f = 0.7 + 0.3 * (k.hp / k.maxHp); r *= f; gg *= f; b *= f; }
     else if (k.kind === 'steel') { const f = 0.62 + 0.38 * (k.mass / k.mass0); r *= f; gg *= f; b *= f; } // сталь тускнеет, теряя массу
-    const steel = k.kind === 'steel', hardy = steel || TOUGH[k.kind];
+    const steel = k.kind === 'steel', hardy = steel || TOUGH[k.kind] || k.kind === 'door' || k.kind === 'switch';
+    const metal = steel || k.kind === 'door' || k.kind === 'switch', field = k.kind === 'gate';
     const glass = k.kind === 'glass', phase = k.kind === 'phase';
     const shimmer = steel ? 0.12 * Math.sin(t * 1.7 + k.x * 0.025 - k.y * 0.01) : 0;
     // стекло полупрозрачное, призрак тает почти до нуля
-    const fade = glass ? 0.6 : phase ? 0.1 + 0.9 * k.vis : 1;
+    // ворота — светящееся поле; открытая дверь почти исчезает
+    const fade = glass ? 0.6 : phase ? 0.1 + 0.9 * k.vis : field ? 0.42 : k.kind === 'door' ? 0.12 + 0.88 * k.vis : 1;
     R.fade(fade);
 
     const gi = R.gi, lit = LIT_BRICK;
     if (!gi) { r *= FLAT; gg *= FLAT; b *= FLAT; }
     // материал (FS_MAIN material): камень со сколами, сталь — шлифованный металл; стекло, призрак, кристалл
     // и босс — без него. Узор у каждого кирпича свой (сдвиг по его фазе).
-    const mat = k.boss || glass || phase || k.kind === 'crystal' ? 0 : steel ? R.MAT_METAL : R.MAT_STONE;
+    const mat = k.boss || glass || field || phase || k.kind === 'crystal' ? 0 : metal ? R.MAT_METAL : R.MAT_STONE;
     const ou = k.phase * 83, ov = k.phase * 137, bw = k.bevel || 4.5;
     const edg = mat ? k.edges || (k.edges = R.edges(k.local, k.inset, k.orient)) : null;
 
@@ -429,6 +433,7 @@
     }
     R.lit(0);
     R.fade(1);
+    if (k.pz && g.puzzle) AK.Puzzle.deco(g, k, s, t, gi); // значки механизмов (puzzle.js)
     // призрак, пока его нет, выдаёт мерцающий контур — видно, где он появится
     if (phase && k.vis < 1) {
       const a = (1 - k.vis) * (0.25 + 0.15 * Math.sin(t * 9 + k.phase));
@@ -697,7 +702,7 @@
       R.color(1, 0.88, 0.47, 1); R.disc(ex, y, 2.6);
       R.color(1, 0.24, 0.04, glow * 0.75, 1); R.soft(ex, y, r * 2.3);
       if (g.pw.laser > 0) {
-        R.lit(gi ? 0.85 : 0);
+        R.lit(R.gi ? 0.85 : 0);
         R.color(0.25, 0.28, 0.35, 1); R.rect(ex - 3.5, p.y - p.r - 7, 7, 9);
         R.lit(0);
         R.color(1, 0.35, 0.35, 0.9, 1); R.rect(ex - 1.5, p.y - p.r - 8, 3, 3);
@@ -708,7 +713,7 @@
     const stoneA = p.stone > 0 ? Math.min(1, (p.stone0 - p.stone) / 0.15) : 0.75 * Math.min(1, p.stare / p.stareMax);
     if (stoneA > 0) {
       const a = stoneA, end = p.stone > 0 ? 1 - Math.min(1, p.stone / 0.7) : 0;
-      R.lit(gi ? 0.85 : 0);
+      R.lit(R.gi ? 0.85 : 0);
       R.color(0.46, 0.45, 0.43, a); R.color2(0.8, 0.79, 0.75, a);
       R.polyShade(capsule(p.x, p.y, p.hw, p.r + 0.6, cap), p.x, p.y - p.r * 0.35, LX, LY, 0.35);
       R.lit(0);
@@ -1046,6 +1051,7 @@
       if (!R.gi) shadows(g); // при глобальном освещении тени настоящие
       lureRings(g, t);
       rigging(g);
+      if (g.puzzle) AK.Puzzle.drawUnder(g, t);
       AK.Seabed.draw(false);
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) brick(g, k, t);
