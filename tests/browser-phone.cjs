@@ -40,8 +40,9 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   assert.deepEqual(small, [], 'надписи в игре не мельче 15 px');
   assert.ok(await game('balls[0].r') > 8 && await game('paddle.r') > 11, 'мяч и ракетка на телефоне крупные');
   // длинный счёт, комбо и запас жизней помещаются в строку
-  await evaluate('void Object.assign(AK.G, { score: 1284500, combo: 28, lives: 5 })'); await sleep(200);
-  assert.equal(await evaluate("document.getElementById('lives').textContent"), '◆×5');
+  await evaluate('void Object.assign(AK.G, { score: 1284500, combo: 28, lives: 5 })');
+  // счёт обновится со следующим кадром, а он на медленной машине может идти дольше 0,2 с
+  await until("document.getElementById('lives').textContent === '◆×5'", 'пять жизней — числом');
   const row = await evaluate(`['score', 'combo', 'level', 'lives', 'pause'].map(id => {
     const r = document.createRange(); r.selectNodeContents(document.getElementById(id));
     const b = r.getBoundingClientRect(); return [id, Math.round(b.left), Math.round(b.right)];
@@ -54,16 +55,16 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   await until("AK.G.state === 'serve' && AK.G.levelTime >= 0 && AK.G.bricks.every(k => k.alive)", 'уровень собран');
   await sleep(1600);
   await touch('touchStart', [300, y]);
-  await touch('touchMove', [98, y]); await sleep(300);
+  await touch('touchMove', [98, y]);
+  await until('Math.abs(AK.G.paddle.x - 98 / 390 * 720) < 25', 'ракетка пришла под палец');
   assert.equal(await game('state'), 'serve', 'палец, который ведёт ракетку, мяч не пускает');
-  assert.ok(Math.abs(await game('paddle.x') - 98 / 390 * 720) < 25, 'ракетка над пальцем: ' + await game('paddle.x'));
   await touch('touchEnd');
   await until("AK.G.state === 'play'", 'отпустил палец — мяч полетел');
   await touch('touchStart', [195, y]); await sleep(300);
   assert.equal(await game('magnet'), 0, 'одним пальцем магнит не включается');
   await evaluate('Object.assign(AK.G.balls[0], { x: 360, y: 500, vx: 60, vy: -400 })');
-  await touch('touchStart', [195, y], [60, y, 2]); await sleep(300);
-  assert.ok(await game('magnet') > 0.5, 'второй палец — магнит');
+  await touch('touchStart', [195, y], [60, y, 2]);
+  await until('AK.G.magnet > 0.5', 'второй палец — магнит');
   await touch('touchEnd');
 
   // ---- Пауза и меню ----
@@ -80,8 +81,8 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   await press('closeSettings');
   await press('resume');
   assert.ok(!await game('paused') && !await shown('pauseMenu'), 'продолжили');
-  await size(844, 390); await sleep(150);
-  assert.ok(await game('paused'), 'повернули телефон — пауза');
+  await size(844, 390);
+  await until('AK.G.paused', 'повернули телефон — пауза');
   assert.ok(await evaluate("document.body.classList.contains('wide')"), 'лёжа счёт сбоку');
 
   // ---- Лёжа: палец сбоку от поля ведёт ракетку за собой, а не притягивает её к краю ----
@@ -90,8 +91,8 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   const from = await game('paddle.x');
   await touch('touchStart', [780, 250]); await sleep(150);
   assert.ok(Math.abs(await game('paddle.x') - from) < 5, 'от касания ракетка не прыгает');
-  await touch('touchMove', [760, 250]); await sleep(300);
-  assert.ok(await game('paddle.x') < from - 20, 'повела влево');
+  await touch('touchMove', [760, 250]);
+  await until(`AK.G.paddle.x < ${from - 20}`, 'повела влево');
   await touch('touchEnd');
   await press('pause');
   await evaluate('AK.G.score = 4321');
