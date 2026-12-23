@@ -5,6 +5,7 @@
   const W = 720, H = 960;
   const R = { W, H, ok: false };
   const MAX_TOP = 12; // прожекторов, которые светят на верх кирпичей
+  const MAX_WARP = 4;  // ударных волн, которые преломляют картину
   const TOP_H = 60;   // на сколько px лампы выше верха кирпичей
   const TOP_K = 0.7;  // доля света на верх: светлый кирпич не должен пересвечиваться до белого
   // Материалы кирпичей (FS_MAIN material): полированный камень, металл
@@ -485,13 +486,22 @@
   in vec2 v_uv; out vec4 o;
   uniform sampler2D u_scene; uniform sampler2D u_b1; uniform sampler2D u_b2;
   uniform float u_ab; uniform float u_flash; uniform vec3 u_flashCol;
+  uniform int u_nw; uniform vec4 u_w[${MAX_WARP}]; // ударные волны: x, y (px поля), радиус и насколько сдвигает (px)
   void main() {
-    vec2 d = v_uv - 0.5;
+    vec2 d = v_uv - 0.5, w = vec2(0.0);
     float ab = 0.0012 + u_ab * 0.006;
+    // сжатый воздух преломляет всё, что за ним: снаружи гребня картина сдвинута к центру, внутри — от него
+    for (int i = 0; i < ${MAX_WARP}; i++) {
+      if (i >= u_nw) break;
+      vec2 q = v_uv * vec2(${W}.0, ${H}.0) - u_w[i].xy;
+      float r = length(q), x = (r - u_w[i].z) / (20.0 + 0.18 * u_w[i].z), k = max(0.0, 1.0 - x * x);
+      w += q / max(r, 1.0) * 2.0 * x * k * k * u_w[i].w;
+    }
+    w /= vec2(${W}.0, ${H}.0);
     vec3 c;
-    c.r = texture(u_scene, v_uv + d * ab).r;
-    c.g = texture(u_scene, v_uv).g;
-    c.b = texture(u_scene, v_uv - d * ab).b;
+    c.r = texture(u_scene, v_uv + d * ab + w * 0.8).r;
+    c.g = texture(u_scene, v_uv + w).g;
+    c.b = texture(u_scene, v_uv - d * ab + w * 1.25).b;
     vec3 bl = texture(u_b1, v_uv).rgb * 0.85 + texture(u_b2, v_uv).rgb * 1.15;
     c += bl;
     c += u_flashCol * u_flash;
@@ -632,6 +642,7 @@
     R.giAvailable = !!(AK.GI && AK.GI.ready);
     bakeStone();
     initSky();
+    initBlast();
     R.ok = true;
   }
 
@@ -676,6 +687,25 @@
     if (img.naturalWidth) upload();
     else img.addEventListener('load', upload, { once: true });
   }
+
+  // Кадры взрывов (blast.js). R.blastReady — картинка у видеокарты; до этого взрывы рисуются пятнами.
+  let blast = null;
+  R.blastReady = false;
+  function initBlast() {
+    R.blastReady = false; blast = null;
+    try { blast = AK.Blast.painter(gl, program, full, VS_FULL); } catch (e) { console.warn(e.message); return; }
+    const mine = blast; // пока файл читался, контекст мог пропасть и вернуться
+    AK.Blast.load(img => { if (blast === mine && !gl.isContextLost()) { mine.take(img); R.blastReady = mine.ready; } });
+  }
+  R.flip = (...a) => blast.quad(...a);
+  // Рисует накопленное R.flip поверх уже нарисованного и возвращается к обычным примитивам
+  R.flips = () => {
+    flush();
+    blast.draw(view, R.gi ? 1 : 0, R.amb);
+    gl.useProgram(pMain.p);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  };
 
   R.resize = function (pw, ph) {
     if (!R.ok) return;
@@ -794,13 +824,15 @@
     }
   }
 
+  const view = new Float32Array(4);
   function batchTo(fb, w, h, shx, shy) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(0, 0, w, h);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(pMain.p);
-    gl.uniform4f(uView, 2 / W, -2 / H, -1 + (2 * shx) / W, 1 - (2 * shy) / H);
+    view.set([2 / W, -2 / H, -1 + (2 * shx) / W, 1 - (2 * shy) / H]);
+    gl.uniform4fv(uView, view);
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     nv = 0; cl = clx = cly = clt = 0;
@@ -943,7 +975,9 @@
     nv = 0;
   }
 
-  R.end = function (aberration, flash, flashCol) {
+  // waves — ударные волны: [x, y, радиус, сдвиг] в px поля
+  const warp = new Float32Array(MAX_WARP * 4);
+  R.end = function (aberration, flash, flashCol, waves = []) {
     flush();
     gl.disable(gl.BLEND);
     if (msaa) {
@@ -985,6 +1019,10 @@
     bindTex(2, T.a2.tex); gl.uniform1i(pComp.u.u_b2, 2);
     gl.uniform1f(pComp.u.u_ab, aberration || 0);
     gl.uniform1f(pComp.u.u_flash, flash || 0);
+    const nw = Math.min(waves.length, MAX_WARP);
+    for (let i = 0; i < nw; i++) { const q = waves[i]; warp.set([q[0] + frameShake[0], H - q[1] - frameShake[1], q[2], q[3]], i * 4); }
+    gl.uniform1i(pComp.u.u_nw, nw);
+    if (nw) gl.uniform4fv(pComp.u.u_w, warp);
     gl.uniform3fv(pComp.u.u_flashCol, flashCol || [1, 1, 1]);
     full();
     if (R.gi && R.giDebug >= 0) AK.GI.show(R.giDebug, 0.5);

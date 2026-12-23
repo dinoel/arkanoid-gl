@@ -181,11 +181,10 @@
       R.color(c[0] * k, c[1] * k, c[2] * k, 1);
       R.disc(q.x, q.y, 2);
     }
+    AK.Blast.gi(g);
     for (const w of g.waves) {
-      const k = w.t / w.max, e2 = 1 - (1 - k) * (1 - k), q = 6 * (1 - k);
-      R.color(q, q * 0.7, q * 0.35, 1); R.ring(w.x, w.y, w.r * (0.15 + 0.85 * e2), 0.07 + 0.1 * (1 - k));
       const kf = (w.f || 0) / w.max; // вспышка в середине
-      if (kf < 0.3) { const f = (0.3 - kf) * 40; R.color(f, f * 0.85, f * 0.6, 1); R.disc(w.x, w.y, w.r * 0.22); }
+      if (kf < 0.3) { const f = (0.3 - kf) * 40; R.color(f, f * 0.85, f * 0.6, 1); R.disc(w.x, w.y, Math.min(58, w.r * 0.22)); } // не шире огня: внутри источника света темно
     }
     // мячи — главный источник; считаются аналитически, в растр — только если их слишком много.
     // Яркость задаётся в настройках; без света мяч остаётся непрозрачным диском и отбрасывает мягкую тень.
@@ -586,7 +585,13 @@
   function debris(g, t) {
     for (const d of g.debris) {
       shard(d, d.x, d.y, d.a, 1, 1, t);
-      if (d.inW) underWater(d.x, d.y, 70, 1, () => R.fan(P.transform(d.local, d.x, d.y, d.a, d.world), d.x, d.y));
+      if (!d.inW && !(d.hot > 0)) continue;
+      const own = () => R.fan(P.transform(d.local, d.x, d.y, d.a, d.world), d.x, d.y);
+      if (d.hot > 0) { // раскалён взрывом: от жёлтого до тёмно-красного
+        const q = Math.min(1, d.hot);
+        R.color(1, 0.45 * q, 0.08 * q * q, 0.4 * q, 1); own();
+      }
+      if (d.inW) underWater(d.x, d.y, 70, 1, own);
     }
   }
 
@@ -1028,12 +1033,31 @@
     }
   }
 
+  // Искра: яркая голова и сходящий на нет хвост. Огненная остывает от белого до красного.
+  function spark(p, a, c) {
+    if (p.hot) R.color(1.5, 0.35 + 1.0 * a, 0.06 + 0.75 * a * a, Math.min(1, a * 1.6), 1);
+    else R.color(c[0] * 0.5 + 0.5, c[1] * 0.5 + 0.5, c[2] * 0.5 + 0.5, a, 1);
+    const l = Math.hypot(p.vx, p.vy) || 1, q = p.size * 0.5, nx = (-p.vy / l) * q, ny = (p.vx / l) * q;
+    const tx = p.x - p.vx * 0.03, ty = p.y - p.vy * 0.03;
+    R.color2(c[0], c[1], c[2], 0, 1);
+    R.quadG(p.x + nx, p.y + ny, p.x - nx, p.y - ny, tx - nx * 0.3, ty - ny * 0.3, tx + nx * 0.3, ty + ny * 0.3);
+  }
   function particles(g) {
     for (const p of g.particles) {
       const a = p.life / p.max, c = p.col;
       if (p.type === 0) {
-        R.color(c[0] * 0.5 + 0.5, c[1] * 0.5 + 0.5, c[2] * 0.5 + 0.5, a, 1);
-        R.line(p.x, p.y, p.x - p.vx * 0.022, p.y - p.vy * 0.022, p.size);
+        spark(p, a, c);
+      } else if (p.type === 4) { // уголёк: тлеет, вспыхивая
+        const f = a * (0.65 + 0.35 * Math.sin(p.ph + p.life * 31));
+        R.color(1.5, 0.42 + 0.5 * a, 0.08 + 0.2 * a, f, 1); R.disc(p.x, p.y, p.size * (0.6 + 0.4 * a));
+        R.color(1, 0.3, 0.06, 0.4 * f, 1); R.soft(p.x, p.y, p.size * 4.5);
+      } else if (p.type === 5) { // горящий кусок: пламя за ним шире и темнее
+        const n = p.tr.length / 2;
+        for (let i = 0; i < n; i++) {
+          const f = a * (1 - i / 8);
+          R.color(1, 0.22 + 0.4 * f, 0.05 + 0.15 * f * f, 0.7 * f * f, 1); R.soft(p.tr[i * 2], p.tr[i * 2 + 1], p.size * (1.7 + 0.35 * i));
+        }
+        R.color(1.5, 0.6 + 0.6 * a, 0.2 + 0.4 * a, a, 1); R.disc(p.x, p.y, p.size);
       } else if (p.type === 1) {
         R.color(c[0], c[1], c[2], 0.5 * a, 1);
         R.soft(p.x, p.y, p.size * (1.4 - 0.4 * a));
@@ -1051,12 +1075,18 @@
       }
     }
     for (const w of g.waves) {
-      const k = w.t / w.max, e = 1 - (1 - k) * (1 - k);
-      R.color(1, 0.7, 0.35, (1 - k) * 0.9, 1); R.ring(w.x, w.y, w.r * (0.15 + 0.85 * e), 0.07 + 0.1 * (1 - k));
+      const k = w.t / w.max;
+      // сам гребень почти прозрачен — его видно по тому, как он преломляет картину (R.end)
+      if (k < 0.6) { R.color(1, 0.8, 0.55, (0.6 - k) ** 2 * 0.9, 1); R.ring(w.x, w.y, w.r * crest(k), 0.05 + 0.07 * (1 - k)); }
       const kf = (w.f || 0) / w.max;
-      if (kf < 0.3) { R.color(1, 0.9, 0.7, (0.3 - kf) * 2.5, 1); R.soft(w.x, w.y, w.r * 0.9); }
+      if (kf < 0.3) { R.color(1, 0.9, 0.7, (0.3 - kf) * (0.3 - kf) * 6, 1); R.soft(w.x, w.y, w.r * (1.1 - kf)); }
     }
   }
+
+  // Радиус волны: вылетает из огня сразу и быстро, потом замедляется
+  const crest = k => 0.2 + 0.85 * (1 - (1 - k) ** 3);
+  // Насколько волна преломляет картину: сильнее всего вначале, к концу — никак
+  const warpOf = w => { const k = w.t / w.max; return [w.x, w.y, crest(k) * w.r, 20 * (1 - k) * Math.min(1, k * 5)]; };
 
   let shipAlarm = 0; // тревога на корабле (бой в рубке), плавно 0…1 — для фона (renderer.js)
   // ---------- Крушение: тревога над ракеткой ----------
@@ -1140,6 +1170,7 @@
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) if (k.kind === 'mirror') AK.Puzzle.mirror(k, appear(g, k), t); else brick(g, k, t);
       if (g.focus) AK.Focus.markers(g, t);
+      AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
       debris(g, t);
       if (g.boss) g.boss.over(t);
       powerups(g, t);
@@ -1160,7 +1191,7 @@
       if (g.mine) mineWarn(g, t);
       frame(g, t);
       spotFixtures(g);
-      R.end(g.aberr, g.flash, [1, 0.92, 0.85]);
+      R.end(g.aberr, g.flash, [1, 0.92, 0.85], g.waves.slice(R.gi ? -4 : -2).map(warpOf));
     },
   };
 })(window.AK);

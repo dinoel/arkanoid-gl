@@ -4,7 +4,7 @@
 // которые ловятся ракеткой, бонусы, лазеры, взрывы, боссы (boss.js) и их снаряды.
 (function (AK) {
   const { U, P, A } = AK;
-  const fx = AK.Shards.rng;
+  const fx = AK.Shards.rng, vfx = AK.Blast.rng; // vfx — только для красоты: осколки падают в воду и качают мяч, а искры взрыва — нет
   const { clamp, TAU } = U;
   const Wt = AK.Water;
   const W = 720, H = 960, HUD = 56, WALL = 16;
@@ -102,7 +102,7 @@
     magnet: 0, magLock: false,    // сила магнита 0…1; кнопка, которой запустили мяч, магнит не включает
     score: 0, lives: 3, level: 1, seed: 1, combo: 0, prevGen: null,
     shake: 0, flash: 0, aberr: 0,
-    bricks: [], balls: [], debris: [], particles: [], powerups: [], lasers: [], waves: [], explQ: [], popups: [],
+    bricks: [], balls: [], debris: [], particles: [], powerups: [], lasers: [], waves: [], explQ: [], popups: [], blasts: [],
     shots: [], boss: null, fishes: [], food: [],
     streak: { n: 0, t: -9 },
     pw: { expand: 0, slow: 0, laser: 0, fire: 0 },
@@ -257,7 +257,7 @@
     G.focus = lv.puzzle?.focus && !G.demo ? AK.Focus.create(G) : null;
     markFood();
     G.spots = makeSpots(lv.seedInt);
-    G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = [];
+    G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = []; G.blasts = [];
     G.shots = []; G.food = [];
     G.boss = lv.boss || null;
     if (G.boss) G.boss.bind(G.bricks, bossApi);
@@ -364,12 +364,30 @@
   G.targetSpeed = targetSpeed;
 
   // ---------- Эффекты ----------
+  const HOT = [1, 0.6, 0.2]; // цвет огня
   function sparks(x, y, n, col, speed, nx, ny, spread) {
     for (let i = 0; i < n; i++) {
       const a = nx !== undefined ? Math.atan2(ny, nx) + fx.range(-spread, spread) : fx.range(0, TAU);
       const s = fx.range(0.25, 1) * speed;
       const life = fx.range(0.2, 0.55);
       G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, max: life, size: fx.range(1.2, 2.6), col, g: 700, drag: 2.2, type: 0 });
+    }
+  }
+  // Что летит из огня: раскалённые искры, остывая от белого до красного, и угольки, которые ещё долго кружат в дыму
+  function embers(x, y, size) {
+    const k = 1 / Math.max(1, G.particles.length / 250); // рвётся целая цепочка — на каждый взрыв поменьше
+    for (let i = 0; i < 30 * k; i++) {
+      const a = vfx.range(0, TAU), s = (120 + 560 * vfx() ** 1.6) * size, life = vfx.range(0.25, 0.75);
+      G.particles.push({ x: x + Math.cos(a) * 14 * size, y: y + Math.sin(a) * 14 * size, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life, max: life, size: vfx.range(1.4, 3), col: HOT, hot: true, g: 520, drag: 2.6, type: 0 });
+    }
+    for (let i = 0; i < 16 * k; i++) {
+      const a = vfx.range(0, TAU), s = vfx.range(40, 240) * size, life = vfx.range(0.7, 1.7);
+      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, life, max: life, size: vfx.range(1, 1.9), col: HOT, g: -45, drag: 2.4, type: 4, ph: vfx.range(0, TAU) });
+    }
+    // горящие куски: летят далеко, за каждым тянется пламя
+    for (let i = 0; i < 5 * k; i++) {
+      const a = vfx.range(0, TAU), s = vfx.range(190, 380) * size, life = vfx.range(0.55, 0.95);
+      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 90, life, max: life, size: vfx.range(1.8, 2.8), col: HOT, g: 420, drag: 1, type: 5, tr: [], tt: 0 });
     }
   }
   function puff(x, y, col, size, life, type = 1) {
@@ -446,7 +464,7 @@
     spawnDebris(k, ivx, ivy, at);
     // вспышка короткая: видно должно быть, как кирпич разваливается
     sparks(k.x, k.y, 5, k.color, 260);
-    puff(k.x, k.y, k.color, k.rad * 1.5, 0.12);
+    AK.Blast.dust(G, k.x, k.y, 26 + k.rad * 1.5, k.color, 0.8);
     if (k.kind === 'glass') sparks(k.x, k.y, 16, [0.9, 0.97, 1], 340);
     if (k.kind === 'crystal') { sparks(k.x, k.y, 22, U.hsl(G.time * 0.3, 0.9, 0.7), 420); puff(k.x, k.y, [1, 1, 1], k.rad * 3, 0.35); }
     if (!quiet) {
@@ -569,14 +587,13 @@
   G.FUSE = FUSE; G.BLAST_R = RAD;
   function explode(x, y) {
     G.slo.hold = BLAST_HOLD;
-    G.waves.push({ x, y, t: 0, max: 0.55, r: RAD * 1.35 });
+    G.waves.push({ x, y, t: 0, max: 0.5, r: RAD * 2 });
     G.shake = Math.min(G.shake + 9, 18);
     G.aberr = Math.min(G.aberr + 0.8, 1.5);
     G.flash = Math.min(G.flash + 0.12, 0.3);
     sfx('explode', pan(x));
-    sparks(x, y, 34, [1, 0.6, 0.2], 620);
-    puff(x, y, [1, 0.55, 0.2], 120, 0.45);
-    for (let i = 0; i < 5; i++) puff(x + rand(-30, 30), y + rand(-30, 30), [0.1, 0.08, 0.1], rand(30, 55), rand(0.8, 1.3), 2);
+    AK.Blast.boom(G, x, y);
+    embers(x, y, 1);
     if (Wt.on && Wt.level < H) { Wt.evaporate(x, WATER_BOIL); sfx('steam', pan(x)); }
     for (const k of G.bricks) {
       if (!k.alive || k.ghost || FIXED[k.kind]) continue;
@@ -595,6 +612,7 @@
     for (const p of G.debris) {
       const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1;
       if (d < 220) { const f = 700 * (1 - d / 220); p.vx += (dx / d) * f; p.vy += (dy / d) * f; p.w += fx.range(-12, 12); p.still = 0; }
+      if (d < 120) p.hot = Math.max(p.hot || 0, 1.25 - d / 120); // раскалён, остывает
     }
   }
 
@@ -1031,6 +1049,7 @@
       }
       if (P.circleVsCapsule(d.x, d.y, d.r + 3, p.x, p.y, p.hw, p.r)) { catchShard(d); continue; }
       d.age += dt;
+      if (d.hot > 0) d.hot -= 1.5 * dt;
     }
     G.debris = G.debris.filter(d => !d.caught && d.y < H + d.rad);
   }
@@ -1042,14 +1061,17 @@
     const glare = dt + GLARE * (STEP - dt);
     for (const p of G.particles) {
       p.vy += p.g * dt;
+      if (p.type === 4) { p.vx += 260 * Math.sin(p.ph + p.life * 5) * dt; p.vy += 170 * Math.cos(p.ph * 1.7 + p.life * 4) * dt; } // уголёк кружит
       const dr = Math.exp(-p.drag * dt);
+      if (p.tr && (p.tt += dt) > 0.016) { p.tt = 0; p.tr.unshift(p.x, p.y); if (p.tr.length > 16) p.tr.length = 16; }
       p.vx *= dr; p.vy *= dr;
       p.x += p.vx * dt; p.y += p.vy * dt;
       p.life -= p.glare ? glare : dt;
     }
     G.particles = G.particles.filter(p => p.life > 0);
     if (G.particles.length > 1400) G.particles.splice(0, G.particles.length - 1400);
-    for (const w of G.waves) { w.t += dt; w.f = (w.f || 0) + glare; }
+    AK.Blast.step(G, dt, STEP);
+    for (const w of G.waves) { w.t += dt + AK.Blast.EASE * (STEP - dt); w.f = (w.f || 0) + glare; }
     G.waves = G.waves.filter(w => w.t < w.max);
     for (const q of G.popups) { q.t += dt; q.age += dt; }
     G.popups = G.popups.filter(q => q.t < 1.1);
@@ -1376,10 +1398,11 @@
     burst(x, y, col, size) {
       const n = [6, 14, 48][size], sp = [160, 300, 600][size];
       sparks(x, y, n, col, sp);
-      if (size) puff(x, y, col, size === 2 ? 130 : 60, size === 2 ? 0.5 : 0.3);
+      if (size === 1) { AK.Blast.boom(G, x, y, 0.6); puff(x, y, col, 60, 0.3); }
       if (size === 2) {
-        G.waves.push({ x, y, t: 0, max: 0.8, r: 190 });
-        for (let i = 0; i < 6; i++) puff(x + rand(-40, 40), y + rand(-40, 40), [0.12, 0.08, 0.12], rand(40, 70), rand(0.9, 1.4), 2);
+        G.waves.push({ x, y, t: 0, max: 0.8, r: 260 });
+        AK.Blast.boom(G, x, y, 1.7);
+        embers(x, y, 1.3);
       }
     },
     shake: v => { G.shake = Math.min(G.shake + v, 18); },
@@ -1487,7 +1510,10 @@
     // Корабль разбит: бонус и жизнь
     shipDown(n, bonus) {
       G.shake = Math.min(G.shake + 10, 18); G.flash = 0.25;
-      G.waves.push({ x: W / 2, y: T + 200, t: 0, max: 1, r: 420 });
+      G.waves.push({ x: W / 2, y: T + 140, t: 0, max: 1, r: 420 });
+      AK.Blast.boom(G, W / 2, T + 140, 1.5);
+      for (const x of [-250, -125, 125, 250]) AK.Blast.boom(G, W / 2 + x + vfx.range(-25, 25), T + 130 + vfx.range(-60, 60), vfx.range(0.9, 1.4));
+      embers(W / 2, T + 140, 1.5);
       sfx('clear');
       if (G.demo) return;
       G.score += bonus;
@@ -1635,6 +1661,7 @@
     if (over) return;
     if (G.puzzle) AK.Puzzle.turnMirrors(G, dt);
     if (G.focus?.aim) {
+      AK.Blast.step(G, dt, dt); // пока целишься, дым рассеивается и не мешает смотреть
       // На подаче можно дождаться просвета, не сдвигая ракетку. В полёте
       // останавливаем всё, иначе створка могла бы наехать на застывший мяч.
       if (G.focus.timed && G.focus.aim.b.stuck) {
