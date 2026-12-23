@@ -51,7 +51,7 @@ function build() {
   const html = page.replace(SCRIPT, '').replace('</body>', '<script src="game.js"></script>\n</body>')
     .replace(/<style>[\s\S]*?<\/style>/, css => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s+/gm, ''))
     .replace(/^\s+/gm, '');
-  const assets = [...new Set([...html.matchAll(/(?:src|href)="(art\/[^"]+)"/g)].map(m => m[1]))];
+  const assets = [...new Set([...html.matchAll(/(?:src|href)="(art\/[^"]+)"/g), ...code.matchAll(/'(art\/[\w-]+\.\w+)'/g)].map(m => m[1]))];
   const sounds = files(path.join(ROOT, 'audio')).filter(f => f.endsWith('.mp3')).map(f => path.relative(ROOT, f).split(path.sep).join('/'));
   const list = [
     ['index.html', Buffer.from(html)],

@@ -185,7 +185,7 @@
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
   }
-  uniform sampler2D u_sky;
+  uniform sampler2D u_sky; uniform vec4 u_skyr; // какая часть панорамы в текстуре: x, y, ширина, высота в долях
   // мягкое плечо: тёмные и средние тона как есть, яркие плавно упираются в потолок
   vec3 shoulder(vec3 col) {
     float l = lum(col), kn = 0.2, mx = 0.55;
@@ -195,7 +195,7 @@
   // на гребне волны были видны мяч и осколки. Преломление воды сдвигает p.
   vec3 floorBase(vec2 p, vec2 uv) {
     vec2 q = p / vec2(720.0, 960.0);
-    vec3 art = textureLod(u_sky, vec2(0.25 + 0.5 * q.x, q.y * 0.96), 0.0).rgb;
+    vec3 art = textureLod(u_sky, (vec2(0.25 + 0.5 * q.x, q.y * 0.96) - u_skyr.xy) / u_skyr.zw, 0.0).rgb;
     vec3 col = art * vec3(0.37, 0.49, 0.62) + vec3(0.005, 0.017, 0.053) + 0.013 * u_c1;
     float s = h21(floor(p * 0.5));
     float tw = 0.6 + 0.4 * sin(u_time * 2.0 + s * 40.0);
@@ -536,10 +536,10 @@
     return { p, u };
   }
 
-  function target(w, h) {
+  function target(w, h, plain = false) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    if (hdr) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    if (hdr && !plain) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -637,7 +637,25 @@
   // Одна и та же панорама в меню и WebGL. До загрузки или при открытии
   // с file:// оставляем однотонное небо со звёздами.
   let skyTex;
+  // Живая панорама (sky.js) рисуется в свою текстуру раз в несколько кадров; в ней только то, что видно за полем,
+  // с запасом на преломление воды. R.skyEvery — раз во сколько кадров, 0 — панорама стоит.
+  const SKY_RECT = [0.235, 0, 0.53, 1], WHOLE = [0, 0, 1, 1];
+  let liveSky = null, livePaint = null, liveN = 0, liveOff = false;
+  R.skyEvery = 2;
+  function paintSky() {
+    if (liveOff || !AK.Sky || !AK.Sky.ready || AK.Sky.calm()) return;
+    if (liveSky && (!R.skyEvery || ++liveN % R.skyEvery)) return;
+    try {
+      if (!livePaint) livePaint = AK.Sky.painter(gl);
+      if (!liveSky) {
+        const k = R.weakGpu || R.software ? 0.6 : 1;
+        liveSky = target(Math.round(940 * k), Math.round(887 * k), true);
+      }
+      livePaint.draw(liveSky.fb, liveSky.w, liveSky.h, SKY_RECT);
+    } catch (e) { console.warn(e.message); liveOff = true; freeTarget(liveSky); liveSky = null; }
+  }
   function initSky() {
+    liveSky = livePaint = null; liveOff = false; // прежние пропали вместе с контекстом
     skyTex = gl.createTexture();
     bindTex(6, skyTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -830,6 +848,7 @@
     gpuPoll();
     gpuStart('main');
     frameShake = [shx, shy];
+    paintSky();
     to(msaa || T.scene);
     gl.disable(gl.BLEND);
     const gi = R.gi ? 1 : 0;
@@ -848,7 +867,8 @@
     gl.uniform4f(pBg.u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
     gl.uniform4f(pBg.u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, 0);
     gl.uniform1i(pBg.u.u_sky, 6);
-    bindTex(6, skyTex);
+    gl.uniform4fv(pBg.u.u_skyr, liveSky ? SKY_RECT : WHOLE);
+    bindTex(6, liveSky ? liveSky.tex : skyTex);
     waterUniforms();
     full();
     const t = msaa || T.scene;

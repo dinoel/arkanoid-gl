@@ -20,15 +20,17 @@
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     user-select: none; -webkit-user-select: none; touch-action: none;
   }
-  #sky {
+  /* картина и она же, но живая (sky.js) */
+  #sky, #live {
     position: absolute; width: 100%; height: 100%; pointer-events: none; opacity: .43;
     transition: opacity .45s;
   }
+  body.living #sky, body:not(.living) #live { visibility: hidden; }
   #wrap { position: absolute; }
-  body:has(#overlay:not(.hidden)) #sky { opacity: 1; }
+  body:has(#overlay:not(.hidden)) :is(#sky,#live) { opacity: 1; }
   @media (max-aspect-ratio: 3/2) {
     #sky { object-fit: cover; object-position: 79% center; }
-    body:has(#overlay:not(.hidden)) #sky { opacity: .72; }
+    body:has(#overlay:not(.hidden)) :is(#sky,#live) { opacity: .72; }
   }
   @media (min-aspect-ratio: 5/2) { #sky { object-fit: cover; } }
   #gl { display: block; width: 100%; height: 100%; cursor: none; box-shadow: 0 0 6em 2em #000b1fd9, 0 0 0 1px #57dffe66; }
@@ -192,7 +194,7 @@
     #overlay .go { font-size: 1.64em; }
     #overlay .tools { font-size: 1.34em; }
   }
-  @media (prefers-reduced-motion: reduce) { #sky, #overlay .go { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #sky, #live, #overlay .go { transition: none; } }
   #settings {
     position: absolute; right: 3%; top: 6%; width: min(94%, 26em); max-height: 88%; overflow: auto; padding: .9em 1.1em 1em; box-sizing: border-box;
     background: #041429fa; border: 1px solid #60d9ee77; scrollbar-color: #34688a #071831;
@@ -366,6 +368,7 @@
 </head>
 <body>
 <img id="sky" src="art/tide.webp" alt="">
+<canvas id="live" aria-hidden="true"></canvas>
 <div id="wrap">
   <canvas id="gl"></canvas>
   <div id="hud">
@@ -478,7 +481,8 @@
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=ee85b37e"></script>
 <script src="js/shards.js?v=b12b9cb1"></script>
-<script src="js/renderer.js?v=a253144e"></script>
+<script src="js/sky.js?v=ecf998a2"></script>
+<script src="js/renderer.js?v=e5d66c20"></script>
 <script src="js/gi.js?v=1efda1fb"></script>
 <script src="js/music-kit.js?v=d72e0c66"></script>
 <script src="js/music-samples.js?v=7f96d115"></script>
@@ -500,6 +504,6 @@
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=ef4c6a77"></script>
 <script src="js/draw.js?v=5aff85e5"></script>
-<script src="js/main.js?v=c709f202"></script>
+<script src="js/main.js?v=39f20590"></script>
 </body>
 </html>

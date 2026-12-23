@@ -38,11 +38,14 @@
 > follows the action. The Poki SDK is already integrated. English and Russian are included, more languages are easy to add.
 
 **Про ИИ.** Poki просит говорить об этом честно и может спросить, чем и как сделана игра, вплоть до запросов
-([правила](https://developers.poki.com/guide/content-player-safety)). Фоновую картину `art/tide.webp` сделал ChatGPT —
-сохранить тот чат. Строки в конец описания:
+([правила](https://developers.poki.com/guide/content-player-safety)). Фоновую картину сделал ChatGPT —
+сохранить тот чат. В игре она уже не «как есть»: разобрана на слои и ожила (`tools/sky-layers.py`, `js/sky.js`).
+Строки в конец описания:
 
-> The background picture was generated with ChatGPT; bricks, bosses and effects are drawn by the game's own code. The
-> code was written with the help of AI (Claude) and is covered by automated tests. All instrument samples are CC0.
+> The background started as a picture generated with ChatGPT; it was then edited, split into layers and animated in
+> real time by the game's own shader (waves, engine flames, aurora, clouds, flying ships). Bricks, bosses and
+> effects are drawn by the game's own code. The code was written with the help of AI (Claude) and
+> is covered by automated tests. All instrument samples are CC0.
 
 ## 2. Ответ Poki
 

@@ -324,6 +324,8 @@
   }
   // Качество — { gi: high/medium/low/off, res: пикселей на точку, aa: 0/1, rate: свет раз в столько кадров }
   function setQuality(q) {
+    // Живой фон за полем: на слабой видеокарте реже, а где и света не хватает — стоит
+    R.skyEvery = q.gi === 'off' ? 0 : R.weakGpu ? 3 : 2;
     renderCap = q.res; R.giOn = q.gi !== 'off'; R.aa = !!q.aa; R.giEvery = q.rate;
     if (AK.GI.ready && R.giOn) AK.GI.setQuality(q.gi);
   }
@@ -772,6 +774,7 @@
     return;
   }
   applyQuality(true);
+  if (!R.software) AK.Sky.init($('live')); // без видеокарты фону лучше постоять
   G.newGame(randomSeed(), true);
   // Кто здесь впервые, попадает сразу на первый уровень; остальных ждёт меню с их уровнем. SDK готовится дольше
   // игры, и ждать его незачем.
@@ -780,12 +783,21 @@
   else begin('classic');
   AK.Poki.loaded();
 
+  // Живой фон страницы: в меню — в полную силу, в игре виден только по краям от поля и бережёт видеокарту
+  function backdrop(now, menu) {
+    const s = wrap.style;
+    if (menu) AK.Sky.frame(now, { light: R.weakGpu });
+    else if (!R.skyEvery) AK.Sky.hold();
+    else AK.Sky.frame(now, { fps: R.weakGpu ? 15 : 20, light: true, hole: [s.left, s.top, s.width, s.height].map(parseFloat) });
+  }
   let lastT = performance.now();
   function frame(now) {
     sync();
     // В меню видна только панорама. Скрытая сцена не расходует GPU
     // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем, а в рекламу — незачем.
-    if (busy || !overlay.classList.contains('hidden') || !R.ok) {
+    const menu = !overlay.classList.contains('hidden');
+    if (!busy) backdrop(now, menu);
+    if (busy || menu || !R.ok) {
       lastT = now;
       resumed = true;
       requestAnimationFrame(frame);
