@@ -1,0 +1,98 @@
+'use strict';
+// node tests/browser-puzzle.cjs — головоломки в настоящем браузере: меню выбора на телефоне и компьютере, каждая из
+// двенадцати рисуется вместе с прицелом без ошибок WebGL, звуки колоколов играют, после победы предлагается следующая.
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const withBrowser = require('./browser-launch.cjs');
+
+withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep, out }) => {
+  const size = (width, height, mobile) => tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+  const key = async code => { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, code, key: code.replace('Digit', '') }); };
+  const click = id => evaluate(`document.getElementById('${id}').click()`);
+  const picked = () => evaluate('[...puzzleList.children].indexOf(document.activeElement)');
+  const shot = async name => fs.writeFileSync(path.join(out, name + '.png'), Buffer.from((await tab.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  await ready('/index.html');
+  await evaluate("localStorage.setItem('brick-tide.coached', 'true')"); // не в первый раз: открывается меню
+  await tab.send('Page.navigate', { url: base + '/index.html' }); await sleep(100); await ready('/index.html');
+  const count = await evaluate('AK.Levels.length');
+  assert.equal(count, 12);
+
+  // ---- Меню выбора ----
+  await click('goPuzzle');
+  for (const lang of ['en', 'ru']) for (const [w, h, mobile, columns] of [[390, 844, true, 3], [360, 640, true, 3], [320, 568, true, 3], [844, 390, true, 6], [1280, 720, false, 4]]) {
+    await click('closeLevels');
+    await size(w, h, mobile);
+    await evaluate(`AK.I18n.use('${lang}')`);
+    await click('goPuzzle');
+    const r = await evaluate(`(() => {
+      const box = e => e.getBoundingClientRect(), all = [...puzzleList.children], d = box(puzzlePicker);
+      return { n: all.length, columns: getComputedStyle(puzzleList).gridTemplateColumns.split(' ').length, inside: d.left >= 0 && d.right <= innerWidth && d.bottom <= innerHeight,
+        last: box(all[all.length - 1]).bottom <= d.bottom, wide: all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent),
+        icons: all.filter(b => !document.querySelector(b.querySelector('use').getAttribute('href'))).length, small: Math.min(...all.map(b => box(b).width)) };
+    })()`);
+    assert.deepEqual({ ...r, small: r.small > 80 }, { n: count, columns, inside: true, last: true, wide: [], icons: 0, small: true }, `${lang} ${w}×${h}: ` + JSON.stringify(r));
+    if (w === 390) await shot('puzzle-picker-' + lang);
+  }
+  await evaluate("AK.I18n.use('en')");
+  assert.equal(await picked(), 0);
+  const path4 = [];
+  for (const code of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowLeft']) { await key(code); path4.push(await picked()); }
+  assert.deepEqual(path4, [1, 5, 9, 1, 0, 11], 'стрелки ходят по карточкам и с края на край');
+  await click('closeLevels');
+
+  // ---- Каждая головоломка: рисуется, целится, считает ----
+  await size(390, 520, true);
+  const titles = [];
+  for (let i = 0; i < count; i++) {
+    const r = await evaluate(`(() => {
+      const { G, Focus, Draw } = AK, gl = document.getElementById('gl').getContext('webgl2');
+      while (gl.getError()) {}
+      AK.playPuzzle(${i});
+      for (let k = 0; k < 40; k++) G.update(1 / 60);
+      const f = G.focus;
+      Focus.begin(G, 1);
+      const target = f.gem;
+      Focus.point(f.aim, target.x, target.y);
+      Draw.frame(G, 0.5);
+      const pixel = new Uint8Array(4), errors = [];
+      gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      for (let e; (e = gl.getError());) errors.push(e);
+      Focus.release(G);
+      for (let k = 0; k < 60; k++) G.update(1 / 60);
+      Draw.frame(G, 1.5);
+      return { title: G.lv.title, errors, stage: Focus.objective(G), done: Focus.progress(G, Focus.objective(G)) };
+    })()`);
+    assert.deepEqual(r.errors, [], r.title + ': ошибок WebGL нет');
+    assert.match(r.done, /^(\d+\/\d+|↗)$/, r.title);
+    titles.push(r.title);
+  }
+  assert.equal(new Set(titles).size, count);
+
+  // ---- Звуки и победа ----
+  const sound = await evaluate(`(() => {
+    AK.A.init();
+    const root = AK.Music.majorRoot();
+    AK.A.ring(4, 0, true); AK.A.ring(4, 0, false); AK.A.glint(0); AK.A.tune('jingle', 0.19); AK.A.tune('twinkle', 0.19);
+    return { ready: AK.A.ready, root };
+  })()`);
+  assert.ok(sound.ready && sound.root >= 60 && sound.root <= 71, JSON.stringify(sound));
+  const win = async i => {
+    await evaluate(`(() => {
+      AK.playPuzzle(${i});
+      const { G } = AK;
+      G.update(1 / 60);
+      G.balls[0].stuck = false; G.state = 'play';
+      for (const k of G.bricks) if (k.kind === 'heart') while (k.alive) G.destroyBrick(k, 0, 0, 1, true);
+      for (let k = 0; k < 600 && document.getElementById('overlay').classList.contains('hidden'); k++) G.update(1 / 60);
+    })()`);
+    return evaluate("[overTitle.textContent, againText.textContent]");
+  };
+  assert.deepEqual(await win(4), ['EVERY RAY FOUND ITS MARK', 'NEXT PUZZLE']);
+  assert.deepEqual(await win(11), ['THE KRAKEN GOES DOWN', 'TRY AGAIN'], 'после последней следующей нет');
+  await sleep(800);
+  await click('overMenu');
+  assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-6]\/36$/);
+  assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
+  console.log('Puzzle browser test passed:', titles.join(', '));
+}).catch(e => { console.error(e); process.exitCode = 1; });

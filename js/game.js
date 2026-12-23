@@ -35,12 +35,12 @@
   // кирпичей мяч, пролетая вплотную, сворачивал на десятки градусов.
   const GCONST = 800;
   const DENSITY = { normal: 0.8, explosive: 0.6, steel: 6, glass: 0.45, crystal: 1.4, phase: 0.5, // прочные, живые
-    door: 6, switch: 6, gate: 0.3, key: 0.9, heart: 1.2 };
+    door: 6, switch: 6, gate: 0.3, mirror: 6, key: 0.9, heart: 1.2 };
                               // и бронированные: 0.8 + 0.5 за каждую единицу прочности
   const TOUGH = { strong: 1, regen: 1, armor: 1 };
-  // Неразбиваемые: сталь и механизмы головоломок (puzzle.js) — дверь, переключатель, ворота. В счёт уровня
+  // Неразбиваемые: сталь и механизмы головоломок (puzzle.js) — дверь, переключатель, ворота, зеркало. В счёт уровня
   // не идут, мяч от них отскакивает со звоном.
-  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1 };
+  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1 };
   // Удары выбивают из стали массу: m *= exp(-j / STEEL_WEAR), j — импульс удара. Обычный удар уносит
   // несколько процентов, а мяч, улёгшийся в ямку между стальными кирпичами, своим давлением стачивает её
   // за пару секунд и выкатывается.
@@ -287,11 +287,12 @@
 
   // ---------- Скорость мяча ----------
   // Растёт первые пять с половиной уровней, дальше постоянна: сложность — в раскладках и механике, а не в том,
-  // что за мячом не уследить. Внутри уровня мяч за RAMP_T с разгоняется ещё на RAMP. У режима Puzzle свой разгон
-  // и нет потолка: его четыре уровня пройдены и проверены (tests/focus.test.cjs) именно на этих скоростях.
+  // что за мячом не уследить. Внутри уровня мяч за RAMP_T с разгоняется ещё на RAMP. У режима Puzzle свой разгон,
+  // а у головоломки может быть и своя скорость (speed в levels.js): все они пройдены и проверены
+  // (tests/focus.test.cjs) именно на этих скоростях.
   const SPEED = 470, SPEED_STEP = 20, SPEED_MAX = 560, RAMP = 0.1, RAMP_PUZZLE = 0.16, RAMP_T = 100;
   function targetSpeed() {
-    const base = Math.min(SPEED + SPEED_STEP * (G.level - 1), G.challenge ? Infinity : SPEED_MAX);
+    const base = (G.challenge && G.lv.puzzle.speed) || Math.min(SPEED + SPEED_STEP * (G.level - 1), G.challenge ? Infinity : SPEED_MAX);
     const ramp = 1 + Math.min(G.levelTime / RAMP_T, 1) * (G.challenge ? RAMP_PUZZLE : RAMP);
     return base * ramp * (G.pw.slow > 0 ? 0.7 : 1);
   }
@@ -385,7 +386,7 @@
   const addCrack = (k, px, py) => AK.Shards.crack(k, ...toBrick(k, px, py));
 
   const SCORE = { normal: 50, strong: 60, explosive: 100, steel: 0, glass: 30, armor: 70, regen: 60, crystal: 150, phase: 80,
-    door: 0, switch: 0, gate: 0, key: 120, heart: 300 };
+    door: 0, switch: 0, gate: 0, mirror: 0, key: 120, heart: 300 };
 
   // Ребро кирпича, о которое пришёлся удар с нормалью (nx, ny): то, чья внешняя нормаль к ней ближе всего
   function edgeOf(k, nx, ny) {
@@ -420,7 +421,7 @@
       sparks(px, py, 7, [0.8, 0.9, 1], 380, nx, ny, 0.9);
       return;
     }
-    if (FIXED[k.kind]) { armorHit(k, px, py, power, nx, ny, ball); if (G.puzzle) AK.Puzzle.hit(G, k, pzApi); return; }
+    if (FIXED[k.kind]) { armorHit(k, px, py, power, nx, ny, ball); if (G.puzzle) AK.Puzzle.hit(G, k, pzApi, ball); return; }
     if (G.puzzle) G.puzzle.idle = 0;
     k.hp -= k.boss === 'core' ? Math.min(dmg, CORE_HIT) : dmg;
     unlure(ball);
@@ -440,7 +441,7 @@
     if (!k.alive) return;
     k.alive = false;
     unlure();
-    const base = SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1);
+    const base = k.reborn ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
     G.score += Math.round((base * (1 + G.combo * 0.15)) / 10) * 10;
     spawnDebris(k, ivx, ivy, at);
     // вспышка короткая: видно должно быть, как кирпич разваливается
@@ -453,9 +454,9 @@
       else sfx('brickBreak', note != null ? note : k.note, power, pan(k.x), k.maxHp > 1);
       if (k.kind === 'crystal') sfx('chime', pan(k.x));
     }
-    if (k.kind === 'explosive') G.explQ.push({ x: k.x, y: k.y, t: 0.07 });
+    if (k.kind === 'explosive') G.explQ.push({ x: k.x, y: k.y, t: FUSE });
     if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi);
-    maybeDrop(k);
+    if (!k.reborn) maybeDrop(k);
     if (k.food) dropFood(k);
   }
   G.destroyBrick = destroyBrick; // для тестов
@@ -564,8 +565,9 @@
   }
 
   // ---------- Взрывы ----------
+  const FUSE = 0.07, RAD = 66; // через сколько секунд рвётся разбитый заряд и докуда достаёт
+  G.FUSE = FUSE; G.BLAST_R = RAD;
   function explode(x, y) {
-    const RAD = 66;
     G.slo.hold = BLAST_HOLD;
     G.waves.push({ x, y, t: 0, max: 0.55, r: RAD * 1.35 });
     G.shake = Math.min(G.shake + 9, 18);
@@ -674,7 +676,28 @@
     }
   }
 
-  function collideBall(b) {
+  // Зеркало отражает точно, без трения и разброса. За шаг мяч зашёл за его грань: находим миг касания (у кромки от
+  // него зависит угол), отражаем там и доводим остаток шага — тогда луч прицела и полёт совпадают.
+  function reflect(b, k, dt) {
+    const touch = s => P.circleVsPoly(b.x - b.vx * s, b.y - b.vy * s, b.r, k.world, k.orient);
+    let lo = 0, hi = dt;
+    let h = touch(0);
+    if (touch(hi)) { h = touch(0); b.x += h.nx * h.pen; b.y += h.ny * h.pen; if (b.vx * h.nx + b.vy * h.ny >= 0) return; } // был внутри и раньше
+    else {
+      for (let i = 0; i < 14; i++) { const s = (lo + hi) / 2; if (touch(s)) lo = s; else hi = s; }
+      h = touch(lo) || h;
+      b.x -= b.vx * lo; b.y -= b.vy * lo;
+    }
+    const { nx, ny, px, py } = h, vn = b.vx * nx + b.vy * ny;
+    if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; }
+    b.x += b.vx * lo; b.y += b.vy * lo;
+    k.flash = 0.8;
+    AK.Focus.leg(b);
+    sfx('glint', pan(px));
+    sparks(px, py, 8, [0.7, 0.95, 1], 300, nx, ny, 0.8);
+  }
+
+  function collideBall(b, dt) {
     if (b.x - b.r < L) { b.x = L + b.r; hitBallWall(b, 1, 0, L, b.y); }
     if (b.x + b.r > RX) { b.x = RX - b.r; hitBallWall(b, -1, 0, RX, b.y); }
     if (b.y - b.r < T) { b.y = T + b.r; hitBallWall(b, 0, 1, b.x, T); }
@@ -725,6 +748,10 @@
       const h = k.circle ? P.circleVsCircle(b.x, b.y, b.r, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r, k.world, k.orient);
       if (!h) continue;
       const nx = h.nx, ny = h.ny, px = h.px, py = h.py, pen = h.pen;
+      if (k.kind === 'mirror') {
+        reflect(b, k, dt);
+        continue;
+      }
       if (k.kind === 'gate' && AK.Puzzle.passes(k, b, nx, ny)) continue; // ворота пропускают в одну сторону
       const hard = armored(k, nx, ny);
       // огненный мяч прожигает всё, кроме брони; стекло мяч бьёт с налёта и летит дальше
@@ -743,8 +770,9 @@
         j = P.resolve(b, b.r, nx * c - ny * s, nx * s + ny * c, cvx, cvy, 0.97, 0.22, 0.4);
       }
       if (!j) j = P.resolve(b, b.r, nx, ny, cvx, cvy, 0.97, 0.22, 0.4);
+      if (!j && b.precise) j = 1; // чиркнул по уходящей детали: луч обещал удар — он засчитан
       if (j > 0) {
-        if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi); }
+        if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); }
         else damageBrick(k, b.precise ? 2 : 1, px, py, b.vx, b.vy, j, nx, ny, b);
         if (b.precise) b.precise = false;
       }
@@ -778,9 +806,9 @@
       if (G.magnet > 0.01) magnetTurn(b, h);
       const y0 = b.y;
       b.x += b.vx * h; b.y += b.vy * h;
-      if (G.focus?.door) AK.Focus.checkDoor(G, b, y0);
+      if (G.focus?.doors.length) AK.Focus.checkDoors(G, b, y0);
       if (G.puzzle && G.puzzle.portals.length) AK.Puzzle.ball(G, b, pzApi);
-      collideBall(b);
+      collideBall(b, h);
     }
     b.ang += b.w * dt;
     regulate(b, dt, fall2);
@@ -1605,6 +1633,7 @@
     G.time += dt * pace; G.lag += dt * (1 - pace);
     if (G.paused) { if (G.magnet) { G.magnet = 0; sfx('magnet', 0, 0); } return; }
     if (over) return;
+    if (G.puzzle) AK.Puzzle.turnMirrors(G, dt);
     if (G.focus?.aim) {
       // На подаче можно дождаться просвета, не сдвигая ракетку. В полёте
       // останавливаем всё, иначе створка могла бы наехать на застывший мяч.

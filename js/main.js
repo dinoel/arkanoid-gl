@@ -60,15 +60,14 @@
     $('bestClassic').textContent = far ? T('Level {0}', run.level) : '';
     $('newGame').hidden = !far;
     $('bestMine').textContent = mine ? T('{0} m', mine) : '';
-    $('bestStars').textContent = `★ ${Object.values(records).reduce((s, r) => s + r.stars, 0)}/${3 * AK.Levels.length}`;
+    $('bestStars').textContent = $('pickerStars').textContent = `★ ${Object.values(records).reduce((s, r) => s + r.stars, 0)}/${3 * AK.Levels.length}`;
   }
 
   // ---------- HUD ----------
   function focusHud(f, set) {
     const stage = AK.Focus.objective(G);
-    const broken = list => list.reduce((n, k) => n + !k.alive, 0) + '/' + list.length;
     set('levelLbl', T(stage.toUpperCase()), v => { el.levelLbl.textContent = v; });
-    set('level', stage === 'switch' ? '↗' : broken(f[stage]), v => { el.level.textContent = v; });
+    set('level', AK.Focus.progress(G, stage), v => { el.level.textContent = v; });
     set('aim', !!f.aim, v => wrap.classList.toggle('aiming', v));
     const crossing = !G.paused && G.state === 'play' && G.balls.some(b => b.y > 580 && b.y < 740);
     set('crossing', crossing, v => wrap.classList.toggle('pass', v));
@@ -77,12 +76,13 @@
     const flight = aim && f.timed && Number.isFinite(aim.distance) ? AK.num(+(aim.distance / G.targetSpeed()).toFixed(1)) : '';
     const hint = f.result ? '★ ' + T(f.win) : '◎ ' + (flight ? T(aim.clear ? 'Let go · {0} s' : 'Blocked · {0} s', flight) :
       aim ? T('Let go to shoot') :
-      f.slow > 0 ? T(stage === 'switch' ? 'Aim at the switch!' : 'Aim at the bombs!') :
+      f.slow > 0 ? T(!f.inlet ? 'Turn the ball now!' : stage === 'switch' ? 'Aim at the switch!' : 'Aim at the bombs!') :
       G.state === 'serve' ? T('Hold, aim, let go') :
       T(f.ready ? 'Hold to change course' : 'Bounce the ball to recharge'));
     set('hint', hint, v => { $('focusHint').textContent = v; });
     set('gem', f.result?.gem ?? !f.gem.alive, v => { $('starGem').textContent = (v ? '★ ' : '☆ ') + T('Crystal'); $('starGem').classList.toggle('lit', v); });
     set('clean', f.clean, v => { $('starClean').textContent = (v ? '★ ' : '× ') + T('No misses'); $('starClean').classList.toggle('lit', v); });
+    set('strokes', f.strokes, v => { $('strokes').textContent = T('Shots · {0}', v); });
     if (f.result) set('result', f.result, recordPuzzle);
   }
 
@@ -653,14 +653,19 @@
   function openPuzzles() {
     pickerPause = playing && !G.paused;
     if (pickerPause) setPaused(true);
-    const tones = { lighthouse: '#ffcf77', twins: '#57efff', locks: '#ff9c65', eclipse: '#ef93ff' };
+    const tones = {
+      lighthouse: '#ffcf77', twins: '#57efff', locks: '#ff9c65', eclipse: '#ef93ff',
+      mirrors: '#b8dcff', fuse: '#ff7d5c', express: '#9be37a', bells: '#ffe27a',
+      wormholes: '#b79bff', tides: '#4fb4ff', dipper: '#fff1c2', kraken: '#4fe0b6',
+    };
     list.replaceChildren();
     AK.Levels.forEach(({ title, name, focus: { id } }, i) => {
       const b = document.createElement('button'), best = records[id];
       b.style.setProperty('--tone', tones[id]);
       b.innerHTML = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><use href="#icon-${id}"/></svg>
-        <b>${i + 1}. ${T(title)}<small>${T(name)}</small></b>
-        <span class="result">${stars(best.stars)}<small>${best.strokes ? T('Shots · {0}', best.strokes) : ''}</small></span>`;
+        <i>${i + 1}</i><b>${T(title)}<small>${T(name)}</small></b>
+        <span class="result">${stars(best.stars)}</span>`;
+      if (best.strokes) b.title = T('Shots · {0}', best.strokes);
       b.addEventListener('click', () => choosePuzzle(i));
       list.append(b);
     });
@@ -695,10 +700,11 @@
     if (picker.open) {
       const i = Number(e.key) - 1;
       if (list.children[i]) choosePuzzle(i);
-      else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      else if (/^Arrow/.test(e.code)) { // по карточкам, с края на край
         e.preventDefault();
-        const n = list.children.length, current = [...list.children].indexOf(document.activeElement);
-        list.children[(current + (e.code === 'ArrowDown' ? 1 : -1) + n) % n].focus();
+        const n = list.children.length, current = Math.max(0, [...list.children].indexOf(document.activeElement));
+        const row = getComputedStyle(list).gridTemplateColumns.split(' ').length;
+        list.children[(current + { ArrowRight: 1, ArrowLeft: -1, ArrowDown: row, ArrowUp: -row }[e.code] + n) % n].focus();
       }
       return;
     }

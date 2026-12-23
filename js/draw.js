@@ -111,7 +111,7 @@
   const E_SPOT = 60; // прожекторы на стенах
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
-    door: 0.05, switch: 0, gate: 0.3, key: 0.35, heart: 0.6 };
+    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6 };
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
   // Без глобального освещения кирпич освещён ровным светом FLAT_LIGHT — столько в среднем достаётся ему от каскадов.
@@ -1138,7 +1138,7 @@
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
       AK.Seabed.draw(false);
       if (g.boss) g.boss.under(t);
-      for (const k of g.bricks) if (k.alive) brick(g, k, t);
+      for (const k of g.bricks) if (k.alive) if (k.kind === 'mirror') AK.Puzzle.mirror(k, appear(g, k), t); else brick(g, k, t);
       if (g.focus) AK.Focus.markers(g, t);
       debris(g, t);
       if (g.boss) g.boss.over(t);

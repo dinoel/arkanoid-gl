@@ -31,10 +31,10 @@ const hp = G => G.bricks.filter(k => k.alive && !G.isFixed(k)).reduce((s, k) => 
 test('ручные уровни идут вперемешку с генератором: первый — от генератора, боссы на своих местах', () => {
   const { AK } = puzzle(0);
   const camp = puzzle(0, 11, 'game').AK, cseq = [];
-  for (let l = 1; l <= 8; l++) cseq.push(camp.Boss.isLevel(l) ? 'B' : camp.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
-  assert.equal(camp.Levels.length, 4);
-  assert.equal(cseq.join(''), 'gHHBgHHB', 'ручные уровни идут парами, боссы остались на местах');
-  assert.deepEqual(Array.from(camp.Levels, (_, i) => camp.Puzzle.levelOf(i)), [2, 3, 6, 7]);
+  for (let l = 1; l <= 24; l++) cseq.push(camp.Boss.isLevel(l) ? 'B' : camp.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
+  assert.equal(camp.Levels.length, 12);
+  assert.equal(cseq.join(''), 'gHHB'.repeat(6), 'ручные уровни идут парами, боссы остались на местах');
+  assert.deepEqual(Array.from(camp.Levels, (_, i) => camp.Puzzle.levelOf(i)), [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23]);
   const seq = [];
   for (let l = 1; l <= 16; l++) seq.push(AK.Boss.isLevel(l) ? 'B' : AK.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
   assert.equal(seq.join(''), 'gHHBgHHBgHHBgggB');
@@ -51,7 +51,8 @@ for (const [name, levels] of [['маленькие', FIXTURES], ['кампани
     assert.equal(G.lv.gen, 'puzzle', AK.Levels[i].title);
     assert.ok(AK.Puzzle.remaining(G) > 0, `${AK.Levels[i].title}: есть цель`);
     const groups = new Set([...G.bricks.filter(k => k.pz && k.pz.group).map(k => k.pz.group), ...G.puzzle.portals.filter(p => p.group).map(p => p.group)]);
-    for (const g of groups) assert.ok(G.bricks.some(k => k.pz && k.pz.fires === g), `${AK.Levels[i].title}: группу ${g} есть чем переключить`);
+    for (const k of G.bricks) for (const g of k.pz?.needs || '') groups.add(g);
+    for (const g of groups) assert.ok(G.puzzle.code?.fires === g || G.bricks.some(k => k.pz && k.pz.fires === g), `${AK.Levels[i].title}: группу ${g} есть чем переключить`);
     // кирпичи не налезают друг на друга
     const still = G.bricks.filter(k => !k.motion);
     for (let a = 0; a < still.length; a++) for (let b = a + 1; b < still.length; b++) {

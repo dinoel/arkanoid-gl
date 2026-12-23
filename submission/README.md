@@ -27,7 +27,8 @@
 > bricks that crack and fall apart into pieces. Bricks swing on chains, circle in orbits and bend the path of the ball
 > with their gravity. Catch the falling pieces for points: every piece you miss raises the water and lifts your paddle
 > closer to the bricks. Every fourth level is a boss fight. There are two more modes: Ships, where you break through
-> the hull of a descending alien ship before it reaches you, and Puzzles, where you aim every shot.
+> the hull of a descending alien ship before it reaches you, and Puzzles: twelve
+> hand-made levels where you aim every shot through mirrors, portals, a moving train, ringing bells and a kraken's jaws.
 
 **Why do you think your game is a good fit for Poki?**
 

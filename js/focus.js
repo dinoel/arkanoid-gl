@@ -1,10 +1,13 @@
 'use strict';
 // Прицел головоломок. В полёте физика стоит, на подаче моторы могут идти замедленно.
-// До первого отскока мяч идёт по лучу без разброса, вращения и притяжения кладки.
+// До первого отскока мяч идёт по лучу без разброса, вращения и притяжения кладки. Зеркала и порталы (кроме
+// воронок) отскоком не считаются: луч идёт сквозь них дальше, пока не встретит что-то другое.
 (function (AK) {
   const { clamp } = AK.U;
   const UP = -Math.PI / 2;
   const ICE = [0.24, 0.96, 1], GOLD = [1, 0.72, 0.18], ROSE = [1, 0.28, 0.52];
+
+  const LEGS = 8; // столько отражений и порталов подряд; дальше мяч летит как обычный — между зеркалами он не заперт
 
   function create(G) {
     const of = kind => G.bricks.filter(k => k.kind === kind);
@@ -13,17 +16,29 @@
     for (const k of hearts) { center.x += k.x / hearts.length; center.y += k.y / hearts.length; }
     return {
       ...G.lv.puzzle.focus, motors, keys: of('key'), hearts, door: of('door')[0],
+      doors: of('door').filter(k => k.local[2] > k.local[5]), // лежачие: пролетев такую вверх, мяч попадает в новый зал
+      gate: of('door').find(k => k.pz.needs),
       lamp: of('switch').find(k => k.pz.once), gem: of('crystal').find(k => k.pz?.star),
       inlet: G.puzzle.portals.find(p => p.pull), lantern: G.puzzle.portals.find(p => !p.pull) || center,
       ready: true, aim: null, slow: 0, clean: true, strokes: 0, result: null,
     };
   }
 
+  // Что делать сейчас: этап и сколько в нём сделано
   function objective(G) {
-    const f = G.focus;
+    const f = G.focus, code = G.puzzle.code;
+    if (code && !code.done) return code.order ? 'bells' : 'stars';
     if (f.keys.length && !G.puzzle.flip.a) return 'keys';
     if (f.lamp && !G.puzzle.flip[f.lamp.pz.fires]) return 'switch';
+    if (f.gate && !AK.Puzzle.doorOpen(G, f.gate)) return 'lamps';
     return 'hearts';
+  }
+  function progress(G, stage) {
+    const f = G.focus, code = G.puzzle.code;
+    if (stage === 'switch') return '↗';
+    if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.order || code.lamps).length;
+    if (stage === 'lamps') return [...f.gate.pz.needs].filter(g => AK.Puzzle.flipped(G, g)).length + '/' + f.gate.pz.needs.length;
+    return f[stage].reduce((n, k) => n + !k.alive, 0) + '/' + f[stage].length;
   }
 
   function charge(G, source) {
@@ -40,11 +55,17 @@
     charge(G, source);
     G.focus.slow = 0.95;
   }
-  function checkDoor(G, b, y0) {
-    const f = G.focus, k = f.door;
-    if (!k.ghost || G.puzzle.flip.b) return;
-    const top = k.y + k.local[1] - b.r;
-    if (y0 >= top && b.y < top && Math.abs(b.x - k.x) < -k.local[0]) enter(G, k);
+  function checkDoors(G, b, y0) {
+    const f = G.focus;
+    if (f.lamp && G.puzzle.flip[f.lamp.pz.fires]) return;
+    for (const k of f.doors) {
+      const top = k.y + k.local[1] - b.r;
+      if (k.ghost && y0 >= top && b.y < top && Math.abs(b.x - k.x) < -k.local[0]) enter(G, k);
+    }
+  }
+  // Мяч отразился в зеркале или прошёл портал
+  function leg(b) {
+    if (b.precise && ++b.legs >= LEGS) b.precise = false;
   }
 
   function begin(G, control) {
@@ -80,7 +101,7 @@
     f.ready = b.stuck; // подача бесплатна
     if (b.stuck) f.strokes++;
     b.vx = speed * Math.cos(angle); b.vy = speed * Math.sin(angle);
-    b.w = 0; b.stuck = false; b.precise = true;
+    b.w = 0; b.stuck = false; b.precise = true; b.legs = 0;
     b.trail.length = 0;
     G.state = 'play';
     G.puzzle.idle = 0;
@@ -98,37 +119,46 @@
 
   // Отсекаем всё, кроме участка луча на орбите или в полосе хода заслонки.
   // На нём проверяем будущую позу в те же моменты, что и при реальном полёте.
-  const pose = {}, blade = new Float32Array(8);
-  function intercept(k, b, dx, dy, d, step, substeps, dt) {
-    const m = k.motion, pad = k.rad + b.r;
-    let start = 0, end = d, mid, across;
+  // o — начало луча, как если бы он весь был прямым: точка луча на расстоянии s от броска — o + s·(dx, dy);
+  // сам этот отрезок идёт от from до d.
+  const pose = {}, blade = new Float32Array(8), o = { x: 0, y: 0 };
+  function intercept(k, r, dx, dy, from, d, step, substeps, dt) {
+    const m = k.motion, pad = k.rad + r;
+    let start = from, end = d, mid, across;
     if (m.type === 'orbit') {
-      const x = m.cx - b.x, y = m.cy - b.y;
+      const x = m.cx - o.x, y = m.cy - o.y;
       mid = x * dx + y * dy;
       across = (x * dy - y * dx) ** 2;
       const span2 = (m.r + pad) ** 2 - across;
       if (span2 < 0) return d;
       const span = Math.sqrt(span2);
-      start = Math.max(0, mid - span);
+      start = Math.max(start, mid - span);
       end = Math.min(end, mid + span);
-    } else {
-      const h = -k.local[1] + b.r, y = k.by - b.y;
+    } else if (m.type === 'slide') {
+      const h = -k.local[1] + r, y = k.by - o.y;
       if (Math.abs(dy) < 1e-8) {
         if (Math.abs(y) > h) return d;
       } else {
-        start = Math.max(0, y / dy - h / Math.abs(dy));
+        start = Math.max(start, y / dy - h / Math.abs(dy));
         end = Math.min(end, y / dy + h / Math.abs(dy));
       }
     }
+    // Остальные (поезд, колокол) бывают где угодно: пока деталь далеко, шагаем сразу на столько, сколько мяч и она
+    // заведомо не сойдутся
+    const reach = m.type === 'track' ? 1 + Math.abs(m.v) * dt * substeps / (step * substeps)
+      : m.type === 'swing' ? 1 + m.l * m.a * m.f * dt / step : 0;
     for (let i = Math.max(1, Math.ceil(start / step)); i * step <= end; i++) {
       const s = i * step;
       if (m.type === 'orbit' && m.r > pad && (s - mid) ** 2 + across < (m.r - pad) ** 2) continue;
       const time = k.pz.mt + Math.ceil(i / substeps) * dt;
       AK.P.pose(m, k.bx, k.by, k.bang, time, pose);
-      const x = b.x + s * dx, y = b.y + s * dy;
-      if ((x - pose.x) ** 2 + (y - pose.y) ** 2 > pad * pad) continue;
+      const x = o.x + s * dx, y = o.y + s * dy, far2 = (x - pose.x) ** 2 + (y - pose.y) ** 2;
+      if (far2 > pad * pad) {
+        if (reach) i += Math.max(0, Math.floor((Math.sqrt(far2) - pad) / (step * reach * 1.1)) - substeps);
+        continue;
+      }
       AK.P.transform(k.local, pose.x, pose.y, pose.ang, blade);
-      if (AK.P.circleVsPoly(x, y, b.r, blade, k.orient)) return s;
+      if (AK.P.circleVsPoly(x, y, r, blade, k.orient)) return s;
     }
     return d;
   }
@@ -142,65 +172,90 @@
   }
   // Если сейчас путь закрыт, но к прилёту мяча освободится, покажем, куда
   // уйдут мешающие детали. У каждой своё время встречи с лучом.
-  function openings(G, a, b, dx, dy, d) {
+  function openings(G, a, bx, by, r, dx, dy, from, d, target) {
     a.gaps ||= [];
-    a.count = 0;
     for (const k of G.focus.motors) {
-      if (!k.alive || k === a.target || !AK.Puzzle.running(G, k)) continue;
-      const x = k.x - b.x, y = k.y - b.y;
+      if (!k.alive || k === target || !AK.Puzzle.running(G, k)) continue;
+      const x = k.x - bx, y = k.y - by;
       const s = k.motion.type === 'slide' && Math.abs(dy) > 0.01 ? y / dy : dx * x + dy * y;
-      if (s <= 0 || s >= d || Math.abs(dy * x - dx * y) > k.rad + b.r) continue;
-      if (!AK.P.circleVsPoly(b.x + s * dx, b.y + s * dy, b.r, k.world, k.orient)) continue;
-      const time = k.pz.mt + s / G.targetSpeed();
+      if (s <= 0 || from + s >= d || Math.abs(dy * x - dx * y) > k.rad + r) continue;
+      if (!AK.P.circleVsPoly(bx + s * dx, by + s * dy, r, k.world, k.orient)) continue;
+      const time = k.pz.mt + (from + s) / G.targetSpeed();
       AK.P.pose(k.motion, k.bx, k.by, k.bang, time, pose);
       const out = a.gaps[a.count++] ||= new Float32Array(8);
       AK.P.transform(k.local, pose.x, pose.y, pose.ang, out);
     }
   }
-  function trace(G, b, angle, preview) {
-    const dx = Math.cos(angle), dy = Math.sin(angle);
-    const stride = G.targetSpeed() * G.STEP, substeps = Math.max(1, Math.ceil(stride / (b.r * 0.45)));
+  // Один прямой участок луча: из (x, y) по (dx, dy), от броска уже пройдено from. Что встретится и где — в seen.
+  const seen = { d: 0, target: null, nx: 0, ny: 0 };
+  function cast(G, x, y, r, dx, dy, from, step, substeps, last, skip, preview) {
     let target = null;
-    let d = Math.min(dx < 0 ? (G.L + b.r - b.x) / dx : dx > 0 ? (G.R - b.r - b.x) / dx : Infinity,
-      dy < 0 ? (G.T + b.r - b.y) / dy : dy > 0 ? (G.paddle.y - b.y) / dy : Infinity);
+    let d = from + Math.min(dx < 0 ? (G.L + r - x) / dx : dx > 0 ? (G.R - r - x) / dx : Infinity,
+      dy < 0 ? (G.T + r - y) / dy : dy > 0 ? (G.paddle.y - y) / dy : Infinity);
+    o.x = x - from * dx; o.y = y - from * dy;
     for (const k of G.bricks) {
-      if (!k.alive || k.ghost || k.kind === 'glass' || (G.pw.fire > 0 && !G.isFixed(k))) continue;
+      if (!k.alive || k.ghost || k === last || k.kind === 'glass' || (G.pw.fire > 0 && !G.isFixed(k))) continue;
       if (k.kind === 'gate' && dx * k.pz.pass[0] + dy * k.pz.pass[1] > 0) continue;
-      if ((k.motion?.type === 'orbit' || k.motion?.type === 'slide') && AK.Puzzle.running(G, k)) {
-        const hit = intercept(k, b, dx, dy, d, stride / substeps, substeps, G.STEP);
+      if (k.motion && k.pz?.mt != null && AK.Puzzle.running(G, k)) {
+        const hit = intercept(k, r, dx, dy, from, d, step, substeps, G.STEP);
         if (hit < d) {
           d = hit; target = k;
           if (preview) (preview.outline ||= new Float32Array(8)).set(blade);
         }
         continue;
       }
-      if (Math.abs((k.x - b.x) * dy - (k.y - b.y) * dx) > k.rad + b.r) continue;
+      if (Math.abs((k.x - x) * dy - (k.y - y) * dx) > k.rad + r) continue;
       const v = k.world, before = d;
       for (let i = 0; i < v.length; i += 2) {
         const j = (i + 2) % v.length;
-        const x = v[i] - b.x, y = v[i + 1] - b.y;
+        const ax = v[i] - x, ay = v[i + 1] - y;
         const ex = v[j] - v[i], ey = v[j + 1] - v[i + 1];
         const dot = dx * ey - dy * ex;
-        d = Math.min(d, circle(x, y, dx, dy, b.r));
+        const c = from + circle(ax, ay, dx, dy, r);
+        if (c < d) { d = c; seen.nx = (c - from) * dx - ax; seen.ny = (c - from) * dy - ay; }
         if (dot >= 0) continue;
-        const t = (x * ey - y * ex + b.r * Math.hypot(ex, ey)) / dot;
-        const u = (t * dx - x) * ex + (t * dy - y) * ey;
-        if (t >= -0.01 && u >= 0 && u <= ex * ex + ey * ey) d = Math.min(d, t);
+        const len = Math.hypot(ex, ey), t = (ax * ey - ay * ex + r * len) / dot;
+        const u = (t * dx - ax) * ex + (t * dy - ay) * ey;
+        if (t >= -0.01 && u >= 0 && u <= len * len && from + t < d) { d = from + t; seen.nx = ey; seen.ny = -ex; }
       }
       if (d < before) target = k;
     }
     for (const p of G.puzzle.portals) {
-      if (b.skip === p || !AK.Puzzle.portalOn(G, p)) continue;
-      const hit = circle(p.x - b.x, p.y - b.y, dx, dy, p.r * (p.pull ? 0.95 : 0.8));
+      if (skip === p || !AK.Puzzle.portalOn(G, p)) continue;
+      const hit = from + circle(p.x - x, p.y - y, dx, dy, p.r * (p.pull ? 0.95 : 0.8));
       if (hit < d) { d = hit; target = p; }
     }
-    if (preview) {
-      preview.target = target;
-      preview.blade = target?.motion && AK.Puzzle.running(G, target) ? preview.outline : null;
-      preview.clear = !!target && (target.pair != null || !G.isFixed(target) || target.kind === 'switch');
-      if (G.focus.timed) openings(G, preview, b, dx, dy, d);
+    seen.d = Math.max(from, d); seen.target = target;
+  }
+  // Весь путь до первого настоящего отскока; возвращает его длину. Прямые участки — в preview.path: x0, y0, x1, y1.
+  function trace(G, b, angle, preview) {
+    const stride = G.targetSpeed() * G.STEP, substeps = Math.max(1, Math.ceil(stride / (b.r * 0.45)));
+    const path = preview ? preview.path ||= [] : null;
+    let x = b.x, y = b.y, dx = Math.cos(angle), dy = Math.sin(angle), from = 0, last = null, skip = b.skip, legs = 0;
+    if (path) path.length = 0;
+    if (preview) preview.count = 0;
+    for (;;) {
+      cast(G, x, y, b.r, dx, dy, from, stride / substeps, substeps, last, skip, preview);
+      const { d, target: k } = seen, ex = x + (d - from) * dx, ey = y + (d - from) * dy;
+      if (path) path.push(x, y, ex, ey);
+      if (preview && G.focus.timed) openings(G, preview, x, y, b.r, dx, dy, from, d, k);
+      const other = k?.pair != null && !k.pull ? G.puzzle.portals.find(q => q !== k && q.pair === k.pair) : null;
+      if ((k?.kind === 'mirror' || (other && AK.Puzzle.portalOn(G, other))) && ++legs < LEGS) {
+        from = d; x = ex; y = ey;
+        if (other) { x += other.x - k.x; y += other.y - k.y; last = null; skip = other; continue; }
+        const n = 2 * (dx * seen.nx + dy * seen.ny) / (seen.nx ** 2 + seen.ny ** 2);
+        dx -= n * seen.nx; dy -= n * seen.ny;
+        last = k; skip = null;
+        continue;
+      }
+      if (preview) {
+        preview.target = k;
+        preview.blade = k?.motion && AK.Puzzle.running(G, k) ? preview.outline : null;
+        preview.clear = !!k && (k.pair != null || !G.isFixed(k) || (k.kind === 'switch' && AK.Puzzle.wanted(G, k)));
+        preview.chain = k?.kind === 'explosive' ? AK.Puzzle.chain(G, k, d / G.targetSpeed()) : null;
+      }
+      return d;
     }
-    return Math.max(0, d);
   }
 
   function outline(r, v, color, alpha) {
@@ -221,23 +276,41 @@
       }
       return;
     }
-    const { b, angle } = a, dx = Math.cos(angle), dy = Math.sin(angle);
+    const { b, angle, path = a.path = [] } = a;
     if (a.traced !== angle) { a.traced = angle; a.distance = trace(G, b, angle, a); }
-    const d = a.distance, x = b.x + d * dx, y = b.y + d * dy;
+    const x = path[path.length - 2], y = path[path.length - 1];
     const color = a.clear ? ICE : GOLD;
     for (let i = 0; i < a.count; i++) outline(r, a.gaps[i], ICE, 0.53);
     if (a.blade) outline(r, a.blade, color, 1);
+    if (a.chain) blast(r, a.chain, t);
     r.color(...ICE, 0.28, 1); r.soft(b.x, b.y, 52);
     r.color(...ICE, 0.9, 1); r.ring(b.x, b.y, 19, 0.07);
-    r.color(...ICE, 0.38, 1); r.line(b.x, b.y, x, y, 1.4);
-    for (let s = 23 + t * 54 % 17; s < d - 9; s += 17) {
-      r.color(0.7, 1, 1, 0.9, 1); r.disc(b.x + s * dx, b.y + s * dy, 2.2);
+    let s = 23 + t * 54 % 17;
+    for (let i = 0, from = 0; i < path.length; i += 4) {
+      const x0 = path[i], y0 = path[i + 1], x1 = path[i + 2], y1 = path[i + 3], len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const end = from + len - (i + 4 < path.length ? 0 : 9);
+      r.color(...ICE, 0.38, 1); r.line(x0, y0, x1, y1, 1.4);
+      for (; s < end; s += 17) {
+        r.color(0.7, 1, 1, 0.9, 1); r.disc(x0 + (s - from) * (x1 - x0) / len, y0 + (s - from) * (y1 - y0) / len, 2.2);
+      }
+      from += len;
+      if (i + 4 < path.length) { r.color(0.8, 1, 1, 0.75, 1); r.soft(x1, y1, 13); }
     }
     r.color(0, 0.06, 0.12, 0.84); r.disc(x, y, 10);
     r.color(...color, 1, 1); r.ring(x, y, 9, 0.23); r.disc(x, y, 2.3);
     for (const side of [-1, 1]) {
       r.line(x + side * 6, y, x + side * 14, y, 1.6);
       r.line(x, y + side * 6, x, y + side * 14, 1.6);
+    }
+  }
+  // Как пройдёт огонь: от заряда к заряду; сердце или кристалл в конце — кольцом
+  function blast(r, chain, t) {
+    for (const c of chain) {
+      const end = c.k.kind === 'heart' || c.k.pz?.star;
+      if (c.k.kind !== 'explosive' && !end) continue;
+      r.color(1, 0.5, 0.12, 0.8, 1); r.line(c.x0, c.y0, c.x, c.y, 2.6);
+      r.color(...(end ? ROSE : GOLD), 1, 1);
+      r.ring(c.x, c.y, end ? 24 + 3 * Math.sin(t * 8) : 13, end ? 0.13 : 0.16);
     }
   }
 
@@ -280,7 +353,9 @@
       }
     } else if (stage === 'switch') {
       mark(f.door, ICE); mark(f.lamp, GOLD); arrows(f.door.x, f.door.y + 75, ICE);
-    } else {
+    } else if (stage === 'lamps') {
+      for (const k of G.bricks) if (k.pz?.hold && !G.puzzle.flip[k.pz.fires]) mark(k, GOLD);
+    } else if (stage === 'hearts') {
       for (const k of f.hearts) if (k.alive) mark(k, ROSE);
       if (f.inlet) {
         r.color(1, 0.45, 1, 0.7 + 0.3 * pulse, 1); r.ring(f.inlet.x, f.inlet.y, f.inlet.r + 5 + pulse * 5, 0.06);
@@ -288,5 +363,5 @@
     }
   }
 
-  AK.Focus = { create, objective, charge, enter, checkDoor, begin, steer, point, release, finish, trace, sight, markers };
+  AK.Focus = { LEGS, create, objective, progress, charge, enter, checkDoors, leg, begin, steer, point, release, finish, trace, sight, markers };
 })(window.AK);

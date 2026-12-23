@@ -825,6 +825,10 @@
     return tones[i % 5] + 12 * Math.floor(i / 5);
   };
 
+  // Тоника мажора с теми же нотами, что у звучащей песни (у минора — параллельного): в него ложатся простые мелодии
+  const TO_MAJOR = { ionian: 0, dorian: -2, phrygian: -4, lydian: -5, mixolydian: -7, aeolian: 3, harmonic: 3 };
+  M.majorRoot = () => fold((heardNow().s?.key ?? song.key) + (TO_MAJOR[song.mode] || 0) + 24, 60, 71);
+
   M.event = name => {
     if (!ctx || !AK.A.playing || !AK.A.musicOn) return;
     const s = song.sec;

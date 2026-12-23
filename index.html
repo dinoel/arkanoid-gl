@@ -65,6 +65,7 @@
     border-top: 1px solid #6befff45; white-space: nowrap;
   }
   #focusHint { margin-right: auto; }
+  #strokes { display: none; }
   #focusHint.ready { color: #72f9ff; text-shadow: 0 0 .65em #00d9ff8c; }
   #focusBar .lit, #overlay .score.stars { color: #ffce68; text-shadow: 0 0 .6em #ff870075; }
   .lighthouse #level { color: #ffdb82; font-size: 1.12em; }
@@ -147,17 +148,38 @@
   #pauseMenu :is(kbd,b) { font: inherit; font-size: .85em; color: #8cedff; }
   .lost :is(#pauseMenu,#settings,#pad) { visibility: hidden; }
   #puzzlePicker #closeLevels { float: right; font-size: 1.55em; width: 1.55em; line-height: 1; }
-  #puzzleList { display: grid; gap: .55em; }
+  #pickerStars { float: right; margin: .35em .7em 0 0; font-weight: 700; color: #ffd473; }
+  /* карточки: значок, название, звёзды. Двенадцать штук делятся на 3, 4 и 6 столбцов */
+  #puzzleList { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55em; }
   #puzzleList button {
-    display: flex; align-items: center; gap: .92em; padding: .8em; text-align: left;
-    box-sizing: border-box; min-height: 4.7em; color: #fff; background: linear-gradient(110deg, #1a3254, #09182e);
-    border: 1px solid #739ac255; border-left: .23em solid var(--tone); border-radius: .4em;
+    display: flex; flex-direction: column; align-items: center; gap: .3em; padding: .7em .3em .6em; text-align: center; min-width: 0;
+    position: relative; box-sizing: border-box; color: #fff; background: linear-gradient(160deg, #1a3254, #09182e);
+    border: 1px solid #739ac255; border-top: .2em solid var(--tone); border-radius: .4em;
   }
   #puzzleList button:is(:hover,:focus-visible) { border-color: var(--tone); background: #213960; outline: none; }
   #puzzleList svg { width: 2.9em; flex: none; color: var(--tone); }
-  #puzzleList small { display: block; font-size: .78em; font-weight: 500; color: #b6d2f3; margin-top: .18em; }
-  #puzzleList b { font-size: 1.08em; }
-  #puzzleList .result { margin-left: auto; text-align: right; color: #ffd473; white-space: nowrap; }
+  #puzzleList small { display: block; font-size: .74em; font-weight: 500; line-height: 1.2; color: #b6d2f3; margin-top: .25em; }
+  #puzzleList b { font-size: .98em; line-height: 1.15; }
+  #puzzleList i { position: absolute; left: .55em; top: .4em; font-style: normal; font-weight: 700; font-size: .85em; color: var(--tone); }
+  #puzzleList .result { margin-top: auto; color: #ffd473; white-space: nowrap; }
+  @media (max-width: 639px) and (orientation: portrait) { /* на телефоне все двенадцать видны сразу */
+    #puzzlePicker { padding: 1em .8em .8em; }
+    #puzzlePicker h2 { font-size: 1.2em; }
+    #puzzlePicker p { font-size: .82em; margin-top: .8em; }
+    #puzzleList small { display: none; }
+  }
+  @media (min-width: 640px) and (min-height: 561px) {
+    #puzzlePicker { width: min(94vw, 40em); }
+    #puzzleList { grid-template-columns: repeat(4, 1fr); }
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    #puzzlePicker { width: 96vw; padding: .7em 1em; }
+    #puzzlePicker h2 { margin-bottom: .5em; }
+    #puzzlePicker p { margin-top: .6em; }
+    #puzzlePicker { max-height: 98vh; }
+    #puzzleList { grid-template-columns: repeat(6, 1fr); }
+  }
+  @media (max-width: 639px) and (max-height: 560px), (max-height: 380px) { #puzzlePicker p { display: none; } }
   #overlay .go:is(:hover,:focus-visible) { transform: scale(1.055); filter: drop-shadow(0 0 .52em var(--accent)); }
   #overlay .go svg { flex: none; width: 1.65em; color: var(--accent); fill: currentColor; }
   #overlay .go .note { margin-left: auto; white-space: nowrap; font-size: max(.78em, 12px); font-weight: 600; letter-spacing: .04em; color: #ffda7c; }
@@ -359,6 +381,9 @@
   .pill.tall #overlay { padding-top: calc(66px + var(--safe-top)); }
   /* в строке остаётся мало места: серия уходит на поле, под паузу */
   .pill.tall #combo { position: absolute; right: .7em; top: calc(100% + .3em); text-shadow: 0 1px 4px #000b1f, 0 0 .5em #000b1f; }
+  /* а в головоломках углы поля заняты делом: удары считает строка под полем */
+  .pill.tall .lighthouse #combo { display: none; }
+  .pill.tall.roomy #strokes { display: inline; margin-left: auto; color: #ffd36b; }
   .pill.wide #hud { padding-top: 62px; }
   .pill.wide #pause { position: absolute; left: 76px; top: 8px; margin: 0; }
   .pill.wide #pickLevel { left: 124px; top: 8px; }
@@ -385,7 +410,7 @@
   </div>
   <div id="powers" data-live></div>
   <div id="focusBar" data-live>
-    <span id="focusHint"></span><span id="starGem"></span><span id="starClean"></span>
+    <span id="focusHint"></span><span id="starGem"></span><span id="starClean"></span><span id="strokes"></span>
   </div>
   <div id="banner" data-live><h2 id="bannerTitle"></h2><p id="bannerSub"></p></div>
   <div id="pad" class="hidden" data-live>
@@ -438,6 +463,7 @@
   </div>
   <dialog id="puzzlePicker" aria-labelledby="puzzleHeading">
     <button id="closeLevels" aria-label="Close">×</button>
+    <span id="pickerStars" data-live></span>
     <h2 id="puzzleHeading">PUZZLES</h2>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <symbol id="icon-lighthouse" viewBox="0 0 48 48">
@@ -454,6 +480,39 @@
       <symbol id="icon-eclipse" viewBox="0 0 48 48">
         <circle cx="24" cy="24" r="20" stroke-dasharray="14 7"/><circle cx="24" cy="24" r="12" stroke-dasharray="12 7"/>
         <circle cx="24" cy="24" r="4" fill="currentColor"/>
+      </symbol>
+      <symbol id="icon-mirrors" viewBox="0 0 48 48">
+        <path d="M9 44V14h29v18"/><path d="M3 20 15 8m17 0 12 12" stroke-width="5" opacity=".65"/>
+        <path d="M38 43c-9-6-6-12-2.6-11 1.6.4 2.6 2 2.6 2s1-1.6 2.6-2C44 31 47 37 38 43z" fill="currentColor" stroke="none"/>
+      </symbol>
+      <symbol id="icon-fuse" viewBox="0 0 48 48">
+        <circle cx="19" cy="30" r="13"/><path d="m27 19 3-4c4-5 9-3 10 1"/><path d="M12 28c1-3 3-5 6-5" opacity=".6"/>
+        <path d="M41 21v4m5-7h-3m-1-8 2-4m-7 6-3-4" stroke-width="2.2"/>
+      </symbol>
+      <symbol id="icon-express" viewBox="0 0 48 48">
+        <path d="M5 34V15h15v19m0-12h17c4 0 7 4 7 12H5M31 22v-9h6v9M2 15h21M9 20h7"/>
+        <circle cx="13" cy="38" r="4"/><circle cx="26" cy="38" r="4"/><circle cx="38" cy="38" r="4"/>
+      </symbol>
+      <symbol id="icon-bells" viewBox="0 0 48 48">
+        <path d="M8 36c5-4 6-9 6-16a10 10 0 0 1 20 0c0 7 1 12 6 16zM24 10V5m-5 36a5 5 0 0 0 10 0"/>
+        <path d="M5 14c0-4 1-6 3-9m35 9c0-4-1-6-3-9" opacity=".6"/>
+      </symbol>
+      <symbol id="icon-wormholes" viewBox="0 0 48 48">
+        <ellipse cx="11" cy="24" rx="7" ry="18"/><ellipse cx="37" cy="24" rx="7" ry="18"/>
+        <path d="M11 24h24m-7-6 7 6-7 6"/>
+      </symbol>
+      <symbol id="icon-tides" viewBox="0 0 48 48">
+        <path d="M3 32c4-5 8-5 12 0s8 5 12 0 8-5 12 0 4 3 6 2M3 42c4-5 8-5 12 0s8 5 12 0 8-5 12 0 4 3 6 2"/>
+        <path d="M15 22V6m-6 6 6-6 6 6m12-6v16m-6-6 6 6 6-6"/>
+      </symbol>
+      <symbol id="icon-dipper" viewBox="0 0 48 48">
+        <path d="m4 13 10-4 8 6 8 5 14 1-3 15-10-1-1-15" stroke-width="2"/>
+        <path d="M4 13h.01M14 9h.01M22 15h.01M30 20h.01M44 21h.01M41 36h.01M31 35h.01" stroke-width="7" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="icon-kraken" viewBox="0 0 48 48">
+        <path d="M11 27C8 14 16 4 24 4s16 10 13 23"/>
+        <path d="M11 27c1 5 3 8 1 12s-8 4-9-1m34-11c-1 5-3 8-1 12s8 4 9-1M19 31c1 6 0 9-3 13m13-13c-1 6 0 9 3 13"/>
+        <circle cx="18" cy="21" r="3.5" fill="currentColor"/><circle cx="30" cy="21" r="3.5" fill="currentColor"/>
       </symbol>
     </svg>
     <div id="puzzleList" data-live></div>
@@ -477,7 +536,7 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=721f1630"></script>
-<script src="js/i18n.js?v=f50b4720"></script>
+<script src="js/i18n.js?v=76555910"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=ee85b37e"></script>
 <script src="js/shards.js?v=b12b9cb1"></script>
@@ -488,22 +547,23 @@
 <script src="js/music-samples.js?v=7f96d115"></script>
 <script src="js/music-synth.js?v=ebdeabb3"></script>
 <script src="js/music-gen.js?v=13a30170"></script>
-<script src="js/music.js?v=4455e16c"></script>
-<script src="js/audio.js?v=2d7c1a81"></script>
+<script src="js/music.js?v=bdbfa64e"></script>
+<script src="js/audio.js?v=7783372d"></script>
 <script src="js/levelgen.js?v=98913b5e"></script>
-<script src="js/puzzle.js?v=0773e94b"></script>
-<script src="js/focus.js?v=2bb57087"></script>
-<script src="js/levels.js?v=b9e50f35"></script>
+<script src="js/puzzle.js?v=bdcd6c01"></script>
+<script src="js/puzzle-draw.js?v=8fa8c049"></script>
+<script src="js/focus.js?v=73072617"></script>
+<script src="js/levels.js?v=468b56ea"></script>
 <script src="js/mine.js?v=58a390f5"></script>
 <script src="js/boss.js?v=7a343969"></script>
 <script src="js/water.js?v=46ab7ad6"></script>
 <script src="js/seabed.js?v=687a124e"></script>
 <script src="js/fish.js?v=483bd0e3"></script>
 <script src="js/fish-top.js?v=6e77d02f"></script>
-<script src="js/game.js?v=62edddcf"></script>
+<script src="js/game.js?v=d520842a"></script>
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=ef4c6a77"></script>
-<script src="js/draw.js?v=5aff85e5"></script>
-<script src="js/main.js?v=dd74cc8c"></script>
+<script src="js/draw.js?v=b42d6763"></script>
+<script src="js/main.js?v=5e23a56b"></script>
 </body>
 </html>

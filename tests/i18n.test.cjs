@@ -40,7 +40,7 @@ function shown() {
 test('у каждой строки есть перевод, а в словарях нет лишнего', () => {
   const AK = game(1), list = shown();
   assert.ok(list.length > 110, 'строки нашлись: ' + list.length);
-  const words = ['SHIP', 'KEYS', 'SWITCH', 'HEARTS', 'WIDE', 'SLOW', 'LASER', 'FIRE', 'auto', 'high', 'medium', 'low']; // собираются на ходу
+  const words = ['SHIP', 'KEYS', 'SWITCH', 'HEARTS', 'BELLS', 'STARS', 'LAMPS', 'WIDE', 'SLOW', 'LASER', 'FIRE', 'auto', 'high', 'medium', 'low']; // собираются на ходу
   for (const [lang, dict] of Object.entries(AK.I18n.LANGS)) {
     assert.deepEqual([...list, ...words].filter(s => !(s in dict)), [], lang + ': нет перевода');
     assert.deepEqual(Object.keys(dict).filter(s => !list.includes(s) && !words.includes(s)), [], lang + ': больше не нужны');

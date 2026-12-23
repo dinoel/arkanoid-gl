@@ -213,6 +213,34 @@
     const t = ctx.currentTime;
     [0, 2, 4, 7, 9].forEach((s, i) => bell(A.note(6 + s), 0.07, pan, 0.6, 3.5, 1.1, t + i * 0.045));
   };
+  // Колокол или звезда головоломки: долгая чистая нота, semi полутонов от мажорной тоники, родственной тональности
+  // песни; не та нота — глухой удар
+  A.ring = (semi, pan, good) => {
+    if (!A.ready || !gate('ring', 0.05)) return;
+    const f = mtof(AK.Music.majorRoot() + semi);
+    if (good) { bell(f, 0.2, pan, 1.9, 2.01, 1.3); bell(f * 2, 0.06, pan, 1.1, 3.5, 0.9); }
+    else { bell(f * 0.5, 0.16, pan, 0.7, 1.41, 3); bell(f * 0.53, 0.12, pan, 0.6, 1.41, 3); }
+  };
+  // Песенка в награду: [полутон, долей]. Обе — народные достояния: Jingle Bells (1857) и Twinkle, Twinkle (XVIII век).
+  const TUNES = {
+    jingle: [[4, 1], [4, 1], [4, 2], [4, 1], [4, 1], [4, 2], [4, 1], [7, 1], [0, 1], [2, 1], [4, 4]],
+    twinkle: [[0, 1], [0, 1], [7, 1], [7, 1], [9, 1], [9, 1], [7, 2], [5, 1], [5, 1], [4, 1], [4, 1], [2, 1], [2, 1], [0, 3]],
+  };
+  A.tune = (name, beat) => {
+    if (!A.ready) return;
+    let t = ctx.currentTime + 0.25;
+    const root = AK.Music.majorRoot();
+    for (const [semi, n] of TUNES[name]) {
+      const f = mtof(root + 12 + semi);
+      bell(f, 0.15, 0, 0.5 + 0.5 * n, 2.01, 1.2, t); bell(f / 2, 0.07, 0, 0.6 + 0.4 * n, 1, 0.8, t);
+      t += n * beat;
+    }
+  };
+  // Мяч отразился в зеркале: короткий стеклянный блик
+  A.glint = pan => {
+    if (!A.ready || !gate('glint', 0.03)) return;
+    bell(A.note(13), 0.075, pan, 0.5, 5.2, 0.8);
+  };
   // Рыбка проглотила мяч: глухой «бульк» вниз и пузырёк вверх
   A.gulp = pan => {
     if (!A.ready || !gate('gulp', 0.08)) return;
