@@ -37,11 +37,12 @@
 > breakers: bricks that break into real pieces, levels that move, gravity, rising water, bosses, and music that
 > follows the action. The Poki SDK is already integrated. English and Russian are included, more languages are easy to add.
 
-**Про ИИ.** Poki просит говорить об этом честно и может спросить, чем и как сделана игра
-([правила](https://developers.poki.com/guide/content-player-safety)). Строка в конец описания — поправить под то, как
-было на самом деле, особенно про фоновую картину `art/tide.webp`:
+**Про ИИ.** Poki просит говорить об этом честно и может спросить, чем и как сделана игра, вплоть до запросов
+([правила](https://developers.poki.com/guide/content-player-safety)). Фоновую картину `art/tide.webp` сделал ChatGPT —
+сохранить тот чат. Строки в конец описания:
 
-> The code was written with the help of AI (Claude) and is covered by automated tests. All instrument samples are CC0.
+> The background picture was generated with ChatGPT; bricks, bosses and effects are drawn by the game's own code. The
+> code was written with the help of AI (Claude) and is covered by automated tests. All instrument samples are CC0.
 
 ## 2. Ответ Poki
 
