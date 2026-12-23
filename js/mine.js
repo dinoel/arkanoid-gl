@@ -43,7 +43,7 @@
   const PRUNE_T = 0.5;             // с между чистками списка кирпичей
   const PRUNE_Y = 1460;            // разбитые подвижные кирпичи, ушедшие так низко, из списка убираются
   const DRAIN = 1.2;               // px/s: вода понемногу уходит (иначе только поднималась бы)
-  const BEST_KEY = 'arkanoid-gl.mineBest';
+  const BEST_KEY = 'brick-tide.mineBest';
 
   function loadBest() {
     try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) { return 0; }
@@ -141,7 +141,7 @@
     level(G) {
       const seedInt = U.seedFrom(G.seed, 'mine');
       const rng = U.rng(seedInt);
-      return { bricks: [], gen: 'mine', seedInt, title: 'Крушение', name: U.levelName(rng), c1: U.hsl(0.08, 0.7, 0.5), c2: U.hsl(0.16, 0.75, 0.55), rng };
+      return { bricks: [], gen: 'mine', seedInt, title: 'Falling Ships', name: U.levelName(rng), c1: U.hsl(0.08, 0.7, 0.5), c2: U.hsl(0.16, 0.75, 0.55), rng };
     },
     start(G, api) {
       G.mine = create(G.seed);

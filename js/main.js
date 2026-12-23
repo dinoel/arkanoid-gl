@@ -1,99 +1,94 @@
 'use strict';
-// Запуск: масштабирование под окно, ввод (мышь/тач/клавиатура), HUD, экраны, главный цикл.
+// Запуск: масштабирование под окно, ввод (мышь/тач/клавиатура), HUD, экраны, реклама Poki, главный цикл.
 (function (AK) {
-  const { R, A, G } = AK;
+  const { R, A, G, T } = AK;
   const $ = id => document.getElementById(id);
   const wrap = $('wrap'), canvas = $('gl'), overlay = $('overlay'), banner = $('banner');
-  const el = { score: $('score'), level: $('level'), levelLbl: $('levelLbl'), lives: $('lives'), combo: $('combo'), powers: $('powers'), music: $('music'), fps: $('fps') };
-
-  const params = new URLSearchParams(location.search);
-  let urlSeed = parseInt(params.get('seed'), 10);
-  let urlLevel = parseInt(params.get('level'), 10); // ?level=4 — начать с этого уровня (например, с босса)
-  // ?puzzle=3 — начать с третьего ручного уровня (levels.js)
-  if (params.has('puzzle')) urlLevel = AK.Puzzle.levelOf(parseInt(params.get('puzzle'), 10) - 1);
-  let mode = /^(mine|ship)$/.test(params.get('mode')) ? 'mine' : params.get('mode') === 'puzzle' ? 'puzzle' : 'classic';
+  const el = { score: $('score'), level: $('level'), levelLbl: $('levelLbl'), lives: $('lives'), combo: $('combo'), powers: $('powers') };
   const picker = $('puzzlePicker'), list = $('puzzleList');
-  let puzzleIndex = Math.max(0, Number.isFinite(urlLevel) && urlLevel > 0 ? AK.Puzzle.handIndex(urlLevel) : 0);
-  const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
-  // Заставка: экран конца игры (AK.UI.gameOver) ставит на её место «GAME OVER» и счёт; showTitle возвращает
-  // логотип и подзаголовок — перед новой игрой и при выходе из демо в меню.
-  const titleHTML = overlay.querySelector('h1').innerHTML, subText = overlay.querySelector('.sub').textContent;
-  function showTitle() {
-    const title = overlay.querySelector('h1');
-    title.className = '';
-    title.innerHTML = titleHTML;
-    overlay.querySelector('.sub').textContent = subText;
-    overlay.querySelector('.score')?.remove();
+  const START_LIVES = 3, REVIVE = 2; // жизней в начале; за рекламу после конца игры
+
+  // Хранилище браузера; без него (частное окно) всё помнится до перезагрузки
+  const PREFIX = 'brick-tide.', memory = {};
+  function load(key) {
+    try { return JSON.parse(localStorage.getItem(PREFIX + key) ?? 'null'); } catch (e) { return memory[key] ?? null; }
+  }
+  function save(key, value) {
+    memory[key] = value;
+    try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch (e) { /* только на эту сессию */ }
   }
 
+  let mode = 'classic', puzzleIndex = 0;
   let bannerTimer = 0;
-  const last = {};
-  const fps = { on: false, n: 0, t: 0, worst: 0, upd: 0, draw: 0, gpu: 0, gi: 0 }; // счётчик кадров (F), см. meter()
-  const POWER_LABELS = { expand: 'ШИРЕ', slow: 'МЕДЛЕННО', laser: 'ЛАЗЕР', fire: 'ОГОНЬ' };
+  let last = {}; // что сейчас написано в HUD: переписываем только то, что изменилось
+  const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
+  const POWER_LABELS = { expand: 'WIDE', slow: 'SLOW', laser: 'LASER', fire: 'FIRE' };
   const stars = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+
+  // ---------- Что сохраняется: звёзды головоломок, рекорд и место, где игрок остановился ----------
   const records = {};
-  const bestKey = id => 'arkanoid-gl.' + id; // прежний рекорд «Маяка» остаётся на месте
   for (const { focus: { id } } of AK.Levels) {
-    records[id] = { stars: 0, strokes: 0 };
-    try {
-      const saved = JSON.parse(localStorage.getItem(bestKey(id)));
-      if ([1, 2, 3].includes(saved?.stars) && Number.isInteger(saved.strokes) && saved.strokes > 0) records[id] = saved;
-    } catch (e) { /* без хранилища */ }
+    const r = load(id);
+    records[id] = [1, 2, 3].includes(r?.stars) && Number.isInteger(r.strokes) && r.strokes > 0 ? r : { stars: 0, strokes: 0 };
   }
-  function totalStars() {
-    const n = Object.values(records).reduce((s, r) => s + r.stars, 0);
-    $('bestStars').textContent = `★ ${n}/${3 * AK.Levels.length}`;
-  }
-  totalStars();
   function recordPuzzle(r) {
     const best = records[r.id];
     if (r.stars < best.stars || (r.stars === best.stars && r.strokes >= best.strokes)) return;
     records[r.id] = { stars: r.stars, strokes: r.strokes };
-    totalStars();
-    try { localStorage.setItem(bestKey(r.id), JSON.stringify(records[r.id])); } catch (e) { /* только на эту сессию */ }
+    save(r.id, records[r.id]);
+    showBests();
   }
-
-  // Рекорд «Классики» — очки; глубину «Крушения» хранит mine.js. На телефоне они стоят в меню вместо клавиш.
-  const CLASSIC_KEY = 'arkanoid-gl.classicBest';
-  let classicBest = 0;
-  try { classicBest = Number(localStorage.getItem(CLASSIC_KEY)) || 0; } catch (e) { /* без хранилища */ }
-  function showBests() {
-    const mine = AK.Mine.loadBest();
-    $('bestClassic').textContent = classicBest ? '★ ' + classicBest.toLocaleString('ru-RU') : '';
-    $('bestMine').textContent = mine ? '★ ' + mine + ' м' : '';
-  }
-  showBests();
+  let classicBest = Number(load('classicBest')) || 0;
   // true — побит
   function saveClassic(score) {
     if (score <= classicBest) return false;
     classicBest = score;
-    try { localStorage.setItem(CLASSIC_KEY, String(score)); } catch (e) { /* только на эту сессию */ }
+    save('classicBest', score);
     return true;
   }
+  // Уровень «Классики», с которого продолжать: { seed, level, score, lives }. Записывается в начале каждого уровня.
+  // Игра кончилась — уровень остаётся, а счёт и жизни начинаются заново.
+  function loadRun() {
+    const r = load('run'), ok = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+    return r && ok(r.seed, 1, 99999) && ok(r.level, 1, 9999) && ok(r.score, 0, 1e9) && ok(r.lives, 1, 9) ? r : null;
+  }
+  function saveRun(score = G.score, lives = G.lives) {
+    if (mode === 'classic') save('run', { seed: G.seed, level: G.level, score, lives });
+  }
+  function showBests() {
+    const mine = AK.Mine.loadBest(), run = loadRun(), far = run && run.level > 1;
+    $('bestClassic').textContent = far ? T('Level {0}', run.level) : '';
+    $('newGame').hidden = !far;
+    $('bestMine').textContent = mine ? T('{0} m', mine) : '';
+    $('bestStars').textContent = `★ ${Object.values(records).reduce((s, r) => s + r.stars, 0)}/${3 * AK.Levels.length}`;
+  }
 
+  // ---------- HUD ----------
   function focusHud(f, set) {
     const stage = AK.Focus.objective(G);
     const broken = list => list.reduce((n, k) => n + !k.alive, 0) + '/' + list.length;
-    const task = stage === 'keys' ? 'КЛЮЧИ' : stage === 'switch' ? 'РУБИЛЬНИК' : 'СЕРДЦА';
-    set('levelLbl', task, v => { el.levelLbl.textContent = v; });
+    set('levelLbl', T(stage.toUpperCase()), v => { el.levelLbl.textContent = v; });
     set('level', stage === 'switch' ? '↗' : broken(f[stage]), v => { el.level.textContent = v; });
     set('aim', !!f.aim, v => wrap.classList.toggle('aiming', v));
     const crossing = !G.paused && G.state === 'play' && G.balls.some(b => b.y > 580 && b.y < 740);
     set('crossing', crossing, v => wrap.classList.toggle('pass', v));
     set('ready', f.ready, v => $('focusHint').classList.toggle('ready', v));
     const aim = f.aim;
-    const flight = aim && f.timed && Number.isFinite(aim.distance)
-      ? (aim.distance / G.targetSpeed()).toFixed(1).replace('.', ',') + ' с' : '';
-    const hint = f.result ? '★ ' + f.win : flight ? (aim.clear ? '◎ Отпусти · ' : '◎ Преграда · ') + flight :
-      aim ? '◎ Отпусти для удара' :
-      f.slow > 0 ? (stage === 'switch' ? '◎ Целься в рубильник!' : '◎ Целься во взрывные!') :
-      G.state === 'serve' ? '◎ Зажми, прицелься и отпусти' :
-      f.ready ? '◎ Зажми, чтобы сменить курс' : '○ Отбей мяч для фокуса';
+    const flight = aim && f.timed && Number.isFinite(aim.distance) ? AK.num(+(aim.distance / G.targetSpeed()).toFixed(1)) : '';
+    const hint = f.result ? '★ ' + T(f.win) : '◎ ' + (flight ? T(aim.clear ? 'Let go · {0} s' : 'Blocked · {0} s', flight) :
+      aim ? T('Let go to shoot') :
+      f.slow > 0 ? T(stage === 'switch' ? 'Aim at the switch!' : 'Aim at the bombs!') :
+      G.state === 'serve' ? T('Hold, aim, let go') :
+      T(f.ready ? 'Hold to change course' : 'Bounce the ball to recharge'));
     set('hint', hint, v => { $('focusHint').textContent = v; });
-    set('gem', f.result?.gem ?? !f.gem.alive, v => { $('starGem').textContent = (v ? '★' : '☆') + ' Кристалл'; $('starGem').classList.toggle('lit', v); });
-    set('clean', f.clean, v => { $('starClean').textContent = (v ? '★' : '×') + ' Без потерь'; $('starClean').classList.toggle('lit', v); });
+    set('gem', f.result?.gem ?? !f.gem.alive, v => { $('starGem').textContent = (v ? '★ ' : '☆ ') + T('Crystal'); $('starGem').classList.toggle('lit', v); });
+    set('clean', f.clean, v => { $('starClean').textContent = (v ? '★ ' : '× ') + T('No misses'); $('starClean').classList.toggle('lit', v); });
     if (f.result) set('result', f.result, recordPuzzle);
   }
+
+  // Название этапа для статистики Poki
+  const stage = () => (G.mine ? ['ships', 'run'] : G.challenge ? ['puzzle', AK.Levels[puzzleIndex].focus.id] : ['level', G.level]);
+  const report = action => AK.Poki.measure(...stage(), action);
 
   AK.UI = {
     banner(title, sub, dur) {
@@ -103,61 +98,66 @@
       clearTimeout(bannerTimer);
       bannerTimer = setTimeout(() => { banner.style.opacity = 0; }, (dur || 2.5) * 1000);
     },
+    // Уровень «Классики» пройден: следующий — после перерыва
+    levelDone() {
+      report('complete');
+      interlude(() => { A.playing = true; G.nextLevel(); saveRun(); report('start'); });
+    },
     gameOver(score, level, record) {
       const m = G.mine, result = G.challenge && G.focus?.result;
       if (result) recordPuzzle(result);
       const best = result && records[result.id];
+      report(result ? 'complete' : 'fail');
+      if (m) AK.Poki.measure('ships', 'ship ' + (m.ship + 1), 'reached');
       const broke = !m && !G.challenge && saveClassic(score);
-      const sub = m ? `КОРАБЛЬ ${m.ship + 1} · ГЛУБИНА ${Math.floor(m.depth)} М · ${record ? 'НОВЫЙ РЕКОРД' : 'РЕКОРД ' + m.best + ' М'} · СИД ${G.seed}`
-        : G.challenge ? 'ПОПРОБУЙ ЕЩЁ РАЗ'
-        : `УРОВЕНЬ ${level} · ${broke ? 'НОВЫЙ РЕКОРД' : 'РЕКОРД ' + classicBest.toLocaleString('ru-RU')} · СИД ${G.seed}`;
-      showBests();
+      saveRun(0, START_LIVES);
+      const top = record || broke ? T('NEW RECORD!') : m ? T('BEST {0} m', m.best) : T('BEST {0}', AK.num(classicBest));
+      const sub = result ? T('SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}', AK.num(score), result.strokes, stars(best.stars), best.strokes)
+        : m ? T('SHIP {0} · {1} m · {2}', m.ship + 1, Math.floor(m.depth), top)
+        : G.challenge ? T('ONE MORE TRY?') : T('LEVEL {0} · {1}', level, top);
       playing = false;
       overAt = performance.now();
-      const title = overlay.querySelector('h1');
-      title.className = 'over';
-      title.textContent = result ? G.focus.win.toUpperCase() : 'GAME OVER';
-      if (result) title.classList.add('solved');
-      overlay.querySelector('.sub').textContent = result
-        ? `СЧЁТ ${score.toLocaleString('ru-RU')} · УДАРЫ ${result.strokes} · ЛУЧШАЯ ИГРА ${stars(best.stars)} / ${best.strokes}`
-        : sub;
-      let scoreLine = overlay.querySelector('.score');
-      if (!scoreLine) {
-        scoreLine = document.createElement('div');
-        scoreLine.className = 'score';
-        title.after(scoreLine);
-      }
-      scoreLine.classList.toggle('stars', !!result);
-      scoreLine.textContent = result ? stars(result.stars) : score.toLocaleString('ru-RU');
-      overlay.classList.remove('hidden');
+      const next = !!result && puzzleIndex < AK.Levels.length - 1;
+      $('overTitle').textContent = result ? T(G.focus.win).toUpperCase() : T('GAME OVER');
+      $('overTitle').classList.toggle('solved', !!result);
+      $('overScore').classList.toggle('stars', !!result);
+      $('overScore').textContent = result ? stars(result.stars) : AK.num(score);
+      $('overSub').textContent = sub;
+      $('againText').textContent = T(next ? 'NEXT PUZZLE' : 'TRY AGAIN');
+      $('againLevel').textContent = m || G.challenge ? '' : T('Level {0}', level);
+      afterWin = next;
+      // Вторая попытка за рекламу — раз за игру и только если реклама вообще бывает
+      $('revive').hidden = revived || G.challenge || !AK.Poki.ready;
+      if (!$('revive').hidden) AK.Poki.measure('rewarded', 'revive', 'visible');
+      $('reviveText').textContent = T('+{0} lives', REVIVE);
+      showOverlay('over');
       banner.style.opacity = 0;
+      sync();
     },
     hud(dt) {
       const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
-      if (coarse.matches) padHint(dt, set);
-      set('score', G.score, v => { el.score.textContent = v.toLocaleString('ru-RU'); });
+      coach(dt, set);
+      set('score', G.score, v => { el.score.textContent = AK.num(v); });
       set('long', G.score >= 1e6, v => { $('hud').classList.toggle('long', v); });
-      set('pause', playing && !G.demo, v => { $('pause').hidden = !v; });
+      set('pause', playing, v => { $('pause').hidden = !v; });
       // в крушении: номер корабля и сколько метров до рубки (в бою — «рубка»)
       const m = G.mine, f = G.focus;
       set('picker', G.challenge, v => { $('pickLevel').hidden = !v; });
       set('focus', !!f, v => wrap.classList.toggle('lighthouse', v));
       if (f) focusHud(f, set);
       else {
-        set('levelLbl', m ? 'КОРАБЛЬ ' + (m.ship + 1) : 'УРОВЕНЬ', v => { el.levelLbl.textContent = v; });
-        set('level', m ? (m.phase === 'ship' ? AK.Mine.toBridge(G) + ' м' : m.phase === 'boss' ? 'рубка' : '✓') : G.level, v => { el.level.textContent = v; });
+        set('levelLbl', m ? T('SHIP') + ' ' + (m.ship + 1) : T('LEVEL'), v => { el.levelLbl.textContent = v; });
+        set('level', m ? (m.phase === 'ship' ? T('{0} m', AK.Mine.toBridge(G)) : m.phase === 'boss' ? T('bridge') : '✓') : G.level, v => { el.level.textContent = v; });
       }
       const tall = document.body.classList.contains('tall'); // строка телефона короткая
-      const many = G.lives > 3 && tall;
+      const many = tall && (G.lives > 3 || document.body.classList.contains('pill'));
       set('lives', many ? '◆×' + G.lives : '◆'.repeat(Math.max(0, G.lives)), v => { el.lives.textContent = v; });
-      const strokes = tall ? `<span class="lbl">УДАРЫ</span><b>${f?.strokes}</b>` : `УДАРЫ ${f?.strokes}`;
-      set('combo', G.combo >= 3 ? (tall ? '×' : 'КОМБО ×') + G.combo : f ? strokes : '', v => { el.combo.innerHTML = v; });
+      const strokes = tall ? `<span class="lbl">${T('SHOTS')}</span><b>${f?.strokes}</b>` : `${T('SHOTS')} ${f?.strokes}`;
+      set('combo', G.combo >= 3 ? (tall ? '×' : T('COMBO ×')) + G.combo : f ? strokes : '', v => { el.combo.innerHTML = v; });
       let pw = '';
-      for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${POWER_LABELS[k]} ${Math.ceil(G.pw[k])}</span>`;
-      for (const f of G.fishes) if (f.left > 0) pw += `<span>РЫБКА ${Math.ceil(f.left)}</span>`;
+      for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${T(POWER_LABELS[k])} ${Math.ceil(G.pw[k])}</span>`;
+      for (const f of G.fishes) if (f.left > 0) pw += `<span>${T('FISH')} ${Math.ceil(f.left)}</span>`;
       set('pw', pw, v => { el.powers.innerHTML = v; });
-      const mi = AK.A.playing && AK.A.musicOn ? '♪ ' + AK.Music.info() : '';
-      set('music', mi, v => { el.music.textContent = v; });
     },
     // Накал игры для музыки: мультимяч, комбо, бонусы и близость к концу уровня
     intensity() {
@@ -173,29 +173,35 @@
   };
 
   // ---------- Масштаб ----------
-  // На экранах с масштабом рисуем до renderCap пикселей на точку (выбор в настройках, или adapt() снижает его,
-  // если видеокарта не успевает)
+  // На экранах с масштабом рисуем до renderCap пикселей на точку (её снижает adapt(), если видеокарта не успевает)
   let renderCap = 2, renderDpr = 1, cw = 720, ch = 960;
-  // Место поля на экране. На телефоне (классы на body, оформление — в index.html):
-  //   tall — стоит: поле прижато к верху, счёт над ним крупно, а под ним — место для пальца (roomy — просторное,
-  //     туда же уходят подписи бонусов и прицела);
-  //   wide — лежит: счёт в колонке слева, палец ведёт ракетку сбоку от поля.
+  // Место поля на экране (классы на body, оформление — в index.html):
+  //   tall — телефон стоит: поле прижато к верху, счёт над ним крупно, а под ним — место для пальца (roomy —
+  //     просторное, туда же уходят подписи бонусов и прицела);
+  //   wide — экран шире поля (телефон лежит, окно на компьютере): счёт в колонке слева, бонусы справа;
+  //   phone — экран маленький, хоть телефон, хоть окошко на странице: надписи и сама игра крупнее;
+  //   pill — у левого края стоит кнопка Poki, счёт её обходит.
   const coarse = matchMedia('(pointer: coarse)');
   const HEAD = [30, 54]; // px над полем под счёт: меньше не прочесть, больше незачем
+  const SIDE = 110;      // px сбоку от поля: в такую колонку счёт уже помещается
+  const PILL_H = 46;     // высота кнопки Poki
   function layout() {
     const w = window.innerWidth, h = window.innerHeight, s = Math.min(w / 720, h / 960), css = getComputedStyle(document.documentElement);
     const inset = side => parseFloat(css.getPropertyValue('--safe-' + side)) || 0; // вырез и полоска жестов
     cw = Math.floor(720 * s); ch = Math.floor(960 * s);
-    const touch = coarse.matches, phone = touch && Math.min(w, h) < 560;
+    const touch = coarse.matches, phone = Math.min(w, h) < (touch ? 560 : 600);
     const room = h - ch - inset('top') - inset('bottom'), side = (w - cw) / 2 - Math.max(inset('left'), inset('right'));
-    const tall = phone && room >= 40, wide = phone && !tall && side >= 110;
+    const tall = touch && phone && room >= 40, wide = !tall && side >= SIDE;
     const head = tall ? Math.min(HEAD[1], Math.max(HEAD[0], room * 0.3)) : 0;
     const top = tall ? inset('top') + head : (h - ch) / 2;
     const zone = Math.floor(h - top - ch - inset('bottom')), roomy = tall && zone >= 110;
-    for (const [k, on] of Object.entries({ touch, phone, tall, wide, roomy })) document.body.classList.toggle(k, on);
+    const pill = touch && AK.Poki.here;
+    for (const [k, on] of Object.entries({ touch, phone, tall, wide, roomy, pill })) document.body.classList.toggle(k, on);
+    // счёт стоит в одной строке с кнопкой Poki; в колонке — под ней
+    if (pill) AK.Poki.pill(wide ? 8 : Math.max(0, Math.round(tall ? inset('top') + (head + ch * 0.05833 - PILL_H) / 2 : top + (ch * 0.05833 - PILL_H) / 2)));
     G.big = AK.S.big ?? phone; // со следующего уровня
     Object.assign(wrap.style, { width: cw + 'px', height: ch + 'px', left: Math.round((w - cw) / 2) + 'px', top: Math.round(top) + 'px' });
-    wrap.style.fontSize = Math.max((ch / 960) * 16, phone ? (wide ? 14 : 15) : 0) + 'px';
+    wrap.style.fontSize = Math.max((ch / 960) * 16, phone ? (wide ? (touch ? 14 : 12) : 15) : 0) + 'px';
     wrap.style.setProperty('--head', Math.round(head) + 'px');
     wrap.style.setProperty('--side', Math.floor(side) + 'px');
     wrap.style.setProperty('--zone', zone + 'px');
@@ -236,12 +242,11 @@
     return i;
   }
   // lvl — где стоим; ceil — ступень, на которой уже не успевали: на неё и выше авто больше не поднимается.
-  // giWanted — свет не выключен клавишей L (авто его тогда не включает).
-  let lvl = 0, ceil = -1, giWanted = true;
+  let lvl = 0, ceil = -1;
   // Как ступень выглядит на этом экране: разрешение выше плотности экрана ничего не добавляет, а без света
   // неважны его качество и частота. Соседние ступени, которые выглядят одинаково, проходим разом.
   function looks(i) {
-    const q = LADDER[i], gi = R.giAvailable && giWanted && q.gi !== 'off';
+    const q = LADDER[i], gi = R.giAvailable && q.gi !== 'off';
     return [gi ? q.gi : 'off', gi ? q.rate : 1, Math.min(window.devicePixelRatio || 1, q.res), q.aa].join();
   }
   // Шаг по лестнице: dir 1 — легче, -1 — лучше. false — дальше некуда.
@@ -256,8 +261,7 @@
   }
   function useStep() {
     setQuality(LADDER[lvl]);
-    if (!giWanted) R.giOn = false;
-    resize(); saveAuto(); syncQuality();
+    resize(); saveAuto();
   }
 
   // Раз в ~1,5 с (90 кадров, а если кадры долгие — сколько их наберётся за 1,5 с, но не меньше 10) проверяем,
@@ -271,7 +275,7 @@
   // занята меньше 40% периода, и ступень выше — ниже потолка. Так качество не скачет: снизу вверх оно
   // поднимается, пока не упрётся, и дальше стоит. Отдельные сорванные кадры перцентиль и медиана
   // не замечают, а вот долгие кадры подряд — это и есть медленная машина, их не выбрасываем.
-  // Всё это — только при «качество — авто» в настройках; иначе стоит выбранное там.
+  // Всё это — только при графике «авто» в настройках; иначе стоит выбранное там.
   //
   // Бывает, что кадров мало не из-за видеокарты: телефон бережёт заряд, и браузер рисует 30 кадров в секунду, что
   // бы ни было на экране. Снижать тогда качество бесполезно. Есть замер — видно, что видеокарта свободна; нет —
@@ -281,7 +285,7 @@
   let capped = 0, trial = null;
   let dts = [], gms = [], span = 0, resumed = true, roomy = 0;
   function adapt(dtMs) {
-    if (!AK.S.qAuto) return;
+    if (AK.S.graphics !== 'auto') return;
     if (resumed) { resumed = false; return; } // первый кадр после запуска или скрытой вкладки — не в счёт
     // Кадр в секунду и реже — это не слабая машина, а браузер придержал окно (оно закрыто другими или свёрнуто,
     // а вкладка числится видимой): такие замеры выбрасываем, иначе авто выключило бы всё и запомнило это.
@@ -319,77 +323,120 @@
     else if (++roomy >= 3) { roomy = 0; step(-1); }
   }
   // Качество — { gi: high/medium/low/off, res: пикселей на точку, aa: 0/1, rate: свет раз в столько кадров }
-  const current = () => ({ gi: R.giOn ? AK.GI.quality : 'off', res: renderCap, aa: R.aa ? 1 : 0, rate: R.giEvery });
   function setQuality(q) {
     renderCap = q.res; R.giOn = q.gi !== 'off'; R.aa = !!q.aa; R.giEvery = q.rate;
-    // без света у процессора — низкое: включат клавишей L, пусть хоть как-то идёт
-    if (AK.GI.ready && (R.giOn || R.software)) AK.GI.setQuality(R.giOn ? q.gi : 'low');
+    if (AK.GI.ready && R.giOn) AK.GI.setQuality(q.gi);
   }
   // Подобранное авто хранится вместе с названием видеокарты: другая видеокарта (или браузер) — подбор заново
-  // (v — версия правил подбора: по старым телефон начинал с мыльной картинки, а при экономии заряда
-  // скатывался до худшей).
-  const AUTO_KEY = 'arkanoid-gl.auto', AUTO_V = 2;
-  function saveAuto() {
-    try { localStorage.setItem(AUTO_KEY, JSON.stringify({ v: AUTO_V, gpu: R.gpuName, sw: R.software, lvl, ceil })); } catch (e) { /* без хранилища */ }
-  }
+  // (v — версия правил подбора).
+  const AUTO_V = 2;
+  function saveAuto() { save('auto', { v: AUTO_V, gpu: R.gpuName, sw: R.software, lvl, ceil }); }
   function loadAuto() {
-    let q = null;
-    try { q = JSON.parse(localStorage.getItem(AUTO_KEY)); } catch (e) { return null; }
+    const q = load('auto');
     if (!q || q.v !== AUTO_V || q.gpu !== R.gpuName || q.sw !== R.software) return null;
     const ok = (x, lo) => Number.isInteger(x) && x >= lo && x < LADDER.length;
     return ok(q.lvl, 0) && ok(q.ceil, -1) && q.ceil < q.lvl ? q : null;
   }
-  // Качество из настроек: вручную — ставим выбранное; авто — при запуске игры то, что подобрано раньше на этой
-  // машине (или стартовую ступень), и дальше следим за видеокартой. Галочку «авто» поставили заново — подбор
-  // с начала, потолок забыт.
+  // Графика из настроек: вручную — ставим выбранное; авто — при запуске игры то, что подобрано раньше на этой
+  // машине (или стартовую ступень), и дальше следим за видеокартой. «Авто» выбрали заново — подбор с начала.
   function applyQuality(boot) {
-    const S = AK.S;
+    const fixed = AK.Settings.GRAPHICS[AK.S.graphics];
     layout();
     capped = 0; trial = null;
-    if (S.qAuto) {
+    if (fixed) setQuality(fixed);
+    else {
       const saved = boot === true ? loadAuto() : null;
       lvl = saved ? saved.lvl : startLevel(); ceil = saved ? saved.ceil : -1;
       setQuality(LADDER[lvl]);
-      if (!giWanted) R.giOn = false;
-      if (!saved) try { localStorage.removeItem(AUTO_KEY); } catch (e) { /* без хранилища */ }
-    } else setQuality({ gi: S.giQ, res: S.res, aa: S.aa, rate: S.giRate });
+    }
     dts = []; gms = []; span = 0; roomy = 0;
     resize();
-    syncQuality();
   }
-  // Панели настроек — что стоит на самом деле
-  const syncQuality = () => { const q = current(); AK.Settings.sync(q.gi, q.res, q.aa, q.rate); };
   AK.Settings.onQuality = applyQuality;
 
   // ---------- Игра ----------
   let playing = false, overAt = -Infinity; // overAt — когда кончилась игра, см. tooSoon
-  // m — режим: 'mine', 'puzzle' или 'classic'; без него — тот же, что в прошлый раз
-  function start(m) {
-    if (m) mode = m;
+  let touched = false;   // игрок что-то нажал: до этого игра только ждёт его, и для Poki она не началась
+  let busy = false;      // перерыв на рекламу: игра стоит и ничего не принимает
+  let revived = false;   // вторую попытку за рекламу в этой игре уже брали
+  let afterWin = false;  // после решённой головоломки главная кнопка ведёт к следующей
+  // Идёт ли игра на самом деле. Зовётся после каждой перемены и каждый кадр; повторы отсеет AK.Poki.
+  const sync = () => AK.Poki.play(playing && touched && !busy && !G.paused && (G.state === 'serve' || G.state === 'play'));
+
+  // Перерыв, после которого игрок возвращается в игру: Poki может показать рекламу (чаще всего её нет, и перерыва
+  // не видно). На это время звук молчит, а нажатия не доходят до игры (см. «Ввод»).
+  function interlude(then, ad = AK.Poki.pause) {
+    if (busy) return;
+    busy = true;
+    A.playing = false;
+    letGo();
+    document.body.classList.add('busy');
+    sync();
+    ad(() => A.sleep()).then(ok => {
+      busy = false;
+      document.body.classList.remove('busy');
+      A.init();
+      then(ok);
+      if (document.hidden) setPaused(true);
+      sync();
+    });
+  }
+  function showOverlay(screen) {
+    overlay.dataset.screen = screen; // 'menu' — меню, 'over' — конец игры, 'load' — загрузка
+    overlay.classList.remove('hidden');
+    showBests();
+  }
+  // Сама игра. m — режим: 'classic', 'mine' или 'puzzle'; run — уровень «Классики», с которого продолжить
+  function begin(m, run) {
+    mode = m;
+    const level = mode === 'puzzle' ? AK.Puzzle.levelOf(puzzleIndex) : run?.level || 1;
+    letGo();
+    G.newGame(run?.seed || randomSeed(), false, level, mode);
+    if (run) { G.score = run.score; G.lives = run.lives; }
+    playing = A.playing = true;
+    revived = false;
     showPause(false);
-    showTitle();
-    $('exitDemo').hidden = true;
+    overlay.classList.add('hidden');
+    saveRun();
+    report('start');
+  }
+  // Начать по кнопке. Звук будим сразу: iPhone разрешает это только в ответ на нажатие
+  function start(m, run = m === 'classic' ? loadRun() : null) {
     if (overlay.contains(document.activeElement)) document.activeElement.blur();
     showSettings(false);
     A.init();
-    A.playing = true;
-    const seed = Number.isFinite(urlSeed) ? urlSeed : randomSeed();
-    const level = mode === 'puzzle' ? AK.Puzzle.levelOf(puzzleIndex) : Number.isFinite(urlLevel) ? urlLevel : 1;
-    urlSeed = urlLevel = NaN;
-    dropFingers();
-    G.input.fire = false;
-    G.newGame(seed, false, level, mode);
-    playing = true;
-    overlay.classList.add('hidden');
-    A.start();
+    interlude(() => { begin(m, run); A.start(); });
+  }
+  // Главная кнопка после конца игры: тот же уровень, та же головоломка или следующая
+  function again() {
+    if (afterWin) puzzleIndex++;
+    start(mode);
+  }
+  function revive() {
+    AK.Poki.measure('rewarded', 'revive', 'interact');
+    A.init();
+    interlude(ok => {
+      $('revive').hidden = true; // нет рекламы — нет и второй попытки
+      if (!ok) return;
+      revived = true;
+      G.revive(REVIVE);
+      playing = A.playing = true;
+      overlay.classList.add('hidden');
+      AK.UI.banner(T('+{0} LIVES', REVIVE), T('Keep going!'), 2);
+    }, AK.Poki.reward);
   }
   function setPaused(p) {
-    if (!playing || G.demo) return;
-    if (p) { cancelAim(); clearTimeout(bannerTimer); banner.style.opacity = 0; }
-    else A.init(); // разбудить звук, если его усыпила свёрнутая вкладка
-    G.paused = p;
-    A.playing = !p;
-    showPause(p);
+    if (!playing || busy || p === G.paused) return;
+    if (p) {
+      cancelAim(); clearTimeout(bannerTimer); banner.style.opacity = 0;
+      G.paused = true;
+      A.playing = false;
+      showPause(true);
+      sync();
+    } else {
+      A.init(); // разбудить звук, если его усыпила свёрнутая вкладка
+      interlude(() => { G.paused = false; A.playing = true; showPause(false); });
+    }
   }
   // Меню паузы: на телефоне это единственный путь к настройкам, музыке и выходу
   const pauseMenu = $('pauseMenu');
@@ -404,36 +451,49 @@
     syncMusic();
     return A.musicOn;
   }
-  const syncMusic = () => { $('musicState').textContent = A.musicOn ? 'вкл' : 'выкл'; };
+  const syncMusic = () => { $('musicState').textContent = T(A.musicOn ? 'on' : 'off'); };
   A.musicOn = AK.S.musicOn;
-  syncMusic();
   const setVolume = () => A.setVolume(AK.S.music, AK.S.sfx);
   AK.Settings.onSound = setVolume;
   setVolume();
-  // Из партии — в меню; рекорд, если он есть, не пропадает
+  // Из партии — в меню; рекорд, если он есть, не пропадает, а «Классику» можно продолжить с этого уровня
   function quit() {
     if (!playing) return;
     if (G.mine) AK.Mine.saveBest(G);
     else if (!G.challenge) saveClassic(G.score);
-    showBests();
     playing = A.playing = false;
     settingsPause = false;
     showPause(false);
-    showTitle();
-    overlay.classList.remove('hidden');
+    showOverlay('menu');
+    sync();
   }
-  // Панель настроек (settings.js). Посреди игры ставит её на паузу без баннера — и снимает, когда закрыта.
+  // Панель настроек (settings.js). Посреди игры ставит её на паузу без меню — и снимает, когда закрыта.
   let settingsPause = false;
   function showSettings(on) {
     on = AK.Settings.toggle(on);
     if (on) cancelAim();
     overlay.inert = pauseMenu.inert = on;
-    if (on && playing && !G.demo && !G.paused) { G.paused = true; A.playing = false; settingsPause = true; }
-    else if (!on && settingsPause) { settingsPause = false; if (G.paused) setPaused(false); }
+    if (on && playing && !G.paused) { G.paused = true; A.playing = false; settingsPause = true; }
+    else if (!on && settingsPause) { settingsPause = false; setPaused(false); }
+    sync();
   }
+  // Язык: выбранный в настройках, а без выбора — тот, что у игрока
+  function useLang() {
+    AK.I18n.use(AK.S.lang);
+    last = {};
+    syncMusic();
+    showBests();
+    AK.Settings.refresh();
+  }
+  AK.Settings.onLang = useLang;
 
   // ---------- Ввод ----------
   const keys = {};
+  function letGo() {
+    for (const key in keys) keys[key] = false;
+    dropFingers();
+    G.input.fire = false;
+  }
   function toWorldX(clientX) {
     const r = canvas.getBoundingClientRect();
     return ((clientX - r.left) / r.width) * 720;
@@ -443,6 +503,21 @@
     G.focus.aim = null;
     G.input.held = G.input.fire = false;
   }
+  // Пока идёт реклама, до игры не доходит ничего; первое же нажатие начинает игру и будит звук
+  for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) window.addEventListener(type, e => {
+    if (busy) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    if (type === 'click') return;
+    if (type !== 'pointerup') touched = true;
+    // iPhone разрешает включить звук только отпущенному пальцу
+    if (playing && !G.paused && !document.hidden) A.init();
+    sync();
+  }, true);
+  // Страница Poki длиннее игры: стрелки, пробел и колесо не должны её прокручивать
+  const inPanel = e => e.target.closest?.('button, input, dialog, #settings');
+  window.addEventListener('keydown', e => {
+    if (['ArrowUp', 'ArrowDown', 'Space'].includes(e.code) && !inPanel(e)) e.preventDefault();
+  });
+  window.addEventListener('wheel', e => { if (!e.target.closest?.('dialog, #settings')) e.preventDefault(); }, { passive: false });
   // Касания. Первый палец (lead) только ведёт ракетку, а отпущенный на подаче — запускает мяч. Второй — кнопка:
   // магнит, пуск; лазер стреляет, пока прижат любой. Касаться можно и мимо поля: под ним ракетка встаёт точно
   // над пальцем, а сбоку повторяет его движения (grab — сдвиг между пальцем и ракеткой).
@@ -454,17 +529,21 @@
     G.input.held = fingers.size > 0;
     G.input.steer = fingers.size === 1 && lead !== null;
   }
-  // Подсказка в месте для пальца — пока не наиграл с ней PAD_T секунд; дальше её не видно никогда
-  const PAD_KEY = 'arkanoid-gl.touchHint', PAD_T = 12;
-  let padLeft = PAD_T;
-  try { padLeft = localStorage.getItem(PAD_KEY) ? 0 : PAD_T; } catch (e) { /* без хранилища */ }
-  function padHint(dt, set) {
-    const on = padLeft > 0 && playing && !G.paused;
+  // Подсказка с движущейся картинкой: пальцем — пока игрок не наводил ракетку PAD_T секунд, мышью — пока мяч не
+  // пролетал CLICK_T. Дальше её не видно никогда.
+  const PAD_T = 12, CLICK_T = 2;
+  let coachLeft = load('coached') ? 0 : null; // null — ещё неизвестно, чем играют
+  function coach(dt, set) {
+    const touch = coarse.matches;
+    coachLeft ??= touch ? PAD_T : CLICK_T;
+    const on = coachLeft > 0 && playing && !G.paused;
     set('pad', on, v => $('pad').classList.toggle('hidden', !v));
     if (!on) return;
-    set('padTip', G.focus ? 'Прицел — на поле. Второй палец — магнит' : 'Отпусти — пуск. Второй палец — магнит', v => { $('padTip').textContent = v; });
-    if (G.state !== 'play' || lead === null || (padLeft -= dt) > 0) return;
-    try { localStorage.setItem(PAD_KEY, '1'); } catch (e) { /* покажем и в следующий раз */ }
+    set('padDo', T(touch ? 'Drag here' : 'Move the mouse'), v => { $('padDo').textContent = v; });
+    set('padTip', T(touch ? (G.state === 'play' ? '2nd finger — magnet' : G.focus ? 'Aim on the field' : 'Let go to launch')
+      : G.focus ? 'Hold, aim, let go' : 'Click to launch'), v => { $('padTip').textContent = v; });
+    if (G.state !== 'play' || (touch && lead === null) || (coachLeft -= dt) > 0) return;
+    save('coached', true);
   }
   function dropFingers() { fingers.clear(); lead = grab = null; hold(); }
   function steerTo(e) {
@@ -503,7 +582,7 @@
     else if (e.pointerId === lead) steerTo(e);
     else if (lead === null && Math.abs(e.clientX - fingers.get(e.pointerId)) > TAKE_OVER) { takeLead(e); hold(); }
   });
-  canvas.addEventListener('pointerdown', e => {
+  function pressField(e) {
     if (AK.Settings.open) { showSettings(false); return; } // клик мимо панели закрывает её
     if (G.paused) { setPaused(false); return; }
     const touch = e.pointerType === 'touch';
@@ -518,19 +597,21 @@
     G.input.x = toWorldX(e.clientX);
     G.input.fire = G.input.held = true;
     G.input.steer = false;
-  });
-  // Палец рядом с полем (под ним или сбоку) — такой же, как на поле. Прозрачные для касаний части отдают его body.
+  }
+  canvas.addEventListener('pointerdown', pressField);
+  // Рядом с полем (под ним или сбоку) мышь работает так же, как на поле, а палец только ведёт ракетку. Прозрачные
+  // для касаний части отдают его body.
   document.body.addEventListener('pointerdown', e => {
-    if (e.target !== document.body || e.pointerType !== 'touch') return;
+    if (e.target !== document.body) return;
     if (AK.Settings.open) { showSettings(false); return; }
-    if (overlay.classList.contains('hidden') && !G.paused) touchDown(e);
+    if (!overlay.classList.contains('hidden') || !playing) return;
+    if (e.pointerType !== 'touch') pressField(e);
+    else if (!G.paused) touchDown(e);
   });
   $('wrap').addEventListener('pointerdown', e => {
     if (e.target === wrap && AK.Settings.open) showSettings(false);
   });
   window.addEventListener('pointerup', e => {
-    // Усыплённый звук будим и здесь: iPhone разрешает это только отпущенному пальцу
-    if (A.ctx && A.ctx.state !== 'running' && !G.paused) A.init();
     if (e.pointerType === 'touch') touchUp(e); else G.input.held = false;
     if (G.focus?.aim?.control === e.pointerId) {
       AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
@@ -543,28 +624,20 @@
   });
   window.addEventListener('blur', () => {
     if (G.focus?.aim) setPaused(true);
-    for (const key in keys) keys[key] = false;
-    dropFingers();
+    letGo();
   });
+
+  // ---------- Кнопки ----------
   const help = $('help');
-  function exitDemo() {
-    $('exitDemo').hidden = true;
-    showTitle();
-    overlay.classList.remove('hidden');
-    showSettings(false);
-  }
-  $('demo').addEventListener('click', () => {
-    showSettings(false);
-    G.newGame(randomSeed(), true, 1, mode);
-    overlay.classList.add('hidden');
-    $('exitDemo').hidden = false;
-  });
-  $('exitDemo').addEventListener('click', exitDemo);
   $('guide').addEventListener('click', () => help.showModal());
   $('closeSettings').addEventListener('click', () => showSettings(false));
   $('options').addEventListener('click', () => showSettings());
   $('goClassic').addEventListener('click', () => start('classic'));
+  $('newGame').addEventListener('click', () => start('classic', null));
   $('goMine').addEventListener('click', () => start('mine'));
+  $('again').addEventListener('click', () => { if (!tooSoon()) again(); });
+  $('revive').addEventListener('click', () => { if (!tooSoon()) revive(); });
+  $('overMenu').addEventListener('click', () => showOverlay('menu'));
   let pickerPause = false;
   function choosePuzzle(index) {
     puzzleIndex = index;
@@ -581,8 +654,8 @@
       const b = document.createElement('button'), best = records[id];
       b.style.setProperty('--tone', tones[id]);
       b.innerHTML = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><use href="#icon-${id}"/></svg>
-        <b>${i + 1}. ${title}<small>${name}</small></b>
-        <span class="result">${stars(best.stars)}<small>${best.strokes ? 'Удары · ' + best.strokes : ''}</small></span>`;
+        <b>${i + 1}. ${T(title)}<small>${T(name)}</small></b>
+        <span class="result">${stars(best.stars)}<small>${best.strokes ? T('Shots · {0}', best.strokes) : ''}</small></span>`;
       b.addEventListener('click', () => choosePuzzle(i));
       list.append(b);
     });
@@ -603,13 +676,6 @@
   $('pickLevel').addEventListener('click', openPuzzles);
   // Игра только что кончилась, а руки ещё играют: первый миг экран со счётом ничего не принимает
   const tooSoon = () => performance.now() - overAt < 700;
-  overlay.addEventListener('pointerdown', e => {
-    // пальцем легко промахнуться мимо кнопки, так что там начинают только они
-    if (e.target.closest('button') || e.pointerType === 'touch' || tooSoon()) return;
-    start();
-  });
-
-  // ---------- Кнопки ----------
   // Пауза — по касанию, а не по click: пока другой палец ведёт ракетку, click на телефоне не приходит.
   // С клавиатуры приходит только click (detail — 0).
   $('pause').addEventListener('pointerdown', () => setPaused(!G.paused));
@@ -618,22 +684,9 @@
   $('musicToggle').addEventListener('click', toggleMusic);
   $('pauseOptions').addEventListener('click', () => showSettings(true));
   $('toMenu').addEventListener('click', quit);
-  // Во весь экран умеют браузеры Android и компьютеров; на iPhone то же даёт значок на экране «Домой»
-  const full = $('fullscreen');
-  full.hidden = !document.fullscreenEnabled;
-  full.addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* не дали — играем так */ });
-  });
-  const toggleFps = () => { fps.on = AK.S.fps = !fps.on; el.fps.style.display = fps.on ? '' : 'none'; AK.Settings.save(); AK.Settings.refresh(); };
-  AK.Settings.addSwitch('крупные мяч и кирпичи (со следующего уровня)', () => G.big, () => { G.big = AK.S.big = !G.big; AK.Settings.save(); });
-  AK.Settings.addSwitch('вода', () => AK.Water.on, () => AK.Water.toggle());
-  AK.Settings.addSwitch('притяжение кирпичей', () => G.gravity, () => G.toggleGravity());
-  AK.Settings.addSwitch('счётчик кадров', () => fps.on, toggleFps);
-  if (AK.S.fps) toggleFps();
 
   window.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return; // это клавиши браузера: Ctrl+L — адрес, а не свет
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // это клавиши браузера
     if (picker.open) {
       const i = Number(e.key) - 1;
       if (list.children[i]) choosePuzzle(i);
@@ -645,54 +698,32 @@
       return;
     }
     if (help.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
-    if (e.code === 'Escape' && !$('exitDemo').hidden && !AK.Settings.open) { exitDemo(); return; }
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
     keys[e.code] = true;
     // Удержание повторяет клавишу раз тридцать в секунду, а нужно оно только пробелу
     if (e.repeat && e.code !== 'Space') return;
     const menu = !overlay.classList.contains('hidden');
-    if (menu && tooSoon()) return;
+    if (menu && (tooSoon() || overlay.dataset.screen === 'load')) return;
     switch (e.code) {
-      case 'Space':
-        e.preventDefault();
-        if (menu) { if (!e.repeat) start('classic'); break; }
-        if (G.paused || G.focus?.aim || (!e.repeat && AK.Focus.begin(G, 'Space'))) break;
+      case 'Space': case 'Enter':
+        if (menu) {
+          if (!e.repeat) { if (overlay.dataset.screen === 'over') again(); else start('classic'); }
+          break;
+        }
+        if (e.code === 'Enter' || G.focus?.aim) break;
+        if (G.paused) { if (!e.repeat) setPaused(false); break; }
+        if (!e.repeat && AK.Focus.begin(G, 'Space')) break;
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
         break;
-      case 'Enter': if (menu) start(); break;
       case 'Escape': if (AK.Settings.open) { showSettings(false); break; } // fallthrough
       case 'KeyP': setPaused(!G.paused); break;
       case 'KeyO': showSettings(); break;
       case 'KeyM': {
         const on = toggleMusic();
-        if (!G.paused) AK.UI.banner(on ? 'МУЗЫКА ВКЛ' : 'МУЗЫКА ВЫКЛ', '', 1.2);
+        if (playing && !G.paused) AK.UI.banner(T(on ? 'MUSIC ON' : 'MUSIC OFF'), '', 1.2);
         break;
       }
-      case 'KeyG': {
-        const on = G.toggleGravity();
-        AK.UI.banner(on ? 'ГРАВИТАЦИЯ ВКЛ' : 'ГРАВИТАЦИЯ ВЫКЛ', on ? 'кирпичи притягивают мяч' : 'мяч летит по прямой', 1.4);
-        break;
-      }
-      case 'KeyL': {
-        const on = R.toggleGI();
-        giWanted = R.giOn;
-        syncQuality();
-        if (!R.giAvailable) AK.UI.banner('СВЕТ', 'глобальное освещение не поддерживается этим браузером', 1.6);
-        else AK.UI.banner(on ? 'ГЛОБАЛЬНОЕ ОСВЕЩЕНИЕ' : 'ПРОСТОЕ ОСВЕЩЕНИЕ', on ? 'мягкие тени, свет от всего, что светится' : 'как раньше', 1.4);
-        break;
-      }
-      case 'KeyW': {
-        const on = AK.Water.toggle();
-        AK.UI.banner(on ? 'ВОДА ВКЛ' : 'ВОДА ВЫКЛ', on ? 'ракетка плавает; упавшие осколки поднимают воду, пойманные — убавляют' : '', 1.6);
-        break;
-      }
-      case 'KeyF': toggleFps(); break;
-      case 'KeyN': if (playing && !G.demo && !G.paused) G.skipLevel(); break;
-      case 'KeyR': // на заставке — крушение (К на русской раскладке), в игре — заново
-        if (menu && !AK.Settings.open) start('mine');
-        else if (playing && !G.demo) { urlSeed = NaN; start(); }
-        break;
     }
   });
   window.addEventListener('keyup', e => {
@@ -708,7 +739,7 @@
   });
   window.addEventListener('resize', resize);
   // Телефон повернули — поле переехало из-под пальцев
-  matchMedia('(orientation: portrait)').addEventListener('change', () => { dropFingers(); setPaused(true); });
+  matchMedia('(orientation: portrait)').addEventListener('change', () => { if (coarse.matches) { dropFingers(); setPaused(true); } });
 
   // Браузер отнял видеокарту (renderer.js): игра ждёт на паузе. Обычно он тут же возвращает её сам; если нет,
   // остаётся перезагрузить страницу.
@@ -717,11 +748,11 @@
   R.onLost = () => {
     setPaused(true);
     document.body.classList.add('lost');
-    err.textContent = 'Браузер отключил графику. Восстанавливаю…';
+    err.textContent = T('Graphics were switched off by the browser. Restoring…');
     err.onclick = null;
     clearTimeout(lostTimer);
     lostTimer = setTimeout(() => {
-      err.textContent = 'Графика не вернулась. Нажми сюда, чтобы перезагрузить страницу.';
+      err.textContent = T('Graphics did not come back. Tap here to reload.');
       err.onclick = () => location.reload();
     }, 4000);
   };
@@ -729,47 +760,32 @@
     clearTimeout(lostTimer);
     document.body.classList.remove('lost');
     applyQuality(true);
-    if (!giWanted) { R.giOn = false; syncQuality(); }
   };
 
   // ---------- Старт ----------
+  useLang();
   if (!R.init(canvas)) {
     layout();
     document.body.classList.add('lost');
-    err.textContent = 'WebGL2 не поддерживается этим браузером.';
+    err.textContent = T('This browser does not support WebGL2.');
     overlay.classList.add('hidden');
     return;
   }
   applyQuality(true);
   G.newGame(randomSeed(), true);
-  if (mode === 'puzzle') openPuzzles();
-
-  // ---------- Счётчик кадров (F) ----------
-  // Раз в полсекунды: кадров в секунду и самый долгий кадр; сколько в среднем заняли у процессора логика
-  // и подготовка рисунка; сколько рисовала видеокарта (если браузер даёт это замерить), из этого — свет;
-  // разрешение рисунка (пикселей на точку) и качество света
-  const GI_LABELS = { high: 'высокое', medium: 'среднее', low: 'низкое' };
-  function meter(dtMs, updMs, drawMs) {
-    fps.n++; fps.t += dtMs; fps.worst = Math.max(fps.worst, dtMs); fps.upd += updMs; fps.draw += drawMs;
-    if (R.gpu) { fps.gpu += R.gpu.frame; fps.gi += R.gpu.gi; }
-    if (fps.t < 500) return;
-    if (fps.on) {
-      const n = fps.n, gi = R.gi ? `свет ${GI_LABELS[AK.GI.quality] || AK.GI.quality}` + (R.giEvery > 1 ? ' через кадр' : '') : 'свет выкл';
-      const res = `разрешение ×${+renderDpr.toFixed(2)}`;
-      el.fps.textContent = `${Math.round((n * 1000) / fps.t)} FPS · худший кадр ${Math.round(fps.worst)} мс\n` +
-        `процессор: логика ${(fps.upd / n).toFixed(1)} · рисунок ${(fps.draw / n).toFixed(1)} мс\n` +
-        (R.gpu ? `видеокарта ${(fps.gpu / n).toFixed(1)} мс` + (R.gi ? `, из них свет ${(fps.gi / n).toFixed(1)}` : '') + '\n'
-          : R.software ? 'видеокарты нет: рисует процессор\n' : 'видеокарта: замера нет\n') +
-        `${res} · ${gi}` + (R.aa ? '' : ' · без сглаживания');
-    }
-    fps.n = fps.t = fps.worst = fps.upd = fps.draw = fps.gpu = fps.gi = 0;
-  }
+  // Кто здесь впервые, попадает сразу на первый уровень; остальных ждёт меню с их уровнем. Реклама и статистика
+  // могут подключиться позже: SDK придержит события, пока не загрузится.
+  AK.Poki.init().then(() => { layout(); if (!AK.S.lang && AK.I18n.detect() !== AK.I18n.lang) useLang(); });
+  if (load('coached') || loadRun()?.level > 1) showOverlay('menu');
+  else begin('classic');
+  AK.Poki.loaded();
 
   let lastT = performance.now();
   function frame(now) {
-    // На заставке видна только панорама. Скрытая сцена не расходует GPU
-    // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем.
-    if (!overlay.classList.contains('hidden') || !R.ok) {
+    sync();
+    // В меню видна только панорама. Скрытая сцена не расходует GPU
+    // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем, а в рекламу — незачем.
+    if (busy || !overlay.classList.contains('hidden') || !R.ok) {
       lastT = now;
       resumed = true;
       requestAnimationFrame(frame);
@@ -787,15 +803,14 @@
       if (Math.abs(G.input.x - G.paddle.x) > 120) G.input.x = G.paddle.x;
       G.input.x = Math.max(0, Math.min(720, G.input.x + dir * 900 * dt));
     }
-
-    const t0 = performance.now();
     G.update(dt);
-    const t1 = performance.now();
     AK.Draw.frame(G.time);
-    meter(raw, t1 - t0, performance.now() - t1);
     AK.UI.hud(dt);
     if (playing) AK.UI.intensity();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  // Для тестов и съёмки: начать заданную игру без меню и рекламы
+  AK.play = (m, run) => { touched = true; begin(m, run); };
+  AK.playPuzzle = i => { puzzleIndex = i; AK.play('puzzle'); };
 })(window.AK);

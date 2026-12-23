@@ -167,7 +167,7 @@
       bs.dying = true; bs.charging = false; bs.charge = 0;
       bs.order = bs.parts.filter(k => k.alive).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
       api.burst(c.x, c.y, bs.eyeCol, 2); api.shake(16); api.flash(0.3);
-      api.defeated(`${bs.name} ${bs.fem ? 'ПОВЕРЖЕНА' : 'ПОВЕРЖЕН'}`);
+      api.defeated(AK.T('{0} DEFEATED', AK.T(bs.name)));
     }
     if (bs.dying) {
       bs.deathT += dt;
@@ -336,7 +336,7 @@
   const HEAD = [30, 0, 18, 15, -2, 20, -16, 13, -16, -13, -2, -20, 18, -15];
   function serpent(level, rng, tier) {
     const hue = rng.range(-0.02, 0.05);
-    const bs = boss('ЖАР-ЗМЕЙ', level, rng, hue, tier);
+    const bs = boss('EMBER SERPENT', level, rng, hue, tier);
     bs.period = 3.3 - 0.3 * tier;
     bs.eyeCol = [1, 0.78, 0.25];
     part(bs, 'core', HEAD, 'strong', 10 + 4 * tier, U.hsl(hue + 0.1, 0.9, 0.58), { density: 2 });
@@ -524,10 +524,9 @@
   const BELL = 92, BELL_T = 26;
   function jelly(level, rng, tier) {
     const hue = rng.range(0.48, 0.58);
-    const bs = boss('ЛУННАЯ МЕДУЗА', level, rng, hue, tier);
+    const bs = boss('MOON JELLYFISH', level, rng, hue, tier);
     bs.period = 3.6 - 0.3 * tier;
     bs.eyeCol = lighter(U.hsl(hue + 0.4, 0.8, 0.6), 0.1);
-    bs.fem = true; // «медуза повержена»
     bs.sporeCol = U.hsl(hue + 0.35, 0.9, 0.65);
     const sector = (r0, r1, th, h, bulge) => {
       const pts = [[r1, th - h], [r1 + bulge, th], [r1, th + h], [r0, th + h], [r0, th - h]]
@@ -675,7 +674,7 @@
   const wLead = u => 34 - 74 * u ** 1.1, wTrail = u => -46 - 4 * u;
   function manta(level, rng, tier) {
     const hue = rng.range(0.72, 0.8);
-    const bs = boss('НОЧНОЙ СКАТ', level, rng, hue, tier);
+    const bs = boss('NIGHT STINGRAY', level, rng, hue, tier);
     bs.period = 3.1 - 0.3 * tier;
     bs.eyeCol = [0.45, 1, 0.85];
     bs.dartCol = [0.8, 0.5, 1];
@@ -885,8 +884,7 @@
 
   function gorgon(level, rng, tier) {
     const hue = rng.range(0.33, 0.38);
-    const bs = boss('ИИ-ГОРГОНА', level, rng, hue, tier);
-    bs.fem = true; // «Горгона повержена»
+    const bs = boss('CYBER GORGON', level, rng, hue, tier);
     bs.period = 6.2 - 0.4 * tier;
     bs.eyeCol = [0.5, 1, 0.55];
     const EYE = 8 + 2 * tier;

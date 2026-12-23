@@ -124,11 +124,11 @@ test('фокус работает на ручных уровнях, в демо 
   const { G, Focus } = lighthouse();
   G.newGame(3, false, 1);
   assert.ok(!Focus.begin(G, 'Space'));
-  G.skipLevel();
+  G.nextLevel();
   assert.ok(G.focus && !G.challenge);
-  G.skipLevel();
-  assert.ok(G.focus && G.level === 3 && G.lv.title === 'Близнецы');
-  G.skipLevel();
+  G.nextLevel();
+  assert.ok(G.focus && G.level === 3 && G.lv.title === 'Twins');
+  G.nextLevel();
   assert.ok(!G.focus && G.boss);
   G.newGame(3, true, 2);
   assert.ok(!G.focus && G.puzzle);

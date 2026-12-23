@@ -1,0 +1,123 @@
+'use strict';
+// Языки. В коде и на странице текст написан по-английски, он же и ключ: AK.T('LEVEL {0}', 3). Остальные языки —
+// словари ниже; чего в словаре нет, остаётся английским (это ловит tests/i18n.test.cjs). Новый язык — новый словарь.
+(function (AK) {
+  const RU = {
+    // счёт и подписи в игре
+    SCORE: 'СЧЁТ', LEVEL: 'УРОВЕНЬ', SHIP: 'КОРАБЛЬ', KEYS: 'КЛЮЧИ', SWITCH: 'РУБИЛЬНИК', HEARTS: 'СЕРДЦА', SHOTS: 'УДАРЫ',
+    'COMBO ×': 'КОМБО ×', '{0} m': '{0} м', bridge: 'рубка',
+    WIDE: 'ШИРЕ', SLOW: 'МЕДЛЕННО', LASER: 'ЛАЗЕР', FIRE: 'ОГОНЬ', FISH: 'РЫБКА',
+    'Drag here': 'Веди пальцем здесь', 'Let go to launch': 'Отпусти — пуск',
+    '2nd finger — magnet': 'Второй палец — магнит', 'Aim on the field': 'Прицел — на поле',
+    'Move the mouse': 'Двигай мышью', 'Click to launch': 'Щёлкни — пуск',
+    // баннеры
+    'LEVEL {0}': 'УРОВЕНЬ {0}', 'LEVEL CLEAR': 'УРОВЕНЬ ПРОЙДЕН', 'BOSS · {0}': 'БОСС · {0}', 'Level {0} · hit the eye': 'Уровень {0} · бей в глаз',
+    '{0} DEFEATED': '{0} — ПОБЕДА',
+    'EMBER SERPENT': 'ЖАР-ЗМЕЙ', 'MOON JELLYFISH': 'ЛУННАЯ МЕДУЗА', 'NIGHT STINGRAY': 'НОЧНОЙ СКАТ', 'CYBER GORGON': 'ИИ-ГОРГОНА',
+    'FALLING SHIPS': 'КРУШЕНИЕ', 'Break through to the bridge · {0} m': 'Пробейся к рубке · {0} м',
+    'BRIDGE · {0}': 'РУБКА · {0}', 'Ship {0} · hit the eye': 'Корабль {0} · бей в глаз',
+    'SHIP {0} DESTROYED': 'КОРАБЛЬ {0} РАЗБИТ', '+{0} · +1 life': '+{0} · +1 жизнь',
+    'SHIP {0}': 'КОРАБЛЬ {0}', '{0} m to the bridge': '{0} м до рубки',
+    CRUSHED: 'ЗАВАЛИЛО', 'A brick hit the paddle · −1 life': 'Кирпич по ракетке · −1 жизнь',
+    GOLD: 'ЗОЛОТО', 'Catch it — or let the fish eat {0} and save your ball': 'Лови — или пусть рыбка съест {0} и спасёт мяч',
+    'GOLDEN FISH': 'ЗОЛОТАЯ РЫБКА', 'It will save a ball you miss': 'Поймает мяч, который ты упустишь',
+    '★ CRYSTAL': '★ КРИСТАЛЛ', 'Finish the level to keep the star': 'Заверши уровень, чтобы забрать звезду',
+    'DOORS OPEN': 'ДВЕРИ ОТКРЫЛИСЬ', 'The ball was trapped too long': 'Мяч заперт слишком долго',
+    'MUSIC ON': 'МУЗЫКА ВКЛ', 'MUSIC OFF': 'МУЗЫКА ВЫКЛ',
+    '+{0} LIVES': '+{0} ЖИЗНИ', 'Keep going!': 'Играем дальше!',
+    // раскладки обычных уровней
+    'Brick Wall': 'Кладка', Honeycomb: 'Соты', Prisms: 'Призмы', Rings: 'Кольца', Galaxy: 'Галактика', Mosaic: 'Мозаика',
+    Fortress: 'Крепость', Wave: 'Волна', Bullseye: 'Мишень', Pixels: 'Пиксели', Parquet: 'Паркет', Clockwork: 'Механизм',
+    Pendulums: 'Маятники', Conveyor: 'Конвейер', Boss: 'Босс',
+    // головоломки
+    Lighthouse: 'Маяк', 'Keys and portals': 'Ключи и порталы', 'The lighthouse is lit': 'Маяк зажжён',
+    'Hit the keys by the door and in the side shafts': 'Бей по ключам у двери и в боковых шахтах',
+    'HALL OPEN': 'ЗАЛ ОТКРЫТ', 'Get the ball inside and turn it to the switch': 'Заведи мяч в проём и поверни его к рубильнику',
+    'PORTALS LIT': 'ПОРТАЛЫ ГОРЯТ', 'Fly into the left funnel and hit the bombs under the hearts': 'Влети в воронку слева и бей по взрывным под сердцами',
+    Twins: 'Близнецы', 'Opposite orbits': 'Встречные орбиты', 'Orbits broken': 'Орбиты пробиты',
+    'Aim at the hearts and wait for a gap between the blades': 'Целься в сердца и жди просвета между лопастями',
+    Locks: 'Шлюзы', 'Two keys behind shutters': 'Два ключа за створками', 'Locks passed': 'Шлюзы пройдены',
+    'Break both side shafts and open the middle door': 'Пробей обе боковые шахты и открой центральную дверь',
+    'LOCK OPEN': 'ШЛЮЗ ОТКРЫТ', 'Hit the bomb under the hearts in the middle': 'Бей по взрывному под сердцами в центре',
+    Eclipse: 'Затмение', 'Double ring with brakes': 'Двойное кольцо и тормоза', 'The eclipse is over': 'Затмение снято',
+    'Side switches stop the ring of their colour': 'Боковые рубильники тормозят кольца своего цвета',
+    'OUTER RING': 'ВНЕШНЕЕ КОЛЬЦО', 'Hit the blue lamp again to restart it': 'Ещё один удар по голубой лампе запустит его снова',
+    'INNER RING': 'ВНУТРЕННЕЕ КОЛЬЦО', 'Hit the pink lamp again to restart it': 'Ещё один удар по розовой лампе запустит его снова',
+    // прицел в головоломке
+    'Let go · {0} s': 'Отпусти · {0} с', 'Blocked · {0} s': 'Преграда · {0} с', 'Let go to shoot': 'Отпусти для удара',
+    'Aim at the switch!': 'Целься в рубильник!', 'Aim at the bombs!': 'Целься во взрывные!',
+    'Hold, aim, let go': 'Зажми, прицелься, отпусти', 'Hold to change course': 'Зажми, чтобы сменить курс',
+    'Bounce the ball to recharge': 'Отбей мяч для фокуса', Crystal: 'Кристалл', 'No misses': 'Без потерь',
+    // меню
+    PLAY: 'ИГРАТЬ', SHIPS: 'КОРАБЛИ', PUZZLES: 'ГОЛОВОЛОМКИ', 'New game': 'Новая игра', 'How to play': 'Как играть', Settings: 'Настройки',
+    'Level {0}': 'Уровень {0}', 'Total stars': 'Всего звёзд', 'Choose a puzzle': 'Выбрать головоломку', Close: 'Закрыть',
+    'Shots · {0}': 'Удары · {0}',
+    'Hold and aim. A gold outline shows what blocks the way, a blue one shows where it will move.': 'Зажми и наведи луч. Золотой контур показывает преграду, голубой — куда она сдвинется.',
+    PAUSED: 'ПАУЗА', Pause: 'Пауза', Resume: 'Продолжить', Music: 'Музыка', Menu: 'Меню', on: 'вкл', off: 'выкл',
+    // конец игры
+    'GAME OVER': 'ИГРА ОКОНЧЕНА', 'NEW RECORD!': 'НОВЫЙ РЕКОРД!', 'BEST {0}': 'РЕКОРД {0}', 'BEST {0} m': 'РЕКОРД {0} м',
+    'LEVEL {0} · {1}': 'УРОВЕНЬ {0} · {1}', 'SHIP {0} · {1} m · {2}': 'КОРАБЛЬ {0} · {1} м · {2}',
+    'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}': 'СЧЁТ {0} · УДАРЫ {1} · ЛУЧШАЯ ИГРА {2} / {3}',
+    'ONE MORE TRY?': 'ПОПРОБУЙ ЕЩЁ РАЗ', 'TRY AGAIN': 'ЕЩЁ РАЗ', 'NEXT PUZZLE': 'ДАЛЬШЕ', '+{0} lives': '+{0} жизни',
+    // настройки
+    SETTINGS: 'НАСТРОЙКИ', 'Close settings': 'Закрыть настройки', music: 'музыка', sounds: 'звуки игры', language: 'язык',
+    'big ball and bricks (from the next level)': 'крупные мяч и кирпичи (со следующего уровня)',
+    graphics: 'графика', auto: 'авто', high: 'высокая', medium: 'средняя', low: 'низкая',
+    // сбои
+    'Graphics were switched off by the browser. Restoring…': 'Браузер отключил графику. Восстанавливаю…',
+    'Graphics did not come back. Tap here to reload.': 'Графика не вернулась. Нажми сюда, чтобы перезагрузить игру.',
+    'This browser does not support WebGL2.': 'WebGL2 не поддерживается этим браузером.',
+    // как играть
+    'Move the paddle, keep the ball in play and break every brick.': 'Веди ракетку, не упускай мяч и разбей все кирпичи.',
+    Move: 'Ракетка', 'Launch, laser': 'Пуск, лазер', Magnet: 'Магнит',
+    'Mouse, finger or ← →': 'Мышь, палец или ← →', 'Click, let go or Space': 'Щелчок, отпустить палец или пробел',
+    'Hold the button or a 2nd finger': 'Держать кнопку или второй палец',
+    Gold: 'Золото', 'Points. A fish that eats four turns golden and saves your ball': 'Очки. Рыбка, съевшая четыре, станет золотой и спасёт мяч',
+    Shards: 'Осколки', 'Catch them: points and less water': 'Лови: это очки, и воды меньше',
+    'Every fourth level. Hit the eye': 'Каждый четвёртый уровень. Бей в глаз',
+    Ships: 'Корабли', 'Break the hull before it reaches the paddle': 'Пробей корпус, пока он не дошёл до ракетки',
+    Puzzles: 'Головоломки', 'Hold, aim, let go. Break the hearts': 'Зажми, прицелься, отпусти. Разбей сердца',
+  };
+  const LANGS = { ru: RU };
+  const NAMES = { en: 'English', ru: 'Русский' };
+  let lang = 'en';
+
+  const fill = (s, args) => s.replace(/\{(\d)\}/g, (m, i) => (args[i] === undefined ? m : args[i]));
+  AK.T = (s, ...args) => fill(LANGS[lang]?.[s] ?? s, args);
+  AK.num = n => n.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US');
+
+  // Текст страницы: у каждого узла и подписи запоминается английский оригинал, так что язык меняется на лету.
+  // Знак или пробелы по краям не мешают: переводится то, что между ними.
+  const ATTRS = ['aria-label', 'title', 'alt'];
+  const source = new WeakMap();
+  const swap = s => s.replace(/^(\s*)([\s\S]*?)(\s*)$/, (m, a, text, b) => a + (text && AK.T(text)) + b);
+  function apply(root) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      if (!n.data.trim() || n.parentNode.closest('script, style, [data-live]')) continue;
+      if (!source.has(n)) source.set(n, n.data);
+      n.data = swap(source.get(n));
+    }
+    for (const e of root.querySelectorAll(ATTRS.map(a => `[${a}]`).join())) {
+      if (!source.has(e)) source.set(e, Object.fromEntries(ATTRS.map(a => [a, e.getAttribute(a)]).filter(p => p[1])));
+      for (const [a, s] of Object.entries(source.get(e))) e.setAttribute(a, AK.T(s));
+    }
+  }
+  const known = code => (code && (code === 'en' || LANGS[code]) ? code : null);
+  AK.I18n = {
+    NAMES, LANGS, apply,
+    get lang() { return lang; },
+    // Язык игрока: сначала тот, что сообщает Poki, потом язык браузера
+    detect() {
+      let code = '';
+      try { code = window.PokiSDK?.getLanguage?.() || navigator.language || ''; } catch (e) { /* останется английский */ }
+      return known(String(code).toLowerCase().split('-')[0]) || 'en';
+    },
+    use(code) {
+      lang = known(code) || this.detect();
+      if (typeof document === 'undefined') return;
+      document.documentElement.lang = lang;
+      apply(document.body);
+    },
+  };
+})(window.AK);

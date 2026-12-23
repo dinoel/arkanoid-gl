@@ -235,6 +235,7 @@
     G.demo = !!demo; G.seed = seed;
     G.mine = mode === 'mine' ? AK.Mine.create(seed) : null;
     G.challenge = mode === 'puzzle' && !G.demo;
+    G.plain = mode === 'classic'; // только уровни от генератора и боссы: головоломки — в своём режиме
     if (mode === 'puzzle' && AK.Puzzle.handIndex(level) < 0) level = AK.Puzzle.levelOf(0);
     G.gold = 0; // пойманных самородков за игру
     G.level = Math.max(1, level | 0); G.score = 0; G.lives = 3; G.prevGen = null; G.paused = false;
@@ -248,7 +249,7 @@
     G.size = G.big ? BIG : NORMAL;
     if (G.paddle) G.paddle.r = G.size.r;
     AK.LevelGen.size(G.size.brick, G.size.ball);
-    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen, null, G.big && !G.challenge);
+    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen, null, G.plain || (G.big && !G.challenge));
     G.lv = lv; G.prevGen = lv.gen;
     G.bricks = lv.bricks.map(makeBrick);
     G.puzzle = null;
@@ -275,14 +276,14 @@
     if (G.mine) AK.Mine.start(G, mineApi);
     A.newSong(lv.rng);
     if (G.demo) return;
-    if (G.mine) AK.UI.banner('КРУШЕНИЕ', `корабль пришельцев падает в море · разбей его до рубки · ${Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)} м`, 3.4);
-    else if (G.boss) AK.UI.banner(`БОСС · ${G.boss.name}`, `уровень ${G.level} · бей в глаз`, 3.2);
-    else if (G.focus) AK.UI.banner(lv.title.toUpperCase(), lv.hint, 3.2);
-    else if (lv.puzzle) AK.UI.banner(`${lv.title} · ${lv.name}`, `уровень ${G.level} · ${lv.hint}`, 4.2);
-    else AK.UI.banner(`${lv.title} · ${lv.name}`, `уровень ${G.level} · сид ${G.seed}`, 3.2);
+    if (G.mine) AK.UI.banner(AK.T('FALLING SHIPS'), AK.T('Break through to the bridge · {0} m', Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)), 3.4);
+    else if (G.boss) AK.UI.banner(AK.T('BOSS · {0}', AK.T(G.boss.name)), AK.T('Level {0} · hit the eye', G.level), 3.2);
+    else if (G.focus) AK.UI.banner(AK.T(lv.title).toUpperCase(), AK.T(lv.hint), 3.2);
+    else if (lv.puzzle) AK.UI.banner(AK.T('LEVEL {0}', G.level), AK.T(lv.hint), 4.2);
+    else AK.UI.banner(AK.T('LEVEL {0}', G.level), AK.T(lv.title), 2.4);
   };
 
-  G.skipLevel = function () { if (G.mine || G.challenge) return; G.level++; G.startLevel(); };
+  G.nextLevel = function () { G.level++; G.startLevel(); };
 
   // ---------- Скорость мяча ----------
   // Растёт первые пять с половиной уровней, дальше постоянна: сложность — в раскладках и механике, а не в том,
@@ -1119,7 +1120,7 @@
     sfx('chime', pan(k.x));
     if (!G.demo && !hintFood) {
       hintFood = true;
-      AK.UI.banner('ЗОЛОТО', `лови ракеткой — очки; упустишь — съедят рыбки, а съевшая ${FEED} станет золотой и спасёт мяч`, 3.6);
+      AK.UI.banner(AK.T('GOLD'), AK.T('Catch it — or let the fish eat {0} and save your ball', FEED), 3.6);
     }
   }
   // Пойман ракеткой: очки с множителем серии, надпись над ракеткой — как у осколков
@@ -1169,7 +1170,7 @@
     f.add();
     G.score += 100;
     sfx('power', pan(f.x));
-    if (!G.demo) AK.UI.banner('ЗОЛОТАЯ РЫБКА', hintGold ? '' : 'поймает мяч, который ты упустишь', hintGold ? 1.4 : 3);
+    if (!G.demo) AK.UI.banner(AK.T('GOLDEN FISH'), hintGold ? '' : AK.T('It will save a ball you miss'), hintGold ? 1.4 : 3);
     hintGold = true;
   }
   function updateFood(dt) {
@@ -1387,6 +1388,12 @@
     G.demo = true;
     serve();
   }
+  // Игра окончена, но игрок получил ещё lives жизней: тот же уровень с того же места
+  G.revive = function (lives) {
+    G.demo = false; G.lives = lives;
+    serve();
+    G.state = 'serve';
+  };
   function loseLife() {
     if (G.demo) { serve(); return; }
     if (G.focus) G.focus.clean = false;
@@ -1442,7 +1449,7 @@
       bs.bind(parts, bossApi);
       G.boss = bs;
       sfx('bossRoar', 0);
-      if (!G.demo) AK.UI.banner(`РУБКА · ${bs.name}`, `корабль ${n + 1} · бей в глаз`, 3);
+      if (!G.demo) AK.UI.banner(AK.T('BRIDGE · {0}', AK.T(bs.name)), AK.T('Ship {0} · hit the eye', n + 1), 3);
     },
     // Босс повержен — корабль рассыпается: кирпичи бьются как обычно (очки, золото, бонусы)
     wreck(k, loud) {
@@ -1457,11 +1464,11 @@
       if (G.demo) return;
       G.score += bonus;
       G.lives = Math.min(G.lives + 1, 6);
-      AK.UI.banner(`КОРАБЛЬ ${n + 1} РАЗБИТ`, `+${bonus} · +1 жизнь`, 2.6);
+      AK.UI.banner(AK.T('SHIP {0} DESTROYED', n + 1), AK.T('+{0} · +1 life', bonus), 2.6);
     },
     // Следующий корабль опустился на место
     shipIn(n, len) {
-      if (!G.demo) AK.UI.banner(`КОРАБЛЬ ${n + 1}`, `${len} м до рубки`, 2.4);
+      if (!G.demo) AK.UI.banner(AK.T('SHIP {0}', n + 1), AK.T('{0} m to the bridge', len), 2.4);
     },
     // Кирпич задел ракетку: кирпичи вокруг неё уже рассыпались (mine.js), теперь — жизнь, как за упущенный мяч
     paddleHit(k) {
@@ -1470,7 +1477,7 @@
       sparks(G.paddle.x, G.paddle.y - G.paddle.r, 30, [1, 0.4, 0.3], 380, 0, -1, 1.5);
       const last = G.lives <= 1;
       loseLife();
-      if (!G.demo && !last) AK.UI.banner('РАКЕТКУ ЗАВАЛИЛО', 'кирпич по ракетке · −1 жизнь', 2.2);
+      if (!G.demo && !last) AK.UI.banner(AK.T('CRUSHED'), AK.T('A brick hit the paddle · −1 life'), 2.2);
     },
   };
 
@@ -1525,7 +1532,8 @@
       G.clearT -= dt;
       if (G.clearT <= 0) {
         if (G.challenge) { gameOver(); G.acc = 0; }
-        else { G.level++; G.startLevel(); }
+        else if (AK.UI.levelDone && !G.demo) AK.UI.levelDone(); // страница сама решит, когда дальше: перед уровнем бывает реклама
+        else G.nextLevel();
       }
     } else if (goal === 0 && !G.explQ.length) {
       G.state = 'clear';
@@ -1535,8 +1543,8 @@
         G.score += bonus;
         if (G.focus) {
           const n = G.focus.result.stars;
-          AK.UI.banner(G.focus.win.toUpperCase(), '★'.repeat(n) + '☆'.repeat(3 - n) + '   +' + bonus, 2.5);
-        } else if (!G.boss) AK.UI.banner('УРОВЕНЬ ПРОЙДЕН', '+' + bonus, 2.4);
+          AK.UI.banner(AK.T(G.focus.win).toUpperCase(), '★'.repeat(n) + '☆'.repeat(3 - n) + '   +' + bonus, 2.5);
+        } else if (!G.boss) AK.UI.banner(AK.T('LEVEL CLEAR'), '+' + bonus, 2.4);
       }
       sfx('clear');
       if (Wt.on && Wt.level < H) sfx('drain');

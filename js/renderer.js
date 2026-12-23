@@ -626,7 +626,7 @@
     gl.bindVertexArray(null);
     // глобальное освещение — только при float-целях рендера
     if (hdr && AK.GI) {
-      try { AK.GI.init(gl, program, full, VS_FULL, R.software ? 'low' : 'high'); } catch (e) { console.warn('Глобальное освещение недоступно:', e); }
+      try { AK.GI.init(gl, program, full, VS_FULL, R.software ? 'low' : 'high'); } catch (e) { console.warn('No global illumination:', e); }
     }
     R.giAvailable = !!(AK.GI && AK.GI.ready);
     bakeStone();

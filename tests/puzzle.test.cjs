@@ -189,7 +189,7 @@ const X = c => 16 + 57.33 * (c + 0.5), Y = r => 87 + 30 * r;
 
 test('Маяк: вертушка, крутясь, ни за что не задевает', () => {
   const { AK, G, frames } = puzzle(0, 11, 'game');
-  assert.equal(G.lv.title, 'Маяк');
+  assert.equal(G.lv.title, 'Lighthouse');
   const blades = G.bricks.filter(k => k.motion), still = G.bricks.filter(k => !k.motion);
   assert.equal(blades.length, 3);
   for (let i = 0; i < 240; i++) {

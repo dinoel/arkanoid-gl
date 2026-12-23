@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 756 148">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 806 148">
   <defs>
-    <linearGradient id="chrome" x2="0" y2="1">
+    <linearGradient id="sea" x2="0" y2="1">
       <stop stop-color="#f6ffff"/>
       <stop offset=".25" stop-color="#9befff"/>
       <stop offset=".48" stop-color="#efffff"/>
@@ -9,24 +9,40 @@
       <stop offset=".88" stop-color="#65faff"/>
       <stop offset="1" stop-color="#efffff"/>
     </linearGradient>
+    <linearGradient id="clay" x2="0" y2="1">
+      <stop stop-color="#fffbea"/>
+      <stop offset=".25" stop-color="#ffd98a"/>
+      <stop offset=".48" stop-color="#fff4d2"/>
+      <stop offset=".505" stop-color="#ffb04a"/>
+      <stop offset=".56" stop-color="#f2622c"/>
+      <stop offset=".88" stop-color="#ffb65a"/>
+      <stop offset="1" stop-color="#fff0cf"/>
+    </linearGradient>
     <linearGradient id="edge" x2="0" y2="1">
       <stop stop-color="white"/>
       <stop offset=".55" stop-color="#c5ffff"/>
       <stop offset="1" stop-color="#00bce4"/>
     </linearGradient>
+    <linearGradient id="edge2" x2="0" y2="1">
+      <stop stop-color="white"/>
+      <stop offset=".55" stop-color="#ffeccb"/>
+      <stop offset="1" stop-color="#e8731f"/>
+    </linearGradient>
     <radialGradient id="flare">
       <stop stop-color="white"/><stop offset="1" stop-color="#04eaff" stop-opacity="0"/>
     </radialGradient>
-    <path id="a" d="M0 94 26 0H82L96 94H68L66 74H34L29 94ZM40 52H63L59 22H48Z"/>
-    <g id="letters" fill-rule="evenodd">
-      <use xlink:href="#a"/>
-      <path transform="translate(101)" d="M0 94V0H73L87 14V51L73 63 91 94H60L43 65H28V94ZM28 43H59V22H28Z"/>
-      <path transform="translate(198)" d="M0 94V0H28V36H38L60 0H92L60 46 90 94H57L37 59H28V94Z"/>
-      <use xlink:href="#a" x="286"/>
-      <path transform="translate(387)" d="M0 94V0H30L62 50V0H88V94H60L26 43V94Z"/>
-      <path transform="translate(484)" d="M0 78V16L16 0H73L89 16V78L73 94H16ZM28 71H61V23H28Z"/>
-      <path transform="translate(582)" d="M0 0H28V94H0Z"/>
-      <path transform="translate(619)" d="M0 94V0H70L89 19V75L70 94ZM28 71H56L61 66V28L56 23H28Z"/>
+    <g id="brick" fill-rule="evenodd">
+      <path transform="translate(0)" d="M0 94V0H70L84 14V36L74 47 88 59V80L74 94ZM28 37H56V21H28ZM28 73H60V56H28Z"/>
+      <path transform="translate(97)" d="M0 94V0H73L87 14V51L73 63 91 94H60L43 65H28V94ZM28 43H59V22H28Z"/>
+      <path transform="translate(197)" d="M0 0H28V94H0Z"/>
+      <path transform="translate(234)" d="M16 0H84V23H28V71H84V94H16L0 78V16Z"/>
+      <path transform="translate(327)" d="M0 94V0H28V36H38L60 0H92L60 46 90 94H57L37 59H28V94Z"/>
+    </g>
+    <g id="tide" fill-rule="evenodd">
+      <path transform="translate(454)" d="M0 0H84V23H56V94H28V23H0Z"/>
+      <path transform="translate(547)" d="M0 0H28V94H0Z"/>
+      <path transform="translate(584)" d="M0 94V0H70L89 19V75L70 94ZM28 71H56L61 66V28L56 23H28Z"/>
+      <path transform="translate(682)" d="M0 0H76V22H28V36H68V57H28V71H76V94H0Z"/>
     </g>
     <g id="star">
       <ellipse rx="74" ry="5" fill="url(#flare)"/>
@@ -35,11 +51,14 @@
     </g>
   </defs>
   <g transform="translate(34 21) skewX(-11)" stroke-linejoin="round">
-    <use xlink:href="#letters" y="6" stroke="#001329" stroke-width="12" fill="#001329"/>
-    <use xlink:href="#letters" y="8" stroke="#058db1" stroke-width="4" fill="#09478f"/>
-    <use xlink:href="#letters" y="5" stroke="#022752" stroke-width="5" fill="#024080"/>
-    <use xlink:href="#letters" stroke="url(#edge)" stroke-width="3" fill="url(#chrome)"/>
+    <g stroke="#001329" stroke-width="12" fill="#001329"><use href="#brick" y="6"/><use href="#tide" y="6"/></g>
+    <use href="#brick" y="8" stroke="#a63c12" stroke-width="4" fill="#7c2410"/>
+    <use href="#tide" y="8" stroke="#058db1" stroke-width="4" fill="#09478f"/>
+    <use href="#brick" y="5" stroke="#4c1405" stroke-width="5" fill="#74250b"/>
+    <use href="#tide" y="5" stroke="#022752" stroke-width="5" fill="#024080"/>
+    <use href="#brick" stroke="url(#edge2)" stroke-width="3" fill="url(#clay)"/>
+    <use href="#tide" stroke="url(#edge)" stroke-width="3" fill="url(#sea)"/>
   </g>
-  <use xlink:href="#star" x="170" y="21"/>
-  <use xlink:href="#star" x="558" y="115"/>
+  <use href="#star" x="98" y="22"/>
+  <use href="#star" x="714" y="115"/>
 </svg>

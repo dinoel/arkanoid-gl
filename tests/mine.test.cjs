@@ -21,9 +21,9 @@ test('rooms come and go with depth; a piece is the same for the same seed and de
     const best = Math.max(...[0, 50, 100, 200, 300, 400, 600, 800].map(d => LG.roomWeight(name, d)));
     assert.ok(best > 0, `${name} turns up at some depth`);
   }
-  assert.ok(LG.roomWeight('Обшивка', 0) > LG.roomWeight('Обшивка', 400), 'plain plating thins out with depth');
-  assert.equal(LG.roomWeight('Конвейер', 0), 0, 'conveyors only deep down');
-  assert.ok(LG.roomWeight('Конвейер', 600) > 0, 'conveyors deep down');
+  assert.ok(LG.roomWeight('Plating', 0) > LG.roomWeight('Plating', 400), 'plain plating thins out with depth');
+  assert.equal(LG.roomWeight('Conveyor', 0), 0, 'conveyors only deep down');
+  assert.ok(LG.roomWeight('Conveyor', 600) > 0, 'conveyors deep down');
 
   const key = c => JSON.stringify(c.bricks.map(s => [s.x, s.y, s.kind, s.hp]));
   for (const [idx, depth] of [[0, 0], [5, 40], [20, 180], [60, 500]]) {
@@ -32,7 +32,7 @@ test('rooms come and go with depth; a piece is the same for the same seed and de
     assert.ok(a.bricks.length > 0, `piece ${idx} (${a.name}) has bricks`);
     for (const s of a.bricks) assert.ok(s.y >= a.y0 - 1e-6 && s.y <= a.y1 + 1e-6, `${a.name}: bricks inside the reported span`);
   }
-  assert.equal(LG.chunk(0, 0, 77, null).name, 'Обшивка', 'the first piece is always plain plating');
+  assert.equal(LG.chunk(0, 0, 77, null).name, 'Plating', 'the first piece is always plain plating');
   assert.notEqual(key(LG.chunk(9, 120, 77, null)), key(LG.chunk(9, 120, 78, null)), 'another seed, another mine');
 });
 

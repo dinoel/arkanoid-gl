@@ -889,7 +889,7 @@
       extra: energy > 0.65,
       lift: lift && energy > 0.6,
       energy,
-      phrase: ['Тема', 'Ответ', 'Развитие', 'Разрешение'][bar % 4],
+      phrase: ['theme', 'answer', 'development', 'resolution'][bar % 4],
     };
   };
 

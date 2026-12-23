@@ -7,7 +7,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const withBrowser = require('./browser-launch.cjs');
 
-withBrowser('phone', '/index.html?seed=7', async ({ tab, evaluate, ready, sleep, out }) => {
+withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out }) => {
   const size = (width, height) => tab.send('Emulation.setDeviceMetricsOverride', {
     width, height, deviceScaleFactor: 1, mobile: true,
     screenOrientation: width < height ? { type: 'portraitPrimary', angle: 0 } : { type: 'landscapePrimary', angle: 90 },
@@ -28,12 +28,11 @@ withBrowser('phone', '/index.html?seed=7', async ({ tab, evaluate, ready, sleep,
   await tab.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await tab.send('Page.reload'); await sleep(200); await ready('/index.html');
 
-  // ---- Меню и место поля ----
-  await tap(195, 820);
-  assert.ok(await shown('overlay'), 'касание мимо кнопок не начинает игру');
+  // ---- Первый заход и место поля ----
+  assert.ok(await game('state') === 'serve' && !await shown('overlay'), 'впервые — сразу игра, без меню');
+  assert.ok(await shown('pad'), 'с подсказкой, что делать');
   await evaluate('window.draw = AK.Draw.frame; AK.Draw.frame = () => {}');
-  await press('goClassic');
-  assert.ok(await game('state') === 'serve' && !await shown('overlay'), 'игра началась');
+  await evaluate("AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 })");
   const box = await evaluate("(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()");
   assert.ok(box.top > 20 && box.h - box.bottom > 200, 'поле прижато к верху, под ним место для пальца: ' + JSON.stringify(box));
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'ничего не торчит за экран');
@@ -98,7 +97,9 @@ withBrowser('phone', '/index.html?seed=7', async ({ tab, evaluate, ready, sleep,
   await evaluate('AK.G.score = 4321');
   await press('toMenu');
   assert.ok(await shown('overlay'), 'вышли в меню');
-  assert.match(await evaluate("document.getElementById('bestClassic').textContent"), /4.?321/, 'рекорд сохранён');
+  assert.equal(await evaluate("localStorage.getItem('brick-tide.classicBest')"), '4321', 'рекорд сохранён');
+  await tap(422, 380); await sleep(80);
+  assert.ok(await shown('overlay'), 'касание мимо кнопок не начинает игру');
 
   // ---- Браузер отнял видеокарту ----
   await size(390, 844); await sleep(150);
@@ -128,12 +129,12 @@ withBrowser('phone', '/index.html?seed=7', async ({ tab, evaluate, ready, sleep,
 
   // ---- Клавиши ----
   await evaluate('AK.Draw.frame = () => {}');
-  const state = () => evaluate('[AK.G.level, AK.G.paused, AK.R.giOn, AK.G.gravity, AK.Settings.open].join()');
+  const state = () => evaluate('[AK.G.paused, AK.A.musicOn, AK.Settings.open].join()');
   const was = await state();
-  await evaluate(`for (const code of ['KeyL', 'KeyN', 'KeyR', 'KeyP', 'KeyG', 'KeyO']) dispatchEvent(new KeyboardEvent('keydown', { code, ctrlKey: true }))`);
+  await evaluate(`for (const code of ['KeyM', 'KeyP', 'KeyO']) dispatchEvent(new KeyboardEvent('keydown', { code, ctrlKey: true }))`);
   assert.equal(await state(), was, 'сочетания с Ctrl — для браузера');
-  await evaluate("for (let i = 0; i < 6; i++) dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyN', repeat: i > 0 }))");
-  assert.equal(await game('level'), 2, 'удержание N пропускает один уровень');
+  await evaluate("for (let i = 0; i < 6; i++) dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', repeat: i > 0 }))");
+  assert.ok(await game('paused'), 'удержание P ставит паузу один раз');
 
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   console.log('PASS: phone layout, touches, magnet, pause menu, turning, lost context, shortcuts.');

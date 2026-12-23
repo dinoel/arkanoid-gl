@@ -6,7 +6,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const withBrowser = require('./browser-launch.cjs');
 
-withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, ready, out }) => {
+withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, ready, sleep, out }) => {
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
   await ready('/tests/audio-render.html');
   const renders = [];
@@ -37,7 +37,8 @@ withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, r
   const labShot = await tab.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(out, 'music-lab.png'), Buffer.from(labShot.data, 'base64'));
 
-  await tab.send('Page.navigate', { url: base + '/index.html?seed=2026' }); await ready('/index.html');
+  await evaluate("localStorage.setItem('brick-tide.coached', 'true')"); // не в первый раз: открывается меню
+  await tab.send('Page.navigate', { url: base + '/index.html' }); await ready('/index.html');
   // Карту света проверяем независимо от автокачества (SwiftShader обычно отключает GI).
   // Меню останавливает отрисовку, поэтому между проходами не вмешивается игровой цикл.
   const light = await evaluate(`(() => {
@@ -88,6 +89,7 @@ withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, r
   assert.ok(await evaluate("Array.from(document.images).every(img => img.naturalWidth > 0)"), 'title and panorama loaded');
   assert.ok(await evaluate("document.getElementById('guide').click(); document.getElementById('help').open"), 'help opens');
   await evaluate("document.getElementById('help').close(); document.getElementById('goMine').click()");
+  await sleep(100);
   assert.ok(await evaluate("!!AK.G.mine && !AK.G.demo"), 'shipwreck starts from the menu');
   // Под программным WebGL страница после старта может подвиснуть на десятки секунд, и планировщик музыки
   // догоняет время не сразу: ждём, пока пойдут часы песни, и проверяем в тот же момент

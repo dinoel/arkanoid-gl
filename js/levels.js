@@ -36,16 +36,16 @@
       //    Взрыв слева и справа разбивает по паре сердец.
       // Бонусная звезда за кристалл в вертушке. Зелёный рубильник управляет мотором (группа d).
       // Из фонаря выход — ворота вниз в зал, из зала — ворота вниз во двор: мяч нигде не заперт.
-      title: 'Маяк', name: 'Ключи и порталы',
-      focus: { id: 'lighthouse', win: 'Маяк зажжён' },
-      hint: 'Бей по ключам у двери и в боковых шахтах',
+      title: 'Lighthouse', name: 'Keys and portals',
+      focus: { id: 'lighthouse', win: 'The lighthouse is lit' },
+      hint: 'Hit the keys by the door and in the side shafts',
       legend: {
         X: { kind: 'switch', fires: 'b', once: true },
         Y: { kind: 'switch', fires: 'd' }, // зелёный: малиновый цвет — у порталов
       },
       say: {
-        a: ['ЗАЛ ОТКРЫТ', 'Заведи мяч в проём и поверни его к рубильнику'],
-        b: ['ПОРТАЛЫ ГОРЯТ', 'Влети в воронку слева и бей по взрывным под сердцами'],
+        a: ['HALL OPEN', 'Get the ball inside and turn it to the switch'],
+        b: ['PORTALS LIT', 'Fly into the left funnel and hit the bombs under the hearts'],
       },
       rows: [
         '+K+SHHHHS+K+', //  0 чердаки с ключами · фонарь с сердцами
@@ -72,9 +72,9 @@
       ],
     },
     {
-      title: 'Близнецы', name: 'Встречные орбиты',
-      focus: { id: 'twins', win: 'Орбиты пробиты', timed: true },
-      hint: 'Целься в сердца и жди просвета между лопастями',
+      title: 'Twins', name: 'Opposite orbits',
+      focus: { id: 'twins', win: 'Orbits broken', timed: true },
+      hint: 'Aim at the hearts and wait for a gap between the blades',
       hue: 0.52, spread: 0.31,
       rows: [
         'g++g....g++g',
@@ -96,11 +96,11 @@
       ],
     },
     {
-      title: 'Шлюзы', name: 'Два ключа за створками',
-      focus: { id: 'locks', win: 'Шлюзы пройдены', timed: true },
-      hint: 'Пробей обе боковые шахты и открой центральную дверь',
+      title: 'Locks', name: 'Two keys behind shutters',
+      focus: { id: 'locks', win: 'Locks passed', timed: true },
+      hint: 'Break both side shafts and open the middle door',
       hue: 0.07, spread: 0.12,
-      say: { a: ['ШЛЮЗ ОТКРЫТ', 'Бей по взрывному под сердцами в центре'] },
+      say: { a: ['LOCK OPEN', 'Hit the bomb under the hearts in the middle'] },
       parts: [
         // Соседние створки идут с разной фазой. По бокам даже при полном ходе
         // остаётся место для мяча. За дверью — короткий путь через взрывной.
@@ -121,14 +121,14 @@
       ],
     },
     {
-      title: 'Затмение', name: 'Двойное кольцо и тормоза',
-      focus: { id: 'eclipse', win: 'Затмение снято', timed: true },
-      hint: 'Боковые рубильники тормозят кольца своего цвета',
+      title: 'Eclipse', name: 'Double ring with brakes',
+      focus: { id: 'eclipse', win: 'The eclipse is over', timed: true },
+      hint: 'Side switches stop the ring of their colour',
       hue: 0.76, spread: 0.2,
       legend: { L: { kind: 'switch', fires: 'a' }, R: { kind: 'switch', fires: 'c' } },
       say: {
-        a: ['ВНЕШНЕЕ КОЛЬЦО', 'Ещё один удар по голубой лампе запустит его снова'],
-        c: ['ВНУТРЕННЕЕ КОЛЬЦО', 'Ещё один удар по розовой лампе запустит его снова'],
+        a: ['OUTER RING', 'Hit the blue lamp again to restart it'],
+        c: ['INNER RING', 'Hit the pink lamp again to restart it'],
       },
       parts: [
         // Мимо линии выстрела проходит поровну лопастей в секунду (8 × 0,64 = 5 × 1,024).

@@ -31,7 +31,7 @@
     if (f.result) return;
     f.ready = true;
     if (source.kind === 'key' || source.kind === 'heart') AK.A.chime?.(source.x / 450 - 0.8);
-    if (source === f.gem) AK.UI.banner('★ КРИСТАЛЛ', 'Заверши уровень, чтобы забрать звезду', 1.8);
+    if (source === f.gem) AK.UI.banner(AK.T('★ CRYSTAL'), AK.T('Finish the level to keep the star'), 1.8);
   }
 
   // Короткое замедление даёт время поймать момент поворота в тесном проходе.

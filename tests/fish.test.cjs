@@ -186,7 +186,7 @@ test('the fish stay for the next level; a new game has plain fish', () => {
   const { G } = level1();
   const f = G.fishes[0], fishes = G.fishes.slice();
   f.add();
-  G.skipLevel();
+  G.nextLevel();
   assert.ok(G.fishes.every((o, i) => o === fishes[i]) && f.left === 25, 'the fish move on to the next level');
   G.newGame(5, false, 1);
   assert.ok(G.fishes.length === 2 && G.fishes.every(o => !fishes.includes(o) && o.left === 0),
@@ -251,6 +251,6 @@ test('seaweed grows from the bottom, stays under water and rises with it', () =>
     }
   });
   assert.ok(tall() > h0 + 40, `seaweed rises with the water: ${h0.toFixed(0)} → ${tall().toFixed(0)} px`);
-  G.skipLevel();
+  G.nextLevel();
   assert.ok(Sb.fronds.every(fr => fr.gen === Sb.fronds[0].gen), 'the next level plants a new garden');
 });

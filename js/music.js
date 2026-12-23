@@ -972,7 +972,7 @@
         pad: lp.padTone, stab: ls.stabTone, lead: s.leadTone || song.kit.lead,
       },
       intensity: arrangement.energy != null ? arrangement.energy : inten, targetIntensity: intensity,
-      seed: song.seed, phrase: arrangement.phrase || 'Тема',
+      seed: song.seed, phrase: arrangement.phrase || 'theme',
     };
   };
 

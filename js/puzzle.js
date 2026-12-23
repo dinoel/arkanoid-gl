@@ -81,7 +81,7 @@
         const ch = cells[c];
         if (!ch || ch === '.') continue;
         const sym = legend[ch];
-        if (!sym) throw new Error(`уровень «${def.name}»: неизвестный знак «${ch}»`);
+        if (!sym) throw new Error(`level "${def.name}": unknown sign "${ch}"`);
         let len = 1;
         if (merge.includes(ch)) while (cells[c + len] === ch) len++;
         const s = spec(sym, L + CW * (c + len / 2), cellY(r), P.rect(CW * len - GAP, BH), { key: [c, r], t: rows.length > 1 ? r / (rows.length - 1) : 0 });
@@ -110,7 +110,7 @@
         }
       }
     }
-    for (const p of portals) if (!portals.some(q => q !== p && q.pair === p.pair)) throw new Error(`уровень «${def.name}»: у портала ${p.pair} нет пары`);
+    for (const p of portals) if (!portals.some(q => q !== p && q.pair === p.pair)) throw new Error(`level "${def.name}": portal ${p.pair} has no pair`);
     const spread = def.spread != null ? def.spread : 0.25;
     const bricks = out.map(s => {
       const note = U.clamp(Math.round((1 - (s.y - T) / 448) * 9), 0, 9);
@@ -181,7 +181,7 @@
     const say = pz.say[g];
     if (say && pz.flip[g] && !pz.said[g] && !G.demo) {
       pz.said[g] = true;
-      AK.UI.banner(say[0], say[1], 2.4);
+      AK.UI.banner(AK.T(say[0]), AK.T(say[1]), 2.4);
     }
   }
 
@@ -227,7 +227,7 @@
       pz.idle = 0;
       let any = false;
       for (const k of G.bricks) if (k.alive && k.kind === 'door' && !doorOpen(G, k) && k.pz.group) { toggle(G, k.pz.group, k, api); any = true; }
-      if (any && !G.demo) AK.UI.banner('ДВЕРИ ОТКРЫЛИСЬ', 'мяч заперт слишком долго', 2);
+      if (any && !G.demo) AK.UI.banner(AK.T('DOORS OPEN'), AK.T('The ball was trapped too long'), 2);
     }
   }
 
