@@ -243,6 +243,8 @@
   }
   // lvl — где стоим; ceil — ступень, на которой уже не успевали: на неё и выше авто больше не поднимается.
   let lvl = 0, ceil = -1;
+  // Живой фон в игре — первое, чем авто жертвует, раньше чёткости и света. До следующего запуска.
+  let alive = true;
   // Как ступень выглядит на этом экране: разрешение выше плотности экрана ничего не добавляет, а без света
   // неважны его качество и частота. Соседние ступени, которые выглядят одинаково, проходим разом.
   function looks(i) {
@@ -311,27 +313,28 @@
     } else {
       slow = slow || med > p10 * 1.25 || dts.filter(d => d > p10 * 1.5).length > dts.length * 0.05;
       if (!rare || (trial && p10 < trial.p10 * 0.9)) trial = null;
-      if (rare && !trial) trial = { p10, lvl, ceil, n: 0 };
+      if (rare && !trial) trial = { p10, lvl, ceil, alive, n: 0 };
       else if (trial && ++trial.n >= TRIAL && p10 < CAP_MAX) {
-        capped = p10; lvl = trial.lvl; ceil = trial.ceil; trial = null; slow = false;
+        capped = p10; lvl = trial.lvl; ceil = trial.ceil; alive = trial.alive; trial = null; slow = false;
         useStep();
       }
     }
     dts = []; gms = []; span = 0;
-    if (slow) { roomy = 0; ceil = Math.max(ceil, lvl); step(1); }
+    if (slow && R.skyEvery) { roomy = 0; alive = false; setQuality(LADDER[lvl]); }
+    else if (slow) { roomy = 0; ceil = Math.max(ceil, lvl); step(1); }
     else if (!spare) roomy = 0;
     else if (++roomy >= 3) { roomy = 0; step(-1); }
   }
   // Качество — { gi: high/medium/low/off, res: пикселей на точку, aa: 0/1, rate: свет раз в столько кадров }
   function setQuality(q) {
-    // Живой фон за полем: на слабой видеокарте реже, а где и света не хватает — стоит
-    R.skyEvery = q.gi === 'off' ? 0 : R.weakGpu ? 3 : 2;
+    // Живой фон за полем: на слабой видеокарте реже, а где не хватает и на свет — картина стоит
+    R.skyEvery = !alive || q.gi === 'off' ? 0 : R.weakGpu ? 3 : 2;
     renderCap = q.res; R.giOn = q.gi !== 'off'; R.aa = !!q.aa; R.giEvery = q.rate;
     if (AK.GI.ready && R.giOn) AK.GI.setQuality(q.gi);
   }
   // Подобранное авто хранится вместе с названием видеокарты: другая видеокарта (или браузер) — подбор заново
   // (v — версия правил подбора).
-  const AUTO_V = 2;
+  const AUTO_V = 3;
   function saveAuto() { save('auto', { v: AUTO_V, gpu: R.gpuName, sw: R.software, lvl, ceil }); }
   function loadAuto() {
     const q = load('auto');
@@ -344,7 +347,7 @@
   function applyQuality(boot) {
     const fixed = AK.Settings.GRAPHICS[AK.S.graphics];
     layout();
-    capped = 0; trial = null;
+    capped = 0; trial = null; alive = true;
     if (fixed) setQuality(fixed);
     else {
       const saved = boot === true ? loadAuto() : null;
@@ -774,7 +777,10 @@
     return;
   }
   applyQuality(true);
-  if (!R.software) AK.Sky.init($('live')); // без видеокарты фону лучше постоять
+  if (!R.software) { // без видеокарты фону лучше постоять
+    AK.Sky.init($('live'));
+    AK.Sky.whenReady(R.warmSky);
+  }
   G.newGame(randomSeed(), true);
   // Кто здесь впервые, попадает сразу на первый уровень; остальных ждёт меню с их уровнем. SDK готовится дольше
   // игры, и ждать его незачем.
@@ -783,11 +789,12 @@
   else begin('classic');
   AK.Poki.loaded();
 
-  // Живой фон страницы: в меню — в полную силу, в игре виден только по краям от поля и бережёт видеокарту
+  // Живой фон страницы: в меню — в полную силу, в игре виден только по краям от поля и бережёт видеокарту. На
+  // телефоне в игре он стоит: видно его там мало, а второй холст сбивает кадры и греет телефон.
   function backdrop(now, menu) {
     const s = wrap.style;
     if (menu) AK.Sky.frame(now, { light: R.weakGpu });
-    else if (!R.skyEvery) AK.Sky.hold();
+    else if (!R.skyEvery || coarse.matches) AK.Sky.still();
     else AK.Sky.frame(now, { fps: R.weakGpu ? 15 : 20, light: true, hole: [s.left, s.top, s.width, s.height].map(parseFloat) });
   }
   let lastT = performance.now();

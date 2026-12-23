@@ -186,6 +186,7 @@
     return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
   }
   uniform sampler2D u_sky; uniform vec4 u_skyr; // какая часть панорамы в текстуре: x, y, ширина, высота в долях
+  uniform float u_skyl; // уровень мип-карты: панорама подробнее, чем нужно полю
   // мягкое плечо: тёмные и средние тона как есть, яркие плавно упираются в потолок
   vec3 shoulder(vec3 col) {
     float l = lum(col), kn = 0.2, mx = 0.55;
@@ -195,7 +196,7 @@
   // на гребне волны были видны мяч и осколки. Преломление воды сдвигает p.
   vec3 floorBase(vec2 p, vec2 uv) {
     vec2 q = p / vec2(720.0, 960.0);
-    vec3 art = textureLod(u_sky, (vec2(0.25 + 0.5 * q.x, q.y * 0.96) - u_skyr.xy) / u_skyr.zw, 0.0).rgb;
+    vec3 art = textureLod(u_sky, (vec2(0.25 + 0.5 * q.x, q.y * 0.96) - u_skyr.xy) / u_skyr.zw, u_skyl).rgb;
     vec3 col = art * vec3(0.37, 0.49, 0.62) + vec3(0.005, 0.017, 0.053) + 0.013 * u_c1;
     float s = h21(floor(p * 0.5));
     float tw = 0.6 + 0.4 * sin(u_time * 2.0 + s * 40.0);
@@ -636,29 +637,31 @@
 
   // Одна и та же панорама в меню и WebGL. До загрузки или при открытии
   // с file:// оставляем однотонное небо со звёздами.
-  let skyTex;
+  let skyTex, skyW = 1; // skyW — ширина загруженной картины
   // Живая панорама (sky.js) рисуется в свою текстуру раз в несколько кадров; в ней только то, что видно за полем,
-  // с запасом на преломление воды. R.skyEvery — раз во сколько кадров, 0 — панорама стоит.
+  // с запасом на преломление воды. R.skyEvery — раз во сколько кадров, 0 — за полем неподвижная картина.
   const SKY_RECT = [0.235, 0, 0.53, 1], WHOLE = [0, 0, 1, 1];
   let liveSky = null, livePaint = null, liveN = 0, liveOff = false;
   R.skyEvery = 2;
   function paintSky() {
     if (liveOff || !AK.Sky || !AK.Sky.ready || AK.Sky.calm()) return;
-    if (liveSky && (!R.skyEvery || ++liveN % R.skyEvery)) return;
+    // Точек столько, сколько покажет поле (на слабой видеокарте чуть меньше: за полем картина приглушена)
+    const w = Math.min(R.weakGpu ? 760 : 1300, Math.round(canvas.width * SKY_RECT[2] / 0.5)), h = Math.round(w * 887 / (1774 * SKY_RECT[2]));
+    if (liveSky && liveSky.w !== w) { freeTarget(liveSky); liveSky = null; }
+    if (!R.skyEvery || (liveSky && ++liveN % R.skyEvery)) return;
     try {
       if (!livePaint) livePaint = AK.Sky.painter(gl);
-      if (!liveSky) {
-        const k = R.weakGpu || R.software ? 0.6 : 1;
-        liveSky = target(Math.round(940 * k), Math.round(887 * k), true);
-      }
+      if (!liveSky) liveSky = target(w, h, true);
       livePaint.draw(liveSky.fb, liveSky.w, liveSky.h, SKY_RECT);
     } catch (e) { console.warn(e.message); liveOff = true; freeTarget(liveSky); liveSky = null; }
   }
+  // Программу и текстуры живой панорамы лучше создать заранее, в меню: в игре это сорвало бы первые кадры
+  R.warmSky = () => { if (R.ok) paintSky(); };
   function initSky() {
     liveSky = livePaint = null; liveOff = false; // прежние пропали вместе с контекстом
     skyTex = gl.createTexture();
     bindTex(6, skyTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([5,20,48,255]));
@@ -667,6 +670,8 @@
     function upload() {
       bindTex(6, skyTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      skyW = img.naturalWidth;
     }
     if (img.naturalWidth) upload();
     else img.addEventListener('load', upload, { once: true });
@@ -867,8 +872,10 @@
     gl.uniform4f(pBg.u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
     gl.uniform4f(pBg.u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, 0);
     gl.uniform1i(pBg.u.u_sky, 6);
-    gl.uniform4fv(pBg.u.u_skyr, liveSky ? SKY_RECT : WHOLE);
-    bindTex(6, liveSky ? liveSky.tex : skyTex);
+    const live = R.skyEvery && liveSky; // остановили — снова сама картина
+    gl.uniform4fv(pBg.u.u_skyr, live ? SKY_RECT : WHOLE);
+    gl.uniform1f(pBg.u.u_skyl, live ? 0 : Math.max(0, Math.log2(skyW * 0.5 / canvas.width) - 0.25));
+    bindTex(6, live ? liveSky.tex : skyTex);
     waterUniforms();
     full();
     const t = msaa || T.scene;

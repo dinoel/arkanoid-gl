@@ -4,7 +4,7 @@
 // одним и тем же кодом: на холсте #live во всю страницу (меню и края вокруг поля) и в текстуру за полем (renderer.js).
 // Пока картинки не загрузились или WebGL нет, на странице остаётся сама картина — <img id="sky">.
 (function (AK) {
-  const PW = 1774, PH = 887; // размер картины; шейдер считает в её пикселях
+  const PW = 1774, PH = 887; // размер исходной картины; шейдер считает в её точках, а сам файл вдвое подробнее
   const MASK = 'art/tide-mask.png', FIGHTER = 'art/fighter.webp';
 
   const VS = `#version 300 es
@@ -14,16 +14,17 @@
   const FS = `#version 300 es
   precision highp float; precision highp sampler2D;
   out vec4 o;
-  uniform sampler2D u_art, u_mask, u_fighter;
+  uniform sampler2D u_art, u_mask, u_fighter, u_noise;
   uniform vec2 u_size; uniform vec4 u_rect; // холст в пикселях и какую часть картины (0…1) он показывает
-  uniform float u_t, u_lod, u_up, u_fly;    // u_up — холст страницы: y снизу вверх; u_fly — с кораблями и падающими звёздами
+  uniform float u_t, u_lod, u_fine; // u_fine — во сколько раз файл подробнее S (log2)
+  uniform float u_up, u_fly;        // u_up — холст страницы: y снизу вверх; u_fly — с кораблями и падающими звёздами
   const vec2 S = vec2(${PW}.0, ${PH}.0);
   const float SEA = 690.0; // горизонт
   float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+    return textureLod(u_noise, (i + f + 0.5) / 256.0, 0.0).r;
   }
   vec3 art(vec2 q) { return textureLod(u_art, q / S, u_lod).rgb; }
   void main() {
@@ -37,11 +38,14 @@
     // d — качание (туда и обратно), v — течение (всё время в одну сторону), px картины
     vec2 d = vec2(0.0), v = vec2(0.0);
     float dp = max(q.y - SEA, 0.0) / (S.y - SEA), z = 1.0 / (dp + 0.1), X = (p.x - 0.55) * z; // море в перспективе
-    float amp = q.y < SEA ? 5.0 : 1.2 + 10.0 * dp;
+    // К горизонту волны чаще (фаза растёт как z²), и сдвиг должен убывать так же, иначе картина тянется полосами
+    float amp = q.y < SEA ? 5.0 : min(1.2 + 10.0 * dp, 9.0 / (z * z));
     float s1 = sin(z * 8.0 + X * 1.7 + t * 1.15), s2 = sin(z * 5.0 - X * 2.6 + t * 0.85 + 1.3), s3 = sin(X * 4.1 + z * 3.0 - t * 0.7);
+    // Море только качается: от течения (двух сложенных копий) тонкая рябь на нём превращалась бы в мыло
     d += m.r * amp * vec2(0.9 * cos(z * 5.0 - X * 2.6 + t * 0.85), 0.55 * s1 + 0.3 * s2 + 0.15 * s3);
-    v += m.r * (0.15 + dp) * vec2(-16.0, 24.0);
-    v += n.r * vec2(-30.0, 9.0);
+    vec2 rp = vec2(q.x * 0.02 / (0.35 + dp), z * 7.0);
+    d += m.r * min(1.0 + 5.0 * dp, 7.0 / (z * z)) * vec2(vn(rp + vec2(t * 0.5, t * 0.9)) - 0.5, vn(rp + vec2(40.0 - t * 0.4, t * 1.1)) - 0.5);
+    v += n.r * vec2(-20.0, 6.0);
     d += n.r * 3.0 * vec2(sin(q.y * 0.02 + t * 0.3), cos(q.x * 0.017 - t * 0.25));
     d.x += n.g * 5.0 * sin(q.y * 0.035 + q.x * 0.012 + t * 0.9);
     // планета: облака на ней и кольцо текут вдоль кольца
@@ -68,6 +72,7 @@
     c *= 1.0 + 0.3 * (fl - 0.5) * exp(-1.4 * dot(e, e));
     c *= 1.0 + n.r * 0.45 * (vn(q * 0.009 + vec2(t * 0.12, -t * 0.05)) - 0.45);
     // дорожка заката и пена мерцают
+    c *= 1.0 + m.r * 0.16 * (0.6 * s1 + 0.4 * s2); // бока волн светлеют и темнеют
     float hot = m.r * smoothstep(0.05, 0.35, c.r - c.b), foam = m.r * smoothstep(0.18, 0.5, c.g - c.r);
     c *= 1.0 + hot * (0.95 * (vn(vec2(q.x * 0.035 + t * 0.5, q.y * 0.22 - t * 1.6)) - 0.42) + 0.25 * (fs - 0.5));
     c *= 1.0 + foam * 0.6 * (vn(q * vec2(0.03, 0.06) + vec2(t * 0.5, -t * 0.35)) - 0.42);
@@ -75,7 +80,7 @@
     c *= mix(1.0, 0.35 + 1.05 * vn(vec2(q.x * 0.016 + t * 0.16, t * 0.1)) + 0.45 * vn(vec2(q.x * 0.06 - t * 0.5, q.y * 0.006)), n.g);
     if (n.b > 0.03) { // звёзды: меняется только то, чем они ярче неба вокруг
       float tw = h21(floor(q / 12.0));
-      vec3 star = max(c - textureLod(u_art, q / S, 4.0).rgb, 0.0);
+      vec3 star = max(c - textureLod(u_art, q / S, 4.0 + u_fine).rgb, 0.0);
       c += star * min(n.b * 1.5, 1.0) * (1.9 * pow(0.5 + 0.5 * sin(t * (1.2 + 2.0 * tw) + tw * 40.0), 2.0) - 0.75);
     }
 
@@ -126,7 +131,7 @@
   }
 
   // ---------- Рисование в чужой или свой WebGL ----------
-  // Занимает блоки текстур 8–10 и ничего после себя не включает: вызвавший сам выберет программу, цель и текстуры.
+  // Занимает блоки текстур 8–11 и ничего после себя не включает: вызвавший сам выберет программу, цель и текстуры.
   function painter(gl) {
     let prog = null, u = {}, vao = null, tex = [];
     function shader(type, src) {
@@ -146,18 +151,27 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       return x;
     }
+    // Случайные числа для шума — картинкой: телефону так вчетверо дешевле, чем считать их в каждой точке
+    function noise() {
+      const N = 256, b = new Uint8Array(N * N), x = gl.createTexture();
+      for (let i = 0, s = 7; i < b.length; i++) { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; b[i] = s >>> 24; }
+      gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D, x);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, b);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); // по краям — повтор, как и по умолчанию
+      return x;
+    }
     function make() {
       prog = gl.createProgram();
       gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
       gl.bindAttribLocation(prog, 0, 'a_p'); gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('Sky: ' + gl.getProgramInfoLog(prog));
-      for (const n of ['art', 'mask', 'fighter', 'size', 'rect', 't', 'lod', 'up', 'fly']) u[n] = gl.getUniformLocation(prog, 'u_' + n);
+      for (const n of ['art', 'mask', 'fighter', 'noise', 'size', 'rect', 't', 'lod', 'fine', 'up', 'fly']) u[n] = gl.getUniformLocation(prog, 'u_' + n);
       vao = gl.createVertexArray(); gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
       gl.bindVertexArray(null);
-      tex = [texture(8, pics.art, true), texture(9, pics.mask, false), texture(10, pics.fighter, true)];
+      tex = [texture(8, pics.art, true), texture(9, pics.mask, false), texture(10, pics.fighter, true), noise()];
     }
     return {
       // rect — часть картины [x, y, ширина, высота] в долях; up — цель это холст страницы; fly — с кораблями;
@@ -167,11 +181,12 @@
         if (!prog) make();
         gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND);
         gl.useProgram(prog); gl.bindVertexArray(vao);
-        for (let i = 0; i < 3; i++) { gl.activeTexture(gl.TEXTURE8 + i); gl.bindTexture(gl.TEXTURE_2D, tex[i]); }
-        gl.uniform1i(u.art, 8); gl.uniform1i(u.mask, 9); gl.uniform1i(u.fighter, 10);
+        for (let i = 0; i < 4; i++) { gl.activeTexture(gl.TEXTURE8 + i); gl.bindTexture(gl.TEXTURE_2D, tex[i]); }
+        gl.uniform1i(u.art, 8); gl.uniform1i(u.mask, 9); gl.uniform1i(u.fighter, 10); gl.uniform1i(u.noise, 11);
         gl.uniform2f(u.size, w, h); gl.uniform4fv(u.rect, rect);
         gl.uniform1f(u.t, Sky.time()); gl.uniform1f(u.up, up ? 1 : 0); gl.uniform1f(u.fly, fly ? 1 : 0);
-        gl.uniform1f(u.lod, Math.max(0, Math.log2(rect[2] * PW / w)));
+        const aw = pics.art.naturalWidth;
+        gl.uniform1f(u.lod, Math.max(0, Math.log2(rect[2] * aw / w) - 0.25)); gl.uniform1f(u.fine, Math.log2(aw / PW));
         if (parts) {
           gl.enable(gl.SCISSOR_TEST);
           for (const s of parts) { gl.scissor(...s); gl.drawArrays(gl.TRIANGLES, 0, 3); }
@@ -193,9 +208,9 @@
     const y = pk / k; return [0, (1 - y) / 2, 1, y];
   }
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let cv = null, gl = null, paint = null, lost = false, last = 0, seen = '', screen = '';
+  let cv = null, gl = null, paint = null, lost = false, last = 0, seen = '';
   // Слабый телефон может не успевать и в меню, где качество игры ещё не подбирается: два раза подряд по 60 кадров
-  // реже 24 в секунду — холст вдвое меньше, ещё раз — фон замирает.
+  // реже 24 в секунду — точек вдвое меньше, ещё раз — на место живого фона возвращается картина.
   let prev = 0, n = 0, sum = 0, bad = 0;
   function pace(now) {
     const dt = now - prev; prev = now;
@@ -206,9 +221,9 @@
     if (bad > 1) { bad = 0; Sky.tired++; }
   }
   const Sky = AK.Sky = {
-    tired: 0, patient: false, // patient — для тестов: не замирать, как бы медленно ни рисовалось
+    tired: 0, patient: false, // patient — для тестов: не сдаваться, как бы медленно ни рисовалось
     painter, view, FPS: 30,
-    MAX_PX: 1.5e6, // больше точек, чем в самой картине, холсту не нужно
+    MAX_PX: 2.4e6, LIGHT_PX: 1.2e6, // сколько точек рисовать самое большее; LIGHT_PX — на слабой видеокарте
     get ready() { return pics.ok; },
     time: () => performance.now() / 1000,
     calm: () => calm.matches,
@@ -225,20 +240,18 @@
     },
     // Обратно к неподвижной картине
     still() { if (seen) document.body.classList.remove('living'); seen = ''; },
-    // Замереть на последнем кадре (видеокарта не успевает); экран повернули — он уже не подходит, тогда картина
-    hold() { if (calm.matches || screen !== innerWidth + 'x' + innerHeight) Sky.still(); },
     // Кадр: fps — не чаще стольких раз в секунду, light — слабая видеокарта, hole — прямоугольник поля на экране
     // [x, y, w, h] в px или null (меню). Под полем не рисуем.
     frame(now, { fps = Sky.FPS, light = false, hole = null } = {}) {
       // Настройку «уменьшить движение» смотрим каждый кадр: событие о её перемене браузер присылает не всегда
       if (calm.matches) { Sky.still(); return; }
       if (!hole && !Sky.patient) pace(now);
-      if (Sky.tired > 1) { Sky.hold(); return; }
+      if (Sky.tired > 1) { Sky.still(); return; }
       if (!gl || lost || !pics.ok || now - last < 1000 / fps - 4) return;
       last = now;
       const W = window.innerWidth, H = window.innerHeight, rect = view(W, H);
-      const most = (light ? 0.45 : 1) * Sky.MAX_PX * (hole || Sky.tired ? 0.5 : 1);
-      const k = Math.min(window.devicePixelRatio || 1, PH * rect[3] / H * 1.15, Math.sqrt(most / (W * H)));
+      const most = (light ? Sky.LIGHT_PX : Sky.MAX_PX) * (Sky.tired ? 0.5 : 1);
+      const k = Math.min(window.devicePixelRatio || 1, pics.art.naturalHeight * rect[3] / H, Math.sqrt(most / (W * H)));
       const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k)), key = w + 'x' + h;
       if (seen !== key) { cv.width = w; cv.height = h; }
       let parts = null;
@@ -248,7 +261,7 @@
       }
       try { paint.draw(null, w, h, rect, { up: true, fly: true, parts }); } catch (e) { console.warn(e.message); gl = null; Sky.still(); return; }
       if (!seen) document.body.classList.add('living');
-      seen = key; screen = W + 'x' + H;
+      seen = key;
     },
   };
 })(window.AK);

@@ -1,17 +1,36 @@
 """Слои живого фона (js/sky.js) из исходной картины.
 
     git show origin/main:art/tide.webp > /tmp/tide.webp
-    pip install numpy pillow opencv-python-headless
-    python3 tools/sky-layers.py /tmp/tide.webp art
+    pip install numpy pillow opencv-python-headless ncnn
+    python3 tools/sky-layers.py /tmp/tide.webp art <папка models>
+
+Картину и корабль увеличивает вдвое нейросеть Real-ESRGAN (минут пять на процессоре), иначе на телефоне они мыльные:
+у исходной 887 точек в высоту, у экрана — 2500. Папка models — из архива realesrgan-ncnn-vulkan-20220424-ubuntu.zip
+со страницы https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0
 
 Пишет в папку art: tide.webp — картину без маленьких кораблей, tide-mask.png — что чем движется, fighter.webp —
 вырезанный корабль. Маска — две картинки одна под другой, R G B: сверху море, пламя, большой корабль; снизу облака,
 сияние, звёзды.
 """
 import os, sys
-import cv2, numpy as np
+import cv2, ncnn, numpy as np
 from PIL import Image
-SRC, OUT = sys.argv[1], sys.argv[2]
+SRC, OUT, MODELS = sys.argv[1:4]
+net = ncnn.Net()
+net.load_param(os.path.join(MODELS, 'realesrgan-x4plus.param')); net.load_model(os.path.join(MODELS, 'realesrgan-x4plus.bin'))
+def twice(im, T=192, P=12):
+    """RGB-картинка вдвое больше: сеть увеличивает вчетверо, плитками с запасом P по краям, и результат сжимается."""
+    h, w = im.shape[:2]; src = np.pad(im, ((P,P),(P,P),(0,0)), 'reflect').astype(np.float32)/255; out = np.zeros((h*4, w*4, 3), np.uint8)
+    for y in range(0, h, T):
+        for x in range(0, w, T):
+            b, a = min(T, h-y), min(T, w-x); ex = net.create_extractor()
+            tile = src[y:y+b+2*P, x:x+a+2*P].transpose(2,0,1).copy() # ncnn.Mat не копирует: плитка должна дожить до конца
+            ex.input('data', ncnn.Mat(tile)); o = np.array(ex.extract('output')[1])[:, P*4:(P+b)*4, P*4:(P+a)*4]
+            out[y*4:(y+b)*4, x*4:(x+a)*4] = (np.clip(o, 0, 1)*255 + .5).astype(np.uint8).transpose(1,2,0)
+    # Уменьшенная обратно, она должна совпасть с исходной: испорченную плитку иначе видно только глазами
+    off = np.abs(blur(cv2.resize(out, (w, h), interpolation=cv2.INTER_AREA), 4) - blur(im, 4)).max()
+    assert off < 25, f'картина после увеличения не похожа на исходную: {off}'
+    return cv2.resize(out, (w*2, h*2), interpolation=cv2.INTER_AREA)
 pic=np.array(Image.open(SRC).convert('RGB')); H,W=pic.shape[:2]
 f=pic.astype(np.float32)/255; r,g,b=f[...,0],f[...,1],f[...,2]
 yy,xx=np.mgrid[0:H,0:W].astype(np.float32)
@@ -39,8 +58,9 @@ cl=np.clip(cl+n*h,0,255).astype(np.uint8)
 bx=(1282,70,1384,140); c=f[bx[1]:bx[3],bx[0]:bx[2]]; bg=cl[bx[1]:bx[3],bx[0]:bx[2]].astype(np.float32)/255
 body=poly((1287,129),(1297,116),(1316,98),(1330,95),(1366,82),(1364,88),(1350,100),(1347,112),(1340,124),(1316,127),(1300,130))[bx[1]:bx[3],bx[0]:bx[2]]
 al=blur(body/255.,.7); sp=np.dstack([np.clip(c,0,1),al]); sp[...,:3]=np.where(al[...,None]>.02,c,0.2)
-Image.fromarray((sp*255).astype(np.uint8),'RGBA').save(os.path.join(OUT,'fighter.webp'),quality=92,method=6)
-Image.fromarray(cl).save(os.path.join(OUT,'tide.webp'),quality=90,method=6)
+sp=(sp*255).astype(np.uint8); sp=np.dstack([twice(sp[...,:3].copy()),cv2.resize(sp[...,3],None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)])
+Image.fromarray(sp,'RGBA').save(os.path.join(OUT,'fighter.webp'),quality=92,method=6)
+Image.fromarray(twice(cl)).save(os.path.join(OUT,'tide.webp'),quality=80,method=6)
 # --- маски
 hor=690.
 rocks=poly((0,628),(45,622),(80,615),(110,632),(120,670),(145,683),(180,688),(200,708),(212,725),(150,727),(115,712),(100,715),(70,705),(0,715))|poly((1630,770),(1640,740),(1670,735),(1690,695),(1740,667),(1774,675),(1774,790),(1740,795),(1660,795),(1650,785))

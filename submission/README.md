@@ -42,8 +42,8 @@
 сохранить тот чат. В игре она уже не «как есть»: разобрана на слои и ожила (`tools/sky-layers.py`, `js/sky.js`).
 Строки в конец описания:
 
-> The background started as a picture generated with ChatGPT; it was then edited, split into layers and animated in
-> real time by the game's own shader (waves, engine flames, aurora, clouds, flying ships). Bricks, bosses and
+> The background started as a picture generated with ChatGPT; it was then edited, upscaled, split into layers and
+> animated in real time by the game's own shader (waves, engine flames, aurora, clouds, flying ships). Bricks, bosses and
 > effects are drawn by the game's own code. The code was written with the help of AI (Claude) and
 > is covered by automated tests. All instrument samples are CC0.
 

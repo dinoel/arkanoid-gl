@@ -48,7 +48,7 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   assert.ok(moved.rock < 0.5, 'скалы стоят: ' + JSON.stringify(moved));
   fs.writeFileSync(path.join(out, 'sky-menu.png'), Buffer.from((await tab.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 
-  // ---- Меню тормозит: сначала холст меньше, потом фон замирает ----
+  // ---- Меню тормозит: сначала холст меньше, потом неподвижная картина ----
   const tired = await evaluate(`(() => {
     const S = AK.Sky, got = []; let t = performance.now(); S.patient = false;
     const run = ms => { for (let i = 0; i < 125; i++) S.frame(t += ms, { fps: 0.001 }); got.push(S.tired); };
@@ -71,17 +71,47 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   await evaluate('lose.restoreContext()');
   await until("document.body.classList.contains('living')", 'фон снова жив');
 
-  // ---- Видеокарта не успевает: фон замирает, а после поворота экрана на его месте картина ----
-  await evaluate('AK.R.skyEvery = 0'); await sleep(200);
-  assert.ok(await living(), 'замер на последнем кадре');
-  await tab.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 800, deviceScaleFactor: 1, mobile: false });
-  await until("!document.body.classList.contains('living')", 'после поворота — картина');
+  // ---- Видеокарта не успевает: на месте живого фона картина ----
+  await evaluate('AK.R.skyEvery = 0');
+  await until("!document.body.classList.contains('living')", 'картина вместо живого фона');
   await evaluate('AK.R.skyEvery = 1');
   await until("document.body.classList.contains('living')", 'фон снова жив');
 
   // ---- «Уменьшить движение» в системе ----
   await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await until("!document.body.classList.contains('living')", 'просили меньше движения — фон стоит');
+
+  // ---- Телефон, который с живым фоном не успевает: жертвует фоном, а не чёткостью и светом игры ----
+  // Видеокарта здесь — «Apple GPU» без замера времени, как в Safari; кадры идут по команде tick, и тот, в котором
+  // рисовали живой фон, опаздывает вдвое.
+  await tab.send('Emulation.setEmulatedMedia', { features: [] });
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 3, mobile: true });
+  await tab.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    localStorage.removeItem('brick-tide.auto'); localStorage.removeItem('brick-tide.settings');
+    const P = WebGL2RenderingContext.prototype, param = P.getParameter, ext = P.getExtension, ctx = HTMLCanvasElement.prototype.getContext;
+    P.getParameter = function (x) { return x === 37446 ? 'Apple GPU' : param.call(this, x); };
+    P.getExtension = function (n) { return /timer_query/.test(n) ? null : ext.call(this, n); };
+    HTMLCanvasElement.prototype.getContext = function (t, o) { return ctx.call(this, t, o && { ...o, failIfMajorPerformanceCaveat: false }); };
+    let queue = [], T = performance.now();
+    window.requestAnimationFrame = f => queue.push(f);
+    window.tick = n => { while (n--) { window.heavy = false; const q = queue; queue = []; for (const f of q) f(T); T += window.heavy ? 33.4 : 16.7; } };
+  ` });
+  await tab.send('Page.reload'); await sleep(200); await ready('/index.html');
+  await until('AK.Sky.ready', 'картинки загружены');
+  const phone = await evaluate(`(() => {
+    const { R } = AK, look = () => [document.getElementById('gl').width, R.giOn, R.skyEvery];
+    AK.G.update = () => {}; AK.Draw.frame = () => { if (R.skyEvery) window.heavy = true; };
+    tick(5);
+    const living = document.body.classList.contains('living');
+    AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 });
+    const first = look(); tick(900);
+    return { weak: R.weakGpu && !R.software, living, first, last: look(), inPlay: document.body.classList.contains('living'), saved: localStorage.getItem('brick-tide.auto') };
+  })()`);
+  assert.ok(phone.weak && phone.living, 'на телефоне меню живое: ' + JSON.stringify(phone));
+  assert.deepEqual([phone.first, phone.last], [[780, true, 3], [780, true, 0]], 'чёткость и свет те же, фон стоит');
+  assert.ok(!phone.inPlay && !phone.saved, 'в игре на телефоне второй холст стоит, качество не понижали');
+
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
-  console.log('PASS: living backdrop moves, rocks stand still, field, lost context, slow GPU, reduced motion, no GPU.');
+  console.log('PASS: living backdrop moves, rocks stand still, field, lost context, slow GPU, reduced motion, no GPU, phone keeps its quality.');
 }).catch(e => { console.error(e); process.exitCode = 1; });
