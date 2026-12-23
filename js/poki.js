@@ -2,7 +2,9 @@
 // Связь с порталом Poki (https://developers.poki.com/guide/sdk-html5). Игра зовёт только AK.Poki; если SDK нет —
 // он заблокирован или страница открыта не на Poki, — всё работает так же, просто без рекламы и статистики.
 (function (AK) {
-  let ready = false, playing = false, pill = '';
+  // settled — init закончился или его больше не ждём, ready — закончился удачно: реклама возможна
+  const INIT_MAX = 5000; // мс: с блокировщиком рекламы init может не ответить никогда
+  let settled = false, ready = false, finished = false, playing = false, pill = '';
   const has = () => !!window.PokiSDK;
   function call(name, ...args) {
     try { return window.PokiSDK?.[name]?.(...args); } catch (e) { return undefined; }
@@ -15,16 +17,25 @@
   AK.Poki = {
     init() {
       if (!has()) return Promise.resolve();
-      return Promise.resolve(call('init')).then(() => { ready = true; }, () => { /* играем без SDK */ });
+      const init = Promise.resolve(call('init')).then(() => { ready = true; }, () => { /* играем без рекламы */ });
+      return Promise.race([init, new Promise(done => setTimeout(done, INIT_MAX))]).then(() => {
+        // Готовится SDK не сразу, а игра его не ждёт: что случилось за это время, рассказываем по порядку
+        settled = true;
+        if (finished) call('gameLoadingFinished');
+        if (playing) call('gameplayStart');
+      });
     },
     get ready() { return ready; },
     get here() { return has(); },
-    loaded() { call('gameLoadingFinished'); },
+    loaded() {
+      finished = true;
+      if (settled) call('gameLoadingFinished');
+    },
     // Идёт ли игра: портал узнаёт только о переменах, так что одно и то же событие дважды подряд не уйдёт
     play(on) {
       if (on === playing) return;
       playing = on;
-      call(on ? 'gameplayStart' : 'gameplayStop');
+      if (settled) call(on ? 'gameplayStart' : 'gameplayStop');
     },
     // Перерыв, в котором Poki может показать рекламу; onStart — она началась
     pause: onStart => ad('commercialBreak', onStart),
