@@ -159,11 +159,12 @@
   #puzzleList button:is(:hover,:focus-visible) { border-color: var(--tone); background: #213960; outline: none; }
   #puzzleList svg { width: 2.9em; flex: none; color: var(--tone); }
   #puzzleList small { display: block; font-size: .74em; font-weight: 500; line-height: 1.2; color: #b6d2f3; margin-top: .25em; }
-  #puzzleList b { font-size: .98em; line-height: 1.15; }
+  /* шрифт у каждой системы свой: не влезло слово — лучше перенос, чем край карточки */
+  #puzzleList b { font-size: .95em; line-height: 1.15; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; }
   #puzzleList i { position: absolute; left: .55em; top: .4em; font-style: normal; font-weight: 700; font-size: .85em; color: var(--tone); }
   #puzzleList .result { margin-top: auto; color: #ffd473; white-space: nowrap; }
   @media (max-width: 639px) and (orientation: portrait) { /* на телефоне все двенадцать видны сразу */
-    #puzzlePicker { padding: 1em .8em .8em; }
+    #puzzlePicker { padding: 1em .8em .8em; font-size: clamp(12px, min(2.1vh, 3.7vw), 18px); }
     #puzzlePicker h2 { font-size: 1.2em; }
     #puzzlePicker p { font-size: .82em; margin-top: .8em; }
     #puzzleList small { display: none; }

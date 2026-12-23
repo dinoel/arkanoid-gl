@@ -20,10 +20,11 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
 
   // ---- Меню выбора ----
   await click('goPuzzle');
-  for (const lang of ['en', 'ru']) for (const [w, h, mobile, columns] of [[390, 844, true, 3], [360, 640, true, 3], [320, 568, true, 3], [844, 390, true, 6], [1280, 720, false, 4]]) {
+  // Шрифт у каждой системы свой, поэтому меню проверяем и с широким
+  for (const font of ['', 'Verdana, "DejaVu Sans"']) for (const lang of ['en', 'ru']) for (const [w, h, mobile, columns] of [[390, 844, true, 3], [360, 640, true, 3], [320, 568, true, 3], [844, 390, true, 6], [1280, 720, false, 4]]) {
     await click('closeLevels');
     await size(w, h, mobile);
-    await evaluate(`AK.I18n.use('${lang}')`);
+    await evaluate(`AK.I18n.use('${lang}'); puzzlePicker.style.fontFamily = ${JSON.stringify(font)}`);
     await click('goPuzzle');
     const r = await evaluate(`(() => {
       const box = e => e.getBoundingClientRect(), all = [...puzzleList.children], d = box(puzzlePicker);
@@ -31,8 +32,8 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
         last: box(all[all.length - 1]).bottom <= d.bottom, wide: all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent),
         icons: all.filter(b => !document.querySelector(b.querySelector('use').getAttribute('href'))).length, small: Math.min(...all.map(b => box(b).width)) };
     })()`);
-    assert.deepEqual({ ...r, small: r.small > 80 }, { n: count, columns, inside: true, last: true, wide: [], icons: 0, small: true }, `${lang} ${w}×${h}: ` + JSON.stringify(r));
-    if (w === 390) await shot('puzzle-picker-' + lang);
+    assert.deepEqual({ ...r, small: r.small > 80 }, { n: count, columns, inside: true, last: true, wide: [], icons: 0, small: true }, `${lang} ${w}×${h} ${font}: ` + JSON.stringify(r));
+    if (w === 390 && !font) await shot('puzzle-picker-' + lang);
   }
   await evaluate("AK.I18n.use('en')");
   assert.equal(await picked(), 0);
