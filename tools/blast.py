@@ -252,8 +252,9 @@ def strip(a,c,per): # клетки 8 × 8 подряд, по per в ряд
 if __name__=='__main__':
     OUT, DIR = sys.argv[1:3]; scale=float(sys.argv[3]) if len(sys.argv)>3 else 1
     os.makedirs(DIR, exist_ok=True); path=lambda k: os.path.join(DIR, f'{k}.npz')
+    size=lambda n: n if scale==1 else sf.next_fast_len(int(n*scale), real=True) # другая сетка — другой рисунок вихрей
     with ProcessPoolExecutor(2) as pool:
-        for j in [pool.submit(run, dict(c, n=sf.next_fast_len(int(c['n']*scale), real=True)), path(k)) for k,c in SHOTS.items() if not os.path.exists(path(k))]: j.result()
+        for j in [pool.submit(run, dict(c, n=size(c['n'])), path(k)) for k,c in SHOTS.items() if not os.path.exists(path(k))]: j.result()
     fire=np.zeros((8*C,8*C),F); smoke=np.zeros_like(fire); light=np.zeros((4*C,4*C),F); mv=np.zeros((2*C,2*C,2),F)
     big=[(i%8*C,i//8*C,C) for i in range(56)]; h=C//2; small=[(i%16*h,7*C+i//16*h,h) for i in range(32)]
     for k,cells in zip(SHOTS,(big[:28],big[28:],small[:16],small[16:])): put(path(k),cells)
