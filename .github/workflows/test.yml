@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, phone]
+        test: [smoke, phone, poki]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +32,16 @@ jobs:
       - run: node tests/browser-${{ matrix.test }}.cjs
         env:
           BROWSER: /usr/bin/google-chrome
+      - name: готовая сборка для Poki
+        if: matrix.test == 'poki'
+        run: node tools/poki-build.cjs && node tests/browser-poki.cjs /dist/poki/index.html
+        env:
+          BROWSER: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: matrix.test == 'poki'
+        with:
+          name: brick-tide
+          path: dist/brick-tide.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:

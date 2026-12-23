@@ -138,7 +138,7 @@
       const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
       coach(dt, set);
       set('score', G.score, v => { el.score.textContent = AK.num(v); });
-      set('long', G.score >= 1e6, v => { $('hud').classList.toggle('long', v); });
+      set('long', G.score >= (G.mine ? 1e5 : 1e6), v => { $('hud').classList.toggle('long', v); });
       set('pause', playing, v => { $('pause').hidden = !v; });
       // в крушении: номер корабля и сколько метров до рубки (в бою — «рубка»)
       const m = G.mine, f = G.focus;

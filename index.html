@@ -44,7 +44,7 @@
   #lives { color: #ff9550; letter-spacing: .23em; text-shadow: 0 0 .65em #ff4d00; }
   #combo { color: #ffd36b; min-width: 4em; text-align: center; }
   #powers {
-    position: absolute; left: 3%; bottom: 1.2%; font-size: .75em; letter-spacing: .1em;
+    position: absolute; left: 3%; bottom: 1.2%; font-size: max(.75em, 15px); letter-spacing: .1em;
     pointer-events: none; opacity: .85; display: flex; gap: 1.2em;
   }
   #powers span { padding: .15em .6em; border-radius: 1em; background: rgba(255,255,255,.08); }
@@ -158,9 +158,9 @@
   #puzzleList .result { margin-left: auto; text-align: right; color: #ffd473; white-space: nowrap; }
   #overlay .go:is(:hover,:focus-visible) { transform: scale(1.055); filter: drop-shadow(0 0 .52em var(--accent)); }
   #overlay .go svg { flex: none; width: 1.65em; color: var(--accent); fill: currentColor; }
-  #overlay .go .note { margin-left: auto; white-space: nowrap; font-size: .78em; font-weight: 600; letter-spacing: .04em; color: #ffda7c; }
+  #overlay .go .note { margin-left: auto; white-space: nowrap; font-size: max(.78em, 12px); font-weight: 600; letter-spacing: .04em; color: #ffda7c; }
   #overlay .tools { margin: 2em 0 4em; display: flex; gap: 1.8em; }
-  #overlay .tools button { font-size: .95em; font-weight: 600; letter-spacing: .07em; text-shadow: inherit; }
+  #overlay .tools button { font-size: max(.95em, 14px); font-weight: 600; letter-spacing: .07em; text-shadow: inherit; }
   #overlay .tools button:hover { color: #64f6ff; }
   #overlay .tools button::before { content: "◇"; margin-right: .55em; color: #6efcff; }
   #overlay #overScore { font-size: 2.6em; font-weight: 750; margin: .1em 0 .15em; letter-spacing: .08em; }
@@ -169,6 +169,8 @@
   #overlay #overSub { max-width: 90%; margin: 0 0 2em; font-weight: 700; color: #beefff; letter-spacing: .08em; line-height: 1.5; text-wrap: balance; }
   /* награда за рекламу: со значком видео, не крупнее обычной кнопки и под ней */
   #overlay .go.reward { --accent: #d9b3ff; --base: #4b2a86; font-size: 1.1em; }
+  #overlay .go span { white-space: nowrap; }
+  #overlay .go.puzzle span:lang(ru):not(.note) { font-size: .86em; letter-spacing: .02em; }
   #overlay .modes { display: grid; justify-items: center; }
   .busy #wrap { pointer-events: none; }
   #help {
@@ -201,7 +203,7 @@
   #wrap:has(#settings:not(.hidden)) #overlay { opacity: .25; }
   #settings #closeSettings { float: right; font-size: 1.35em; line-height: 1; padding: .18em .35em; }
   #settings input[type=range] { touch-action: none; }
-  #settings h3 { margin: 0 0 .9em; font-size: .85em; font-weight: 600; letter-spacing: .24em; line-height: 2; color: #7bfaff; }
+  #settings h3 { margin: 0 0 .9em; font-size: max(.85em, 13px); font-weight: 600; letter-spacing: .24em; line-height: 2; color: #7bfaff; }
   #settings .row { display: grid; grid-template-columns: 1fr 3.4em; align-items: center; column-gap: .6em; margin-bottom: .7em; }
   #settings .row span { grid-column: 1 / -1; opacity: .85; }
   #settings .row b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; color: #9fd0ff; }
@@ -248,9 +250,10 @@
   .phone #overlay #overTitle.solved { font-size: 2.3em; }
   .phone #overlay #overScore { font-size: 2.2em; }
   .phone #overlay .go { font-size: 1.2em; width: min(19.5em, 100%); height: 3.7em; gap: .9em; padding: 0 1.5em 0 1.9em; letter-spacing: .09em; }
-  .phone #overlay h1 { margin-bottom: 2.4em; }
+  .phone #overlay h1 { margin-bottom: clamp(.7em, 4.5vh, 2.4em); }
+  @media (max-width: 345px) { .phone #overlay .tools { font-size: 1em; margin-top: .6em; } .phone #overlay .go { height: 3.3em; padding: 0 .9em 0 1.6em; gap: .55em; font-size: 1.12em; letter-spacing: .05em; } }
   .phone #overlay .go.reward { font-size: 1.1em; }
-  .phone #overlay .modes { width: 100%; }
+  .phone #overlay .modes { width: 100%; grid-template-columns: minmax(0, 1fr); }
   .phone #overlay .tools { font-size: 1.16em; margin: 1.2em 0 1.6em; gap: .3em 1.2em; flex-wrap: wrap; justify-content: center; }
   .phone #overlay .tools button { min-height: 44px; padding: 0 .2em; }
   .phone #settings {
@@ -292,7 +295,7 @@
   .tall #combo { font-size: clamp(16px, 5.6vw, 24px); font-weight: 700; min-width: 0; white-space: nowrap; }
   .tall #combo b { font-weight: inherit; }
   .tall .lighthouse #hud b { font-size: clamp(17px, 5.8vw, 27px); }
-  .tall .lighthouse #hud .lbl { font-size: clamp(9px, 3vw, 13px); letter-spacing: 0; }
+  .tall .lighthouse #hud .lbl { font-size: clamp(11px, 3.2vw, 14px); letter-spacing: 0; }
   .tall #pause svg { width: 30px; height: 30px; }
   .roomy #powers { left: 0; right: 0; bottom: auto; top: 100%; justify-content: center; margin-top: .6em; }
   .roomy.touch .lighthouse #powers { bottom: auto; margin-top: 4.7em; }
@@ -339,13 +342,21 @@
   .wide.phone #overlay #overTitle { font-size: 2.5em; }
   .wide.phone #overlay #overSub { margin-bottom: 1.1em; }
   .wide.phone #overlay .modes { display: flex; justify-content: center; gap: .3em; }
-  .wide.phone #overlay .go { width: min(16.2em, 31vw); height: 3.5em; font-size: 1.05em; padding: 0 1em 0 1.75em; gap: .6em; letter-spacing: .05em; }
-  .wide.phone #overlay .tools { margin: 1em 0 0; }
+  .wide.phone #overlay .go { width: min(16.2em, 31vw); height: 3.5em; font-size: clamp(12.6px, 1.85vw, 20px); padding: 0 1em 0 1.75em; gap: .6em; letter-spacing: .05em; }
+  @media (max-width: 600px) { .wide.phone #overlay .go .note { display: none; } }
+  .wide.phone #overlay .tools { margin: 1em 0 0; font-size: clamp(14px, 1.7vw, 18px); }
   .wide.phone #pauseMenu { top: 50%; width: min(80vw, 34em); grid-template-columns: 1fr 1fr; padding: 1em 1.2em 1.2em; }
   .wide.phone #pauseMenu h2 { grid-column: 1 / -1; }
 
   /* Кнопка Poki — 62×46 у левого края, на экране шире 1210 — 92×64: строка счёта начинается правее, колонка — ниже */
   .pill:not(.wide) #hud { padding-left: 70px; }
+  .pill.tall #hud { gap: .4em; padding-right: .5em; }
+  @media (max-width: 345px) { .pill.tall .lighthouse #hud b { font-size: 16px; } .pill.tall .lighthouse #hud .lbl { font-size: 10px; } .pill.tall #hud #lives { font-size: 15px; } }
+  .pill.tall #hud > div { white-space: nowrap; }
+  .pill.tall #hud.long b { font-size: clamp(15px, 5vw, 26px); }
+  .pill.tall #overlay { padding-top: calc(66px + var(--safe-top)); }
+  /* в строке остаётся мало места: серия уходит на поле, под паузу */
+  .pill.tall #combo { position: absolute; right: .7em; top: calc(100% + .3em); text-shadow: 0 1px 4px #000b1f, 0 0 .5em #000b1f; }
   .pill.wide #hud { padding-top: 62px; }
   .pill.wide #pause { position: absolute; left: 76px; top: 8px; margin: 0; }
   .pill.wide #pickLevel { left: 124px; top: 8px; }
@@ -489,6 +500,6 @@
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=ef4c6a77"></script>
 <script src="js/draw.js?v=5aff85e5"></script>
-<script src="js/main.js?v=0aa1cb6d"></script>
+<script src="js/main.js?v=c709f202"></script>
 </body>
 </html>
