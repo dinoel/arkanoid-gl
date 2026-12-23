@@ -28,6 +28,7 @@
   const RATE = [[1, 'каждый кадр'], [2, 'через кадр']];
   const QDEF = { qAuto: true, giQ: 'high', res: 2, aa: 1, giRate: 1 };
   S.musicOn = saved.musicOn !== false; // клавиша M и кнопка в паузе
+  S.big = typeof saved.big === 'boolean' ? saved.big : null; // крупные мяч и кирпичи; null — как решит экран
   S.fps = saved.fps === true;          // счётчик кадров (F)
   S.qAuto = saved.qAuto !== false;
   S.giQ = GI_Q.some(q => q[0] === saved.giQ) ? saved.giQ : QDEF.giQ;

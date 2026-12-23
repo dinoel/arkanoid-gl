@@ -37,8 +37,18 @@ withBrowser('phone', '/index.html?seed=7', async ({ tab, evaluate, ready, sleep,
   const box = await evaluate("(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()");
   assert.ok(box.top > 20 && box.h - box.bottom > 200, 'поле прижато к верху, под ним место для пальца: ' + JSON.stringify(box));
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'ничего не торчит за экран');
-  const small = await evaluate(`['score', 'level', 'lives', 'combo', 'powers', 'bannerSub', 'padTip'].filter(id => parseFloat(getComputedStyle(document.getElementById(id)).fontSize) < 12)`);
-  assert.deepEqual(small, [], 'надписи в игре не мельче 12 px');
+  const small = await evaluate(`['score', 'level', 'lives', 'combo', 'powers', 'bannerSub', 'padTip'].filter(id => parseFloat(getComputedStyle(document.getElementById(id)).fontSize) < 15)`);
+  assert.deepEqual(small, [], 'надписи в игре не мельче 15 px');
+  assert.ok(await game('balls[0].r') > 8 && await game('paddle.r') > 11, 'мяч и ракетка на телефоне крупные');
+  // длинный счёт, комбо и запас жизней помещаются в строку
+  await evaluate('void Object.assign(AK.G, { score: 1284500, combo: 28, lives: 5 })'); await sleep(200);
+  assert.equal(await evaluate("document.getElementById('lives').textContent"), '◆×5');
+  const row = await evaluate(`['score', 'combo', 'level', 'lives', 'pause'].map(id => {
+    const r = document.createRange(); r.selectNodeContents(document.getElementById(id));
+    const b = r.getBoundingClientRect(); return [id, Math.round(b.left), Math.round(b.right)];
+  })`);
+  row.forEach(([id, left, right], i) => assert.ok(left >= (i ? row[i - 1][2] : 0) && right <= 390, id + ' на своём месте: ' + JSON.stringify(row)));
+  await evaluate('void Object.assign(AK.G, { score: 0, combo: 0, lives: 3 })');
 
   // ---- Палец под полем ----
   const y = Math.round((box.bottom + box.h) / 2);

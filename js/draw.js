@@ -159,7 +159,8 @@
     for (const u of g.powerups) {
       const c = g.PU_COLORS[u.type];
       R.color(c[0] * 1.6, c[1] * 1.6, c[2] * 1.6, 1);
-      R.poly(capsule(u.x, u.y + Math.sin(u.t * 6) * 1.5, 9, 9.5, cap));
+      const q = g.size.item;
+      R.poly(capsule(u.x, u.y + Math.sin(u.t * 6) * 1.5, 9 * q, 9.5 * q, cap));
     }
     for (const f of g.fishes) f.gi();
     // ракетка светится голубым (под магнитом — ярче), торцы — оранжевым
@@ -272,7 +273,7 @@
     if (!hullInWater(g)) R.poly(capsule(p.x + 7, p.y + 9, p.hw, p.r, cap)); // на воде тень рисует FS_BG
     R.color(0, 0, 0, 0.35);
     for (const b of g.balls) R.soft(b.x + 6, b.y + 8, b.r * 1.7);
-    for (const u of g.powerups) R.soft(u.x + 6, u.y + 8, 20);
+    for (const u of g.powerups) R.soft(u.x + 6, u.y + 8, 20 * g.size.item);
   }
 
   // ---------- Кирпичи ----------
@@ -682,11 +683,11 @@
   }
   // Надпись всплывает над ракеткой и держится, пока идут поимки; с серией цифры крупнее
   function popups(g) {
-    const y0 = g.paddle.y - g.paddle.r - 20;
+    const y0 = g.paddle.y - g.paddle.r - 20 * g.size.item;
     for (const q of g.popups) {
       const a = q.t < 0.7 ? 1 : Math.max(0, 1 - (q.t - 0.7) / 0.4);
       const y = y0 - 48 * (1 - Math.exp(-q.age * 3));
-      const h = (17 + Math.min(q.n, 12) * 0.6) * (1 + 0.3 * Math.exp(-q.t * 14));
+      const h = (17 + Math.min(q.n, 12) * 0.6) * g.size.item * (1 + 0.3 * Math.exp(-q.t * 14));
       const c = q.color, x = clamp(q.x, g.L + 50, g.R - 50);
       R.color(c[0], c[1], c[2], 0.14 * a, 1); R.soft(x, y, h * 2.4);
       segText('+' + q.v, x, y, h, c, a);
@@ -725,43 +726,43 @@
   // ---------- Ракетка ----------
   function paddle(g, t) {
     const p = g.paddle;
-    const { x, y, hw, r } = p;
+    const { x, y, hw, r } = p, q = r / 11; // детали корпуса нарисованы для r = 11
     const glow = 0.45 + 0.15 * Math.sin(t * 5) + p.flash * 0.5;
     // Катер: весь корпус и боковые двигатели вписаны в физическую капсулу.
-    R.color(0.04, 0.66, 1, 0.22 + p.flash * 0.15, 1); R.soft(x, y, 52);
+    R.color(0.04, 0.66, 1, 0.22 + p.flash * 0.15, 1); R.soft(x, y, 52 * q);
     R.lit(R.gi ? 0.48 : 0);
     R.color(0.025, 0.055, 0.12, 1); R.poly(capsule(x, y, hw, r, cap));
     R.color(0.19, 0.35, 0.56, 1); R.color2(0.9, 0.97, 1, 1);
-    R.polyShade(capsule(x, y, hw, r - 1.2, cap), x, y - 5, LX, LY, 0.68);
+    R.polyShade(capsule(x, y, hw, r - 1.2 * q, cap), x, y - 5 * q, LX, LY, 0.68);
     R.color(0.92, 0.98, 1, 1); R.color2(0.21, 0.39, 0.59, 1);
-    R.rectV(x - hw, y - r + 1, 2 * hw, 14);
-    R.color(0.018, 0.048, 0.12, 1); R.rect(x - hw, y - 4, 2 * hw, 10);
+    R.rectV(x - hw, y - r + q, 2 * hw, 14 * q);
+    R.color(0.018, 0.048, 0.12, 1); R.rect(x - hw, y - 4 * q, 2 * hw, 10 * q);
     R.lit(0);
-    R.color(0.55, 1, 1, 1); R.rect(x - hw, y - r + 1, 2 * hw, 1.6);
-    R.color(0.02, 0.68 + glow * 0.52, 1.2, 1); R.rect(x - hw, y - 2, 2 * hw, 3.2);
+    R.color(0.55, 1, 1, 1); R.rect(x - hw, y - r + q, 2 * hw, 1.6 * q);
+    R.color(0.02, 0.68 + glow * 0.52, 1.2, 1); R.rect(x - hw, y - 2 * q, 2 * hw, 3.2 * q);
     // Фонарь кабины с двойной гранью, воздухозаборники, жар сопел
-    for (const sx of [-1, 1]) {
-      const ex = x + sx * hw;
+    for (const side of [-1, 1]) {
+      const ex = x + side * hw, sx = side * q;
       R.color(0.08, 0.16, 0.28, 1);
-      R.quad(x, y - 9, x + sx * 9, y - 9, x + sx * 18, y + 6, x, y + 8);
+      R.quad(x, y - 9 * q, x + sx * 9, y - 9 * q, x + sx * 18, y + 6 * q, x, y + 8 * q);
       R.color(0.32, 1, 1, 1); R.color2(0.01, 0.18, 0.48, 1);
-      R.quadG(x, y - 7, x + sx * 7, y - 7, x + sx * 13, y + 3, x, y + 5);
-      R.color(0.7, 0.92, 1, 1); R.line(x + sx * 9, y - 8, x + sx * 17, y + 5, 1.5);
+      R.quadG(x, y - 7 * q, x + sx * 7, y - 7 * q, x + sx * 13, y + 3 * q, x, y + 5 * q);
+      R.color(0.7, 0.92, 1, 1); R.line(x + sx * 9, y - 8 * q, x + sx * 17, y + 5 * q, 1.5 * q);
       R.color(0.025, 0.07, 0.14, 1);
       for (let k = 0; k < 3; k++) {
         const a = ex - sx * (12 + k * 4);
-        R.line(a, y - 6, a - sx * 4, y + 4, 2);
+        R.line(a, y - 6 * q, a - sx * 4, y + 4 * q, 2 * q);
       }
-      R.disc(ex, y, r - 1.2);
-      R.color(1, 0.25, 0.025, 1); R.ring(ex, y, r - 2, 0.22);
-      R.color(1, 0.43, 0.08, 1); R.sphere(ex, y, r - 5);
-      R.color(1, 0.88, 0.47, 1); R.disc(ex, y, 2.6);
+      R.disc(ex, y, r - 1.2 * q);
+      R.color(1, 0.25, 0.025, 1); R.ring(ex, y, r - 2 * q, 0.22);
+      R.color(1, 0.43, 0.08, 1); R.sphere(ex, y, r - 5 * q);
+      R.color(1, 0.88, 0.47, 1); R.disc(ex, y, 2.6 * q);
       R.color(1, 0.24, 0.04, glow * 0.75, 1); R.soft(ex, y, r * 2.3);
       if (g.pw.laser > 0) {
         R.lit(R.gi ? 0.85 : 0);
-        R.color(0.25, 0.28, 0.35, 1); R.rect(ex - 3.5, p.y - p.r - 7, 7, 9);
+        R.color(0.25, 0.28, 0.35, 1); R.rect(ex - 3.5 * q, p.y - p.r - 7 * q, 7 * q, 9 * q);
         R.lit(0);
-        R.color(1, 0.35, 0.35, 0.9, 1); R.rect(ex - 1.5, p.y - p.r - 8, 3, 3);
+        R.color(1, 0.35, 0.35, 0.9, 1); R.rect(ex - 1.5 * q, p.y - p.r - 8 * q, 3 * q, 3 * q);
       }
     }
     // окаменевшая взглядом Горгоны: серый камень поверх корпуса, крапины, а к концу — трещины; пока взгляд
@@ -866,15 +867,17 @@
   }
 
   // ---------- Бонусы ----------
-  function icon(type, x, y) {
+  // q — во сколько раз крупнее обычного
+  function icon(type, x, y, q) {
+    const tri = (...v) => R.tri(...v.map((c, i) => (i % 2 ? y : x) + c * q)), rect = (dx, dy, w, h) => R.rect(x + dx * q, y + dy * q, w * q, h * q);
     R.color(1, 1, 1, 0.95);
     switch (type) {
-      case 'expand': R.tri(x - 10, y, x - 4, y - 4.5, x - 4, y + 4.5); R.tri(x + 10, y, x + 4, y + 4.5, x + 4, y - 4.5); R.rect(x - 4, y - 1, 8, 2); break;
-      case 'multi': R.disc(x - 6.5, y, 2.6); R.disc(x, y, 2.6); R.disc(x + 6.5, y, 2.6); break;
-      case 'slow': R.rect(x - 5, y - 4.5, 3.2, 9); R.rect(x + 1.8, y - 4.5, 3.2, 9); break;
-      case 'laser': R.rect(x - 5, y - 2, 2, 7); R.rect(x + 3, y - 2, 2, 7); R.tri(x - 6.5, y - 2, x - 1.5, y - 2, x - 4, y - 6.5); R.tri(x + 1.5, y - 2, x + 6.5, y - 2, x + 4, y - 6.5); break;
-      case 'fire': R.poly([x, y - 7, x + 4.5, y + 0.5, x, y + 5.5, x - 4.5, y + 0.5]); break;
-      case 'life': R.rect(x - 5.5, y - 1.6, 11, 3.2); R.rect(x - 1.6, y - 5.5, 3.2, 11); break;
+      case 'expand': tri(-10, 0, -4, -4.5, -4, 4.5); tri(10, 0, 4, 4.5, 4, -4.5); rect(-4, -1, 8, 2); break;
+      case 'multi': for (const dx of [-6.5, 0, 6.5]) R.disc(x + dx * q, y, 2.6 * q); break;
+      case 'slow': rect(-5, -4.5, 3.2, 9); rect(1.8, -4.5, 3.2, 9); break;
+      case 'laser': rect(-5, -2, 2, 7); rect(3, -2, 2, 7); tri(-6.5, -2, -1.5, -2, -4, -6.5); tri(1.5, -2, 6.5, -2, 4, -6.5); break;
+      case 'fire': R.poly([x, y - 7 * q, x + 4.5 * q, y + 0.5 * q, x, y + 5.5 * q, x - 4.5 * q, y + 0.5 * q]); break;
+      case 'life': rect(-5.5, -1.6, 11, 3.2); rect(-1.6, -5.5, 3.2, 11); break;
     }
   }
   // ---------- Золото (game.js) ----------
@@ -1004,17 +1007,17 @@
   function powerups(g, t) {
     for (const u of g.powerups) {
       const c = g.PU_COLORS[u.type];
-      const y = u.y + Math.sin(u.t * 6) * 1.5;
-      R.color(c[0], c[1], c[2], 0.35 + 0.15 * Math.sin(u.t * 8), 1); R.soft(u.x, y, 34);
+      const y = u.y + Math.sin(u.t * 6) * 1.5, q = g.size.item;
+      R.color(c[0], c[1], c[2], 0.35 + 0.15 * Math.sin(u.t * 8), 1); R.soft(u.x, y, 34 * q);
       R.lit(R.gi ? 0.55 : 0);
       R.color(c[0] * 0.35, c[1] * 0.35, c[2] * 0.35, 1);
-      R.poly(capsule(u.x, y, 9, 9.5, cap));
+      R.poly(capsule(u.x, y, 9 * q, 9.5 * q, cap));
       R.color(c[0] * 0.75, c[1] * 0.75, c[2] * 0.75, 1);
       R.color2(Math.min(1, c[0] * 1.15), Math.min(1, c[1] * 1.15), Math.min(1, c[2] * 1.15), 1);
-      R.polyShade(capsule(u.x, y, 9, 7.8, cap), u.x, y - 2, LX, LY, 0.4);
+      R.polyShade(capsule(u.x, y, 9 * q, 7.8 * q, cap), u.x, y - 2 * q, LX, LY, 0.4);
       R.lit(0);
-      icon(u.type, u.x, y);
-      if (u.inW) underWater(u.x, y, 80, 1, () => R.poly(capsule(u.x, y, 9, 9.5, cap)));
+      icon(u.type, u.x, y, q);
+      if (u.inW) underWater(u.x, y, 80 * q, 1, () => R.poly(capsule(u.x, y, 9 * q, 9.5 * q, cap)));
     }
   }
 

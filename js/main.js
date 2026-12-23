@@ -136,6 +136,7 @@
       const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
       if (coarse.matches) padHint(dt, set);
       set('score', G.score, v => { el.score.textContent = v.toLocaleString('ru-RU'); });
+      set('long', G.score >= 1e6, v => { $('hud').classList.toggle('long', v); });
       set('pause', playing && !G.demo, v => { $('pause').hidden = !v; });
       // в крушении: номер корабля и сколько метров до рубки (в бою — «рубка»)
       const m = G.mine, f = G.focus;
@@ -146,10 +147,11 @@
         set('levelLbl', m ? 'КОРАБЛЬ ' + (m.ship + 1) : 'УРОВЕНЬ', v => { el.levelLbl.textContent = v; });
         set('level', m ? (m.phase === 'ship' ? AK.Mine.toBridge(G) + ' м' : m.phase === 'boss' ? 'рубка' : '✓') : G.level, v => { el.level.textContent = v; });
       }
-      // в строке телефона помещаются три
-      const many = G.lives > 3 && document.body.classList.contains('tall');
+      const tall = document.body.classList.contains('tall'); // строка телефона короткая
+      const many = G.lives > 3 && tall;
       set('lives', many ? '◆×' + G.lives : '◆'.repeat(Math.max(0, G.lives)), v => { el.lives.textContent = v; });
-      set('combo', G.combo >= 3 ? `КОМБО ×${G.combo}` : f ? `УДАРЫ ${f.strokes}` : '', v => { el.combo.textContent = v; });
+      const strokes = tall ? `<span class="lbl">УДАРЫ</span><b>${f?.strokes}</b>` : `УДАРЫ ${f?.strokes}`;
+      set('combo', G.combo >= 3 ? (tall ? '×' : 'КОМБО ×') + G.combo : f ? strokes : '', v => { el.combo.innerHTML = v; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${POWER_LABELS[k]} ${Math.ceil(G.pw[k])}</span>`;
       for (const f of G.fishes) if (f.left > 0) pw += `<span>РЫБКА ${Math.ceil(f.left)}</span>`;
@@ -179,7 +181,7 @@
   //     туда же уходят подписи бонусов и прицела);
   //   wide — лежит: счёт в колонке слева, палец ведёт ракетку сбоку от поля.
   const coarse = matchMedia('(pointer: coarse)');
-  const HEAD = [30, 46]; // px над полем под счёт: меньше не прочесть, больше незачем
+  const HEAD = [30, 54]; // px над полем под счёт: меньше не прочесть, больше незачем
   function layout() {
     const w = window.innerWidth, h = window.innerHeight, s = Math.min(w / 720, h / 960), css = getComputedStyle(document.documentElement);
     const inset = side => parseFloat(css.getPropertyValue('--safe-' + side)) || 0; // вырез и полоска жестов
@@ -191,8 +193,9 @@
     const top = tall ? inset('top') + head : (h - ch) / 2;
     const zone = Math.floor(h - top - ch - inset('bottom')), roomy = tall && zone >= 110;
     for (const [k, on] of Object.entries({ touch, phone, tall, wide, roomy })) document.body.classList.toggle(k, on);
+    G.big = AK.S.big ?? phone; // со следующего уровня
     Object.assign(wrap.style, { width: cw + 'px', height: ch + 'px', left: Math.round((w - cw) / 2) + 'px', top: Math.round(top) + 'px' });
-    wrap.style.fontSize = Math.max((ch / 960) * 16, phone ? 13 : 0) + 'px';
+    wrap.style.fontSize = Math.max((ch / 960) * 16, phone ? (wide ? 14 : 15) : 0) + 'px';
     wrap.style.setProperty('--head', Math.round(head) + 'px');
     wrap.style.setProperty('--side', Math.floor(side) + 'px');
     wrap.style.setProperty('--zone', zone + 'px');
@@ -623,6 +626,7 @@
     else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* не дали — играем так */ });
   });
   const toggleFps = () => { fps.on = AK.S.fps = !fps.on; el.fps.style.display = fps.on ? '' : 'none'; AK.Settings.save(); AK.Settings.refresh(); };
+  AK.Settings.addSwitch('крупные мяч и кирпичи (со следующего уровня)', () => G.big, () => { G.big = AK.S.big = !G.big; AK.Settings.save(); });
   AK.Settings.addSwitch('вода', () => AK.Water.on, () => AK.Water.toggle());
   AK.Settings.addSwitch('притяжение кирпичей', () => G.gravity, () => G.toggleGravity());
   AK.Settings.addSwitch('счётчик кадров', () => fps.on, toggleFps);

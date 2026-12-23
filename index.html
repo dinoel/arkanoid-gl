@@ -254,7 +254,7 @@
   .touch #settings #closeSettings { min-width: 44px; min-height: 44px; }
   .touch #settings h3 { line-height: 44px; margin-bottom: .3em; }
 
-  /* ---- Телефон (js/main.js, layout): размер шрифта здесь не меньше 13 px, а меню занимают весь экран ---- */
+  /* ---- Телефон (js/main.js, layout): размер шрифта здесь не меньше 15 px, а меню занимают весь экран ---- */
   .phone :is(#overlay,#settings,#pauseMenu) { position: fixed; }
   .phone #overlay {
     inset: 0; padding: max(1em, var(--safe-top)) max(1em, var(--safe-right)) max(1em, var(--safe-bottom)) max(1em, var(--safe-left));
@@ -263,25 +263,30 @@
   .phone #overlay h1 { width: min(100%, 30em); }
   .phone #overlay .over { width: auto; font-size: 3em; }
   .phone #overlay .over.solved { font-size: 2.3em; }
-  .phone #overlay .go { font-size: 1.12em; width: 19.5em; gap: 1em; padding: 0 1.6em 0 2em; letter-spacing: .11em; }
+  .phone #overlay .go { font-size: 1.2em; width: min(19.5em, 100%); height: 3.7em; gap: .9em; padding: 0 1.5em 0 1.9em; letter-spacing: .09em; }
   .phone #overlay .go kbd { white-space: nowrap; font-size: .8em; border: 0; padding: 0; letter-spacing: .03em; color: #ffda7c; }
-  .phone #overlay .sub { font-size: .9em; margin-bottom: 3em; letter-spacing: .28em; }
+  .phone #overlay .sub { font-size: .9em; margin-bottom: 2.6em; letter-spacing: .24em; }
   .phone #overlay .sub:not(.over ~ .sub) { white-space: nowrap; }
   .phone #overlay .over ~ .sub { margin-bottom: 1.8em; line-height: 1.5; }
-  .phone #overlay .tools { font-size: 1.12em; margin: 1.4em 0 2em; gap: .4em 1.4em; flex-wrap: wrap; justify-content: center; }
+  .phone #overlay .modes { width: 100%; display: grid; justify-items: center; }
+  .phone #overlay .tools { font-size: 1.16em; margin: 1.2em 0 1.6em; gap: .3em 1.2em; flex-wrap: wrap; justify-content: center; }
   .phone #overlay .tools button { min-height: 44px; padding: 0 .2em; }
   .phone #settings {
-    left: 50%; right: auto; transform: translateX(-50%); width: min(94vw, 30em); font-size: 15px;
+    left: 50%; right: auto; transform: translateX(-50%); width: min(94vw, 30em); font-size: 17px;
     top: calc(max(12px, var(--safe-top))); max-height: calc(100% - 24px - var(--safe-top) - var(--safe-bottom));
   }
-  .phone #pauseMenu { width: min(84vw, 21em); font-size: 16px; }
+  .phone #settings small { font-size: 14px; }
+  .phone #help { font-size: 17px; line-height: 1.5; }
+  .phone #pauseMenu { width: min(88vw, 21em); font-size: 19px; }
   .phone #music { display: none; }
-  .phone #powers { font-size: 1em; opacity: 1; }
-  .phone #fps { font-size: 11px; }
-  .phone #banner h2 { font-size: 1.7em; letter-spacing: .1em; }
+  .phone #powers { font-size: 16px; opacity: 1; letter-spacing: .03em; flex-wrap: wrap; gap: .3em .5em; }
+  .touch #powers:not(:empty) ~ #pad { opacity: 0; } /* на низком экране места хватает на что-то одно */
+  .phone #fps { font-size: 13px; }
+  .phone #banner h2 { font-size: 1.75em; letter-spacing: .06em; }
+  .phone #banner p { font-size: 1.1em; letter-spacing: .02em; padding: 0 .8em; }
   .phone #exitDemo { min-height: 44px; }
-  #pad p { margin: 0; line-height: 1.5; }
-  #pad p:first-child { font-size: 1.15em; font-weight: 650; color: #d9f4ff; }
+  #pad p { margin: 0; line-height: 1.5; font-size: 15px; }
+  #pad p:first-child { font-size: 19px; font-weight: 650; color: #d9f4ff; }
   #pad.hidden { opacity: 0; }
   .touch:not(.roomy, .wide) #pad { /* места у поля нет — подсказка прямо на нём, над ракеткой */
     position: absolute; left: 0; right: 0; bottom: 12%; display: block; text-align: center; pointer-events: none;
@@ -293,18 +298,23 @@
     top: calc(-1 * var(--head)); height: calc(5.833% + var(--head)); padding: 0 1em; align-items: center;
     background: linear-gradient(#04050a99, #04050af2 60%); letter-spacing: .03em;
   }
-  .tall #hud .lbl { display: block; margin: 0; font-size: 11px; letter-spacing: .1em; }
-  .tall #hud b { display: block; font-size: 21px; line-height: 1.1; }
-  .tall #lives { font-size: 17px; letter-spacing: .12em; }
-  .tall #combo { font-size: 14px; min-width: 0; white-space: nowrap; }
-  .tall #pause svg { width: 26px; height: 26px; }
-  .roomy #powers { left: 0; right: 0; bottom: auto; top: 100%; justify-content: center; margin-top: .6em; flex-wrap: wrap; gap: .4em .8em; }
-  .roomy.touch .lighthouse #powers { bottom: auto; margin-top: 4.6em; }
-  .phone .lighthouse #focusBar { font-size: 11px; letter-spacing: 0; padding: 0 .7em; gap: .5em; }
+  .tall #hud .lbl { display: block; margin: 0; font-size: clamp(11px, 3.4vw, 14px); letter-spacing: .06em; }
+  .tall #hud b { display: block; font-size: clamp(20px, 6.9vw, 30px); line-height: 1.1; }
+  .tall #hud.long b { font-size: clamp(16px, 5.6vw, 26px); }
+  .tall #hud.long #combo { font-size: clamp(14px, 4.6vw, 20px); }
+  .tall #lives { font-size: clamp(17px, 5.2vw, 23px); letter-spacing: .06em; }
+  .tall #combo { font-size: clamp(16px, 5.6vw, 24px); font-weight: 700; min-width: 0; white-space: nowrap; }
+  .tall #combo b { font-weight: inherit; }
+  .tall .lighthouse #hud b { font-size: clamp(17px, 5.8vw, 27px); }
+  .tall .lighthouse #hud .lbl { font-size: clamp(9px, 3vw, 13px); letter-spacing: 0; }
+  .tall #pause svg { width: 30px; height: 30px; }
+  .roomy #powers { left: 0; right: 0; bottom: auto; top: 100%; justify-content: center; margin-top: .6em; }
+  .roomy.touch .lighthouse #powers { bottom: auto; margin-top: 4.7em; }
+  .phone .lighthouse #focusBar { font-size: min(11px, 3vw); letter-spacing: 0; padding: 0 .7em; gap: .5em; }
   .roomy.phone .lighthouse #focusBar {
-    inset: 100% 0 auto; height: auto; padding: .55em 1em; flex-wrap: wrap; gap: .1em 1.2em; font-size: 14px; border: 0;
+    inset: 100% 0 auto; height: auto; padding: .55em 1em; flex-wrap: wrap; gap: .1em 1.2em; font-size: 16px; border: 0;
   }
-  .roomy #focusHint { flex: 1 0 100%; font-size: 16px; }
+  .roomy #focusHint { flex: 1 0 100%; font-size: 18px; }
   .roomy #pad {
     position: absolute; left: 0; right: 0; top: 100%; height: var(--zone); box-sizing: border-box; padding-top: 2em;
     display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
@@ -317,20 +327,21 @@
     align-items: flex-start; justify-content: flex-start; gap: 12px; letter-spacing: .03em;
     background: linear-gradient(90deg, #04050a99, #04050a40);
   }
-  .wide #hud .lbl { display: block; margin: 0; font-size: 11px; letter-spacing: .1em; }
-  .wide #hud b { font-size: 22px; line-height: 1.15; }
-  .wide #lives { font-size: 18px; }
-  .wide #combo { font-size: 15px; min-width: 0; text-align: left; }
+  .wide #hud .lbl { display: block; margin: 0; font-size: 13px; letter-spacing: .08em; }
+  .wide #hud b { font-size: 27px; line-height: 1.1; }
+  .wide #lives { font-size: 21px; }
+  .wide #combo { font-size: 18px; min-width: 0; text-align: left; }
   .wide #pause { order: -1; margin: -6px 0 0 -8px; }
   .wide #pickLevel { order: -1; }
-  .wide :is(#pause,#pickLevel) svg { width: 26px; height: 26px; }
+  .wide :is(#pause,#pickLevel) svg { width: 30px; height: 30px; }
   .wide #powers { left: 100%; bottom: auto; top: 14px; margin-left: 14px; flex-direction: column; gap: .5em; white-space: nowrap; }
   .wide .lighthouse #powers { bottom: auto; }
   .wide.phone .lighthouse #focusBar {
     left: 100%; right: auto; top: 14px; bottom: auto; width: var(--side); height: auto; box-sizing: border-box; padding: 0 14px;
-    flex-direction: column; align-items: flex-start; gap: 6px; font-size: 14px; background: none; border: 0;
+    flex-direction: column; align-items: flex-start; gap: 6px; font-size: 16px; background: none; border: 0;
   }
-  .wide.phone .lighthouse #powers { top: 104px; }
+  .wide.phone #focusHint { white-space: normal; }
+  .wide.phone .lighthouse #powers { top: 142px; }
   .wide #pad {
     position: absolute; left: 100%; bottom: 14px; width: var(--side); box-sizing: border-box; padding: 0 14px; display: block;
     pointer-events: none; color: #a9cfe8; text-shadow: 0 1px 4px #000b1f, 0 0 1em #000b1f; transition: opacity .6s;
@@ -339,7 +350,7 @@
   .wide #overlay .over { font-size: 2.6em; }
   .wide #overlay .sub { margin: .4em 0 1.5em; }
   .wide #overlay .modes { display: flex; gap: .3em; }
-  .wide #overlay .go { width: min(16.2em, 31vw); font-size: 1.05em; padding: 0 1em 0 1.75em; gap: .6em; letter-spacing: .05em; }
+  .wide #overlay .go { width: min(16.2em, 31vw); height: 3.5em; font-size: 1.05em; padding: 0 1em 0 1.75em; gap: .6em; letter-spacing: .05em; }
   .wide #overlay .tools { margin: 1em 0 0; }
   .wide #pauseMenu { top: 50%; width: min(80vw, 34em); grid-template-columns: 1fr 1fr; padding: 1em 1.2em 1.2em; }
   .wide #pauseMenu h2 { grid-column: 1 / -1; }
@@ -448,7 +459,7 @@
 <script src="js/music-gen.js?v=05150d1e"></script>
 <script src="js/music.js?v=faa011f2"></script>
 <script src="js/audio.js?v=2d7c1a81"></script>
-<script src="js/levelgen.js?v=0f271c05"></script>
+<script src="js/levelgen.js?v=89f20bbe"></script>
 <script src="js/puzzle.js?v=d423b87a"></script>
 <script src="js/focus.js?v=a5d48ce1"></script>
 <script src="js/levels.js?v=9f84c23b"></script>
@@ -458,10 +469,10 @@
 <script src="js/seabed.js?v=687a124e"></script>
 <script src="js/fish.js?v=483bd0e3"></script>
 <script src="js/fish-top.js?v=6e77d02f"></script>
-<script src="js/game.js?v=c6b58506"></script>
-<script src="js/settings.js?v=80196d6d"></script>
+<script src="js/game.js?v=59be4fec"></script>
+<script src="js/settings.js?v=c63327b3"></script>
 <script src="js/lightshow.js?v=ef4c6a77"></script>
-<script src="js/draw.js?v=c9b773d1"></script>
-<script src="js/main.js?v=b2b57560"></script>
+<script src="js/draw.js?v=5aff85e5"></script>
+<script src="js/main.js?v=12421c81"></script>
 </body>
 </html>

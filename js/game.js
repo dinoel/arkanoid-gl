@@ -9,7 +9,12 @@
   const Wt = AK.Water;
   const W = 720, H = 960, HUD = 56, WALL = 16;
   const L = WALL, RX = W - WALL, T = HUD + WALL;
-  const PADDLE_Y = 900, STEP = 1 / 120, BALL_R = 8;
+  const PADDLE_Y = 900, STEP = 1 / 120;
+  // Размеры: мяч, ракетка (половина ширины обычной и широкой, радиус торца), во сколько раз крупнее бонусы
+  // с надписями и кирпичи. На телефоне поле ужато вдвое, поэтому там размеры BIG (G.big ставит main.js); новые
+  // берутся с начала уровня. В ручных уровнях мяч всегда обычный: проходы в них нарисованы под него.
+  const NORMAL = { ball: 8, hw: 44, wide: 76, r: 11, item: 1, brick: 1 };
+  const BIG = { ball: 11, hw: 58, wide: 92, r: 14.5, item: 1.45, brick: 1.45 };
   let sub = 1; // длина текущего шага в обычных шагах: в замедлении меньше единицы (см. SLOW)
   const KM = 0.0045;          // коэффициент эффекта Магнуса
   // Осколки разбитых кирпичей падают с сопротивлением воздуха — не камнем, а так, чтобы их можно было
@@ -92,6 +97,7 @@
     state: 'serve', demo: true, paused: false, time: 0, lag: 0, acc: 0, // lag — на сколько замедления отстали часы игры от настоящих
     pace: 1, slo: { pace: 1, hold: 0, used: 0, tired: false }, // ход времени; замедление взрывов (blastPace)
     gravity: true, gview: 1,
+    big: false, size: NORMAL,
     dry: 0, lure: 0, lureEach: 0, // с без попаданий; прибавка к Gm всего и на каждый бьющийся кирпич
     magnet: 0, magLock: false,    // сила магнита 0…1; кнопка, которой запустили мяч, магнит не включает
     score: 0, lives: 3, level: 1, seed: 1, combo: 0, prevGen: null,
@@ -178,8 +184,8 @@
     P.transform(b.inset, b.x, b.y, b.ang, b.worldIn);
   }
 
-  function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: 44, r: 11, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE }; }
-  function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: BALL_R, stuck: false, off: 0, trail: [], tt: 0, dead: false, flame: 0 }; }
+  function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: G.size.hw, r: G.size.r, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE }; }
+  function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: G.lv.puzzle ? NORMAL.ball : G.size.ball, stuck: false, off: 0, trail: [], tt: 0, dead: false, flame: 0 }; }
 
   // ---------- Прожекторы ----------
   // Разноцветные прожекторы на стенах светят конусом в поле: только свет и украшение, мяч их не задевает.
@@ -213,7 +219,8 @@
 
   function serve() {
     const p = G.paddle;
-    const b = newBall(p.x, p.y - p.r - BALL_R - 0.5, 0, 0);
+    const b = newBall(p.x, p.y, 0, 0);
+    b.y -= p.r + b.r + 0.5;
     b.stuck = true; b.off = rand(-12, 12);
     G.balls = [b];
     if (G.focus) { G.focus.ready = true; G.focus.aim = null; G.focus.slow = 0; }
@@ -238,7 +245,10 @@
   };
 
   G.startLevel = function () {
-    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen);
+    G.size = G.big ? BIG : NORMAL;
+    if (G.paddle) G.paddle.r = G.size.r;
+    AK.LevelGen.size(G.size.brick, G.size.ball);
+    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen, null, G.big && !G.challenge);
     G.lv = lv; G.prevGen = lv.gen;
     G.bricks = lv.bricks.map(makeBrick);
     G.puzzle = null;
@@ -588,7 +598,7 @@
   // ---------- Шаг симуляции ----------
   function updatePaddle(dt) {
     const p = G.paddle, inp = G.input;
-    const hwT = G.pw.expand > 0 ? 76 : 44;
+    const hwT = G.pw.expand > 0 ? G.size.wide : G.size.hw;
     p.hw += (hwT - p.hw) * (1 - Math.exp(-dt * 10));
     const minX = L + p.hw + p.r, maxX = RX - p.hw - p.r;
     const target = clamp(G.demo ? demoTarget() : inp.x, minX, maxX);
@@ -1017,7 +1027,7 @@
   }
 
   function updatePowerups(dt) {
-    const p = G.paddle;
+    const p = G.paddle, q = G.size.item;
     for (const u of G.powerups) {
       u.t += dt;
       const inW = Wt.depth(u.x, u.y) > 0;
@@ -1026,9 +1036,9 @@
       u.vy = Math.min(u.vy + 520 * dt, inW ? 70 : 210); // в воде капсула тонет медленно
       u.vx *= Math.exp(-dt * 0.8);
       u.x += u.vx * dt; u.y += u.vy * dt;
-      if (u.x < L + 18) { u.x = L + 18; u.vx = Math.abs(u.vx); }
-      if (u.x > RX - 18) { u.x = RX - 18; u.vx = -Math.abs(u.vx); }
-      if (Math.abs(u.x - p.x) < p.hw + p.r + 16 && Math.abs(u.y - p.y) < p.r + 9) {
+      if (u.x < L + 18 * q) { u.x = L + 18 * q; u.vx = Math.abs(u.vx); }
+      if (u.x > RX - 18 * q) { u.x = RX - 18 * q; u.vx = -Math.abs(u.vx); }
+      if (Math.abs(u.x - p.x) < p.hw + p.r + 16 * q && Math.abs(u.y - p.y) < p.r + 9 * q) {
         u.dead = true;
         applyPower(u.type);
         sfx('power', pan(u.x));
@@ -1101,7 +1111,7 @@
     for (let i = 0; i < n; i++) {
       // веером во все стороны, но больше вверх — чтобы золото успело покрасоваться
       const a = (i / n + a0 + rand(-0.06, 0.06)) * TAU, sp = rand(80, 190);
-      const c = food(k.x + Math.cos(a) * 6, k.y + Math.sin(a) * 4, Math.cos(a) * sp + k.vx * 0.5, Math.sin(a) * sp * 0.7 - rand(140, 230), rand(6.5, 9));
+      const c = food(k.x + Math.cos(a) * 6, k.y + Math.sin(a) * 4, Math.cos(a) * sp + k.vx * 0.5, Math.sin(a) * sp * 0.7 - rand(140, 230), rand(6.5, 9) * (1 + G.size.item) / 2);
       c.vz = rand(POP_V[0], POP_V[1]); c.spin = rand(-7, 7);
     }
     sparks(k.x, k.y, 22, GOLDEN, 300);

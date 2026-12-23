@@ -12,8 +12,10 @@
   const CX = 360;
   const SQ3 = Math.sqrt(3);
   // Размер кирпичей: во сколько раз они крупнее исходных чисел ниже. Раскладки занимают ту же область поля,
-  // крупных кирпичей в неё просто входит меньше.
-  const SZ = 1.15;
+  // крупных кирпичей в неё просто входит меньше. BALL_R — радиус мяча: проходы между кирпичами меряем им.
+  // Оба меняет size (внизу): на телефоне всё крупнее.
+  const SZ0 = 1.15;
+  let SZ = SZ0, BALL_R = 8;
 
   // Зеркальная копия движения: зеркальный кирпич движется зеркально — крутится в другую сторону, качается
   // навстречу. Сдвиг ряда (slide) и движение с rigid — общие для всей фигуры, копия движется так же.
@@ -936,7 +938,6 @@
     return s.motion || a.some((on, i) => !on && reachable(s, i, walls)) ? a : null;
   }
   // Может ли мяч коснуться ребра i неподвижного кирпича s хоть где-то: у трети, середины, двух третей ребра
-  const BALL_R = 8;
   function reachable(s, i, walls) {
     const w = P.transform(s.local, s.x, s.y, s.ang || 0, new Float32Array(s.local.length)), n = w.length / 2;
     const o = Math.sign(P.signedArea(w)) || 1, j = (i + 1) % n;
@@ -1060,27 +1061,35 @@
   // * взрывной, g стекло, c кристалл, a броня, r живой, p призрак, точка — пусто. Строка с ~ в конце
   // качается вбок (соседние такие строки — навстречу). merge — знаки, одинаковые соседи которых сливаются
   // в один длинный кирпич.
-  const MCOLS = 12, MCW = (B.R - B.L) / MCOLS, MROW = 30, MBH = 26, MGAP = 4;
+  const MCOLS = 12, MROW = 30, MBH = 26, MGAP = 4;
   const SYM = {
     '#': null, '+': ['normal', 1], '=': ['strong', 2], '%': ['strong', 3], S: ['steel', 1], '*': ['explosive', 1],
     g: ['glass', 1], c: ['crystal', 2], a: ['armor', 1], r: ['regen', 2], p: ['phase', 1],
   };
+  // Из крупных плит (size) в ряд входит только восемь: берём середину рисунка, а качающемуся ряду оставляем
+  // место по краям
+  const MID = 8;
+  const middle = row => {
+    const slide = row.endsWith('~'), s = row.slice((MCOLS - MID) / 2, (MCOLS + MID) / 2);
+    return slide ? '.' + s.slice(1, -1) + '.~' : s;
+  };
   function fromRows(room, rng, d) {
-    const out = [], rows = room.rows, n = rows.length;
+    const big = SZ > SZ0, q = SZ / SZ0, ncol = big ? MID : MCOLS, cw = (B.R - B.L) / ncol;
+    const out = [], rows = big ? room.rows.map(middle) : room.rows, n = rows.length;
     const f = rng.range(0.55, 0.8) + d * 0.02;
     let slid = 0;
     rows.forEach((row, r) => {
       const slide = row.endsWith('~');
       const cells = slide ? row.slice(0, -1) : row;
       const motion = slide ? { type: 'slide', amp: 38 * (slid++ % 2 ? -1 : 1), f, ph: 0 } : null;
-      for (let c = 0; c < MCOLS; c++) {
+      for (let c = 0; c < ncol; c++) {
         const ch = cells[c];
         if (!ch || ch === '.') continue;
         let len = 1;
         if (room.merge && room.merge.includes(ch)) while (cells[c + len] === ch) len++;
-        const w = MCW * len - MGAP, x = B.L + MCW * (c + len / 2), y = B.T + MROW * r + MBH / 2;
+        const w = cw * len - MGAP, x = B.L + cw * (c + len / 2), y = B.T + (MROW * r + MBH / 2) * q;
         const sym = SYM[ch];
-        const s = { x, y, local: P.rect(w, MBH), ang: 0, key: [c, r], t: n > 1 ? r / (n - 1) : 0, motion };
+        const s = { x, y, local: P.rect(w, MBH * q), ang: 0, key: [c, r], t: n > 1 ? r / (n - 1) : 0, motion };
         if (sym) { s.kind = sym[0]; s.hp = sym[1]; }
         out.push(s);
         c += len - 1;
@@ -1090,14 +1099,14 @@
   }
   // Турбины: два зеркальных ротора — спицы-кирпичи на орбите вокруг взрывной втулки
   function rotors(rng, d) {
-    const out = [], n = rng.int(4, 6), r = 54, cx = CX - rng.range(140, 190), cy = B.T + 80;
+    const q = SZ / SZ0, out = [], n = rng.int(4, 6), r = 54 * q, cx = CX - rng.range(140, 190), cy = B.T + 80 * q;
     const w = rng.range(0.8, 1.3) * (rng.chance(0.5) ? 1 : -1) * (1 + d * 0.03);
     for (let i = 0; i < n; i++) {
       const a0 = (i / n) * TAU;
-      pushSym(out, place({ x: cx, y: cy, local: P.rect(44, 18), ang: a0, key: [i, 0], t: i / n,
+      pushSym(out, place({ x: cx, y: cy, local: P.rect(44 * q, 18 * q), ang: a0, key: [i, 0], t: i / n,
         motion: { type: 'orbit', cx, cy, r, a0, w } }));
     }
-    pushSym(out, { x: cx, y: cy, circle: 20, local: P.ngon(24, 20), ang: 0, key: [9, 9], t: 0, kind: 'explosive', hp: 1 });
+    pushSym(out, { x: cx, y: cy, circle: 20 * q, local: P.ngon(24, 20 * q), ang: 0, key: [9, 9], t: 0, kind: 'explosive', hp: 1 });
     return out;
   }
   const ROOMS = [
@@ -1174,7 +1183,14 @@
 
   AK.LevelGen = {
     bounds: B,
-    generate(level, baseSeed, prevGen, forceGen) {
+    // Во сколько раз кирпичи крупнее обычных и радиус мяча. От стенки (16) раскладка отступает на полтора
+    // мяча: в щели поуже он подолгу дребезжит между стенкой и сталью.
+    size(brick, ball) {
+      SZ = SZ0 * brick; BALL_R = ball;
+      B.L = 16 + ball * 3; B.R = 720 - B.L;
+    },
+    // noHand — без ручных уровней (они нарисованы под обычный размер мяча)
+    generate(level, baseSeed, prevGen, forceGen, noHand) {
       const seedInt = U.seedFrom(baseSeed, level);
       const rng = U.rng(seedInt);
       if (AK.Boss && AK.Boss.isLevel(level) && !forceGen) {
@@ -1182,7 +1198,7 @@
         return { bricks: boss.specs, gen: 'boss', seedInt, title: 'Босс', name: boss.name, c1: boss.c1, c2: boss.c2, rng, boss };
       }
       // ручной уровень-головоломка (puzzle.js, levels.js), если по расписанию кампании он здесь
-      const hand = !forceGen && AK.Puzzle ? AK.Puzzle.handIndex(level) : -1;
+      const hand = !forceGen && !noHand && AK.Puzzle ? AK.Puzzle.handIndex(level) : -1;
       if (hand >= 0) return AK.Puzzle.build(AK.Levels[hand], seedInt);
       const d = level - 1;
       const hue = rng();
@@ -1192,7 +1208,7 @@
         gen = forceGen || (attempt < 5 ? pickGen(level, rng, prevGen) : 'grid');
         const noise = U.noise(rng);
         bricks = finish(settle(GENS[gen](rng, d, noise)), seedInt, d, hue, spread);
-        if (bricks.filter(b => b.kind !== 'steel').length >= 18) break;
+        if (bricks.filter(b => b.kind !== 'steel').length >= 18 / (SZ / SZ0)) break;
       }
       return {
         bricks, gen, seedInt,
