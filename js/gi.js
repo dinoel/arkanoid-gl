@@ -323,6 +323,7 @@
 
   GI.init = function (ctx, program, fullFn, vsFull, quality = GI.quality) {
     gl = ctx; full = fullFn;
+    T = null; // после потери контекста (renderer.js) прежних целей уже нет
     P.seed = program(vsFull, FS_SEED);
     P.jfa = program(vsFull, FS_JFA);
     P.near = program(vsFull, FS_NEAR);

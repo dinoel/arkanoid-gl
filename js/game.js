@@ -100,7 +100,7 @@
     shots: [], boss: null, fishes: [], food: [],
     streak: { n: 0, t: -9 },
     pw: { expand: 0, slow: 0, laser: 0, fire: 0 },
-    input: { x: W / 2, fire: false, held: false },
+    input: { x: W / 2, fire: false, held: false, steer: false }, // steer — прижат только палец, ведущий ракетку: без магнита
   };
 
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -136,10 +136,15 @@
   const brickGm = (k, base, lure) => (base && !k.nograv ? k.gm : 0) + (lure && !FIXED[k.kind] ? G.lureEach : 0);
   G.field = function (x, y, out, base = true) {
     let ax = 0, ay = 0;
+    const lure = G.lureEach;
     for (const k of G.bricks) {
       if (!k.alive || k.y + k.rad < T) continue; // ещё за верхней стенкой (шахта) — не тянет
+      // то же, что brickGm: здесь самое горячее место игры, и вызов на каждый кирпич заметен
+      let gm = base && !k.nograv ? k.gm : 0;
+      if (lure && !FIXED[k.kind]) gm += lure;
+      if (!gm) continue;
       const dx = k.x - x, dy = k.y - y, d2 = dx * dx + dy * dy + k.soft2;
-      const f = brickGm(k, base, true) / (d2 * Math.sqrt(d2));
+      const f = gm / (d2 * Math.sqrt(d2));
       ax += dx * f; ay += dy * f;
     }
     out[0] = ax; out[1] = ay;
@@ -270,9 +275,13 @@
   G.skipLevel = function () { if (G.mine || G.challenge) return; G.level++; G.startLevel(); };
 
   // ---------- Скорость мяча ----------
+  // Растёт первые пять с половиной уровней, дальше постоянна: сложность — в раскладках и механике, а не в том,
+  // что за мячом не уследить. Внутри уровня мяч за RAMP_T с разгоняется ещё на RAMP. У режима Puzzle свой разгон
+  // и нет потолка: его четыре уровня пройдены и проверены (tests/focus.test.cjs) именно на этих скоростях.
+  const SPEED = 470, SPEED_STEP = 20, SPEED_MAX = 560, RAMP = 0.1, RAMP_PUZZLE = 0.16, RAMP_T = 100;
   function targetSpeed() {
-    const base = Math.min(470 + 20 * (G.level - 1), 740);
-    const ramp = 1 + Math.min(G.levelTime / 100, 1) * 0.16;
+    const base = Math.min(SPEED + SPEED_STEP * (G.level - 1), G.challenge ? Infinity : SPEED_MAX);
+    const ramp = 1 + Math.min(G.levelTime / RAMP_T, 1) * (G.challenge ? RAMP_PUZZLE : RAMP);
     return base * ramp * (G.pw.slow > 0 ? 0.7 : 1);
   }
 
@@ -618,8 +627,8 @@
       G.lasers.push({ x: p.x - p.hw, y: p.y - p.r - 4 }, { x: p.x + p.hw, y: p.y - p.r - 4 });
       sfx('laser', pan(p.x));
     }
-    if (!inp.held) G.magLock = false;
-    const mag = inp.held && !G.magLock && !G.demo && G.pw.laser <= 0 && G.state === 'play' && !stuck.length && !(p.stone > 0);
+    if (!inp.held || inp.steer) G.magLock = false;
+    const mag = inp.held && !inp.steer && !G.magLock && !G.demo && G.pw.laser <= 0 && G.state === 'play' && !stuck.length && !(p.stone > 0);
     G.magnet += ((mag ? 1 : 0) - G.magnet) * (1 - Math.exp(-dt * 10));
   }
 

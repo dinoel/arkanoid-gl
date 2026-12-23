@@ -1,0 +1,130 @@
+'use strict';
+// node tests/browser-phone.cjs — the game as played on a phone: layout, touches, pause menu, turning the screen,
+// a lost WebGL context, and browser shortcuts on a desktop (see browser-launch.cjs). Drawing is off where only
+// the input matters: software WebGL renders a frame or two a second.
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const withBrowser = require('./browser-launch.cjs');
+
+withBrowser('phone', '/index.html?seed=7', async ({ tab, evaluate, ready, sleep, out }) => {
+  const size = (width, height) => tab.send('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor: 1, mobile: true,
+    screenOrientation: width < height ? { type: 'portraitPrimary', angle: 0 } : { type: 'landscapePrimary', angle: 90 },
+  });
+  const touch = (type, ...points) => tab.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id = 1]) => ({ x, y, id })) });
+  const tap = async (x, y) => { await touch('touchStart', [x, y]); await touch('touchEnd'); };
+  const middle = id => evaluate(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const press = async id => { await tap(...await middle(id)); await sleep(80); };
+  const shown = id => evaluate(`document.getElementById('${id}').checkVisibility({ visibilityProperty: true })`);
+  const game = expr => evaluate(`AK.G.${expr}`);
+  async function until(expr, what, ms = 8000) {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(40)) if (await evaluate(expr)) return;
+    assert.fail(what);
+  }
+
+  await ready('/index.html');
+  await size(390, 844);
+  await tab.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await tab.send('Page.reload'); await sleep(200); await ready('/index.html');
+
+  // ---- Меню и место поля ----
+  await tap(195, 820);
+  assert.ok(await shown('overlay'), 'касание мимо кнопок не начинает игру');
+  await evaluate('window.draw = AK.Draw.frame; AK.Draw.frame = () => {}');
+  await press('goClassic');
+  assert.ok(await game('state') === 'serve' && !await shown('overlay'), 'игра началась');
+  const box = await evaluate("(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()");
+  assert.ok(box.top > 20 && box.h - box.bottom > 200, 'поле прижато к верху, под ним место для пальца: ' + JSON.stringify(box));
+  assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'ничего не торчит за экран');
+  const small = await evaluate(`['score', 'level', 'lives', 'combo', 'powers', 'bannerSub', 'padTip'].filter(id => parseFloat(getComputedStyle(document.getElementById(id)).fontSize) < 12)`);
+  assert.deepEqual(small, [], 'надписи в игре не мельче 12 px');
+
+  // ---- Палец под полем ----
+  const y = Math.round((box.bottom + box.h) / 2);
+  await until("AK.G.state === 'serve' && AK.G.levelTime >= 0 && AK.G.bricks.every(k => k.alive)", 'уровень собран');
+  await sleep(1600);
+  await touch('touchStart', [300, y]);
+  await touch('touchMove', [98, y]); await sleep(300);
+  assert.equal(await game('state'), 'serve', 'палец, который ведёт ракетку, мяч не пускает');
+  assert.ok(Math.abs(await game('paddle.x') - 98 / 390 * 720) < 25, 'ракетка над пальцем: ' + await game('paddle.x'));
+  await touch('touchEnd');
+  await until("AK.G.state === 'play'", 'отпустил палец — мяч полетел');
+  await touch('touchStart', [195, y]); await sleep(300);
+  assert.equal(await game('magnet'), 0, 'одним пальцем магнит не включается');
+  await evaluate('Object.assign(AK.G.balls[0], { x: 360, y: 500, vx: 60, vy: -400 })');
+  await touch('touchStart', [195, y], [60, y, 2]); await sleep(300);
+  assert.ok(await game('magnet') > 0.5, 'второй палец — магнит');
+  await touch('touchEnd');
+
+  // ---- Пауза и меню ----
+  await touch('touchStart', [195, y]);
+  await touch('touchStart', [195, y], [...await middle('pause'), 2]); await sleep(80);
+  await touch('touchEnd');
+  assert.ok(await game('paused') && await shown('pauseMenu'), 'пауза вторым пальцем');
+  const music = await evaluate('AK.A.musicOn');
+  await press('musicToggle');
+  assert.equal(await evaluate('AK.A.musicOn'), !music);
+  await press('musicToggle');
+  await press('pauseOptions');
+  assert.ok(await shown('settings'), 'настройки из паузы');
+  await press('closeSettings');
+  await press('resume');
+  assert.ok(!await game('paused') && !await shown('pauseMenu'), 'продолжили');
+  await size(844, 390); await sleep(150);
+  assert.ok(await game('paused'), 'повернули телефон — пауза');
+  assert.ok(await evaluate("document.body.classList.contains('wide')"), 'лёжа счёт сбоку');
+
+  // ---- Лёжа: палец сбоку от поля ведёт ракетку за собой, а не притягивает её к краю ----
+  await press('resume');
+  await evaluate("Object.assign(AK.G.balls[0], { x: 360, y: 500, vx: 60, vy: -400 })");
+  const from = await game('paddle.x');
+  await touch('touchStart', [780, 250]); await sleep(150);
+  assert.ok(Math.abs(await game('paddle.x') - from) < 5, 'от касания ракетка не прыгает');
+  await touch('touchMove', [760, 250]); await sleep(300);
+  assert.ok(await game('paddle.x') < from - 20, 'повела влево');
+  await touch('touchEnd');
+  await press('pause');
+  await evaluate('AK.G.score = 4321');
+  await press('toMenu');
+  assert.ok(await shown('overlay'), 'вышли в меню');
+  assert.match(await evaluate("document.getElementById('bestClassic').textContent"), /4.?321/, 'рекорд сохранён');
+
+  // ---- Браузер отнял видеокарту ----
+  await size(390, 844); await sleep(150);
+  await press('goClassic');
+  await evaluate("AK.Draw.frame = window.draw; window.lose = document.getElementById('gl').getContext('webgl2').getExtension('WEBGL_lose_context'); lose.loseContext()");
+  await until("document.body.classList.contains('lost')", 'потеря замечена');
+  assert.ok(await game('paused') && await shown('err') && !await shown('gl'), 'вместо белого экрана — сообщение и пауза');
+  await evaluate('lose.restoreContext()');
+  await until('AK.R.ok && !document.body.classList.contains("lost")', 'графика вернулась', 20000);
+  await press('resume');
+  await sleep(1000);
+  const lit = await evaluate(`(() => {
+    const gl = document.getElementById('gl').getContext('webgl2');
+    AK.Draw.frame(1 / 60); // буфер экрана живёт только до конца кадра
+    const px = new Uint8Array(4 * 64), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    let n = 0;
+    for (let i = 0; i < 40; i++) {
+      gl.readPixels(Math.floor(w * (0.1 + 0.02 * i)), Math.floor(h * 0.8), 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      n += px[0] + px[1] + px[2] > 30 && px[0] + px[1] + px[2] < 740;
+    }
+    return { n, error: gl.getError() };
+  })()`);
+  assert.equal(lit.error, 0, 'рисует без ошибок');
+  assert.ok(lit.n > 10, 'на поле снова есть картинка: ' + lit.n);
+  const shot = await tab.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(out, 'phone-restored.png'), Buffer.from(shot.data, 'base64'));
+
+  // ---- Клавиши ----
+  await evaluate('AK.Draw.frame = () => {}');
+  const state = () => evaluate('[AK.G.level, AK.G.paused, AK.R.giOn, AK.G.gravity, AK.Settings.open].join()');
+  const was = await state();
+  await evaluate(`for (const code of ['KeyL', 'KeyN', 'KeyR', 'KeyP', 'KeyG', 'KeyO']) dispatchEvent(new KeyboardEvent('keydown', { code, ctrlKey: true }))`);
+  assert.equal(await state(), was, 'сочетания с Ctrl — для браузера');
+  await evaluate("for (let i = 0; i < 6; i++) dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyN', repeat: i > 0 }))");
+  assert.equal(await game('level'), 2, 'удержание N пропускает один уровень');
+
+  assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
+  console.log('PASS: phone layout, touches, magnet, pause menu, turning, lost context, shortcuts.');
+}).catch(e => { console.error(e); process.exitCode = 1; });

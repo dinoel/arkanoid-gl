@@ -53,6 +53,24 @@
     try { localStorage.setItem(bestKey(r.id), JSON.stringify(records[r.id])); } catch (e) { /* только на эту сессию */ }
   }
 
+  // Рекорд «Классики» — очки; глубину «Крушения» хранит mine.js. На телефоне они стоят в меню вместо клавиш.
+  const CLASSIC_KEY = 'arkanoid-gl.classicBest';
+  let classicBest = 0;
+  try { classicBest = Number(localStorage.getItem(CLASSIC_KEY)) || 0; } catch (e) { /* без хранилища */ }
+  function showBests() {
+    const mine = AK.Mine.loadBest();
+    $('bestClassic').textContent = classicBest ? '★ ' + classicBest.toLocaleString('ru-RU') : '';
+    $('bestMine').textContent = mine ? '★ ' + mine + ' м' : '';
+  }
+  showBests();
+  // true — побит
+  function saveClassic(score) {
+    if (score <= classicBest) return false;
+    classicBest = score;
+    try { localStorage.setItem(CLASSIC_KEY, String(score)); } catch (e) { /* только на эту сессию */ }
+    return true;
+  }
+
   function focusHud(f, set) {
     const stage = AK.Focus.objective(G);
     const broken = list => list.reduce((n, k) => n + !k.alive, 0) + '/' + list.length;
@@ -89,9 +107,13 @@
       const m = G.mine, result = G.challenge && G.focus?.result;
       if (result) recordPuzzle(result);
       const best = result && records[result.id];
+      const broke = !m && !G.challenge && saveClassic(score);
       const sub = m ? `КОРАБЛЬ ${m.ship + 1} · ГЛУБИНА ${Math.floor(m.depth)} М · ${record ? 'НОВЫЙ РЕКОРД' : 'РЕКОРД ' + m.best + ' М'} · СИД ${G.seed}`
-        : `УРОВЕНЬ ${level} · СИД ${G.seed}`;
+        : G.challenge ? 'ПОПРОБУЙ ЕЩЁ РАЗ'
+        : `УРОВЕНЬ ${level} · ${broke ? 'НОВЫЙ РЕКОРД' : 'РЕКОРД ' + classicBest.toLocaleString('ru-RU')} · СИД ${G.seed}`;
+      showBests();
       playing = false;
+      overAt = performance.now();
       const title = overlay.querySelector('h1');
       title.className = 'over';
       title.textContent = result ? G.focus.win.toUpperCase() : 'GAME OVER';
@@ -110,9 +132,11 @@
       overlay.classList.remove('hidden');
       banner.style.opacity = 0;
     },
-    hud() {
+    hud(dt) {
       const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
+      if (coarse.matches) padHint(dt, set);
       set('score', G.score, v => { el.score.textContent = v.toLocaleString('ru-RU'); });
+      set('pause', playing && !G.demo, v => { $('pause').hidden = !v; });
       // в крушении: номер корабля и сколько метров до рубки (в бою — «рубка»)
       const m = G.mine, f = G.focus;
       set('picker', G.challenge, v => { $('pickLevel').hidden = !v; });
@@ -122,7 +146,9 @@
         set('levelLbl', m ? 'КОРАБЛЬ ' + (m.ship + 1) : 'УРОВЕНЬ', v => { el.levelLbl.textContent = v; });
         set('level', m ? (m.phase === 'ship' ? AK.Mine.toBridge(G) + ' м' : m.phase === 'boss' ? 'рубка' : '✓') : G.level, v => { el.level.textContent = v; });
       }
-      set('lives', G.lives, v => { el.lives.textContent = '◆'.repeat(Math.max(0, v)); });
+      // в строке телефона помещаются три
+      const many = G.lives > 3 && document.body.classList.contains('tall');
+      set('lives', many ? '◆×' + G.lives : '◆'.repeat(Math.max(0, G.lives)), v => { el.lives.textContent = v; });
       set('combo', G.combo >= 3 ? `КОМБО ×${G.combo}` : f ? `УДАРЫ ${f.strokes}` : '', v => { el.combo.textContent = v; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${POWER_LABELS[k]} ${Math.ceil(G.pw[k])}</span>`;
@@ -147,13 +173,32 @@
   // ---------- Масштаб ----------
   // На экранах с масштабом рисуем до renderCap пикселей на точку (выбор в настройках, или adapt() снижает его,
   // если видеокарта не успевает)
-  let renderCap = 2, renderDpr = 1;
+  let renderCap = 2, renderDpr = 1, cw = 720, ch = 960;
+  // Место поля на экране. На телефоне (классы на body, оформление — в index.html):
+  //   tall — стоит: поле прижато к верху, счёт над ним крупно, а под ним — место для пальца (roomy — просторное,
+  //     туда же уходят подписи бонусов и прицела);
+  //   wide — лежит: счёт в колонке слева, палец ведёт ракетку сбоку от поля.
+  const coarse = matchMedia('(pointer: coarse)');
+  const HEAD = [30, 46]; // px над полем под счёт: меньше не прочесть, больше незачем
+  function layout() {
+    const w = window.innerWidth, h = window.innerHeight, s = Math.min(w / 720, h / 960), css = getComputedStyle(document.documentElement);
+    const inset = side => parseFloat(css.getPropertyValue('--safe-' + side)) || 0; // вырез и полоска жестов
+    cw = Math.floor(720 * s); ch = Math.floor(960 * s);
+    const touch = coarse.matches, phone = touch && Math.min(w, h) < 560;
+    const room = h - ch - inset('top') - inset('bottom'), side = (w - cw) / 2 - Math.max(inset('left'), inset('right'));
+    const tall = phone && room >= 40, wide = phone && !tall && side >= 110;
+    const head = tall ? Math.min(HEAD[1], Math.max(HEAD[0], room * 0.3)) : 0;
+    const top = tall ? inset('top') + head : (h - ch) / 2;
+    const zone = Math.floor(h - top - ch - inset('bottom')), roomy = tall && zone >= 110;
+    for (const [k, on] of Object.entries({ touch, phone, tall, wide, roomy })) document.body.classList.toggle(k, on);
+    Object.assign(wrap.style, { width: cw + 'px', height: ch + 'px', left: Math.round((w - cw) / 2) + 'px', top: Math.round(top) + 'px' });
+    wrap.style.fontSize = Math.max((ch / 960) * 16, phone ? 13 : 0) + 'px';
+    wrap.style.setProperty('--head', Math.round(head) + 'px');
+    wrap.style.setProperty('--side', Math.floor(side) + 'px');
+    wrap.style.setProperty('--zone', zone + 'px');
+  }
   function resize() {
-    const s = Math.min(window.innerWidth / 720, window.innerHeight / 960);
-    const cw = Math.floor(720 * s), ch = Math.floor(960 * s);
-    wrap.style.width = cw + 'px';
-    wrap.style.height = ch + 'px';
-    wrap.style.fontSize = (ch / 960) * 16 + 'px';
+    layout();
     renderDpr = Math.min(window.devicePixelRatio || 1, renderCap);
     R.resize(Math.max(1, Math.round(cw * renderDpr)), Math.max(1, Math.round(ch * renderDpr)));
   }
@@ -165,9 +210,9 @@
   const LADDER = [
     { gi: 'high', rate: 1, res: 2, aa: 1 },
     { gi: 'high', rate: 2, res: 2, aa: 1 },
-    { gi: 'medium', rate: 2, res: 2, aa: 1 },
+    { gi: 'medium', rate: 2, res: 2, aa: 1 },   // START_WEAK
     { gi: 'medium', rate: 2, res: 1.5, aa: 1 },
-    { gi: 'medium', rate: 2, res: 1, aa: 1 }, // START_WEAK
+    { gi: 'medium', rate: 2, res: 1, aa: 1 },
     { gi: 'low', rate: 2, res: 1, aa: 1 },
     { gi: 'off', rate: 1, res: 1, aa: 1 },
     { gi: 'off', rate: 1, res: 1, aa: 0 },    // START_SW
@@ -175,10 +220,18 @@
     { gi: 'off', rate: 1, res: 0.5, aa: 0 },
   ];
   // С чего авто начинает на этой машине: с лучшего; на встроенной (и мобильной) видеокарте — со среднего света
-  // через кадр и пикселя на точку (начинать с лучшего и снижать по ходу значит первые секунды каждой игры
-  // дёргаться); рисует процессор — без света и сглаживания: со светом там пара кадров в секунду.
-  const START_WEAK = 4, START_SW = 7;
-  const startLevel = () => (R.software ? START_SW : R.weakGpu ? START_WEAK : 0);
+  // через кадр (начинать с лучшего и снижать по ходу значит первые секунды каждой игры дёргаться) и такого
+  // разрешения, чтобы точек было не больше WEAK_PX: на мониторе это пиксель на точку, а на маленьком экране
+  // телефона — два, иначе картинка там мыльная; рисует процессор — без света и сглаживания: со светом там
+  // пара кадров в секунду.
+  const START_WEAK = 2, WEAK_RES = 4, START_SW = 7, WEAK_PX = 1e6;
+  function startLevel() {
+    if (R.software) return START_SW;
+    if (!R.weakGpu) return 0;
+    let i = START_WEAK;
+    while (i < WEAK_RES && cw * ch * Math.min(window.devicePixelRatio || 1, LADDER[i].res) ** 2 > WEAK_PX) i++;
+    return i;
+  }
   // lvl — где стоим; ceil — ступень, на которой уже не успевали: на неё и выше авто больше не поднимается.
   // giWanted — свет не выключен клавишей L (авто его тогда не включает).
   let lvl = 0, ceil = -1, giWanted = true;
@@ -195,10 +248,13 @@
     do i += dir; while (i >= 0 && i < LADDER.length && looks(i) === now);
     if (i < 0 || i >= LADDER.length || (dir < 0 && i <= ceil)) return false;
     lvl = i;
-    setQuality(LADDER[i]);
+    useStep();
+    return true;
+  }
+  function useStep() {
+    setQuality(LADDER[lvl]);
     if (!giWanted) R.giOn = false;
     resize(); saveAuto(); syncQuality();
-    return true;
   }
 
   // Раз в ~1,5 с (90 кадров, а если кадры долгие — сколько их наберётся за 1,5 с, но не меньше 10) проверяем,
@@ -213,6 +269,13 @@
   // поднимается, пока не упрётся, и дальше стоит. Отдельные сорванные кадры перцентиль и медиана
   // не замечают, а вот долгие кадры подряд — это и есть медленная машина, их не выбрасываем.
   // Всё это — только при «качество — авто» в настройках; иначе стоит выбранное там.
+  //
+  // Бывает, что кадров мало не из-за видеокарты: телефон бережёт заряд, и браузер рисует 30 кадров в секунду, что
+  // бы ни было на экране. Снижать тогда качество бесполезно. Есть замер — видно, что видеокарта свободна; нет —
+  // пробуем: TRIAL ступеней подряд ничего не дали, значит, это потолок браузера (capped — его период), и качество
+  // возвращается туда, где было (trial).
+  const TRIAL = 3, CAP_MAX = 45; // мс: реже 30 кадров браузер сам не рисует — это уже видеокарта
+  let capped = 0, trial = null;
   let dts = [], gms = [], span = 0, resumed = true, roomy = 0;
   function adapt(dtMs) {
     if (!AK.S.qAuto) return;
@@ -226,13 +289,27 @@
     if (dts.length < 90 && (span < 1500 || dts.length < 10)) return;
     dts.sort((a, b) => a - b);
     const p10 = dts[Math.floor(dts.length * 0.1)], med = dts[dts.length >> 1];
-    let slow = p10 > 24, spare = false;
+    if (p10 < capped * 0.8) { // заряд больше не берегут; этот замер — наполовину из прежних кадров
+      capped = 0; dts = []; gms = []; span = 0;
+      return;
+    }
+    const rare = p10 > Math.max(24, capped * 1.15);
+    let slow = rare, spare = false;
     if (gms.length >= dts.length >> 1) {
       gms.sort((a, b) => a - b);
       const g75 = gms[Math.floor(gms.length * 0.75)];
-      slow = slow || g75 > p10 * 0.8;
+      slow = g75 > p10 * (rare ? 0.5 : 0.8);
       spare = !slow && g75 < p10 * 0.4;
-    } else slow = slow || med > p10 * 1.25 || dts.filter(d => d > p10 * 1.5).length > dts.length * 0.05;
+      trial = null;
+    } else {
+      slow = slow || med > p10 * 1.25 || dts.filter(d => d > p10 * 1.5).length > dts.length * 0.05;
+      if (!rare || (trial && p10 < trial.p10 * 0.9)) trial = null;
+      if (rare && !trial) trial = { p10, lvl, ceil, n: 0 };
+      else if (trial && ++trial.n >= TRIAL && p10 < CAP_MAX) {
+        capped = p10; lvl = trial.lvl; ceil = trial.ceil; trial = null; slow = false;
+        useStep();
+      }
+    }
     dts = []; gms = []; span = 0;
     if (slow) { roomy = 0; ceil = Math.max(ceil, lvl); step(1); }
     else if (!spare) roomy = 0;
@@ -246,14 +323,16 @@
     if (AK.GI.ready && (R.giOn || R.software)) AK.GI.setQuality(R.giOn ? q.gi : 'low');
   }
   // Подобранное авто хранится вместе с названием видеокарты: другая видеокарта (или браузер) — подбор заново
-  const AUTO_KEY = 'arkanoid-gl.auto';
+  // (v — версия правил подбора: по старым телефон начинал с мыльной картинки, а при экономии заряда
+  // скатывался до худшей).
+  const AUTO_KEY = 'arkanoid-gl.auto', AUTO_V = 2;
   function saveAuto() {
-    try { localStorage.setItem(AUTO_KEY, JSON.stringify({ gpu: R.gpuName, sw: R.software, lvl, ceil })); } catch (e) { /* без хранилища */ }
+    try { localStorage.setItem(AUTO_KEY, JSON.stringify({ v: AUTO_V, gpu: R.gpuName, sw: R.software, lvl, ceil })); } catch (e) { /* без хранилища */ }
   }
   function loadAuto() {
     let q = null;
     try { q = JSON.parse(localStorage.getItem(AUTO_KEY)); } catch (e) { return null; }
-    if (!q || q.gpu !== R.gpuName || q.sw !== R.software) return null;
+    if (!q || q.v !== AUTO_V || q.gpu !== R.gpuName || q.sw !== R.software) return null;
     const ok = (x, lo) => Number.isInteger(x) && x >= lo && x < LADDER.length;
     return ok(q.lvl, 0) && ok(q.ceil, -1) && q.ceil < q.lvl ? q : null;
   }
@@ -262,6 +341,8 @@
   // с начала, потолок забыт.
   function applyQuality(boot) {
     const S = AK.S;
+    layout();
+    capped = 0; trial = null;
     if (S.qAuto) {
       const saved = boot === true ? loadAuto() : null;
       lvl = saved ? saved.lvl : startLevel(); ceil = saved ? saved.ceil : -1;
@@ -278,10 +359,11 @@
   AK.Settings.onQuality = applyQuality;
 
   // ---------- Игра ----------
-  let playing = false;
+  let playing = false, overAt = -Infinity; // overAt — когда кончилась игра, см. tooSoon
   // m — режим: 'mine', 'puzzle' или 'classic'; без него — тот же, что в прошлый раз
   function start(m) {
     if (m) mode = m;
+    showPause(false);
     showTitle();
     $('exitDemo').hidden = true;
     if (overlay.contains(document.activeElement)) document.activeElement.blur();
@@ -291,7 +373,8 @@
     const seed = Number.isFinite(urlSeed) ? urlSeed : randomSeed();
     const level = mode === 'puzzle' ? AK.Puzzle.levelOf(puzzleIndex) : Number.isFinite(urlLevel) ? urlLevel : 1;
     urlSeed = urlLevel = NaN;
-    G.input.held = G.input.fire = false;
+    dropFingers();
+    G.input.fire = false;
     G.newGame(seed, false, level, mode);
     playing = true;
     overlay.classList.add('hidden');
@@ -299,18 +382,49 @@
   }
   function setPaused(p) {
     if (!playing || G.demo) return;
-    if (p) cancelAim();
+    if (p) { cancelAim(); clearTimeout(bannerTimer); banner.style.opacity = 0; }
+    else A.init(); // разбудить звук, если его усыпила свёрнутая вкладка
     G.paused = p;
     A.playing = !p;
-    if (p) AK.UI.banner('ПАУЗА', 'P — продолжить', 1e6);
-    else { clearTimeout(bannerTimer); banner.style.opacity = 0; }
+    showPause(p);
+  }
+  // Меню паузы: на телефоне это единственный путь к настройкам, музыке и выходу
+  const pauseMenu = $('pauseMenu');
+  function showPause(on) {
+    pauseMenu.classList.toggle('hidden', !on);
+    // фокус на скрытой кнопке съел бы первый пробел (см. closePuzzles)
+    if (!on && pauseMenu.contains(document.activeElement)) document.activeElement.blur();
+  }
+  function toggleMusic() {
+    AK.S.musicOn = A.toggleMusic();
+    AK.Settings.save();
+    syncMusic();
+    return A.musicOn;
+  }
+  const syncMusic = () => { $('musicState').textContent = A.musicOn ? 'вкл' : 'выкл'; };
+  A.musicOn = AK.S.musicOn;
+  syncMusic();
+  const setVolume = () => A.setVolume(AK.S.music, AK.S.sfx);
+  AK.Settings.onSound = setVolume;
+  setVolume();
+  // Из партии — в меню; рекорд, если он есть, не пропадает
+  function quit() {
+    if (!playing) return;
+    if (G.mine) AK.Mine.saveBest(G);
+    else if (!G.challenge) saveClassic(G.score);
+    showBests();
+    playing = A.playing = false;
+    settingsPause = false;
+    showPause(false);
+    showTitle();
+    overlay.classList.remove('hidden');
   }
   // Панель настроек (settings.js). Посреди игры ставит её на паузу без баннера — и снимает, когда закрыта.
   let settingsPause = false;
   function showSettings(on) {
     on = AK.Settings.toggle(on);
     if (on) cancelAim();
-    overlay.inert = on;
+    overlay.inert = pauseMenu.inert = on;
     if (on && playing && !G.demo && !G.paused) { G.paused = true; A.playing = false; settingsPause = true; }
     else if (!on && settingsPause) { settingsPause = false; if (G.paused) setPaused(false); }
   }
@@ -326,33 +440,95 @@
     G.focus.aim = null;
     G.input.held = G.input.fire = false;
   }
+  // Касания. Первый палец (lead) только ведёт ракетку, а отпущенный на подаче — запускает мяч. Второй — кнопка:
+  // магнит, пуск; лазер стреляет, пока прижат любой. Касаться можно и мимо поля: под ним ракетка встаёт точно
+  // над пальцем, а сбоку повторяет его движения (grab — сдвиг между пальцем и ракеткой).
+  const SWIPE = 1.4;        // во сколько раз ракетка быстрее пальца, который ведут сбоку от поля
+  const TAKE_OVER = 20;     // px: оставшийся палец-кнопка, сдвинувшись дальше, сам берётся за ракетку
+  const fingers = new Map(); // палец → clientX, где он коснулся
+  let lead = null, grab = null;
+  function hold() {
+    G.input.held = fingers.size > 0;
+    G.input.steer = fingers.size === 1 && lead !== null;
+  }
+  // Подсказка в месте для пальца — пока не наиграл с ней PAD_T секунд; дальше её не видно никогда
+  const PAD_KEY = 'arkanoid-gl.touchHint', PAD_T = 12;
+  let padLeft = PAD_T;
+  try { padLeft = localStorage.getItem(PAD_KEY) ? 0 : PAD_T; } catch (e) { /* без хранилища */ }
+  function padHint(dt, set) {
+    const on = padLeft > 0 && playing && !G.paused;
+    set('pad', on, v => $('pad').classList.toggle('hidden', !v));
+    if (!on) return;
+    set('padTip', G.focus ? 'Прицел — на поле. Второй палец — магнит' : 'Отпусти — пуск. Второй палец — магнит', v => { $('padTip').textContent = v; });
+    if (G.state !== 'play' || lead === null || (padLeft -= dt) > 0) return;
+    try { localStorage.setItem(PAD_KEY, '1'); } catch (e) { /* покажем и в следующий раз */ }
+  }
+  function dropFingers() { fingers.clear(); lead = grab = null; hold(); }
+  function steerTo(e) {
+    const x = toWorldX(e.clientX);
+    if (grab === null) { G.input.x = x; return; }
+    G.input.x = Math.max(0, Math.min(720, grab + x * SWIPE));
+    grab = G.input.x - x * SWIPE; // упёрлись в край — обратно ракетка едет сразу
+  }
+  function takeLead(e) {
+    const x = toWorldX(e.clientX);
+    lead = e.pointerId;
+    grab = x < 0 || x > 720 ? G.paddle.x - x * SWIPE : null;
+    steerTo(e);
+  }
+  function touchDown(e) {
+    fingers.set(e.pointerId, e.clientX);
+    if (lead === null) takeLead(e); else if (!G.focus?.aim) G.input.fire = true;
+    hold();
+  }
+  function touchUp(e) {
+    if (fingers.delete(e.pointerId) && e.pointerId === lead) {
+      lead = null;
+      // в головоломке подают прицелом
+      if (e.type === 'pointerup' && G.state === 'serve' && !G.focus && !G.paused) G.input.fire = true;
+    }
+    hold();
+  }
   const worldY = e => {
     const rect = canvas.getBoundingClientRect();
     return (e.clientY - rect.top) * G.H / rect.height;
   };
   window.addEventListener('pointermove', e => {
     const aim = G.focus?.aim;
-    if (!aim) G.input.x = toWorldX(e.clientX);
-    else if (aim.control === e.pointerId) AK.Focus.point(aim, toWorldX(e.clientX), worldY(e));
+    if (aim) { if (aim.control === e.pointerId) AK.Focus.point(aim, toWorldX(e.clientX), worldY(e)); }
+    else if (e.pointerType !== 'touch' || !fingers.size) G.input.x = toWorldX(e.clientX);
+    else if (e.pointerId === lead) steerTo(e);
+    else if (lead === null && Math.abs(e.clientX - fingers.get(e.pointerId)) > TAKE_OVER) { takeLead(e); hold(); }
   });
   canvas.addEventListener('pointerdown', e => {
     if (AK.Settings.open) { showSettings(false); return; } // клик мимо панели закрывает её
     if (G.paused) { setPaused(false); return; }
-    if (G.focus?.aim) return;
+    const touch = e.pointerType === 'touch';
+    if (G.focus?.aim) { if (touch) touchDown(e); return; }
     // Внизу остаётся полоса для ведения ракетки пальцем, магнита и лазера.
     if (G.focus && (G.state === 'serve' || worldY(e) < 720) && AK.Focus.begin(G, e.pointerId)) {
       canvas.setPointerCapture(e.pointerId);
       AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
       return;
     }
+    if (touch) { touchDown(e); return; }
     G.input.x = toWorldX(e.clientX);
-    G.input.fire = true; G.input.held = true;
+    G.input.fire = G.input.held = true;
+    G.input.steer = false;
+  });
+  // Палец рядом с полем (под ним или сбоку) — такой же, как на поле. Прозрачные для касаний части отдают его body.
+  document.body.addEventListener('pointerdown', e => {
+    if (e.target !== document.body || e.pointerType !== 'touch') return;
+    if (AK.Settings.open) { showSettings(false); return; }
+    if (overlay.classList.contains('hidden') && !G.paused) touchDown(e);
   });
   $('wrap').addEventListener('pointerdown', e => {
     if (e.target === wrap && AK.Settings.open) showSettings(false);
   });
   window.addEventListener('pointerup', e => {
-    G.input.held = false;
+    // Усыплённый звук будим и здесь: iPhone разрешает это только отпущенному пальцу
+    if (A.ctx && A.ctx.state !== 'running' && !G.paused) A.init();
+    if (e.pointerType === 'touch') touchUp(e); else G.input.held = false;
     if (G.focus?.aim?.control === e.pointerId) {
       AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
       AK.Focus.release(G);
@@ -360,12 +536,12 @@
   });
   window.addEventListener('pointercancel', e => {
     if (G.focus?.aim?.control === e.pointerId) cancelAim();
-    G.input.held = false;
+    if (e.pointerType === 'touch') touchUp(e); else G.input.held = false;
   });
   window.addEventListener('blur', () => {
     if (G.focus?.aim) setPaused(true);
     for (const key in keys) keys[key] = false;
-    G.input.held = false;
+    dropFingers();
   });
   const help = $('help');
   function exitDemo() {
@@ -422,12 +598,38 @@
   $('closeLevels').addEventListener('click', closePuzzles);
   $('goPuzzle').addEventListener('click', openPuzzles);
   $('pickLevel').addEventListener('click', openPuzzles);
+  // Игра только что кончилась, а руки ещё играют: первый миг экран со счётом ничего не принимает
+  const tooSoon = () => performance.now() - overAt < 700;
   overlay.addEventListener('pointerdown', e => {
-    if (e.target.closest('button')) return;
+    // пальцем легко промахнуться мимо кнопки, так что там начинают только они
+    if (e.target.closest('button') || e.pointerType === 'touch' || tooSoon()) return;
     start();
   });
 
+  // ---------- Кнопки ----------
+  // Пауза — по касанию, а не по click: пока другой палец ведёт ракетку, click на телефоне не приходит.
+  // С клавиатуры приходит только click (detail — 0).
+  $('pause').addEventListener('pointerdown', () => setPaused(!G.paused));
+  $('pause').addEventListener('click', e => { if (!e.detail) setPaused(!G.paused); e.currentTarget.blur(); });
+  $('resume').addEventListener('click', () => setPaused(false));
+  $('musicToggle').addEventListener('click', toggleMusic);
+  $('pauseOptions').addEventListener('click', () => showSettings(true));
+  $('toMenu').addEventListener('click', quit);
+  // Во весь экран умеют браузеры Android и компьютеров; на iPhone то же даёт значок на экране «Домой»
+  const full = $('fullscreen');
+  full.hidden = !document.fullscreenEnabled;
+  full.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* не дали — играем так */ });
+  });
+  const toggleFps = () => { fps.on = AK.S.fps = !fps.on; el.fps.style.display = fps.on ? '' : 'none'; AK.Settings.save(); AK.Settings.refresh(); };
+  AK.Settings.addSwitch('вода', () => AK.Water.on, () => AK.Water.toggle());
+  AK.Settings.addSwitch('притяжение кирпичей', () => G.gravity, () => G.toggleGravity());
+  AK.Settings.addSwitch('счётчик кадров', () => fps.on, toggleFps);
+  if (AK.S.fps) toggleFps();
+
   window.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // это клавиши браузера: Ctrl+L — адрес, а не свет
     if (picker.open) {
       const i = Number(e.key) - 1;
       if (list.children[i]) choosePuzzle(i);
@@ -442,21 +644,25 @@
     if (e.code === 'Escape' && !$('exitDemo').hidden && !AK.Settings.open) { exitDemo(); return; }
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
     keys[e.code] = true;
+    // Удержание повторяет клавишу раз тридцать в секунду, а нужно оно только пробелу
+    if (e.repeat && e.code !== 'Space') return;
+    const menu = !overlay.classList.contains('hidden');
+    if (menu && tooSoon()) return;
     switch (e.code) {
       case 'Space':
         e.preventDefault();
-        if (!overlay.classList.contains('hidden')) { start('classic'); break; }
+        if (menu) { if (!e.repeat) start('classic'); break; }
         if (G.paused || G.focus?.aim || (!e.repeat && AK.Focus.begin(G, 'Space'))) break;
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
         break;
-      case 'Enter': if (!overlay.classList.contains('hidden')) start(); break;
+      case 'Enter': if (menu) start(); break;
       case 'Escape': if (AK.Settings.open) { showSettings(false); break; } // fallthrough
       case 'KeyP': setPaused(!G.paused); break;
-      case 'KeyO': if (!e.repeat) showSettings(); break;
+      case 'KeyO': showSettings(); break;
       case 'KeyM': {
-        const on = A.toggleMusic();
-        AK.UI.banner(on ? 'МУЗЫКА ВКЛ' : 'МУЗЫКА ВЫКЛ', '', 1.2);
+        const on = toggleMusic();
+        if (!G.paused) AK.UI.banner(on ? 'МУЗЫКА ВКЛ' : 'МУЗЫКА ВЫКЛ', '', 1.2);
         break;
       }
       case 'KeyG': {
@@ -477,10 +683,10 @@
         AK.UI.banner(on ? 'ВОДА ВКЛ' : 'ВОДА ВЫКЛ', on ? 'ракетка плавает; упавшие осколки поднимают воду, пойманные — убавляют' : '', 1.6);
         break;
       }
-      case 'KeyF': fps.on = !fps.on; el.fps.style.display = fps.on ? '' : 'none'; break;
+      case 'KeyF': toggleFps(); break;
       case 'KeyN': if (playing && !G.demo && !G.paused) G.skipLevel(); break;
       case 'KeyR': // на заставке — крушение (К на русской раскладке), в игре — заново
-        if (!overlay.classList.contains('hidden') && !AK.Settings.open) start('mine');
+        if (menu && !AK.Settings.open) start('mine');
         else if (playing && !G.demo) { urlSeed = NaN; start(); }
         break;
     }
@@ -492,13 +698,40 @@
       if (G.focus?.aim?.control === 'Space') AK.Focus.release(G);
     }
   });
-  document.addEventListener('visibilitychange', () => { resumed = true; if (document.hidden) setPaused(true); });
+  document.addEventListener('visibilitychange', () => {
+    resumed = true;
+    if (document.hidden) { dropFingers(); setPaused(true); A.sleep(); }
+  });
   window.addEventListener('resize', resize);
+  // Телефон повернули — поле переехало из-под пальцев
+  matchMedia('(orientation: portrait)').addEventListener('change', () => { dropFingers(); setPaused(true); });
+
+  // Браузер отнял видеокарту (renderer.js): игра ждёт на паузе. Обычно он тут же возвращает её сам; если нет,
+  // остаётся перезагрузить страницу.
+  const err = $('err');
+  let lostTimer = 0;
+  R.onLost = () => {
+    setPaused(true);
+    document.body.classList.add('lost');
+    err.textContent = 'Браузер отключил графику. Восстанавливаю…';
+    err.onclick = null;
+    clearTimeout(lostTimer);
+    lostTimer = setTimeout(() => {
+      err.textContent = 'Графика не вернулась. Нажми сюда, чтобы перезагрузить страницу.';
+      err.onclick = () => location.reload();
+    }, 4000);
+  };
+  R.onRestore = () => {
+    clearTimeout(lostTimer);
+    document.body.classList.remove('lost');
+    applyQuality(true);
+    if (!giWanted) { R.giOn = false; syncQuality(); }
+  };
 
   // ---------- Старт ----------
   if (!R.init(canvas)) {
-    const err = $('err');
-    err.style.display = 'flex';
+    layout();
+    document.body.classList.add('lost');
     err.textContent = 'WebGL2 не поддерживается этим браузером.';
     overlay.classList.add('hidden');
     return;
@@ -531,8 +764,8 @@
   let lastT = performance.now();
   function frame(now) {
     // На заставке видна только панорама. Скрытая сцена не расходует GPU
-    // и не участвует в подборе качества.
-    if (!overlay.classList.contains('hidden')) {
+    // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем.
+    if (!overlay.classList.contains('hidden') || !R.ok) {
       lastT = now;
       resumed = true;
       requestAnimationFrame(frame);
@@ -556,7 +789,7 @@
     const t1 = performance.now();
     AK.Draw.frame(G.time);
     meter(raw, t1 - t0, performance.now() - t1);
-    AK.UI.hud();
+    AK.UI.hud(dt);
     if (playing) AK.UI.intensity();
     requestAnimationFrame(frame);
   }

@@ -4,20 +4,22 @@
 (function (AK) {
   const { clamp } = AK.U;
   const A = { ready: false, musicOn: true, playing: false };
-  let ctx, master, sfx, reverb, noiseBuf;
+  let ctx, master, sfx, reverb, noiseBuf, musicOut;
+  const vol = { music: 1, sfx: 1 }; // громкость из настроек, 0…1
+  const SFX_GAIN = 0.85;
   const last = {};
 
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
   A.init = function () {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; } // iOS после звонка — не suspended, а interrupted
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 14; comp.ratio.value = 5;
     comp.attack.value = 0.003; comp.release.value = 0.2;
-    master = ctx.createGain(); master.gain.value = 0.85;
+    master = ctx.createGain(); master.gain.value = SFX_GAIN * vol.sfx ** 2;
     // Компрессор — только для звуков игры: музыка идёт мимо него, иначе каждый громкий удар её бы «приседал».
     // На выходе — ограничитель на случай, когда громкий звук совпал с громким местом музыки
     const out = ctx.createDynamicsCompressor();
@@ -37,9 +39,19 @@
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
+    musicOut = ctx.createGain(); musicOut.gain.value = vol.music ** 2; musicOut.connect(out);
     A.ready = true;
-    AK.Music.init(ctx, out, reverb, noiseBuf);
+    AK.Music.init(ctx, musicOut, reverb, noiseBuf);
   };
+  // Громкость музыки и звуков игры, 0…1; квадрат — чтобы ползунок шёл ровно на слух
+  A.setVolume = function (music, sfxVol) {
+    vol.music = music; vol.sfx = sfxVol;
+    if (!ctx) return;
+    musicOut.gain.setTargetAtTime(music ** 2, ctx.currentTime, 0.03);
+    master.gain.setTargetAtTime(SFX_GAIN * sfxVol ** 2, ctx.currentTime, 0.03);
+  };
+  // Вкладку свернули: звуковой поток не должен зря тратить заряд. Будит его A.init — по касанию или клавише.
+  A.sleep = () => { if (ctx && ctx.state === 'running') ctx.suspend(); };
 
   function impulse(dur, decay) {
     const len = Math.floor(ctx.sampleRate * dur);

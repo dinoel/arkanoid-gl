@@ -2,11 +2,24 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Arkanoid GL</title>
+<meta name="description" content="Арканоид на WebGL2: физика, боссы, головоломки, падающие корабли и живая музыка.">
+<meta name="theme-color" content="#04050a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="art/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="art/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px);
+  }
   html, body {
-    margin: 0; height: 100%; overflow: hidden;
+    margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
     background: #04050a; color: #dfe8ff;
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     user-select: none; -webkit-user-select: none; touch-action: none;
@@ -15,7 +28,7 @@
     position: absolute; width: 100%; height: 100%; pointer-events: none; opacity: .43;
     transition: opacity .45s;
   }
-  #wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  #wrap { position: absolute; }
   body:has(#overlay:not(.hidden)) #sky { opacity: 1; }
   @media (max-aspect-ratio: 3/2) {
     #sky { object-fit: cover; object-position: 79% center; }
@@ -23,7 +36,7 @@
   }
   @media (min-aspect-ratio: 5/2) { #sky { object-fit: cover; } }
   #gl { display: block; width: 100%; height: 100%; cursor: none; box-shadow: 0 0 6em 2em #000b1fd9, 0 0 0 1px #57dffe66; }
-  #wrap:has(#overlay:not(.hidden)) > :is(#gl,#hud,#music,#powers,#fps,#banner,#focusBar) { visibility: hidden; }
+  #wrap:has(#overlay:not(.hidden)) > :is(#gl,#hud,#music,#powers,#fps,#banner,#focusBar,#pad,#err) { visibility: hidden; }
   #hud {
     position: absolute; left: 0; right: 0; top: 0; height: 5.833%;
     display: flex; align-items: center; justify-content: space-between;
@@ -122,6 +135,28 @@
   }
   #pickLevel { pointer-events: auto; line-height: 0; padding: .5em; color: #8cedff; }
   #pickLevel svg { width: 1.38em; height: 1.38em; fill: currentColor; }
+  #pause {
+    position: relative; pointer-events: auto; cursor: pointer; line-height: 0; color: #8cedff;
+    border: 0; background: transparent; padding: .5em; margin: 0 -.5em 0 0; font: inherit;
+  }
+  #pause svg { width: 1.3em; height: 1.3em; fill: currentColor; }
+  /* касаться можно и чуть мимо значка: пальцу нужно не меньше 48 px */
+  #pause::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 48px); height: max(100%, 48px); transform: translate(-50%, -50%); }
+  #pauseMenu {
+    position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); box-sizing: border-box;
+    width: min(90%, 21em); padding: 1.3em 1.4em 1.4em; display: grid; gap: .6em; font-size: max(1em, 15px);
+    background: #041429f2; border: 1px solid #60d9ee77; border-radius: .7em; box-shadow: 0 0 4em #000b1fd9;
+  }
+  #pauseMenu h2 { margin: 0 0 .35em; text-align: center; font-size: 1.5em; font-style: italic; letter-spacing: .17em; text-shadow: 0 0 .5em #78c8ffe6; }
+  #pauseMenu button {
+    display: flex; align-items: center; justify-content: space-between; min-height: 2.9em; padding: 0 1.1em; cursor: pointer;
+    font: inherit; font-weight: 650; letter-spacing: .04em; color: #f0f9ff;
+    background: linear-gradient(110deg, #1a3254, #09182e); border: 1px solid #739ac255; border-radius: .4em;
+  }
+  #pauseMenu #resume { background: linear-gradient(110deg, #0a6da8, #075388); border-color: #61f6ff; }
+  #pauseMenu button:is(:hover,:focus-visible) { border-color: #61f6ff; outline: none; filter: brightness(1.18); }
+  #pauseMenu :is(kbd,b) { font: inherit; font-size: .85em; color: #8cedff; }
+  .lost :is(#pauseMenu,#settings,#pad) { visibility: hidden; }
   #puzzlePicker #closeLevels { float: right; font-size: 1.55em; width: 1.55em; line-height: 1; }
   #puzzleList { display: grid; gap: .55em; }
   #puzzleList button {
@@ -135,7 +170,7 @@
   #puzzleList b { font-size: 1.08em; }
   #puzzleList .result { margin-left: auto; text-align: right; color: #ffd473; white-space: nowrap; }
   #overlay .go:is(:hover,:focus-visible) { transform: scale(1.055); filter: drop-shadow(0 0 .52em var(--accent)); }
-  #overlay .go svg { width: 1.65em; color: var(--accent); fill: currentColor; }
+  #overlay .go svg { flex: none; width: 1.65em; color: var(--accent); fill: currentColor; }
   #overlay .go kbd {
     margin-left: auto; font: 600 .65em "Segoe UI", sans-serif; letter-spacing: .06em; color: var(--accent);
     padding: .24em .55em; border: 1px solid; border-radius: .28em;
@@ -192,6 +227,7 @@
     font: inherit; color: inherit; background: rgba(255,255,255,.08); cursor: pointer;
     border: 1px solid rgba(255,255,255,.25); border-radius: .4em; padding: .2em .7em;
   }
+  #settings .switches { display: grid; gap: .6em; }
   #settings .qual { margin: .1em 0 .8em; padding-top: .7em; border-top: 1px solid rgba(255,255,255,.1); }
   #settings .chk { display: flex; align-items: center; gap: .5em; cursor: pointer; }
   #settings .chk input { margin: 0; accent-color: #7fb6ff; cursor: pointer; }
@@ -204,6 +240,109 @@
   #settings kbd { padding: 0 .45em; border: 1px solid rgba(255,255,255,.35); border-radius: .3em; font-family: inherit; }
   #err { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
     padding: 2em; text-align: center; font-size: 1.2em; }
+  .lost #err { display: flex; }
+  .lost #gl { visibility: hidden; }
+
+  /* ---- Палец вместо мыши ---- */
+  #pad { display: none; }
+  .touch :is(#overlay,#pauseMenu) kbd:not(.best,.stars) { display: none; }
+  body:not(.touch) .best { display: none; }
+  .touch #settings input[type=range] { height: 30px; margin: 0; }
+  .touch #settings .chk { min-height: 40px; }
+  .touch #settings .chk input { width: 22px; height: 22px; }
+  .touch #settings .seg button { min-height: 40px; }
+  .touch #settings #closeSettings { min-width: 44px; min-height: 44px; }
+  .touch #settings h3 { line-height: 44px; margin-bottom: .3em; }
+
+  /* ---- Телефон (js/main.js, layout): размер шрифта здесь не меньше 13 px, а меню занимают весь экран ---- */
+  .phone :is(#overlay,#settings,#pauseMenu) { position: fixed; }
+  .phone #overlay {
+    inset: 0; padding: max(1em, var(--safe-top)) max(1em, var(--safe-right)) max(1em, var(--safe-bottom)) max(1em, var(--safe-left));
+    background: radial-gradient(ellipse, #02122ce0, transparent 75%);
+  }
+  .phone #overlay h1 { width: min(100%, 30em); }
+  .phone #overlay .over { width: auto; font-size: 3em; }
+  .phone #overlay .over.solved { font-size: 2.3em; }
+  .phone #overlay .go { font-size: 1.12em; width: 19.5em; gap: 1em; padding: 0 1.6em 0 2em; letter-spacing: .11em; }
+  .phone #overlay .go kbd { white-space: nowrap; font-size: .8em; border: 0; padding: 0; letter-spacing: .03em; color: #ffda7c; }
+  .phone #overlay .sub { font-size: .9em; margin-bottom: 3em; letter-spacing: .28em; }
+  .phone #overlay .sub:not(.over ~ .sub) { white-space: nowrap; }
+  .phone #overlay .over ~ .sub { margin-bottom: 1.8em; line-height: 1.5; }
+  .phone #overlay .tools { font-size: 1.12em; margin: 1.4em 0 2em; gap: .4em 1.4em; flex-wrap: wrap; justify-content: center; }
+  .phone #overlay .tools button { min-height: 44px; padding: 0 .2em; }
+  .phone #settings {
+    left: 50%; right: auto; transform: translateX(-50%); width: min(94vw, 30em); font-size: 15px;
+    top: calc(max(12px, var(--safe-top))); max-height: calc(100% - 24px - var(--safe-top) - var(--safe-bottom));
+  }
+  .phone #pauseMenu { width: min(84vw, 21em); font-size: 16px; }
+  .phone #music { display: none; }
+  .phone #powers { font-size: 1em; opacity: 1; }
+  .phone #fps { font-size: 11px; }
+  .phone #banner h2 { font-size: 1.7em; letter-spacing: .1em; }
+  .phone #exitDemo { min-height: 44px; }
+  #pad p { margin: 0; line-height: 1.5; }
+  #pad p:first-child { font-size: 1.15em; font-weight: 650; color: #d9f4ff; }
+  #pad.hidden { opacity: 0; }
+  .touch:not(.roomy, .wide) #pad { /* места у поля нет — подсказка прямо на нём, над ракеткой */
+    position: absolute; left: 0; right: 0; bottom: 12%; display: block; text-align: center; pointer-events: none;
+    text-shadow: 0 1px 4px #000b1f, 0 0 1em #000b1f; transition: opacity .6s;
+  }
+
+  /* Стоит: счёт в две строки над полем, под полем — место для пальца (roomy — его хватает на подписи) */
+  .tall #hud {
+    top: calc(-1 * var(--head)); height: calc(5.833% + var(--head)); padding: 0 1em; align-items: center;
+    background: linear-gradient(#04050a99, #04050af2 60%); letter-spacing: .03em;
+  }
+  .tall #hud .lbl { display: block; margin: 0; font-size: 11px; letter-spacing: .1em; }
+  .tall #hud b { display: block; font-size: 21px; line-height: 1.1; }
+  .tall #lives { font-size: 17px; letter-spacing: .12em; }
+  .tall #combo { font-size: 14px; min-width: 0; white-space: nowrap; }
+  .tall #pause svg { width: 26px; height: 26px; }
+  .roomy #powers { left: 0; right: 0; bottom: auto; top: 100%; justify-content: center; margin-top: .6em; flex-wrap: wrap; gap: .4em .8em; }
+  .roomy.touch .lighthouse #powers { bottom: auto; margin-top: 4.6em; }
+  .phone .lighthouse #focusBar { font-size: 11px; letter-spacing: 0; padding: 0 .7em; gap: .5em; }
+  .roomy.phone .lighthouse #focusBar {
+    inset: 100% 0 auto; height: auto; padding: .55em 1em; flex-wrap: wrap; gap: .1em 1.2em; font-size: 14px; border: 0;
+  }
+  .roomy #focusHint { flex: 1 0 100%; font-size: 16px; }
+  .roomy #pad {
+    position: absolute; left: 0; right: 0; top: 100%; height: var(--zone); box-sizing: border-box; padding-top: 2em;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+    pointer-events: none; color: #a9cfe8; text-shadow: 0 1px 4px #000b1f, 0 0 1em #000b1f; transition: opacity .6s;
+  }
+
+  /* Лежит: счёт в колонке слева, палец — где угодно сбоку от поля */
+  .wide #hud {
+    left: auto; right: 100%; top: 0; width: var(--side); height: 100%; padding: 14px 18px; flex-direction: column;
+    align-items: flex-start; justify-content: flex-start; gap: 12px; letter-spacing: .03em;
+    background: linear-gradient(90deg, #04050a99, #04050a40);
+  }
+  .wide #hud .lbl { display: block; margin: 0; font-size: 11px; letter-spacing: .1em; }
+  .wide #hud b { font-size: 22px; line-height: 1.15; }
+  .wide #lives { font-size: 18px; }
+  .wide #combo { font-size: 15px; min-width: 0; text-align: left; }
+  .wide #pause { order: -1; margin: -6px 0 0 -8px; }
+  .wide #pickLevel { order: -1; }
+  .wide :is(#pause,#pickLevel) svg { width: 26px; height: 26px; }
+  .wide #powers { left: 100%; bottom: auto; top: 14px; margin-left: 14px; flex-direction: column; gap: .5em; white-space: nowrap; }
+  .wide .lighthouse #powers { bottom: auto; }
+  .wide.phone .lighthouse #focusBar {
+    left: 100%; right: auto; top: 14px; bottom: auto; width: var(--side); height: auto; box-sizing: border-box; padding: 0 14px;
+    flex-direction: column; align-items: flex-start; gap: 6px; font-size: 14px; background: none; border: 0;
+  }
+  .wide.phone .lighthouse #powers { top: 104px; }
+  .wide #pad {
+    position: absolute; left: 100%; bottom: 14px; width: var(--side); box-sizing: border-box; padding: 0 14px; display: block;
+    pointer-events: none; color: #a9cfe8; text-shadow: 0 1px 4px #000b1f, 0 0 1em #000b1f; transition: opacity .6s;
+  }
+  .wide #overlay h1 { width: min(60vw, 26em); }
+  .wide #overlay .over { font-size: 2.6em; }
+  .wide #overlay .sub { margin: .4em 0 1.5em; }
+  .wide #overlay .modes { display: flex; gap: .3em; }
+  .wide #overlay .go { width: min(16.2em, 31vw); font-size: 1.05em; padding: 0 1em 0 1.75em; gap: .6em; letter-spacing: .05em; }
+  .wide #overlay .tools { margin: 1em 0 0; }
+  .wide #pauseMenu { top: 50%; width: min(80vw, 34em); grid-template-columns: 1fr 1fr; padding: 1em 1.2em 1.2em; }
+  .wide #pauseMenu h2 { grid-column: 1 / -1; }
 </style>
 </head>
 <body>
@@ -218,6 +357,9 @@
     <div id="combo"></div>
     <div><span class="lbl" id="levelLbl">УРОВЕНЬ</span><b id="level">1</b></div>
     <div id="lives"></div>
+    <button id="pause" aria-label="Пауза" title="Пауза (P)" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2h5v16H3zm9 0h5v16h-5z"/></svg>
+    </button>
   </div>
   <div id="powers"></div>
   <div id="music"></div>
@@ -226,23 +368,33 @@
   </div>
   <div id="fps"></div>
   <div id="banner"><h2 id="bannerTitle"></h2><p id="bannerSub"></p></div>
+  <div id="pad" class="hidden"><p>◂ Веди пальцем здесь ▸</p><p id="padTip"></p></div>
+  <div id="pauseMenu" class="hidden" role="group" aria-labelledby="pauseTitle">
+    <h2 id="pauseTitle">ПАУЗА</h2>
+    <button id="resume">Продолжить <kbd>P</kbd></button>
+    <button id="musicToggle">Музыка <b id="musicState"></b></button>
+    <button id="pauseOptions">Настройки <kbd>O</kbd></button>
+    <button id="toMenu">Выйти в меню</button>
+  </div>
   <div id="overlay">
     <h1><img src="art/title.svg" alt="Arkanoid"></h1>
     <div class="sub">ОРБИТАЛЬНАЯ АРКАДА</div>
+    <div class="modes">
     <button class="go" id="goClassic">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 5h13v6H2zm15 0h13v6H17zM2 13h8v6H2zm10 0h12v6H12zm14 0h4v6h-4zM7 25h18v3H7z"/><circle cx="19" cy="22" r="2"/></svg>
-      КЛАССИКА <kbd>Пробел</kbd>
+      КЛАССИКА <kbd>Пробел</kbd><kbd class="best" id="bestClassic" aria-label="Рекорд"></kbd>
     </button>
     <button class="go mine" id="goMine">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 31 24 20 20 16 26 12 20 1 24ZM16 9 12 17 16 15 20 17ZM4 26l7-3-3 6H2zm24 0 3 3h-7l-3-6z" fill-rule="evenodd"/></svg>
-      КРУШЕНИЕ <kbd>К / R</kbd>
+      КРУШЕНИЕ <kbd>К / R</kbd><kbd class="best" id="bestMine" aria-label="Рекорд"></kbd>
     </button>
     <button class="go puzzle" id="goPuzzle">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 24 7H8zm-5 8h10v6h-3v-4h-4v4h-3zM8 16h16v3H8zm3 4h10l1 4-12 3zm11.4 6 1 5H8.6l.4-1.6zM0 7l9 4v2l-9 4zm32 0-9 4v2l9 4z"/></svg>
-      PUZZLE <kbd id="bestStars" aria-label="Всего звёзд"></kbd>
+      PUZZLE <kbd class="stars" id="bestStars" aria-label="Всего звёзд"></kbd>
     </button>
+    </div>
     <div class="tools">
-      <button id="guide">Как играть</button><button id="demo">Демо</button><button id="options">Настройки</button>
+      <button id="guide">Как играть</button><button id="demo">Демо</button><button id="options">Настройки</button><button id="fullscreen" hidden>Во весь экран</button>
     </div>
   </div>
   <button id="exitDemo" hidden>Вернуться в меню</button>
@@ -273,14 +425,15 @@
     <form method="dialog"><button aria-label="Закрыть">×</button></form>
     <h2>Как играть</h2>
     <p>Двигай ракетку мышью, пальцем или клавишами <kbd>←</kbd> и <kbd>→</kbd>. Клик или <kbd>Пробел</kbd> запускает мяч и стреляет из лазера. Зажми, чтобы притянуть мяч магнитом.</p>
+    <p><b>На телефоне.</b> Один палец ведёт ракетку: удобнее всего под полем или сбоку от него. Отпусти палец, чтобы запустить мяч. Второй палец включает магнит. Лазер стреляет сам, пока палец на экране. На iPhone игру можно открыть во весь экран: «Поделиться» → «На экран „Домой“».</p>
     <p><b>Классика.</b> Разбей все кирпичи. Каждый четвёртый уровень охраняет босс. Целься в глаз, отбивай снаряды мячом и уходи от взгляда Горгоны.</p>
     <p><b>Puzzle.</b> Разбей сердца. На «Маяке» и в «Шлюзах» сначала собери ключи. В новых головоломках до подачи механизмы движутся медленно, пока ты целишься. Лови просвет. После подачи прицел останавливает время. Золотой контур показывает будущее положение преграды, голубой — точку попадания по цели.</p>
     <p>Получи звезду за победу, ещё по одной за кристалл со звездой и за игру без потери жизни. Для каждой головоломки сохраняется лучший результат за одну попытку.</p>
-    <p><b>Фокус.</b> Голубое кольцо у мяча значит, что можно сменить курс. Зажми мышь или палец на поле, прицелься и отпусти. На клавиатуре удерживай <kbd>Пробел</kbd> и поворачивай луч стрелками. Подача бесплатна. Отбей мяч ракеткой или разбей ключ, кристалл или сердце, чтобы вернуть заряд. Для магнита и лазера зажимай нижнюю часть поля.</p>
+    <p><b>Фокус.</b> Голубое кольцо у мяча значит, что можно сменить курс. Зажми мышь или палец на поле, прицелься и отпусти. На клавиатуре удерживай <kbd>Пробел</kbd> и поворачивай луч стрелками. Подача бесплатна. Отбей мяч ракеткой или разбей ключ, кристалл или сердце, чтобы вернуть заряд. Для магнита и лазера зажимай нижнюю часть поля (на телефоне — вторым пальцем).</p>
     <p><b>Крушение.</b> Пробей броню корабля и победи босса у рубки. Плита, задевшая ракетку, отнимает жизнь. Следующий корабль будет длиннее.</p>
     <p>Лови осколки и золото за очки. Пойманные осколки и взрывы понижают уровень воды. Рыбка, съевшая четыре самородка, на 25 секунд становится золотой и спасает упущенные мячи.</p>
     <p>Стекло мяч пробивает насквозь. Бей по открытой грани брони, добивай живые кирпичи до заживления. Призраки иногда гаснут, кристаллы дают бонусы. Долгая серия промахов усиливает притяжение мяча к кирпичам.</p>
-    <p><kbd>P</kbd> пауза · <kbd>M</kbd> музыка · <kbd>G</kbd> гравитация · <kbd>L</kbd> свет · <kbd>W</kbd> вода · <kbd>O</kbd> настройки · <kbd>F</kbd> счётчик кадров · <kbd>N</kbd> пропуск уровня в классике · <kbd>R</kbd> новая игра</p>
+    <p><kbd>P</kbd> или <kbd>Esc</kbd> пауза, там же настройки и выход в меню · <kbd>M</kbd> музыка · <kbd>G</kbd> гравитация · <kbd>L</kbd> свет · <kbd>W</kbd> вода · <kbd>O</kbd> настройки · <kbd>F</kbd> счётчик кадров · <kbd>N</kbd> пропуск уровня в классике · <kbd>R</kbd> новая игра</p>
   </dialog>
   <div id="err"></div>
 </div>

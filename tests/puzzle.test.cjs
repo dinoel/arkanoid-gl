@@ -111,17 +111,19 @@ test('Задвижка: переключатель останавливает и
   const bar = G.bricks.find(k => k.motion && k.pz && k.pz.group === 'a');
   const sw = find(G, 'switch')[0];
   for (const k of G.bricks) if (Math.abs(k.x - sw.x) < 5 && k.y > sw.y && !G.isFixed(k)) k.alive = false; // кирпич под переключателем уже разбит
+  // Чуть наискось: строго вертикальному мячу игра сама даёт наклон в случайную сторону, и он мог пройти мимо
+  const hit = () => shoot(G, sw.x + 17, 700, -47, -560);
   frames(0.5);
   const x0 = bar.x;
   frames(0.3);
   assert.notEqual(bar.x, x0, 'задвижка ездит');
-  shoot(G, sw.x, 700, 0, -560);
+  hit();
   assert.ok(frames(2, () => G.puzzle.flip.a), 'удар по переключателю');
   const x1 = bar.x;
   frames(1);
   assert.equal(bar.x, x1, 'задвижка встала');
   assert.equal(bar.vx, 0, 'и не толкает мяч');
-  shoot(G, sw.x, 700, 0, -560);
+  hit();
   assert.ok(frames(2, () => !G.puzzle.flip.a), 'ещё удар');
   frames(0.3);
   assert.notEqual(bar.x, x1, 'поехала снова');

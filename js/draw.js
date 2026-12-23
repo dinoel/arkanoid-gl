@@ -34,8 +34,11 @@
   // Сетка прогибается к массам: узел смещён по направлению поля тем сильнее, чем поле больше
   // (с насыщением), а линии ярче там, где поле сильное, — так видны гравитационные колодцы.
   const GS = 32;
-  let gx = null, gy = null, gi = null, gw = null, gcols = 0, grows = 0;
-  let gridFor = null, gridScale = 0;
+  // Поле в узлах — самое дорогое в кадре для процессора (узлов 700, кирпичей под сотню), а меняется оно медленно.
+  // Поэтому за кадр пересчитывается каждая GRID_EVERY-я строка: на глаз то же, а работы вчетверо меньше.
+  const GRID_EVERY = 4;
+  let gx = null, gy = null, gi = null, gw = null, gdx = null, gdy = null, ga = null, gcols = 0, grows = 0;
+  let gridFor = null, gridTurn = 0;
   const fv = [0, 0];
   function gravityGrid(g) {
     const k = g.gview * (R.gi ? 0.65 : 1); // на освещённом полу сетка скромнее
@@ -43,24 +46,27 @@
     const cols = Math.ceil((g.R - g.L) / GS) + 1, rows = Math.ceil((g.H - g.T) / GS) + 1;
     if (cols !== gcols || rows !== grows) {
       gcols = cols; grows = rows;
-      gx = new Float32Array(cols * rows); gy = new Float32Array(cols * rows); gi = new Float32Array(cols * rows);
-      gw = new Float32Array(cols * rows);
+      [gx, gy, gi, gw, gdx, gdy, ga] = Array.from({ length: 7 }, () => new Float32Array(cols * rows));
+      gridFor = null;
     }
-    // У головоломок с фокусом движутся детали без гравитации. Поле меняется при разрушении
-    // кирпича или смене яркости сетки. Воду над сеткой всё равно проверяем каждый кадр.
-    const reuse = g.focus && gridFor === g.focus && gridScale === k && !g.focus.gridDirty;
-    gridFor = g.focus; gridScale = k;
+    // Новый уровень — всё поле сразу. У головоломок с фокусом движутся детали без гравитации, и поле меняется,
+    // только когда разбит кирпич. Воду над сеткой всё равно проверяем каждый кадр.
+    const fresh = gridFor !== g.lv || (g.focus && g.focus.gridDirty);
+    gridFor = g.lv; gridTurn = (gridTurn + 1) % GRID_EVERY;
     if (g.focus) g.focus.gridDirty = false;
     for (let r = 0, i = 0; r < rows; r++) {
+      const calc = fresh || (!g.focus && r % GRID_EVERY === gridTurn);
       for (let c = 0; c < cols; c++, i++) {
         const x = g.L + c * GS, y = g.T + r * GS;
         gw[i] = Wt.on ? clamp(1 - Wt.depth(x, y) / 40, 0.12, 1) : 1; // под водой сетка тонет
-        if (reuse) continue;
-        g.field(x, y, fv);
-        const a = Math.hypot(fv[0], fv[1]);
-        const d = a > 0 ? (13 * k) / (a + 500) : 0; // смещение 13·a/(a+500) px вдоль поля
-        gx[i] = x + fv[0] * d; gy[i] = y + fv[1] * d;
-        gi[i] = k * Math.min(1, a / 1100);
+        if (calc) {
+          g.field(x, y, fv);
+          const a = Math.sqrt(fv[0] * fv[0] + fv[1] * fv[1]), d = 13 / (a + 500); // смещение 13·a/(a+500) px вдоль поля
+          gdx[i] = fv[0] * d; gdy[i] = fv[1] * d;
+          ga[i] = Math.min(1, a / 1100);
+        }
+        gx[i] = x + gdx[i] * k; gy[i] = y + gdy[i] * k;
+        gi[i] = k * ga[i];
       }
     }
     const c = [0.26, 0.72, 1];

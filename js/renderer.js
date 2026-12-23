@@ -562,9 +562,6 @@
     R.software = !gl;
     if (!gl) gl = canvas.getContext('webgl2', opts);
     if (!gl) return false;
-    hdr = !!gl.getExtension('EXT_color_buffer_float');
-    tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-    R.gpu = tq ? { frame: 0, gi: 0 } : null;
     // Название видеокарты — чтобы запомненное автокачество относилось к ней (main.js), и класс: встроенная
     // (и мобильная) видеокарта тянет заметно меньше, авто начинает с ней с лёгкого качества
     try {
@@ -574,8 +571,33 @@
     // Некоторые браузеры выдают программный контекст даже при
     // failIfMajorPerformanceCaveat. Не запускаем на нём авто с тяжёлого света.
     if (/SwiftShader|llvmpipe|softpipe|Microsoft Basic Render Driver/i.test(R.gpuName)) R.software = true;
-    R.weakGpu = /Intel|Mali|Adreno|PowerVR|Radeon\(TM\) Graphics|Radeon Graphics|Vega \d+ Graphics/i.test(R.gpuName)
-      && !/\bArc\b/i.test(R.gpuName);
+    // Телефон узнаём по пальцу вместо мыши: iPhone называет себя просто «Apple GPU», как и мощный Mac.
+    R.weakGpu = matchMedia('(pointer: coarse)').matches
+      || (/Intel|Mali|Adreno|PowerVR|Radeon\(TM\) Graphics|Radeon Graphics|Vega \d+ Graphics/i.test(R.gpuName)
+        && !/\bArc\b/i.test(R.gpuName));
+    // Браузер может отнять контекст: на телефоне — у свёрнутой вкладки, на компьютере — при сбое драйвера. Без
+    // preventDefault он его уже не вернёт. Пока контекста нет, R.ok = false и рисовать нельзя; вернул — всё,
+    // что лежало у видеокарты, пропало, и build создаёт это заново.
+    canvas.addEventListener('webglcontextlost', e => {
+      e.preventDefault();
+      R.ok = false;
+      if (AK.GI) AK.GI.ready = false;
+      if (R.onLost) R.onLost();
+    });
+    canvas.addEventListener('webglcontextrestored', () => { build(); if (R.onRestore) R.onRestore(); });
+    build();
+    return true;
+  };
+  R.ok = false;
+  R.onLost = R.onRestore = null; // main.js: контекст пропал и вернулся (буферы ждут R.resize)
+
+  // Всё, что лежит у видеокарты: расширения, программы, буферы, текстуры. Размерные цели создаст R.resize.
+  function build() {
+    T = msaa = targetAA = giTex = wTex = gpuOpen = null;
+    wTw = wTh = nv = gpuQ.length = gpuFree.length = 0;
+    hdr = !!gl.getExtension('EXT_color_buffer_float');
+    tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    R.gpu = tq ? { frame: 0, gi: 0 } : null;
     pMain = program(VS_MAIN, FS_MAIN);
     pBg = program(VS_FULL, FS_BG);
     pBright = program(VS_FULL, FS_BRIGHT);
@@ -610,8 +632,7 @@
     bakeStone();
     initSky();
     R.ok = true;
-    return true;
-  };
+  }
 
   // Одна и та же панорама в меню и WebGL. До загрузки или при открытии
   // с file:// оставляем однотонное небо со звёздами.
@@ -1138,7 +1159,7 @@
 
   R.line = (x0, y0, x1, y1, w) => {
     let dx = x1 - x0, dy = y1 - y0;
-    const l = Math.hypot(dx, dy) || 1;
+    const l = Math.sqrt(dx * dx + dy * dy) || 1;
     dx = (-dy / l) * w * 0.5; dy = ((x1 - x0) / l) * w * 0.5;
     R.quad(x0 + dx, y0 + dy, x1 + dx, y1 + dy, x1 - dx, y1 - dy, x0 - dx, y0 - dy);
   };
