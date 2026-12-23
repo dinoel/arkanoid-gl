@@ -9,7 +9,7 @@
   const TOP_H = 60;   // на сколько px лампы выше верха кирпичей
   const TOP_K = 0.7;  // доля света на верх: светлый кирпич не должен пересвечиваться до белого
   // Материалы кирпичей (FS_MAIN material): полированный камень, металл
-  const MAT_STONE = 100, MAT_METAL = 500;
+  const MAT_STONE = 100, MAT_METAL = 500, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
   const ROUND = "4.5"; // px: радиус скругления углов кирпича (не больше ширины фаски)
   const PILLOW = '4.5'; // px: ширина подушки у края
@@ -108,9 +108,59 @@
     }
     return s;
   }
+  // ---- Капсула взрывного кирпича (charge.js) ----
+  // uv.xy — точка от центра (px), v_edge — половины сторон и запуск (0 — в покое, 1 — взрыв), v_col — время, сдвиг цикла, –, плотность
+  vec3 glow = vec3(0.0); // свет, которому освещение не нужно
+  vec3 hot(float f) { f /= 1.0 + 0.1 * f; float h = sqrt(f); return vec3(1.25 * mix(h, f, 0.8), 0.31 * f * (h + f), 0.2 * f * f * f); }
+  vec4 cell() {
+    const vec3 AMBER = vec3(1.0, 0.47, 0.04);
+    vec2 p = v_uv.xy, b = v_edge.xy;
+    float heat = v_edge.z, t = v_col.r, px = max(length(dFdx(p)), 1e-3), r = length(p), side = atan(p.x, -p.y) / ${Math.PI};
+    bool bar = b.x > b.y * ${AK.Charge.LONG};
+    float R = b.y * (bar ? 0.86 : 0.6), rc = bar ? 3.0 : b.y;
+    vec2 q = abs(p) - b + rc;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rc, cut = clamp(0.5 - d / px, 0.0, 1.0);
+    // u — путь огонька: 1 — конец капсулы (у круглой — верх), 0 — ядро (у круглой — низ); way — сколько это px
+    float u = bar ? clamp((abs(p.x) - R) / (b.x - R), 0.0, 1.0) : 1.0 - abs(side), way = bar ? b.x - R : ${Math.PI} * r;
+    float n = bar ? (abs(p.x) - 0.8 * abs(p.y)) / 7.6 : side * 5.0 + 0.5, aa = 1.6 * px / (bar ? 7.6 : 0.63 * r);
+    float st = smoothstep(0.5 - aa, 0.5 + aa, abs(fract(n) - 0.5) * 2.0);
+    vec3 paint = mix(vec3(0.04, 0.036, 0.045), AMBER * vec3(0.92, 0.95, 1.0), st) * (0.5 + 0.5 * smoothstep(0.0, 2.6, -d));
+    // в покое: огонёк бежит к ядру, и оно вздрагивает
+    float c = fract(t / ${AK.Charge.LOOP} + v_col.g), run = u - 1.0 + c / ${AK.Charge.RUN};
+    float kick = c > ${AK.Charge.RUN} ? exp((${AK.Charge.RUN} - c) * 8.0) : 0.0, still = step(heat, 0.0);
+    glow = AMBER * st * (0.1 + still * 1.1 * exp(-run * run * 22.0) * step(c, 0.55));
+    if (heat > 0.0) {
+      // запущена: позади огня угли, впереди шевроны мигают, на границе — белое пламя
+      float f = 1.0 - heat, gone = smoothstep(f - 0.03, f + 0.03, u), dist = abs(u - f) * way;
+      paint *= 1.0 - 0.8 * gone;
+      glow = AMBER * st * mix(0.16 + 0.16 * sin(t * 45.0), 0.0, gone) + gone * vec3(0.42, 0.045, 0.008) * (0.25 + 0.75 * st);
+      glow += (vec3(0.9, 0.5, 0.12) * exp(-dist * 0.42) + vec3(0.5, 0.55, 0.4) * exp(-dist * dist * 0.35)) * (0.85 + 0.15 * sin(t * 70.0 + p.y));
+    }
+    // ядро: шар плазмы под стеклом в стальной оправе
+    float in1 = clamp(0.5 - (r - R) / px, 0.0, 1.0), rim = clamp(0.5 - (r - R - 1.5) / px, 0.0, 1.0);
+    paint = mix(paint, vec3(0.42, 0.44, 0.5) * (0.65 + 0.6 * dot(p / max(r, 1e-3), vec2(-0.45, -0.89))), rim);
+    glow *= 1.0 - rim;
+    if (in1 > 0.0) {
+      vec2 e = p / R;
+      float z = sqrt(max(0.0, 1.0 - dot(e, e))), a = t * 0.6 + v_col.g * 6.28, tt = t * 1.5 + heat * 14.0 + v_col.g * 40.0;
+      vec2 w = mat2(cos(a), sin(a), -sin(a), cos(a)) * e * (1.45 - 0.45 * z) * 1.9;
+      for (float i = 0.0; i < 3.0; i++) w += 0.6 * sin(w.yx * vec2(1.9, 2.3) + vec2(tt, -0.8 * tt) + i * 1.7);
+      float v = 0.5 + 0.5 * sin(w.x * 1.6 + w.y * 1.3), vein = 1.0 - abs(2.0 * v - 1.0);
+      float T = (0.16 + 1.25 * v * v + 0.8 * vein * vein * vein) * (0.4 + 0.75 * z) * (0.95 + 1.3 * kick * still + 0.9 * heat * heat);
+      T += (kick * still * 1.4 + 1.5 * heat * heat) * z * z * z * z;
+      vec3 g = hot(T) + smoothstep(0.34, 0.0, length((e - vec2(-0.36, -0.46)) * vec2(0.8, 1.3))) * vec3(0.4, 0.36, 0.32);
+      paint = mix(paint, vec3(0.012, 0.004, 0.003), in1);
+      glow += in1 * g;
+    }
+    glow += pow(heat, 9.0) * vec3(1.1, 0.75, 0.4);
+    float k = cut * v_col.a;
+    glow *= k;
+    return vec4(paint * (u_gi > 0.5 ? 1.0 : 0.65), 1.0) * k;
+  }
   vec4 shape() {
     float m = v_uv.z;
     if (m < 0.5) return v_col;
+    if (m > ${CELL - 0.5}) return cell();
     if (m > ${MAT_STONE - 0.5}) return material(m);
     float d = length(v_uv.xy);
     if (m < 1.5) { float f = clamp(1.0 - d, 0.0, 1.0); return v_col * (f * f); }
@@ -157,6 +207,7 @@
       L /= 1.0 + L * 0.06; // мягкий предел у самого источника
       c.rgb *= mix(vec3(1.0), L, v_lit.x);
     }
+    c.rgb += glow;
     o = c;
   }`;
 
@@ -1166,6 +1217,15 @@
       ce0 = v[i + 4]; ce1 = v[i + 5]; ce2 = v[i + 6];
       vert(x + px * c - py * s, y + px * s + py * c, cr * f + dr * e, cg * f + dg * e, cb * f + db * e, ca, u + ou, w + ov, mat);
     }
+    ce0 = ce1 = ce2 = 0;
+  };
+  // Капсула взрывного кирпича (FS_MAIN cell): w, h — половины сторон, (c, s) — поворот с масштабом, seed — сдвиг цикла,
+  // arm — запуск, 0…1
+  R.cell = (x, y, c, s, w, h, t, seed, arm) => {
+    ensure(6);
+    ce0 = w; ce1 = h; ce2 = arm;
+    const W1 = w + 1, H1 = h + 1;
+    for (const [u, v] of [[-W1, -H1], [W1, -H1], [W1, H1], [-W1, -H1], [W1, H1], [-W1, H1]]) vert(x + u * c - v * s, y + u * s + v * c, t, seed, 0, fade, u, v, CELL);
     ce0 = ce1 = ce2 = 0;
   };
   // Контур v, видный целиком из точки (x, y): веер из неё — для невыпуклых осколков

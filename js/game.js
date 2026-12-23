@@ -461,6 +461,7 @@
     unlure();
     const base = k.reborn ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
     G.score += Math.round((base * (1 + G.combo * 0.15)) / 10) * 10;
+    if (k.kind === 'explosive') { arm(k, at); if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi); return; } // рассыплется, когда рванёт
     spawnDebris(k, ivx, ivy, at);
     // вспышка короткая: видно должно быть, как кирпич разваливается
     sparks(k.x, k.y, 5, k.color, 260);
@@ -472,7 +473,6 @@
       else sfx('brickBreak', note != null ? note : k.note, power, pan(k.x), k.maxHp > 1);
       if (k.kind === 'crystal') sfx('chime', pan(k.x));
     }
-    if (k.kind === 'explosive') G.explQ.push({ x: k.x, y: k.y, t: FUSE });
     if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi);
     if (!k.reborn) maybeDrop(k);
     if (k.food) dropFood(k);
@@ -583,8 +583,28 @@
   }
 
   // ---------- Взрывы ----------
-  const FUSE = 0.07, RAD = 66; // через сколько секунд рвётся разбитый заряд и докуда достаёт
-  G.FUSE = FUSE; G.BLAST_R = RAD;
+  // Через сколько секунд игры рвётся заряд: от удара — на экране, в замедлении, почти секунда, от соседнего взрыва — вдвое
+  // быстрее; RAD — докуда достаёт
+  const FUSE = 0.12, FUSE_NEXT = 0.07, RAD = 66;
+  G.FUSE = FUSE; G.FUSE_NEXT = FUSE_NEXT; G.BLAST_R = RAD;
+  let blasting = false; // урон сейчас — от взрыва
+  // Удар запускает заряд: кирпича для игры больше нет, но капсула стоит на месте и трещит, пока не рванёт (charge.js)
+  function arm(k, at) {
+    const T = blasting ? FUSE_NEXT : FUSE, d = T / Math.max(G.pace, BLAST);
+    if (at) addCrack(k, at.x, at.y);
+    // своя копия: в головоломке заряд может вернуться и поехать дальше (puzzle.js grow)
+    const o = Object.assign(Object.create(k), { world: k.world.slice(), worldIn: k.worldIn.slice(), x: k.x, y: k.y, ang: k.ang, vx: 0, vy: 0, w: 0, cracks: k.cracks.slice() });
+    G.explQ.push({ x: k.x, y: k.y, t: T, T, k: o });
+    if (at && !blasting) sparks(at.x, at.y, 8, [1, 0.8, 0.5], 420);
+    sfx('arm', d, pan(k.x));
+  }
+  function detonate(e) {
+    if (e.k) {
+      spawnDebris(e.k, 0, 0, e);
+      if (!e.k.reborn) maybeDrop(e.k);
+    }
+    explode(e.x, e.y);
+  }
   function explode(x, y) {
     G.slo.hold = BLAST_HOLD;
     G.waves.push({ x, y, t: 0, max: 0.5, r: RAD * 2 });
@@ -595,6 +615,7 @@
     AK.Blast.boom(G, x, y);
     embers(x, y, 1);
     if (Wt.on && Wt.level < H) { Wt.evaporate(x, WATER_BOIL); sfx('steam', pan(x)); }
+    blasting = true;
     for (const k of G.bricks) {
       if (!k.alive || k.ghost || FIXED[k.kind]) continue;
       const d = Math.hypot(k.x - x, k.y - y) - k.rad * 0.5;
@@ -603,6 +624,7 @@
       if (k.hp <= 2) destroyBrick(k, (k.x - x) * 3, (k.y - y) * 3, 600, true, undefined, { x, y });
       else { k.hp -= 2; k.flash = 1; addCrack(k, (k.x + x) / 2, (k.y + y) / 2); }
     }
+    blasting = false;
     // ударная волна толкает мячи и обломки
     for (const b of G.balls) {
       if (b.stuck) continue;
@@ -1572,7 +1594,10 @@
     G.balls = G.balls.filter(b => !b.dead);
     if (!G.balls.length && G.state !== 'clear' && !G.fishes.some(f => f.hold)) loseLife();
 
-    for (const e of G.explQ) { e.t -= dt; if (e.t <= 0) { e.done = true; explode(e.x, e.y); } }
+    for (const e of G.explQ) {
+      e.t -= dt;
+      if (e.t <= 0) { e.done = true; detonate(e); } else if (e.k) AK.Charge.fizz(G, e, 1 - e.t / e.T);
+    }
     G.explQ = G.explQ.filter(e => !e.done);
 
     updateLasers(dt);

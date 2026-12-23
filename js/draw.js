@@ -137,7 +137,7 @@
       const wo = s < 1 ? scaled(k.world, k.n, k.x, k.y, s, tmpO) : k.world;
       const [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color, f = k.flash * E_HIT;
       if (k.kind === 'explosive') {
-        const q = (0.8 + 0.7 * Math.sin(t * 6 + k.phase)) * s;
+        const q = AK.Charge.light(k, t, 0) * s;
         R.color(q + f, q * 0.42 + f, q * 0.1 + f, 1);
       } else if (k.food) {
         // золото в камне светит тёплым, чуть дышит
@@ -149,6 +149,7 @@
       }
       R.poly(wo);
     }
+    for (const e of g.explQ) if (e.k) { const q = AK.Charge.light(e.k, t + g.lag, armOf(e)); R.color(q, q * 0.45, q * 0.13, 1); R.poly(e.k.world); } // запущенные
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -296,7 +297,7 @@
   // Цвет кирпича и его осколков
   const tinted = [0, 0, 0];
   function tint(k, t) {
-    let [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color;
+    let [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.kind === 'explosive' ? AK.Charge.CASE : k.color;
     // Синие камни на фоне моря должны читаться и в тени прожекторов.
     if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
     const f = TOUGH[k.kind] ? 0.7 + 0.3 * (Math.max(0, k.hp) / k.maxHp)
@@ -306,7 +307,7 @@
   }
   // Материал (FS_MAIN material): камень со сколами, сталь — шлифованный металл; стекло, призрак, кристалл
   // и босс — без него
-  const isMetal = k => k.kind === 'steel' || k.kind === 'door' || k.kind === 'switch';
+  const isMetal = k => k.kind === 'steel' || k.kind === 'explosive' || k.kind === 'door' || k.kind === 'switch';
   const matOf = k => (k.boss || k.kind === 'glass' || k.kind === 'gate' || k.kind === 'phase' || k.kind === 'crystal' ? 0 : isMetal(k) ? R.MAT_METAL : R.MAT_STONE);
   function brick(g, k, t) {
     const s = appear(g, k);
@@ -404,16 +405,7 @@
         }
       }
     }
-    if (k.kind === 'explosive') {
-      const pulse = 0.5 + 0.5 * Math.sin(t * 6 + k.phase);
-      R.lit(0);
-      R.color(1, 0.5, 0.12, (0.35 + 0.35 * pulse) * (gi ? 0.5 : 1), 1); R.soft(k.x, k.y, k.rad * 1.5 * s);
-      R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
-      R.color(0.2, 0.03, 0.02, 0.9); R.disc(k.x, k.y, k.rad * 0.36 * s);
-      R.lit(0);
-      R.color(1, 0.85 + 0.15 * pulse, 0.4, 1, 1); R.disc(k.x, k.y, k.rad * (0.12 + 0.06 * pulse) * s);
-      R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
-    }
+    if (k.kind === 'explosive') AK.Charge.draw(R, k, s, t, k.arm || 0, gi ? LIT_BRICK : 0);
     // стекло: блик-отражение — две косые черты, не поворачиваются вместе с кирпичом
     if (glass) {
       const q = inradius(k) * s;
@@ -458,6 +450,11 @@
         for (let i = 0; i + 3 < pts.length; i += 2) {
           const x0 = k.x + (pts[i] * c - pts[i + 1] * sn) * s, y0 = k.y + (pts[i] * sn + pts[i + 1] * c) * s;
           const x1 = k.x + (pts[i + 2] * c - pts[i + 3] * sn) * s, y1 = k.y + (pts[i + 2] * sn + pts[i + 3] * c) * s;
+          if (k.arm) { // запущенный заряд: из трещин бьёт свет
+            R.lit(0);
+            R.color(1, 0.35 + 0.45 * k.arm, 0.08 + 0.4 * k.arm * k.arm, 0.25 + 0.55 * k.arm, 1); R.line(x0, y0, x1, y1, 0.9 + 1.1 * k.arm);
+            continue;
+          }
           R.color(1, 1, 1, 0.18); R.line(x0 + 0.8, y0 + 0.8, x1 + 0.8, y1 + 0.8, 1.2);
           R.color(0.03, 0.03, 0.06, 0.85); R.line(x0, y0, x1, y1, 1.5);
         }
@@ -477,6 +474,21 @@
       }
     }
     if (k.flash > 0) { R.color(1, 1, 1, k.flash * 0.65 * fade, 1); R.poly(wo); }
+  }
+
+  // Запущенный заряд (game.js arm) дрожит и раздувается, вокруг сжимается кольцо. Дрожь — по часам экрана: в замедлении
+  // она бы только покачивалась.
+  const armOf = e => clamp(1 - e.t / e.T, 0, 1);
+  function armed(g, e, t) {
+    const k = e.k, a = k.arm = Math.max(0.01, armOf(e)), now = t + g.lag, q = 1.5 * a, z = 1 + 0.13 * a * a * a + 0.03 * a * Math.sin(now * 50);
+    const dx = q * Math.sin(now * 83), dy = q * Math.sin(now * 97 + 1);
+    const o = e.view || (e.view = Object.assign(Object.create(k), { world: new Float32Array(k.world.length), worldIn: new Float32Array(k.worldIn.length) }));
+    for (const f of ['world', 'worldIn']) for (let i = 0; i < k.n * 2; i += 2) {
+      o[f][i] = k.x + dx + (k[f][i] - k.x) * z; o[f][i + 1] = k.y + dy + (k[f][i + 1] - k.y) * z;
+    }
+    o.x = k.x + dx; o.y = k.y + dy; o.flash = Math.max(0, 0.45 - a * 5);
+    brick(g, o, now);
+    AK.Charge.ring(R, e, a, g.BLAST_R);
   }
 
   // ---------- Оснастка подвижных кирпичей ----------
@@ -1088,6 +1100,9 @@
   // Насколько волна преломляет картину: сильнее всего вначале, к концу — никак
   const warpOf = w => { const k = w.t / w.max; return [w.x, w.y, crest(k) * w.r, 20 * (1 - k) * Math.min(1, k * 5)]; };
 
+  // Что преломляет картину: волны, а запущенный заряд, наоборот, втягивает её в себя
+  const warps = g => g.waves.slice(R.gi ? -4 : -2).map(warpOf).concat(g.explQ.filter(e => e.k).slice(0, 2).map(e => [e.x, e.y, 44, -5 * armOf(e) ** 2]));
+
   let shipAlarm = 0; // тревога на корабле (бой в рубке), плавно 0…1 — для фона (renderer.js)
   // ---------- Крушение: тревога над ракеткой ----------
   // Кирпич над ракеткой близко (g.mine.danger 0…1): над ней краснеет столб, и чем ближе, тем чаще он пульсирует
@@ -1169,6 +1184,7 @@
       AK.Seabed.draw(false);
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) if (k.kind === 'mirror') AK.Puzzle.mirror(k, appear(g, k), t); else brick(g, k, t);
+      for (const e of g.explQ) if (e.k) armed(g, e, t);
       if (g.focus) AK.Focus.markers(g, t);
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
       debris(g, t);
@@ -1191,7 +1207,7 @@
       if (g.mine) mineWarn(g, t);
       frame(g, t);
       spotFixtures(g);
-      R.end(g.aberr, g.flash, [1, 0.92, 0.85], g.waves.slice(R.gi ? -4 : -2).map(warpOf));
+      R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g));
     },
   };
 })(window.AK);

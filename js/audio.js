@@ -268,6 +268,15 @@
     metal(560 + Math.random() * 40, 0.16 * v, pan, 0.6);
     noise({ f: 5000, q: 2, d: 0.02, vol: 0.2 * v, pan });
   };
+  // Запущенный заряд: щелчок замка, вой, забирающийся вверх, и тиканье всё чаще; d — секунд до взрыва
+  A.arm = (d, pan) => {
+    if (!A.ready || !gate('arm', 0.04)) return;
+    const t = ctx.currentTime;
+    metal(900, 0.1, pan, 0.25);
+    tone({ f: 150, f2: 950, a: d * 0.7, d: d * 0.3, glide: d, vol: 0.13, pan, type: 'sawtooth', lp: 700, lp2: 4200 });
+    noise({ f: 5200, f2: 7800, q: 1.4, a: d * 0.5, d: d * 0.5, vol: 0.12, pan });
+    for (let x = 0, gap = 0.17; x < d - 0.02 && d > 0.2; x += gap, gap = Math.max(0.035, gap * 0.8)) tone({ t: t + x, f: 1500 + 900 * x / d, a: 0.001, d: 0.025, vol: 0.14, pan, type: 'square' });
+  };
   A.explode = pan => {
     if (!A.ready || !gate('boom', 0.05)) return;
     noise({ ft: 'lowpass', f: 2400, f2: 70, q: 0.6, a: 0.004, d: 0.9, vol: 0.9, pan });

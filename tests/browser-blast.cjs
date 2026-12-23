@@ -59,6 +59,29 @@ withBrowser('blast', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   assert.ok(states.spot.fire[0] > states.before.fire[0] + 40, 'без кадров — пятно: ' + text);
   assert.ok(later.left === 0 && Math.abs(sum(later.fire) - sum(states.before.fire)) < 60, 'всё рассеялось: ' + text);
 
+  // ---- Взрывной кирпич (charge.js): удар зажигает капсулу, она на месте, пока не рванёт ----
+  const cap = await evaluate(`(() => {
+    const G = AK.G, k = G.bricks.filter(b => b.alive && b.kind === 'explosive' && !b.motion)[0];
+    const gl = document.getElementById('gl').getContext('webgl2'), q = gl.drawingBufferWidth / 720;
+    const light = r => { // сколько света в квадрате вокруг кирпича
+      shot();
+      const s = Math.round(2 * r * q), b = new Uint8Array(s * s * 4);
+      gl.readPixels(Math.round((k.x - r) * q), Math.round(gl.drawingBufferHeight - (k.y + r) * q), s, s, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      return b.reduce((a, v, i) => a + (i % 4 < 3 ? v : 0), 0) / (s * s);
+    };
+    const idle = light(12);
+    G.destroyBrick(k, 0, -200, 400, false, 3, { x: k.x, y: k.y + 8 });
+    const got = [];
+    for (let i = 0; i < 90 && G.explQ.length; i++) { run(1); if (G.explQ.length && i % 6 === 0) got.push(light(12)); }
+    AK.A.init?.(); AK.A.arm(0.8, 0); AK.A.arm(0.1, 0.5);
+    return { idle, got, boom: G.blasts.length, error: gl.getError() };
+  })()`);
+  const lit = JSON.stringify(cap);
+  assert.equal(cap.error, 0, lit);
+  assert.ok(cap.idle > 100, 'ядро светится: ' + lit);
+  assert.ok(cap.got.length > 2 && cap.got.at(-1) > cap.idle * 1.4 && cap.got.at(-1) > cap.got[0], 'разгорается к взрыву: ' + lit);
+  assert.ok(cap.boom > 0, 'взорвалась: ' + lit);
+
   // ---- Потеря WebGL ----
   await evaluate("window.lose = document.getElementById('gl').getContext('webgl2').getExtension('WEBGL_lose_context'); lose.loseContext()");
   await until('!AK.R.ok', 'контекст пропал');
@@ -67,5 +90,5 @@ withBrowser('blast', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   const again = await evaluate("AK.G.paused = false, AK.G.explQ.push({ x: 360, y: 560, t: 0.001 }), run(40), shot()");
   assert.ok(again.error === 0 && again.fire[0] > 120, 'огонь снова виден: ' + JSON.stringify(again));
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
-  console.log('PASS: explosion frames, fire, flash, fallback, context loss.');
+  console.log('PASS: explosion frames, fire, flash, fallback, armed charge, context loss.');
 }).catch(e => { console.error(e); process.exitCode = 1; });

@@ -418,7 +418,7 @@
     const { x, y } = later(G, k0, t), out = [{ k: k0, x, y, x0: x, y0: y, t }], seen = new Set([k0]);
     for (const from of out) {
       if (from.k.kind !== 'explosive') continue;
-      const when = from.t + G.FUSE;
+      const when = from.t + (from.k === k0 ? G.FUSE : G.FUSE_NEXT);
       for (const k of G.bricks) {
         if (!k.alive || k.ghost || FIXED[k.kind] || k.hp > 2 || seen.has(k)) continue;
         const p = later(G, k, when);
