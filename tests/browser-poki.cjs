@@ -25,7 +25,8 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   };
   async function until(expr, what, ms = 8000) {
     for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(30)) if (await evaluate(expr)) return;
-    assert.fail(what);
+    assert.fail(what + ': ' + await evaluate(`JSON.stringify({ state: AK.G.state, paused: AK.G.paused, demo: AK.G.demo, lives: AK.G.lives, level: AK.G.level, t: AK.G.time, balls: AK.G.balls.map(b => [b.x | 0, b.y | 0, b.stuck, !!b.grip]),
+      screen: overlay.dataset.screen, hidden: overlay.className, body: document.body.className, gl: AK.R.ok, now: performance.now() | 0, log: window.poki?.log.slice(-6) })`));
   }
   const still = () => evaluate('AK.Draw.frame = () => {}'); // рисунок здесь не нужен, а программный WebGL медленный
 

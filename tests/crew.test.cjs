@@ -1,6 +1,6 @@
 'use strict';
 // node --test tests/crew.test.cjs — чем заняты монстры (crew.js): медуза ворует золото и бонусы и возит их тарелке, ёж роняет
-// бомбы, панцирник закрывает и чинит кирпичи. Полёт, удары и саму тарелку проверяет ufo.test.cjs, рисунок и звук — browser-gear.cjs.
+// бомбы, панцирник закрывает и чинит кирпичи. Полёт, удары и саму тарелку проверяет ufo.test.cjs, рисунок и звук — browser-crew.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { game, frames } = require('./headless.cjs');

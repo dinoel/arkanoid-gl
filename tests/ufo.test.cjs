@@ -1,6 +1,6 @@
 'use strict';
 // node --test tests/ufo.test.cjs — летающая тарелка и монстры (ufo.js): прилёт и отлёт, щит, горящий мяч, обломки на дне,
-// чем монстров сбивают и что от них мячу. Рисунок и звук проверяет browser-gear.cjs.
+// чем монстров сбивают и что от них мячу. Рисунок и звук проверяет browser-crew.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { game, frames } = require('./headless.cjs');
