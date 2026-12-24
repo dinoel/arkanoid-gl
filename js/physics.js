@@ -41,9 +41,11 @@
   P.para = (w, h, sk) => [-w / 2 + sk, -h / 2, w / 2 + sk, -h / 2, w / 2 - sk, h / 2, -w / 2 - sk, h / 2];
   // Дельтоид: поперечная диагональ — на доле top высоты сверху
   P.kite = (w, h, top) => P.centered([0, -h * top, w / 2, 0, 0, h * (1 - top), -w / 2, 0]);
-  // Капсула w × h (w > h), каждое скругление — seg отрезков
+  // Капсула w × h, каждое скругление — seg отрезков. Вытянута вдоль длинной стороны: звено короче своей толщины
+  // (спицы механизма на телефоне) — капсула поперёк, а не вывернутый контур, сквозь который пролетает мяч.
   P.pill = (w, h, seg = 5) => {
-    const r = h / 2, hl = w / 2 - r, v = [];
+    if (w < h) return P.rot(P.pill(h, w, seg), Math.PI / 2);
+    const r = h / 2, hl = Math.max(w / 2 - r, 0.5), v = [];
     for (let i = 0; i <= seg; i++) { const a = -Math.PI / 2 + (i / seg) * Math.PI; v.push(hl + Math.cos(a) * r, Math.sin(a) * r); }
     for (let i = 0; i <= seg; i++) { const a = Math.PI / 2 + (i / seg) * Math.PI; v.push(-hl + Math.cos(a) * r, Math.sin(a) * r); }
     return v;
