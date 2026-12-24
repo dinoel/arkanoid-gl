@@ -1737,11 +1737,6 @@
     makeBrick,
     markFood,
     crush: k => { crush(k, 400); sparks(k.x, k.y, 8, [1, 0.55, 0.25], 240); },
-    grind(k) {
-      crush(k, 200);
-      sparks(k.x, k.y, 18, [1, 0.8, 0.45], 320);
-      sfx('steam', pan(k.x));
-    },
     surfAt,
     // Кирпич ушёл мимо ракетки в воду: крошится на куски, рыбкам на корм (из золотого — ещё и самородки).
     // Очков нет, осколков тоже — только всплеск и муть.
@@ -1762,6 +1757,8 @@
     startBoss(n) {
       const lvl = AK.Boss.EVERY * (n + 1);
       const bs = AK.Boss.create(lvl, U.rng(U.seedFrom(G.seed, 'bridge' + n)), G.seed);
+      // на корабле бьётся всё: стальной щиток ската — тоже
+      for (const q of bs.specs) if (q.kind === 'steel') Object.assign(q, { kind: 'strong', hp: 2 });
       const parts = bs.specs.map(makeBrick);
       markFood(parts);
       G.bricks.push(...parts);

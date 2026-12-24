@@ -1031,14 +1031,16 @@
 
   // Раскладка после проверки движения (settle) — в готовые кирпичи: тип и прочность (заданные раскладкой или
   // по хэшу ключа), сталь не запирает бьющиеся (openUp), броня там, где к открытым рёбрам можно подлететь,
-  // цвет, нота удара (выше — выше нота), сдвиг фазы призрака
-  function finish(raw, seedInt, d, hue, spread) {
+  // цвет, нота удара (выше — выше нота), сдвиг фазы призрака.
+  // soft — без стали (на кораблях бьётся всё): стенки раскладок становятся бронированными, случайная — прочной
+  function finish(raw, seedInt, d, hue, spread, soft) {
     const kinds = raw.map(s => {
+      if (soft && s.kind === 'steel') return s.circle ? ['strong', 2] : ['armor', 1];
       if (s.kind) return [s.kind, s.hp];
       const k = kindOf(hash3(seedInt, s.key[0], s.key[1]), hash3(seedInt + 1, s.key[0], s.key[1]), d, s.boost || 1);
-      return k[0] === 'steel' && s.noSteel ? ['strong', 2] : k;
+      return k[0] === 'steel' && (soft || s.noSteel) ? ['strong', 2] : k;
     });
-    openUp(raw, kinds);
+    if (!soft) openUp(raw, kinds);
     const walls = raw.filter((s, i) => kinds[i][0] === 'steel' && !s.motion && !s.circle).map(s => {
       const w = P.transform(s.local, s.x, s.y, s.ang || 0, new Float32Array(s.local.length));
       return { w, o: Math.sign(P.signedArea(w)) || 1 };
@@ -1059,13 +1061,13 @@
   // нарисованная строками (12 клеток в ряд), собранная кодом (make) или целая раскладка обычного уровня (gen).
   // У каждой комнаты кривая веса по глубине w: точки [метры, вес], между ними — линейно, за краями — крайний
   // вес. Так мелкие комнаты к глубине уходят, а сложные появляются. Знаки строк: # — кирпич, тип которого
-  // решает глубина (как на обычном уровне номер), + обычный, = прочный, % прочный в три удара, S сталь,
-  // * взрывной, g стекло, c кристалл, a броня, r живой, p призрак, точка — пусто. Строка с ~ в конце
+  // решает глубина (как на обычном уровне номер), + обычный, = прочный, % прочный в три удара, * взрывной,
+  // g стекло, c кристалл, a броня, r живой, p призрак, точка — пусто. Стали нет: на корабле бьётся всё. Строка с ~ в конце
   // качается вбок (соседние такие строки — навстречу). merge — знаки, одинаковые соседи которых сливаются
   // в один длинный кирпич.
   const MCOLS = 12, MROW = 30, MBH = 26, MGAP = 4;
   const SYM = {
-    '#': null, '+': ['normal', 1], '=': ['strong', 2], '%': ['strong', 3], S: ['steel', 1], '*': ['explosive', 1],
+    '#': null, '+': ['normal', 1], '=': ['strong', 2], '%': ['strong', 3], '*': ['explosive', 1],
     g: ['glass', 1], c: ['crystal', 2], a: ['armor', 1], r: ['regen', 2], p: ['phase', 1],
   };
   // Из крупных плит (size) в ряд входит только восемь: берём середину рисунка, а качающемуся ряду оставляем
@@ -1119,8 +1121,8 @@
     { name: 'Walkways', w: [[40, 0], [120, 0.8], [400, 0.6]], merge: '=', rows: ['===.====.===', '#.#.#..#.#.#'] },
     { name: 'Portholes', w: [[30, 0], [100, 0.9], [400, 0.6]], rows: ['g.g.g.g.g.g.', '.g.g.g.g.g.g', '############'] },
     { name: 'Shutters', w: [[50, 0], [120, 1], [500, 0.8]], rows: ['.##########.~', '............', '.##########.~'] },
-    { name: 'Racks', w: [[40, 0], [120, 1], [400, 0.7]], rows: ['..cc....cc..', '..==....==..', 'SSSS....SSSS'] },
-    { name: 'Frames', w: [[60, 0], [150, 0.9], [400, 0.8]], rows: ['S==S....S==S', 'S##S.##.S##S', 'S##S.##.S##S', 'S##S....S##S'] },
+    { name: 'Racks', w: [[40, 0], [120, 1], [400, 0.7]], merge: '=', rows: ['..cc....cc..', '..==....==..', '====....===='] },
+    { name: 'Frames', w: [[60, 0], [150, 0.9], [400, 0.8]], rows: ['a==a....a==a', 'a##a.##.a##a', 'a##a.##.a##a', 'a##a....a##a'] },
     { name: 'Armour Belt', w: [[40, 0], [120, 0.8], [500, 0.7]], rows: ['aaaaaaaaaaaa', '############'] },
     { name: 'Turbines', w: [[80, 0], [200, 1], [600, 0.9]], make: rotors },
     { name: 'Intake', w: [[120, 0], [250, 0.8]], rows: ['%%%%....%%%%', '.%%%%..%%%%.', '..%%%..%%%..', '...%%..%%...'] },
@@ -1169,7 +1171,7 @@
     // окраска пород медленно меняется с глубиной
     const hue = (((0.08 + depth / 700 + rng.range(-0.04, 0.04)) % 1) + 1) % 1;
     const spread = rng.range(0.1, 0.3) * (rng.chance(0.5) ? 1 : -1);
-    const bricks = finish(settle(specs), seedInt, d, hue, spread);
+    const bricks = finish(settle(specs), seedInt, d, hue, spread, true);
     let y0 = Infinity, y1 = -Infinity;
     for (const s of bricks) { const [a, b] = spanY(s); y0 = Math.min(y0, a); y1 = Math.max(y1, b); }
     return { bricks, y0, y1, name: room.name, hue, gap: idx === 0 ? 0 : rng.range(36, 80) };

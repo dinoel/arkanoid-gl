@@ -1,7 +1,7 @@
 'use strict';
 // node --test tests/mine.test.cjs — the mine (mine.js) in a headless game: pieces of brickwork from the room
 // library, the slow endless descent, a brick on the paddle costs a life, the fish eat bricks that slip into the
-// water, steel is ground above the paddle, pause while serving.
+// water, nothing unbreakable on board, pause while serving.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { game, frames: run } = require('./headless.cjs');
@@ -76,7 +76,7 @@ test('the demo player digs down: the brickwork moves, new pieces arrive, the min
 
 // Moves the brickwork so that the lowest breakable brick within the x range [x0, x1] has its bottom at y
 function lower(G, y, x0 = 0, x1 = 720) {
-  const ks = G.bricks.filter(k => k.alive && k.kind !== 'steel' && k.x >= x0 && k.x <= x1);
+  const ks = G.bricks.filter(k => k.alive && k.x >= x0 && k.x <= x1);
   G.mine.scroll += y - Math.max(...ks.map(bottom));
 }
 // Keeps the paddle at x: in serve it follows the input
@@ -121,17 +121,20 @@ test('a brick that slips past the paddle into the water is eaten by the fish', (
   assert.ok(G.fishes.every(f => !f.left), 'pieces of brick do not turn a fish gold');
 });
 
-test('steel above the paddle is ground up without a penalty', () => {
-  const { G, frames } = mine(12, false);
-  park(G, 360, frames);
-  const m = G.mine;
-  for (const k of G.bricks) if (k.alive) k.kind = 'steel';
-  const lives = G.lives;
-  m.scroll += m.line - Math.max(...G.bricks.filter(k => k.alive).map(bottom)) + 10;
-  frames(1 / 60);
-  assert.equal(m.hits, 0, 'steel never hits the paddle');
-  assert.equal(G.lives, lives, 'no life lost');
-  for (const k of G.bricks) if (k.alive) assert.ok(bottom(k) <= m.line + 1, 'no steel left below the line');
+test('nothing on a ship is unbreakable: neither the plates of any room at any depth nor the boss in the bridge', () => {
+  const { AK, G } = mine(12, false);
+  const LG = AK.LevelGen, seen = new Set(), solid = [];
+  for (const big of [false, true]) {
+    if (big) LG.size(1.35, 11);
+    for (let i = 1; i <= 520; i++) {
+      const c = LG.chunk(i, (i * 7) % 620, 1000 + i, null);
+      seen.add(c.name);
+      for (const s of c.bricks) if (G.isFixed(s) || !(s.hp >= 1 && s.hp <= 3)) solid.push(`${c.name}: ${s.kind} ${s.hp}`);
+    }
+  }
+  LG.size(1, 8);
+  assert.deepEqual(solid, []);
+  assert.equal(seen.size, LG.rooms.length, 'every room was looked at');
 });
 
 test('the last hit ends the run and keeps the depth as the record', () => {
@@ -161,7 +164,6 @@ test('in the mine the water seeps away instead of only rising', () => {
   const lv = Wt.levelT;
   frames(10);
   assert.ok(Wt.levelT > lv + 5, `water target went down from ${lv.toFixed(0)} to ${Wt.levelT.toFixed(0)}`);
-  assert.ok(G.mine.line < G.paddle.y - G.paddle.r, 'steel is ground above the floating paddle');
 });
 
 // Brings the ship down to its bridge quickly (pieces keep being laid on the way)
@@ -187,6 +189,18 @@ test('a ship is finite: plates stop below the bridge, and when the bridge comes 
   frames(6, () => G.boss.born); // explosions near the bridge run in slow motion, so not a fixed three seconds
   assert.equal(m.scroll, s, 'the ship stands still during the fight');
   assert.ok(G.boss.born, 'the boss has assembled');
+});
+
+test('no boss in a bridge has a part that cannot be broken', () => {
+  const met = new Set();
+  for (let n = 0; n < 10; n++) {
+    const { AK, G, frames } = mine(3, false);
+    G.mine.ship = n;
+    toBridge(AK, G, frames);
+    met.add(G.boss.name);
+    assert.deepEqual(Array.from(G.bricks).filter(k => k.boss && G.isFixed(k)).map(k => k.kind), [], G.boss.name);
+  }
+  assert.equal(met.size, 10, 'all ten were met');
 });
 
 test('the boss beaten, the ship falls apart, sinks, and a longer one comes down; the ship is worth a bonus and a life', () => {
