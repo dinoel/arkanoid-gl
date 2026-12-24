@@ -42,21 +42,23 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
 
   const seen = await evaluate(`(async () => {
     const G = AK.G, errors = [], names = [];
+    let bubs = 0; // сколько пузырей было сразу: к концу проверки они могут и лопнуть
     for (const o of G.fishes) delete o.update;
     run(30);
     for (const type of ['fire', 'laser', 'expand', 'slow', 'multi']) {
       const top = G.fishes[0], side = G.fishes[1];
       for (const f of G.fishes) { f.left = 20; f.power = type; f.jetCd = f.bubCd = 0; }
       if (type === 'multi') { G.powerups.push({ test: true, type, x: 360, y: 930, vx: 0, vy: 0, a: 0, t: 0 }); side.power = null; }
-      for (let i = 0; i < 60 || (type === 'multi' && !G.fry.length && i < 400); i++) {
+      for (let i = 0; i < 60 || (type === 'multi' && !G.fry.length && i < 400) || (type === 'slow' && !bubs && i < 600); i++) {
         for (const b of G.balls) { b.x = 60; b.y = 330; b.vx = 0; b.vy = -1; b.bub = null; }
         G.powerups = G.powerups.filter(u => u.test); // случайный бонус из разбитого струёй кирпича сменил бы рыбке силу
         run(1);
+        bubs = Math.max(bubs, G.bubs.length);
         if (i % 12 === 0) errors.push(shot());
       }
       names.push(AK.Pals.title(top));
     }
-    return { errors: errors.filter(Boolean), names, fry: G.fry.length, bubs: G.bubs.length, squirts: G.fishes.reduce((n, f) => n + (f.squirts || 0), 0) };
+    return { errors: errors.filter(Boolean), names, fry: G.fry.length, bubs, squirts: G.fishes.reduce((n, f) => n + (f.squirts || 0), 0) };
   })()`);
   const text = JSON.stringify(seen);
   assert.deepEqual(seen.errors, [], text);
