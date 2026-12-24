@@ -3,7 +3,8 @@
 // бьёт, они трескаются, рассыпаются осколками, роняют бонусы и притягивают мяч, как обычные. Только стоять им
 // не дают: каждый шаг позы кирпичей задаёт скелет босса. Жар-змей вьётся по следу своей головы, Лунная медуза
 // дышит колоколом и волочит щупальца-верёвки, Ночной скат гонит по крыльям волну взмаха, у ИИ-Горгоны вьются
-// змеи из двоичного кода, а её взгляд обращает ракетку в камень. Сердце босса — кирпич
+// змеи из двоичного кода, а её взгляд обращает ракетку в камень. Ещё шестеро — в boss-sea.js (Удильщик, Наутилус,
+// Галеон) и boss-sky.js (Колосс, Феникс, Солнце). Сердце босса — кирпич
 // с глазом, который следит за ракеткой: пока оно цело, босс жив, а разбитое рушит всё тело цепью вспышек.
 // У ската жизнь общая на всё тело: шкалу убавляет любой выбитый кирпич, а глаз — крупными кусками.
 // Время от времени босс заряжается и стреляет в ракетку (снаряды и оглушение ракетки — в game.js), а время от
@@ -39,11 +40,15 @@
       core: null, coreHp: 0, hpShow: 1, born: false, dying: false, deathT: 0, order: null, nextKill: 0,
       charging: false, charge: 0, cool: 2.2, period: 3.4, hurt: 0, recoil: 0, look: [0, 1], api: null,
       dive: 0, diveV: 0, diving: false, diveIn: rng.range(6, 9), diveLeft: 0, fx: 360, floor: 738,
+      chargeT: CHARGE, hush: false, // hush — занят своим: не стреляет и не пикирует
+      dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
+      z: 1,                         // во сколько раз босс крупнее заданного в единицах
     };
   }
   function part(bs, role, local, kind, hp, color, o = {}) {
-    bs.specs.push({ local: local.map(v => v * SZ), x: 360, y: 300, ang: 0, kind, hp, color, note: o.note ?? 5, circle: (o.circle || 0) * SZ,
-      motion: { type: 'boss' }, boss: role, density: o.density });
+    const z = SZ * bs.z;
+    bs.specs.push({ local: local.map(v => v * z), x: 360, y: 300, ang: 0, kind, hp, color, note: o.note ?? 5, circle: (o.circle || 0) * z,
+      motion: { type: 'boss' }, boss: role, density: o.density, vital: o.vital, mat: o.mat });
     const m = {};
     bs.meta.push(m);
     return m;
@@ -108,7 +113,7 @@
     for (const k of bs.parts) {
       if (!k.alive) continue;
       let x = k.tx, y = k.ty, a = k.ta;
-      if (k.ghost) {
+      if (k.ghost && !k.veil) {
         if (k.sx === undefined) {
           let dx = x - c.tx, dy = y - c.ty;
           const d = Math.hypot(dx, dy);
@@ -124,6 +129,54 @@
     }
   }
 
+  // Убрать кирпич из игры или вернуть: спрятанный (veil) мяч не задевает и летит, куда укажет скелет. Как он при этом
+  // выглядит, решает босс: k.show — размер, k.alpha — непрозрачность. Пока босс собирается, прятать нельзя
+  function veil(k, on) { if (on !== !!k.veil) { k.veil = on; k.ghost = on; } }
+
+  // Кирпич как плоский кусок объёмного тела: рыба разворачивается боком, крыло складывается, кольцо наклоняется.
+  // Матрица [a b; c d] переводит исходную форму в ту, что видна сейчас (заодно и трещины с линиями раскола)
+  function flex(k, a, b, c, d) {
+    const m = k.lin || (k.lin = { a: 1, b: 0, c: 0, d: 1, l: k.local, i: k.inset, o: k.orient });
+    if (m.a === a && m.b === b && m.c === c && m.d === d) return;
+    if (k.frac) {
+      const q = m.a * m.d - m.b * m.c, ia = m.d / q, ib = -m.b / q, ic = -m.c / q, id = m.a / q;
+      const A = a * ia + b * ic, B = a * ib + b * id, C = c * ia + d * ic, D = c * ib + d * id;
+      const turn = p => { const x = p.x, y = p.y; p.x = A * x + B * y; p.y = C * x + D * y; };
+      for (const v of k.frac.cuts) for (let i = 0; i < v.length; i += 2) { const x = v[i], y = v[i + 1]; v[i] = A * x + B * y; v[i + 1] = C * x + D * y; }
+      for (const q2 of k.frac.pieces) { turn(q2); q2.v.forEach(turn); }
+    }
+    m.a = a; m.b = b; m.c = c; m.d = d;
+    const L = m.l, I = m.i, n = L.length, lo = m.lo || (m.lo = new Array(n)), li = m.li || (m.li = new Array(n));
+    for (let i = 0; i < n; i += 2) {
+      lo[i] = a * L[i] + b * L[i + 1]; lo[i + 1] = c * L[i] + d * L[i + 1];
+      li[i] = a * I[i] + b * I[i + 1]; li[i + 1] = c * I[i] + d * I[i + 1];
+    }
+    k.local = lo; k.inset = li; k.orient = a * d - b * c < 0 ? -m.o : m.o; k.edges = null; k.dirty = true;
+  }
+
+  // Кирпич по точкам pts (в координатах тела; берётся их оболочка), ужатый на зазор gap; m.ox, m.oy — его место
+  function tile(bs, role, pts, gap, kind, hp, color, o) {
+    const v = P.inset(hull(pts).flat(), gap), [ox, oy] = P.centroid(v);
+    const m = part(bs, role, v.map((q, i) => q - (i % 2 ? oy : ox)), kind, hp, color, o);
+    m.ox = ox; m.oy = oy;
+    return m;
+  }
+  // Тело, которое видно сбоку: f = 1 — смотрит вправо, −1 — влево, между ними разворачивается через анфас и потому
+  // сплющено. rot — наклон на экране, z — масштаб босса
+  function rig(z = 1) {
+    const S = SZ * z;
+    const q = { x: 360, y: 280, f: 1, rot: 0, c: 1, s: 0 };
+    q.set = (x, y, f, rot) => { q.x = x; q.y = y; q.f = f; q.rot = rot; q.c = Math.cos(rot); q.s = Math.sin(rot); };
+    q.at = (x, y, out) => { x *= q.f; out[0] = q.x + (x * q.c - y * q.s) * S; out[1] = q.y + (x * q.s + y * q.c) * S; return out; };
+    // кирпич k — на место (x, y) тела, повёрнутый на a и растянутый в sx, sy раз
+    q.put = (k, x, y, a = 0, sx = 1, sy = 1) => {
+      const f = Math.abs(q.f) < 0.3 ? (q.f < 0 ? -0.3 : 0.3) : q.f, ca = Math.cos(a), sa = Math.sin(a);
+      q.at(x, y, tp); k.tx = tp[0]; k.ty = tp[1]; k.ta = q.rot;
+      if (!k.circle) flex(k, f * ca * sx, -f * sa * sy, sa * sx, ca * sy);
+    };
+    return q;
+  }
+
   // Прицел в ракетку с упреждением; не круче 60° от вертикали, чтобы снаряд не летел вдоль поля
   function aim(g, x, y, speed, spread) {
     const p = g.paddle;
@@ -131,6 +184,15 @@
     a = clamp(a, Math.PI / 2 - 1.05, Math.PI / 2 + 1.05);
     return [Math.cos(a) * speed, Math.sin(a) * speed];
   }
+
+  // Бросок по дуге: горизонтальная скорость, с которой снаряд, вылетев из (x, y) со скоростью vy и падая с ускорением
+  // grav, придёт в (tx, ty)
+  function lob(x, y, tx, ty, vy, grav) {
+    const dy = Math.max(20, ty - y);
+    return (tx - x) / ((-vy + Math.sqrt(vy * vy + 2 * grav * dy)) / grav);
+  }
+  // Свободно ли место кирпича от мячей: спрятанный кирпич нельзя возвращать, пока в нём мяч
+  const clearOf = (g, k) => !g.balls.some(b => !b.stuck && (k.circle ? P.circleVsCircle(b.x, b.y, b.r + 2, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r + 2, k.world, k.orient)));
 
   // Пике: раз в 9–14 с (в ярости чаще) босс спускается к ракетке, 3,5–5 с держится над ней и возвращается.
   // bs.dive — глубина 0..1 на пружине без перелёта; bs.floor — ниже него босс не опускается: CLEAR над ракеткой,
@@ -143,7 +205,7 @@
     if (bs.diving) {
       bs.diveLeft -= dt;
       if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (rage(bs) ? 0.7 : 1); }
-    } else if (on && (bs.diveIn -= dt) <= 0) {
+    } else if (on && !bs.hush && (bs.diveIn -= dt) <= 0) {
       bs.diving = true; bs.diveLeft = bs.rng.range(3.5, 5);
       bs.api.sfx('bossDive', pan(bs.core.x));
     }
@@ -182,6 +244,7 @@
       bs.dying = true; bs.charging = false; bs.charge = 0;
       bs.order = bs.parts.filter(k => k.alive).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
       api.burst(c.x, c.y, bs.eyeCol, 2); api.shake(16); api.flash(0.3);
+      if (bs.fell) bs.fell(g);
       api.defeated(AK.T('{0} DEFEATED', AK.T(bs.name)));
     }
     if (bs.dying) {
@@ -196,12 +259,12 @@
       return;
     }
     // стрельба: только когда мяч в игре, после сборки
-    if (!bs.born || g.state !== 'play') { bs.charging = false; bs.charge = 0; return; }
+    if (!bs.born || bs.hush || g.state !== 'play') { bs.charging = false; bs.charge = 0; return; }
     if (!bs.charging) {
       bs.cool -= dt;
-      if (bs.cool <= 0) { bs.charging = true; bs.charge = 0; api.sfx('bossCharge', pan(c.x), CHARGE); }
+      if (bs.cool <= 0) { bs.charging = true; bs.charge = 0; api.sfx('bossCharge', pan(c.x), bs.chargeT); }
     } else {
-      bs.charge += dt / CHARGE;
+      bs.charge += dt / bs.chargeT;
       if (bs.charge >= 1) {
         bs.charging = false; bs.charge = 0; bs.recoil = 1;
         bs.fire(g);
@@ -1117,13 +1180,30 @@
     return bs;
   }
 
-  const KINDS = [serpent, jelly, manta, gorgon];
+  // ---------- Все боссы ----------
+  // Чем пользуются боссы из других файлов
+  AK.BossKit = { ASSEMBLE, SZ, boss, part, frac, rage, sink, shotSpeed, aim, lob, clearOf, veil, flex, wrap, shade, lighter, pan,
+    tile, rig, rope, ropeStep, cut, eye, chargeFx, hpBar, tongue, strand };
+  const KINDS = { serpent, jelly, manta, gorgon };
+  const FIRST = ['serpent', 'jelly', 'sun', 'galleon']; // кто может быть первым: их приёмы понятны сразу
+  // Порядок боссов у каждой игры свой — по её сиду: за круг встретятся все, никто не повторится
+  function order(seed) {
+    const list = Object.keys(KINDS), rng = U.rng(U.seedFrom(seed, 'bosses'));
+    for (let i = list.length - 1; i > 0; i--) { const j = rng.int(0, i); [list[i], list[j]] = [list[j], list[i]]; }
+    const f = list.findIndex(k => FIRST.includes(k));
+    [list[0], list[f]] = [list[f], list[0]];
+    return list;
+  }
   AK.Boss = {
-    EVERY,
+    EVERY, KINDS, order,
+    only: null, // имя босса (serpent, jelly…): все бои — с ним; для тестов и ссылки ?boss= (main.js)
     isLevel: level => level % EVERY === 0,
-    // Босс уровня level: по кругу змей, медуза, скат, Горгона; на каждом следующем круге — крепче и злее
-    create(level, rng) {
-      const n = level / EVERY - 1, bs = KINDS[n % KINDS.length](level, rng, Math.floor(n / KINDS.length));
+    // Босс уровня level в игре seed: по кругу, и каждые четыре боя они крепче и злее
+    create(level, rng, seed) {
+      const n = level / EVERY - 1, list = order(seed);
+      const kind = KINDS[AK.Boss.only] ? AK.Boss.only : list[n % list.length];
+      const bs = KINDS[kind](level, rng, Math.min(Math.floor(n / 4), 3));
+      bs.kind = kind;
       bs.bind = (bricks, api) => bind(bs, bricks, api);
       bs.update = (dt, g) => update(bs, dt, g);
       bs.shove = () => shove(bs);

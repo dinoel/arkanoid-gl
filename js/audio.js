@@ -428,6 +428,22 @@
     if (kind === 'fire') {
       noise({ ft: 'lowpass', f: 1800, f2: 300, q: 0.7, a: 0.01, d: 0.35, vol: 0.3, pan });
       tone({ f: 140, f2: 60, d: 0.25, vol: 0.22, pan });
+    } else if (kind === 'fry') { // стайка мальков: булькающий щебет
+      for (let i = 0; i < 4; i++) { const f = 900 + ((i * 7) % 5) * 180; tone({ t: t + i * 0.045, f, f2: f * 1.5, glide: 0.05, d: 0.07, vol: 0.05, type: 'triangle', pan }); }
+      noise({ f: 900, f2: 300, q: 1.2, d: 0.22, vol: 0.14, pan });
+    } else if (kind === 'ink') { // чавкнула воронка
+      tone({ f: 260, f2: 70, glide: 0.16, d: 0.2, vol: 0.2, pan });
+      noise({ ft: 'lowpass', f: 900, f2: 200, q: 2, d: 0.2, vol: 0.2, pan });
+    } else if (kind === 'ball') { // пушка: удар в грудь и раскат
+      tone({ f: 120, f2: 38, glide: 0.12, d: 0.4, vol: 0.34, pan });
+      noise({ ft: 'lowpass', f: 1500, f2: 180, q: 0.6, a: 0.002, d: 0.4, vol: 0.32, pan });
+      noise({ f: 3200, q: 0.7, d: 0.05, vol: 0.12, pan });
+    } else if (kind === 'feather') { // взмах и россыпь стекла
+      noise({ f: 700, f2: 2600, q: 0.8, a: 0.08, d: 0.3, vol: 0.14, pan });
+      for (let i = 0; i < 4; i++) bell(1200 + i * 310, 0.028, pan, 0.5, 2.4, 1.2, t + i * 0.05);
+    } else if (kind === 'rock') { // камни срываются с короны
+      for (let i = 0; i < 3; i++) noise({ t: t + i * 0.07, ft: 'lowpass', f: 700 - i * 120, f2: 160, q: 1.4, d: 0.18, vol: 0.22, pan });
+      tone({ f: 85, f2: 50, d: 0.3, vol: 0.16, pan });
     } else if (kind === 'spore') {
       for (let i = 0; i < 3; i++) { const f = 480 + i * 170; tone({ t: t + i * 0.05, f, f2: f * 1.6, glide: 0.06, d: 0.09, vol: 0.06, pan }); }
     } else {
@@ -453,6 +469,97 @@
     if (!A.ready || !gate('bhurt', 0.08)) return;
     metal(330, 0.13, pan, 0.9);
     tone({ f: 150, f2: 95, glide: 0.4, d: 0.5, vol: 0.17, type: 'sawtooth', lp: 700, pan });
+  };
+  // Удильщик щёлкнул зубами, Колосс поймал мяч, бросил его
+  A.chomp = pan => {
+    if (!A.ready || !gate('chomp', 0.1)) return;
+    noise({ f: 2600, q: 1.5, d: 0.04, vol: 0.24, pan });
+    metal(520, 0.05, pan, 0.25);
+    tone({ f: 170, f2: 70, glide: 0.1, d: 0.2, vol: 0.24, pan });
+  };
+  A.grab = pan => {
+    if (!A.ready || !gate('grab', 0.1)) return;
+    noise({ ft: 'lowpass', f: 900, f2: 250, q: 1.3, d: 0.14, vol: 0.26, pan });
+    tone({ f: 110, f2: 75, d: 0.18, vol: 0.2, pan });
+  };
+  A.throwBall = pan => {
+    if (!A.ready || !gate('throw', 0.1)) return;
+    noise({ f: 500, f2: 2200, q: 0.9, a: 0.03, d: 0.24, vol: 0.2, pan });
+    tone({ f: 190, f2: 420, glide: 0.12, d: 0.16, vol: 0.08, type: 'triangle', pan });
+  };
+  // Кулак заносится dur секунд: камень скрежещет и гудит всё выше
+  A.fist = (pan, dur) => {
+    if (!A.ready || !gate('fist', 0.2)) return;
+    tone({ f: 52, f2: 118, glide: dur, a: dur * 0.8, d: 0.15, vol: 0.2, type: 'sawtooth', lp: 260, lp2: 700, pan });
+    noise({ ft: 'lowpass', f: 240, f2: 700, q: 3, a: dur * 0.8, d: 0.12, vol: 0.16, pan });
+  };
+  // Удар кулака по воде: низкий удар, столб брызг
+  A.slam = pan => {
+    if (!A.ready || !gate('slam', 0.1)) return;
+    const t = ctx.currentTime;
+    tone({ f: 95, f2: 28, glide: 0.25, d: 0.7, vol: 0.42, pan });
+    noise({ ft: 'lowpass', f: 2600, f2: 200, q: 0.6, a: 0.004, d: 0.75, vol: 0.38, pan });
+    noise({ t: t + 0.12, f: 3400, f2: 1200, q: 0.5, a: 0.1, d: 0.8, vol: 0.12, pan });
+  };
+  // Наутилус: захлопнулся, стукнулся раковиной о стену, чернила расплылись
+  A.shellHide = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    noise({ f: 1300, f2: 400, q: 2, d: 0.16, vol: 0.2, pan });
+    tone({ t: t + 0.14, f: 220, f2: 160, d: 0.12, vol: 0.22, type: 'triangle', pan });
+    for (let i = 0; i < 7; i++) tone({ t: t + 0.25 + i * 0.07, f: 130 + i * 24, d: 0.06, vol: 0.09, type: 'triangle', lp: 900, pan }); // разгоняется
+  };
+  A.shellBounce = pan => {
+    if (!A.ready || !gate('shell', 0.06)) return;
+    tone({ f: 330, f2: 210, glide: 0.06, d: 0.16, vol: 0.2, type: 'triangle', pan });
+    bell(780, 0.07, pan, 0.7, 1.41, 1.6);
+    noise({ ft: 'lowpass', f: 900, q: 1, d: 0.06, vol: 0.16, pan });
+  };
+  A.blot = pan => {
+    if (!A.ready || !gate('blot', 0.06)) return;
+    noise({ ft: 'lowpass', f: 1200, f2: 140, q: 1.6, a: 0.01, d: 0.5, vol: 0.26, pan });
+    tone({ f: 150, f2: 60, d: 0.35, vol: 0.14, pan });
+  };
+  // Галеон тает до призрака — вздох и хор вверх, возвращается — вниз, с ударом
+  A.ghostGo = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (const [i, f] of [220, 277, 330, 415].entries()) tone({ t: t + i * 0.06, f, f2: f * 1.06, a: 0.25, d: 0.9, vol: 0.045, type: 'triangle', detune: i * 5, pan });
+    noise({ f: 500, f2: 2400, q: 1.6, a: 0.3, d: 0.7, vol: 0.1, pan });
+  };
+  A.ghostBack = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (const [i, f] of [415, 330, 247].entries()) tone({ t: t + i * 0.05, f, f2: f * 0.75, a: 0.08, d: 0.5, vol: 0.05, type: 'triangle', pan });
+    noise({ f: 2400, f2: 400, q: 1.6, a: 0.05, d: 0.45, vol: 0.1, pan });
+    tone({ t: t + 0.4, f: 90, f2: 55, d: 0.3, vol: 0.22, pan });
+  };
+  // Феникс сгорел — пламя опадает, звенит пепел; возродился — пламя взмывает, фанфара
+  A.phoenixAsh = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    noise({ ft: 'lowpass', f: 3200, f2: 180, q: 0.7, a: 0.02, d: 1.5, vol: 0.3, pan });
+    tone({ f: 620, f2: 150, glide: 0.9, d: 1, vol: 0.12, type: 'sawtooth', lp: 1800, lp2: 300, pan });
+    for (let i = 0; i < 6; i++) bell(1900 - i * 210, 0.04, pan, 0.8, 2.76, 1.5, t + 0.3 + i * 0.12);
+  };
+  A.phoenixRise = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    noise({ f: 300, f2: 3600, q: 0.7, a: 0.5, d: 0.7, vol: 0.26, pan });
+    for (const [i, f] of [262, 330, 392, 523, 659].entries()) { tone({ t: t + i * 0.09, f, a: 0.02, d: 0.9 - i * 0.08, vol: 0.08, type: 'sawtooth', lp: 2600, lp2: 700, pan }); bell(f * 2, 0.04, pan, 1, 2, 1.2, t + i * 0.09); }
+  };
+  // Солнце целится dur секунд — тиканье всё чаще и растущий тон; бьёт лучом
+  A.sunAim = (pan, dur) => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    tone({ f: 330, f2: 990, glide: dur, a: dur * 0.85, d: 0.12, vol: 0.055, type: 'triangle', pan });
+    for (let i = 0, u = 0; i < 12 && u < 0.97; i++, u += 0.17 * (1 - u * 0.75)) noise({ t: t + u * dur, f: 4200, q: 6, d: 0.03, vol: 0.13, pan });
+  };
+  A.sunBeam = (pan, dur) => {
+    if (!A.ready) return;
+    for (const [f, v] of [[110, 0.16], [165, 0.11], [221, 0.09], [331, 0.05]]) tone({ f, f2: f * 0.97, a: 0.03, d: dur, vol: v, type: 'sawtooth', lp: 2400, lp2: 500, pan });
+    noise({ ft: 'highpass', f: 2600, q: 0.6, a: 0.03, d: dur, vol: 0.1, pan });
+    tone({ f: 70, f2: 40, d: 0.5, vol: 0.3, pan });
   };
   // Босс повержен: взрыв, долгий гаснущий рёв и рассыпающиеся колокольчики
   A.bossDie = () => {

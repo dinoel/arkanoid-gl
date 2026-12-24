@@ -46,6 +46,10 @@
     save('classicBest', score);
     return true;
   }
+  // Ссылка ?boss=phoenix — сразу бой с этим боссом (имена — в AK.Boss.KINDS). Свой уровень игрока при этом цел
+  const foe = Object.keys(AK.Boss.KINDS).find(k => k === new URLSearchParams(location.search).get('boss'));
+  const duel = foe ? { seed: randomSeed(), level: AK.Boss.EVERY, score: 0, lives: START_LIVES } : null;
+  if (foe) AK.Boss.only = foe;
   // Уровень «Классики», с которого продолжать: { seed, level, score, lives }. Записывается в начале каждого уровня.
   // Игра кончилась — уровень остаётся, а счёт и жизни начинаются заново.
   function loadRun() {
@@ -53,6 +57,7 @@
     return r && ok(r.seed, 1, 99999) && ok(r.level, 1, 9999) && ok(r.score, 0, 1e9) && ok(r.lives, 1, 9) ? r : null;
   }
   function saveRun(score = G.score, lives = G.lives) {
+    if (duel) return;
     if (mode === 'classic') save('run', { seed: G.seed, level: G.level, score, lives });
   }
   function showBests() {
@@ -414,7 +419,7 @@
     report('start');
   }
   // Начать по кнопке. Звук будим сразу: iPhone разрешает это только в ответ на нажатие
-  function start(m, run = m === 'classic' ? loadRun() : null) {
+  function start(m, run = m === 'classic' ? duel || loadRun() : null) {
     if (overlay.contains(document.activeElement)) document.activeElement.blur();
     showSettings(false);
     A.init();

@@ -126,6 +126,7 @@
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
     door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6 };
+  const AMB = R.amb.slice(); let gloom = 0;
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
   // Без глобального освещения кирпич освещён ровным светом FLAT_LIGHT — столько в среднем достаётся ему от каскадов.
@@ -152,7 +153,7 @@
     const { H, L, R: RX, T } = g;
     const c2 = g.lv.c2;
     // неоновая кромка поля — мягкий цветной свет по краям
-    const e = E_EDGE * (0.65 + 0.25 * Math.sin(t * 2));
+    const e = E_EDGE * (0.65 + 0.25 * Math.sin(t * 2)) * (1 - 0.7 * gloom);
     R.color(c2[0] * e, c2[1] * e, c2[2] * e, 1);
     R.rect(L - 4, T, 4, H - T); R.rect(RX, T, 4, H - T); R.rect(L - 4, T - 4, RX - L + 8, 4);
     // прожекторы светят только в свой конус (см. gi.js); в список источников — раньше мячей, чтобы при
@@ -243,7 +244,7 @@
   function spotLights(g) {
     g.spots.forEach((q, i) => {
       const s = lights[i] || (lights[i] = { col: [0, 0, 0] });
-      const [x, y] = spotBase(q, sb), d = SPOT_LENS + 3, e = E_SPOT * q.e;
+      const [x, y] = spotBase(q, sb), d = SPOT_LENS + 3, e = E_SPOT * q.e * (1 - 0.88 * gloom);
       s.x = x + Math.cos(q.a) * d; s.y = y + Math.sin(q.a) * d; s.r = 3.5;
       s.ang = q.a; s.half = q.half; s.soft = 0.3;
       s.col[0] = q.c[0] * e; s.col[1] = q.c[1] * e; s.col[2] = q.c[2] * e;
@@ -254,7 +255,7 @@
   }
   // дымка луча — на полу, под кирпичами; при глобальном освещении конус и так виден по полу, дымка слабее
   function spotBeams(g) {
-    const k = R.gi ? 0.07 : 0.12;
+    const k = (R.gi ? 0.07 : 0.12) * (1 - 0.88 * gloom);
     for (const q of g.spots) {
       const c = q.c, a = q.a, [x, y] = spotBase(q, sb);
       R.color(c[0], c[1], c[2], k * q.e, 1); R.color2(c[0], c[1], c[2], 0, 1);
@@ -339,7 +340,7 @@
   // Материал (FS_MAIN material): камень со сколами, сталь — шлифованный металл; стекло, призрак, кристалл
   // и босс — без него
   const isMetal = k => k.kind === 'steel' || k.kind === 'explosive' || k.kind === 'door' || k.kind === 'switch';
-  const matOf = k => (k.boss || k.kind === 'glass' || k.kind === 'gate' || k.kind === 'phase' || k.kind === 'crystal' ? 0 : isMetal(k) ? R.MAT_METAL : R.MAT_STONE);
+  const matOf = k => (k.boss ? (k.mat === 'stone' ? R.MAT_STONE : k.mat === 'metal' ? R.MAT_METAL : 0) : k.kind === 'glass' || k.kind === 'gate' || k.kind === 'phase' || k.kind === 'crystal' ? 0 : isMetal(k) ? R.MAT_METAL : R.MAT_STONE);
   // Броня: толстые стальные накладки поверх рёбер, с тёмной оправой, бликом и заклёпками — видно издалека, с какой
   // стороны кирпич закрыт. На стыке двух закрытых рёбер накладки сходятся в угол
   const PLATE_OUT = 2.5, PLATE_IN = 7.5, PQ = new Float32Array(8), PM = [0, 0];
@@ -414,7 +415,7 @@
     const shimmer = steel ? 0.12 * Math.sin(t * 1.7 + k.x * 0.025 - k.y * 0.01) : 0;
     // стекло полупрозрачное, призрак тает почти до нуля
     // ворота — светящееся поле; открытая дверь почти исчезает
-    const fade = glass ? 0.6 : phase ? 0.1 + 0.9 * k.vis : field ? 0.42 : k.kind === 'door' ? 0.12 + 0.88 * k.vis : 1;
+    const fade = glass ? 0.6 : phase ? 0.1 + 0.9 * k.vis : field ? 0.42 : k.kind === 'door' ? 0.12 + 0.88 * k.vis : k.boss && k.alpha !== undefined ? k.alpha : 1;
     R.fade(fade);
 
     const gi = R.gi, lit = LIT_BRICK;
@@ -910,6 +911,60 @@
   // ---------- Снаряды босса ----------
   // Огонь змея — раскалённый шар (шлейф пламени — частицы из game.js), споры медузы пульсируют кольцом,
   // разряды ската — короткие вытянутые молнии
+  // Снаряды новых боссов. ux, uy — куда летит; точка (вдоль, поперёк) — в sp
+  let ux = 0, uy = 1, sx0 = 0, sy0 = 0;
+  const sp = (a, b) => [sx0 + ux * a - uy * b, sy0 + uy * a + ux * b];
+  const tri3 = (a, b, c) => R.tri(a[0], a[1], b[0], b[1], c[0], c[1]);
+  const heading = (s, a = Math.atan2(s.vy, s.vx)) => { ux = Math.cos(a); uy = Math.sin(a); sx0 = s.x; sy0 = s.y; };
+  const SHOT = {
+    // светящийся малёк: виляет хвостом
+    fry(s, c, t) {
+      const w = Math.cos(s.t * 5.5 + s.ph); // куда его сейчас сносит
+      heading(s, Math.atan2(s.vy, s.vx + w * 90));
+      const q = Math.sin(t * 22 + s.ph) * 3.4;
+      R.color(c[0], c[1], c[2], 0.42, 1); R.soft(s.x, s.y, 27);
+      R.color(c[0] * 0.6, c[1] * 0.75, c[2] * 0.85, 1); tri3(sp(-5, 0), sp(-15, 5.5 + q), sp(-15, -5.5 + q));
+      R.color(c[0], c[1], c[2], 1); R.poly([].concat(sp(11, 0), sp(4, 5.4), sp(-4, 4.4), sp(-9, 0), sp(-4, -4.4), sp(4, -5.4)));
+      R.color(1, 1, 1, 0.9, 1); { const a = sp(8, 0), b = sp(-6, 0); R.line(a[0], a[1], b[0], b[1], 1.6); }
+      for (const d of [-2.6, 2.6]) { const e = sp(5.5, d); R.color(0, 0.05, 0.08, 1); R.disc(e[0], e[1], 1.5); }
+    },
+    // перо: планирует, поворачиваясь за своим качанием
+    feather(s, c, t) {
+      const w = Math.cos(s.t * 2.3 + s.ph);
+      heading(s, Math.PI / 2 - w * 0.95);
+      R.color(c[0], c[1], c[2], 0.32, 1); R.soft(s.x, s.y, 30);
+      for (const d of [-1, 1]) {
+        R.color(c[0] * (d < 0 ? 0.65 : 1), c[1] * (d < 0 ? 0.65 : 1), c[2] * (d < 0 ? 0.65 : 1), 0.95);
+        const a = sp(20, 0), b = sp(9, 6 * d), e = sp(-6, 6.5 * d), f = sp(-16, 2 * d), o = sp(-16, 0);
+        R.quad(a[0], a[1], b[0], b[1], e[0], e[1], o[0], o[1]); tri3(e, f, o);
+      }
+      const p = sp(21, 0), q = sp(-24, 0);
+      R.color(1, 1, 1, 0.85, 1); R.line(p[0], p[1], q[0], q[1], 1.4);
+    },
+    // ядро-призрак: чёрный чугун в зелёном огне
+    ball(s, c, t) {
+      heading(s);
+      for (let i = 4; i > 0; i--) { const a = sp(-i * 7, Math.sin(t * 19 + i * 1.7) * 2.2 * i * 0.6); R.color(c[0], c[1], c[2], 0.34 - i * 0.055, 1); R.soft(a[0], a[1], 20 - i * 2.4); }
+      R.color(c[0], c[1], c[2], 0.6, 1); R.soft(s.x, s.y, 24);
+      R.color(0.13, 0.19, 0.18, 1); R.sphere(s.x, s.y, 9);
+      R.color(c[0], c[1], c[2], 0.7, 1); R.ring(s.x, s.y, 9.6, 0.16);
+    },
+    // чернила: дрожащая капля с хвостом
+    ink(s, c, t) {
+      heading(s);
+      R.color(c[0], c[1], c[2], 0.5, 1); R.soft(s.x, s.y, 30);
+      for (let i = 5; i >= 0; i--) { const a = sp(-i * 5.5, Math.sin(t * 15 + i) * 1.2 * i * 0.6); R.color(0.09, 0.03, 0.18, 1); R.disc(a[0], a[1], (10.5 - i * 1.55) * (1 + 0.06 * Math.sin(t * 21 + i))); }
+      const h = sp(2, -3.4); R.color(0.8, 0.6, 1, 0.85, 1); R.disc(h[0], h[1], 2.4);
+    },
+    // камень из короны: кувыркается, в трещинах голубой свет
+    rock(s, c) {
+      const a = s.t * 4 + s.ph, v = [], w = [];
+      for (let i = 0; i < 7; i++) { const q = a + (i / 7) * TAU, r = 11.5 * (0.82 + 0.3 * hash(i + Math.floor(s.ph * 9))); v.push(s.x + Math.cos(q) * r, s.y + Math.sin(q) * r); w.push(s.x - 1 + Math.cos(q) * r * 0.66, s.y - 1.6 + Math.sin(q) * r * 0.66); }
+      R.color(c[0], c[1], c[2], 0.4, 1); R.soft(s.x, s.y, 27);
+      R.color(0.24, 0.29, 0.3, 1); R.poly(v); R.color(0.46, 0.52, 0.52, 1); R.poly(w);
+      R.color(0.6, 1, 1, 0.9, 1); R.line(v[0], v[1], s.x, s.y, 1.6); R.line(s.x, s.y, v[6], v[7], 1.6); R.line(s.x, s.y, v[10], v[11], 1.3);
+    },
+  };
   function shots(g, t) {
     R.lit(0);
     for (const s of g.shots) {
@@ -924,6 +979,8 @@
         R.color(c[0], c[1], c[2], 0.4, 1); R.soft(s.x, s.y, s.r * (3 + pu));
         R.color(c[0], c[1], c[2], 0.9, 1); R.ring(s.x, s.y, s.r * (1.15 + 0.25 * pu), 0.28);
         R.color(0.5 + c[0] * 0.5, 0.5 + c[1] * 0.5, 0.5 + c[2] * 0.5, 1, 1); R.disc(s.x, s.y, s.r * 0.5);
+      } else if (SHOT[s.kind]) {
+        SHOT[s.kind](s, c, t);
       } else {
         const sp = Math.hypot(s.vx, s.vy) || 1, dx = s.vx / sp, dy = s.vy / sp;
         R.color(c[0], c[1], c[2], 0.5, 1); R.soft(s.x, s.y, s.r * 3);
@@ -1289,6 +1346,9 @@
       const p = g.paddle, dt = clamp(t - prevT, 0, 0.05);
       lead = R.giLag * dt; prevT = t;
       padX = lead ? clamp(p.x + clamp(p.vx * lead, -24, 24), Math.min(p.x, g.L + p.hw + p.r), Math.max(p.x, g.R - p.hw - p.r)) : p.x;
+      // темнота Удильщика: прожекторы и рассеянный свет слабеют, поле освещают его фонарь и мячи
+      gloom = g.boss ? g.boss.dark : 0;
+      for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom);
       const spots = R.gi ? spotLights(g) : [];
       if (updateGI) { giScene(g, t, spots); R.endGI(SKY); }
       R.topLights(spots);
@@ -1304,6 +1364,7 @@
       R.play(gridTape, due(gridTape, t, 0, g.lv) || !!(g.focus && g.focus.gridDirty), () => gravityGrid(g));
       spotBeams(g);
       if (!R.gi) shadows(g); // при глобальном освещении тени настоящие
+      if (!R.gi && gloom > 0) { R.color(0, 0.01, 0.03, 0.62 * gloom); R.rect(g.L, g.T, g.R - g.L, g.H - g.T); }
       lureRings(g, t);
       rigging(g);
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
@@ -1331,6 +1392,7 @@
       shots(g, t);
       lasers(g);
       particles(g);
+      if (g.boss && g.boss.top) g.boss.top(t); // чернила Наутилуса — поверх всего
       if (Wt.on) droplets();
       popups(g);
       if (g.focus) AK.Focus.sight(g, t);

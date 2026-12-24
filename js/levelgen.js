@@ -1193,7 +1193,7 @@
       const seedInt = U.seedFrom(baseSeed, level);
       const rng = U.rng(seedInt);
       if (AK.Boss && AK.Boss.isLevel(level) && !forceGen) {
-        const boss = AK.Boss.create(level, rng);
+        const boss = AK.Boss.create(level, rng, baseSeed);
         return { bricks: boss.specs, gen: 'boss', seedInt, title: 'Boss', name: boss.name, c1: boss.c1, c2: boss.c2, rng, boss };
       }
       // ручной уровень-головоломка (puzzle.js, levels.js), если по расписанию кампании он здесь

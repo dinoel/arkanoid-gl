@@ -186,10 +186,11 @@ test('длинная цепочка взрывов не растягивает �
 });
 
 test('в замедлении верёвки боссов висят спокойно, а не дрожат', () => {
-  for (const level of [8, 12, 16]) {
+  for (const kind of ['jelly', 'manta', 'gorgon']) {
     const speed = slowed => {
-      const { G } = game(level);
-      G.newGame(7, true, level);
+      const { G, Boss } = game(8);
+      Boss.only = kind;
+      G.newGame(7, true, 8);
       frames(G, 5);
       const bs = G.boss, ropes = bs.r ? [bs.r] : (bs.tents || bs.snakes).map(o => o.r);
       if (slowed) Object.assign(G.slo, { hold: 1e9, used: -1e9, pace: 0.15 });
@@ -205,6 +206,6 @@ test('в замедлении верёвки боссов висят споко�
       return path / ropes.length / T;
     };
     const a = speed(false), z = speed(true);
-    assert.ok(z < a * 1.6 + 5, `уровень ${level}: кончик ${a.toFixed(0)} px/с, в замедлении ${z.toFixed(0)}`);
+    assert.ok(z < a * 1.6 + 5, `${kind}: кончик ${a.toFixed(0)} px/с, в замедлении ${z.toFixed(0)}`);
   }
 });

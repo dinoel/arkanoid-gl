@@ -66,6 +66,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
   // прыжок на босса
   const leap = await evaluate(`(() => {
     const G = AK.G, errors = [];
+    AK.Boss.only = 'manta';
     AK.play('classic', { seed: 7, level: 12, score: 0, lives: 3 });
     run(330); G.input.fire = true; run(1); G.input.fire = false;
     G.boss.diveIn = 0.1;

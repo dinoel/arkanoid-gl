@@ -1,30 +1,18 @@
 'use strict';
 // node --test tests/pals.test.cjs — how the fish help (js/pals.js), in a headless game with water. Silver fish bring
-// missed capsules back and swim to where the ball will land. A golden fish that eats a capsule gets a power, and
-// against a boss it leaps at its belly, shoots shots down and sends saved balls at the heart — but never finishes it.
+// missed capsules back and swim to where the ball will land. A golden fish that eats a capsule gets a power.
+// Boss fights are in pals-boss.test.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { game, frames } = require('./headless.cjs');
+const { game, frames, play, park, sum } = require('./headless.cjs');
 
 const top = G => G.fishes.find(f => !('yaw' in f)), side = G => G.fishes.find(f => 'yaw' in f);
-// a level in play: the ball hangs high up and stays there until the test takes it
-function play(level = 2, seed = 5, mode = 'classic') {
-  const AK = game(seed, { water: true }), G = AK.G;
-  G.newGame(seed, false, level, mode);
-  frames(G, G.boss ? 5 : 2);
-  G.input.fire = true; frames(G, 1 / 60); G.input.fire = false;
-  assert.equal(G.state, 'play');
-  G.maybeDrop = () => {};
-  return { AK, G };
-}
-function park(G) { G.dry = 0; for (const b of G.balls) if (!b.free) { b.x = 60; b.y = 330; b.vx = 0; b.vy = -1; b.rise = false; } }
 function pill(G, type, x, y) {
   const u = { type, x, y, vx: 0, vy: 0, a: 0, t: 0 };
   G.powerups.push(u);
   return u;
 }
 const clearFood = G => { for (const k of G.bricks) k.food = false; G.food = []; };
-const sum = (G, key) => G.fishes.reduce((n, f) => n + (f[key] || 0), 0);
 
 test('a silver fish picks a missed capsule off the bottom and tosses it back to the paddle, once', () => {
   let caught = 0;
@@ -148,98 +136,6 @@ test('powers at work: burning balls, water jets, a wide puffer, slow bubbles, ba
     frames(G, 2, () => { park(G); });
     assert.equal(G.fry.length, 0, 'then they are gone');
   }
-});
-
-test('bosses carry gold: a few bricks, never the heart or an eye', () => {
-  for (const lv of [4, 8, 12, 16]) {
-    const { G } = play(lv);
-    const gold = G.bricks.filter(k => k.food);
-    assert.ok(gold.length >= 3 && gold.length <= 4, `level ${lv}: ${gold.length}`);
-    assert.ok(gold.every(k => k.boss && k.boss !== 'core' && k.boss !== 'lamp'));
-  }
-});
-
-test('when a boss dives, a golden fish leaps and hits it from below: bricks fly off, the boss goes up, the heart is safe', () => {
-  for (const lv of [4, 8, 12, 16]) {
-    const { G } = play(lv, 7), bs = G.boss;
-    let hits = 0, up = false, hp = null, n = 0;
-    frames(G, 24, () => {
-      park(G); G.paddle.stun = G.paddle.stone = 0;
-      if (!hits) { for (const f of G.fishes) f.left = 9; bs.diveIn = Math.min(bs.diveIn, 0.5); }
-      if (G.fishes.some(f => f.air) && hp === null) { hp = bs.core.hp; n = G.bricks.filter(k => k.alive).length; }
-      if (!hits && sum(G, 'leaps')) hits = 1;
-      if (hits && bs.dive < 0.05) up = true;
-      return up;
-    });
-    assert.ok(hits, `level ${lv}: it lands the blow`);
-    assert.ok(up && !bs.diving, 'the dive is broken off');
-    assert.equal(bs.core.hp, hp, 'the heart is untouched');
-    assert.ok(G.bricks.filter(k => k.alive).length <= n);
-  }
-});
-
-test('the fish cannot win the fight: with nobody else hitting, the boss survives', () => {
-  for (const lv of [4, 8, 12, 16]) {
-    const { G } = play(lv, 9);
-    const hp = G.boss.core.hp;
-    frames(G, 40, () => {
-      park(G); G.lives = 5;
-      for (const f of G.fishes) { f.left = 9; f.power = 'laser'; }
-      if (G.boss.diveIn > 1) G.boss.diveIn = 1;
-    });
-    assert.ok(G.state === 'play' && G.boss && !G.boss.dying && G.boss.core.alive, `level ${lv}: still there`);
-    assert.equal(G.boss.core.hp, hp);
-  }
-});
-
-test('a golden fish shoots a boss shot down before it hits the paddle', () => {
-  let saved = 0, stunned = 0;
-  for (const gold of [true, false]) for (let i = 0; i < 6; i++) {
-    const { G } = play(12, 20 + i);
-    G.boss.update = () => {}; // it does not shoot by itself
-    G.input.x = 360; frames(G, 1, () => { park(G); });
-    if (gold) for (const f of G.fishes) { f.left = 9; f.jetCd = 0; }
-    const s = { x: 300 + i * 20, y: 420, vx: 0, vy: 300, kind: 'bolt', col: [1, 1, 1], r: 7, t: 0, home: 0 };
-    G.shots = [s];
-    let stun = false;
-    frames(G, 3, () => { park(G); stun ||= G.paddle.stun > 0; });
-    if (gold) saved += !stun; else stunned += stun;
-  }
-  assert.equal(stunned, 6, 'without gold every shot hits');
-  assert.ok(saved >= 5, `with gold ${saved} of 6 are shot down`);
-});
-
-test('Gorgon: the fish puts out a glowing eye and wets the stone off the paddle', () => {
-  const { G } = play(16, 3), bs = G.boss;
-  frames(G, 1, () => { park(G); });
-  let lit = false, out = null;
-  frames(G, 30, () => {
-    park(G); G.paddle.stone = 0;
-    bs.diveIn = 9;
-    for (const f of G.fishes) f.left = 9;
-    lit ||= !!bs.gaze();
-    out ||= bs.lamps.find(k => k.out > 0);
-    return out;
-  });
-  assert.ok(lit && out, 'an eye goes dark');
-  assert.ok(!bs.charging && !(bs.gazeT > 0), 'and the gaze is broken off');
-  for (const f of G.fishes) { f.jetCd = 0; f.job = null; f.air = null; }
-  G.jets = [];
-  G.paddle.stone = 5;
-  const t0 = G.time;
-  assert.ok(frames(G, 4, () => { park(G); bs.cool = 9; for (const f of G.fishes) f.left = 9; return G.paddle.stone <= 0; }), 'the paddle is free');
-  assert.ok(G.time - t0 < 2, `soon: ${(G.time - t0).toFixed(1)} s`);
-});
-
-test('a ball saved in a boss fight flies at the heart', () => {
-  const { AK, G } = play(12, 4);
-  for (const x of [120, 360, 600]) {
-    const c = G.boss.core, a = AK.Pals.aim(G, x, 910);
-    const want = Math.max(-Math.PI / 2 - 1, Math.min(-Math.PI / 2 + 1, Math.atan2(c.y - 910, c.x - x)));
-    assert.ok(Math.abs(a - want) < 0.35, `from ${x}: ${a.toFixed(2)} for ${want.toFixed(2)}`);
-  }
-  const { AK: B, G: g } = play(2);
-  assert.equal(B.Pals.aim(g, 360, 910), null, 'on a usual level — as before');
 });
 
 test('character: a somersault on a long streak and at the end of a level, hiding from a boss, and petting', () => {

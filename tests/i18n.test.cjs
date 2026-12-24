@@ -15,7 +15,7 @@ function shown() {
   const { AK } = { AK: game(1) };
   for (const lv of AK.Levels) for (const s of [lv.title, lv.name, lv.hint, lv.focus.win, ...Object.values(lv.say || {}).flat()]) all.add(s);
   for (const s of AK.LevelGen.gens.map(gen => AK.LevelGen.generate(5, 7, null, gen).title)) all.add(s);
-  for (const n of [4, 8, 12, 16]) all.add(AK.LevelGen.generate(n, 7, null).name);
+  for (const kind of Object.keys(AK.Boss.KINDS)) { AK.Boss.only = kind; const { name, boss } = AK.LevelGen.generate(4, 7, null); all.add(name); if (boss.hint) all.add(boss.hint); }
   for (const f of fs.readdirSync(path.join(ROOT, 'js'))) {
     if (f === 'i18n.js') continue;
     const code = strip(read('js/' + f));

@@ -82,7 +82,10 @@
   // должен продержаться на ней STARE с (вне луча набранное спадает вдвое быстрее), так что рывок сквозь луч
   // проходит безнаказанно. Оттаяв, ракетка осыпается крошкой и ещё STONE_IMM с не каменеет снова.
   const STONE = 2, STONE_IMM = 1, STONE_DRAFT = 5, STARE = 0.3;
-  const SHOT_R = { fire: 9, spore: 7, dart: 6 };
+  const SHOT_R = { fire: 9, spore: 7, dart: 6, fry: 8, feather: 8, ball: 8, ink: 9, rock: 10 };
+  const SHOT_G = { ball: 420, ink: 260, rock: 380 }; // летят по дуге: ядра Галеона, чернила Наутилуса, камни Колосса
+  // Покачиваются на лету: рыбёшки Удильщика виляют, перья Феникса планируют; [размах px, частота рад/с]
+  const SHOT_SWAY = { fry: [26, 5.5], feather: [62, 2.3] };
   // Особые кирпичи (levelgen.js). Живой, если его не добить за REGEN_T с, зарастает одной трещиной, и так до
   // целого, но всего он зарастает не больше двух раз, а трёхударный — одного (k.sap): больше четырёх ударов он не
   // берёт. Иначе последний живой кирпич, по которому мяч попадает реже раза в REGEN_T с (приманка тянет мяч лишь
@@ -125,6 +128,7 @@
       motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, color: s.color, note: s.note,
       flash: 0, cracks: [], alive: true, dirty: true, phase: Math.random() * TAU, boss: s.boss || null,
       armor: s.armor || null, heal: 0, sap: s.hp > 2 ? 1 : 2, vis: 1, phOff: s.phOff || 0,
+      vital: !!s.vital, mat: s.mat || null, // важный для босса (золота в нём не бывает); материал кирпича босса
       mine: !!s.mine, t0: s.t0 || 0, // кирпич шахты (mine.js): стоит в координатах шахты, движение — с t0
       pz: s.pz ? Object.assign({}, s.pz) : null, // механизм головоломки (puzzle.js)
     };
@@ -280,7 +284,7 @@
     A.newSong(lv.rng);
     if (G.demo) return;
     if (G.mine) AK.UI.banner(AK.T('FALLING SHIPS'), AK.T('Break through to the bridge · {0} m', Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)), 3.4);
-    else if (G.boss) AK.UI.banner(AK.T('BOSS · {0}', AK.T(G.boss.name)), AK.T('Level {0} · hit the eye', G.level), 3.2);
+    else if (G.boss) AK.UI.banner(AK.T('BOSS · {0}', AK.T(G.boss.name)), bossHint(AK.T('Level {0}', G.level), G.boss), 3.2);
     else if (G.focus) AK.UI.banner(AK.T(lv.title).toUpperCase(), AK.T(lv.hint), 3.2);
     else if (lv.puzzle) AK.UI.banner(AK.T('LEVEL {0}', G.level), AK.T(lv.hint), 4.2);
     else AK.UI.banner(AK.T('LEVEL {0}', G.level), AK.T(lv.title), 2.4);
@@ -470,6 +474,7 @@
     if (FIXED[k.kind]) { armorHit(k, px, py, power, nx, ny, ball); if (G.puzzle) AK.Puzzle.hit(G, k, pzApi, ball); return; }
     if (G.puzzle) G.puzzle.idle = 0;
     k.hp -= k.boss === 'core' ? Math.min(dmg, CORE_HIT) : dmg;
+    if (k.hp <= 0 && k.boss === 'core' && G.boss.cheat && G.boss.cheat(k)) return; // Феникс: не погиб, а стал яйцом
     // из сердца босса выбивает самородок-другой
     if (k.boss === 'core' && ball && k.hp > 0) for (let i = 0; i < 2; i++) nugget(k, rand(-1, 1));
     unlure(ball);
@@ -813,7 +818,7 @@
     // кирпичи
     const fireOn = G.pw.fire > 0;
     for (const k of G.bricks) {
-      if (!k.alive || k.ghost) continue;
+      if (!k.alive || k.ghost || (b.pass && k.m?.hand === b.pass.hand)) continue; // брошенный мяч не задевает бросившую руку
       const rr = k.rad + b.r;
       if (Math.abs(b.x - k.x) > rr || Math.abs(b.y - k.y) > rr) continue;
       const h = k.circle ? P.circleVsCircle(b.x, b.y, b.r, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r, k.world, k.orient);
@@ -825,8 +830,10 @@
       }
       if (k.kind === 'gate' && AK.Puzzle.passes(k, b, nx, ny)) continue; // ворота пропускают в одну сторону
       const hard = armored(k, nx, ny);
-      // огненный мяч прожигает всё, кроме брони; стекло мяч бьёт с налёта и летит дальше
-      if (!hard && (fireOn || k.kind === 'glass')) {
+      // огненный мяч прожигает всё, кроме брони и сердца босса (от него отскакивает, но бьёт вдвое); стекло мяч бьёт
+      // с налёта и летит дальше
+      const heart = k.boss === 'core';
+      if (!hard && !heart && (fireOn || k.kind === 'glass')) {
         damageBrick(k, 99, px, py, b.vx, b.vy, fireOn ? 700 : Math.hypot(b.vx, b.vy), nx, ny, b);
         continue;
       }
@@ -844,7 +851,7 @@
       if (!j && b.precise) j = 1; // чиркнул по уходящей детали: луч обещал удар — он засчитан
       if (j > 0) {
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); }
-        else damageBrick(k, b.precise ? 2 : 1, px, py, b.vx, b.vy, j, nx, ny, b);
+        else damageBrick(k, b.precise || (heart && fireOn) ? CORE_HIT : 1, px, py, b.vx, b.vy, j, nx, ny, b);
         if (b.precise) b.precise = false;
       }
     }
@@ -859,6 +866,11 @@
       return;
     }
     if (b.bub) { AK.Pals.float(G, b, dt); return; } // едет в пузыре
+    if (b.grip) { // в каменной ладони Колосса
+      b.x = b.grip.x; b.y = b.grip.y; b.vx = b.vy = b.w = 0; b.trail.length = 0; G.dry = 0;
+      return;
+    }
+    if (b.pass && (b.pass.t -= dt) <= 0) b.pass = null;
     const sp = Math.hypot(b.vx, b.vy);
     const n = Math.max(1, Math.ceil((sp * dt) / (b.r * 0.45)));
     const h = dt / n;
@@ -922,10 +934,10 @@
     const bs = G.balls;
     for (let i = 0; i < bs.length; i++) {
       const a = bs[i];
-      if (a.stuck) continue;
+      if (a.stuck || a.grip) continue;
       for (let j = i + 1; j < bs.length; j++) {
         const b = bs[j];
-        if (b.stuck) continue;
+        if (b.stuck || b.grip) continue;
         const h = P.circleVsCircle(a.x, a.y, a.r, b.x, b.y, b.r);
         if (!h) continue;
         const nx = h.nx, ny = h.ny, pen = h.pen * 0.5;
@@ -1239,7 +1251,7 @@
   function markFood(list = G.bricks) {
     // у босса золотые — FOOD_BOSS кирпичей покрупнее, кроме сердца и глаз
     const boss = list.some(k => k.boss);
-    const ok = boss ? list.filter(k => k.rad > 11 && k.boss !== 'core' && k.boss !== 'lamp') : list.filter(k => !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star);
+    const ok = boss ? list.filter(k => k.rad > 11 && k.boss !== 'core' && k.boss !== 'lamp' && !k.vital) : list.filter(k => !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star);
     const n = boss ? Math.min(ok.length, FOOD_BOSS) : G.mine ? Math.min(2, Math.round(ok.length / FOOD_MINE))
       : Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))));
     for (let i = 0; i < n; i++) {
@@ -1427,7 +1439,9 @@
 
   // ---------- Снаряды босса ----------
   function shoot(x, y, vx, vy, kind, col) {
-    G.shots.push({ x, y, vx, vy, kind, col, r: SHOT_R[kind], t: 0, fl: 0, home: kind === 'spore' ? 0.8 : 0 });
+    const s = { x, y, vx, vy, kind, col, r: SHOT_R[kind], t: 0, fl: 0, home: kind === 'spore' ? 0.8 : 0, g: SHOT_G[kind] || 0, sway: SHOT_SWAY[kind] || null, ph: rand(0, TAU) };
+    G.shots.push(s);
+    return s;
   }
   function popShot(s, pts) {
     s.dead = true;
@@ -1448,12 +1462,16 @@
         const a = Math.atan2(s.vy, s.vx) + clamp(da, -s.home * dt, s.home * dt);
         s.vx = Math.cos(a) * sp; s.vy = Math.sin(a) * sp;
       }
+      s.vy += s.g * dt;
       s.x += s.vx * dt; s.y += s.vy * dt;
+      if (s.sway) s.x += Math.cos(s.t * s.sway[1] + s.ph) * s.sway[0] * s.sway[1] * Math.min(1, s.t * 2) * dt;
       if (s.kind === 'fire') {
         for (s.fl += dt * 50; s.fl >= 1; s.fl--) {
           const life = rand(0.18, 0.3);
           G.particles.push({ x: s.x + rand(-3, 3), y: s.y + rand(-3, 3), vx: rand(-25, 25), vy: rand(-25, 25), life, max: life, size: rand(5, 8), col: [1, 0.45, 0.12], g: -120, drag: 1, type: 1 });
         }
+      } else if (s.kind === 'ball') {
+        if (Math.random() < dt * 40) puff(s.x, s.y, [0.4, 0.75, 0.65], rand(5, 9), rand(0.3, 0.5), 2);
       } else if (Math.random() < dt * 25) {
         const life = rand(0.25, 0.45);
         G.particles.push({ x: s.x, y: s.y, vx: rand(-20, 20), vy: rand(-20, 20), life, max: life, size: rand(2, 4), col: s.col, g: 0, drag: 2, type: 1 });
@@ -1462,7 +1480,10 @@
         if (!b.stuck && (b.x - s.x) ** 2 + (b.y - s.y) ** 2 < (b.r + s.r) ** 2) { popShot(s, true); break; }
       }
       if (s.dead) continue;
-      if (P.circleVsCapsule(s.x, s.y, s.r, p.x, p.y, p.hw, p.r)) { stunPaddle(s); continue; }
+      if (P.circleVsCapsule(s.x, s.y, s.r, p.x, p.y, p.hw, p.r)) {
+        if (s.kind === 'ink') { s.dead = true; G.boss?.splat?.(s.x, s.y, true); } else stunPaddle(s); // чернила не глушат, а слепят
+        continue;
+      }
       if (Wt.on && Wt.depth(s.x, s.y) > 0) { douse(s); continue; }
       if (s.x < L - 30 || s.x > RX + 30 || s.y > H + 30 || s.y < T - 60) s.dead = true;
     }
@@ -1491,13 +1512,17 @@
   // Снаряд упал в воду: огонь шипит паром, остальное просто плюхается
   function douse(s) {
     s.dead = true;
-    Wt.splash(s.x, s.y, 0.45, 10);
+    Wt.splash(s.x, s.y, s.g ? 0.8 : 0.45, s.g ? 16 : 10);
+    if (s.g) Wt.push(s.x, s.y, 1.2, 16);
+    if (s.kind === 'ink') G.boss?.splat?.(s.x, s.y, false);
     if (s.kind === 'fire') {
       for (let i = 0; i < 4; i++) puff(s.x + rand(-12, 12), s.y - rand(0, 10), [0.75, 0.78, 0.82], rand(18, 30), rand(0.6, 1), 2);
       sfx('steam', pan(s.x));
     } else sfx('splash', 0.35, pan(s.x));
   }
 
+  // Под именем босса — его слабое место или главный приём
+  const bossHint = (where, bs) => where + ' · ' + AK.T(bs.hint || 'hit the eye');
   // Чем босс (boss.js) действует на игру
   const bossApi = {
     shoot,
@@ -1516,6 +1541,30 @@
       }
     },
     shake: v => { G.shake = Math.min(G.shake + v, 18); },
+    sparks, puff,
+    // Ракетку оглушило не снарядом: кулаком Колосса, солнечным лучом
+    stun(x, col) { if (G.state === 'play' && !(G.paddle.stun > STUN * 0.8)) stunPaddle({ x, y: G.paddle.y - G.paddle.r, col }); },
+    // Что-то тяжёлое ударило по воде в точке x: столбы брызг и волна в обе стороны
+    slam(x) {
+      const y = Wt.on ? Wt.shoreAt(x) : G.paddle.y;
+      for (const d of [-46, -20, 20, 46]) Wt.splash(x + d, y, 1, 20);
+      Wt.push(x, y, 5, 46);
+      G.waves.push({ x, y, t: 0, max: 0.5, r: 150 });
+      G.shake = Math.min(G.shake + 9, 18);
+      sfx('slam', pan(x));
+    },
+    // Мяч пойман и держится в точке at { x, y }, а потом брошен со скоростью (vx, vy). hand — кто держит: кирпичи с таким
+    // m.hand брошенный мяч какое-то время не задевает
+    grab(b, at, hand = at) { at.hand = hand; b.grip = at; b.pass = null; },
+    toss(b, vx, vy) { const hand = b.grip.hand; b.grip = null; b.pass = { hand, t: 0.45 }; b.vx = vx; b.vy = vy; b.w = 0; },
+    speed: () => targetSpeed(),
+    banner(title, sub) { if (!G.demo) AK.UI.banner(title, sub, 2.6); },
+    // Разбитый кирпич снова цел (возрождение Феникса): очков и бонусов за него больше нет
+    revive(k) {
+      if (k.alive) return;
+      k.alive = true; k.hp = k.maxHp; k.cracks = []; k.flash = 1; k.reborn = true; k.food = false; k.placed = false; k.frac = null; k.color = k.base;
+      if (!G.bricks.includes(k)) G.bricks.push(k);
+    },
     flash: v => { G.flash = Math.min(G.flash + v, 0.45); G.aberr = Math.min(G.aberr + v * 3, 1.5); },
     // взгляд Горгоны держится на ракетке ещё dt с; набралось STARE — она каменеет (если не окаменела только
     // что); true — окаменела
@@ -1601,17 +1650,17 @@
       puff(k.x, y, k.color, k.rad * 1.6, 0.4);
       sfx('splash', 0.3, pan(k.x));
     },
-    // Рубка въехала на экран: из неё вылетает босс корабля номер n — змей, медуза, скат, Горгона по кругу
+    // Рубка въехала на экран: из неё вылетает босс корабля номер n; порядок боссов — тот же, что в «Классике» с этим сидом
     startBoss(n) {
       const lvl = AK.Boss.EVERY * (n + 1);
-      const bs = AK.Boss.create(lvl, U.rng(U.seedFrom(G.seed, 'bridge' + n)));
+      const bs = AK.Boss.create(lvl, U.rng(U.seedFrom(G.seed, 'bridge' + n)), G.seed);
       const parts = bs.specs.map(makeBrick);
       markFood(parts);
       G.bricks.push(...parts);
       bs.bind(parts, bossApi);
       G.boss = bs;
       sfx('bossRoar', 0);
-      if (!G.demo) AK.UI.banner(AK.T('BRIDGE · {0}', AK.T(bs.name)), AK.T('Ship {0} · hit the eye', n + 1), 3);
+      if (!G.demo) AK.UI.banner(AK.T('BRIDGE · {0}', AK.T(bs.name)), bossHint(AK.T('Ship {0}', n + 1), bs), 3);
     },
     // Босс повержен — корабль рассыпается: кирпичи бьются как обычно (очки, золото, бонусы)
     wreck(k, loud) {
