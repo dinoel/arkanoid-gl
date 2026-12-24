@@ -72,9 +72,9 @@ test('сбитые тарелки лежат на дне и на следующ�
   for (const bad of [undefined, null, 5, 'x', [[1]], [['a', 'b']], [[NaN, 1]], {}]) { G.wrecks = []; AK.Ufo.restore(G, bad); assert.ok(G.wrecks.every(w => Number.isFinite(w.x + w.ang)), JSON.stringify(bad)); }
 });
 
-test('монстры: мяч отскакивает и сбивает, жуку нужно два удара, первый сбитый роняет огонь', () => {
+test('монстры: мяч отскакивает и сбивает, панцирнику нужно два удара, первый сбитый роняет огонь', () => {
   const { AK, G, b, park } = sky();
-  for (const [type, hits] of [['eye', 1], ['fuzz', 1], ['bug', 2]]) {
+  for (const [type, hits] of [['jelly', 1], ['urchin', 1], ['trilo', 2]]) {
     const m = AK.Ufo.spawn(G, type, 360, 700);
     let n = 0;
     while (!m.dead && n < 5) {
@@ -93,16 +93,16 @@ test('монстры: мяч отскакивает и сбивает, жуку 
 
 test('горящий мяч проходит монстра насквозь; лазер и взрыв тоже его берут', () => {
   const { AK, G, b } = sky();
-  let m = AK.Ufo.spawn(G, 'bug', 360, 700);
+  let m = AK.Ufo.spawn(G, 'trilo', 360, 700);
   b.free = true; b.burn = 2;
   Object.assign(b, { x: 360, y: 760, vx: 0, vy: -500 });
   frames(G, 0.1);
   assert.ok(m.dead && b.vy < 0, 'насквозь');
-  m = AK.Ufo.spawn(G, 'eye', 360, 700);
+  m = AK.Ufo.spawn(G, 'jelly', 360, 700);
   G.lasers.push({ x: 360, y: 760 });
   frames(G, 0.1);
   assert.ok(m.dead, 'лазер');
-  m = AK.Ufo.spawn(G, 'bug', 360, 700);
+  m = AK.Ufo.spawn(G, 'trilo', 360, 700);
   AK.Ufo.blast(G, 390, 700, 66);
   assert.ok(m.dead, 'взрыв');
 });
@@ -110,7 +110,7 @@ test('горящий мяч проходит монстра насквозь; л
 test('монстры летают в поле, не слипаются, уровню не мешают кончиться и улетают', () => {
   const { AK, G, park, u } = sky();
   u.wait = 1e9;
-  const list = ['eye', 'fuzz', 'bug', 'eye', 'fuzz'].map((t, i) => AK.Ufo.spawn(G, t, 200 + i * 70, 500));
+  const list = ['jelly', 'urchin', 'trilo', 'jelly', 'urchin'].map((t, i) => AK.Ufo.spawn(G, t, 200 + i * 70, 500));
   const moved = list.map(() => 0), at = list.map(m => [m.x, m.y]);
   frames(G, 40, () => {
     park();

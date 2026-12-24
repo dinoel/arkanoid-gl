@@ -11,9 +11,10 @@
   const FIRST = [9, 14], NEXT = [32, 46];  // с до первого прилёта и до следующего
   const IN = 1.7, GAP = 1.6, STAY = 5.5;   // с: влетает; между монстрами; сколько ещё висит, всех высадив
   const CROWD = 5;                         // больше монстров сразу не бывает
-  const PTS = { eye: 200, fuzz: 200, bug: 300 }, DOWN = 2500;
-  const HP = { eye: 1, fuzz: 1, bug: 2 };
-  const COL = { eye: [0.8, 0.3, 0.95], fuzz: [1, 0.55, 0.15], bug: [0.15, 0.95, 0.7] };
+  const PTS = { jelly: 200, urchin: 200, trilo: 300 }, DOWN = 2500; // медуза, морской ёж, панцирник
+  const HP = { jelly: 1, urchin: 1, trilo: 2 };
+  const COL = { jelly: [0.86, 0.38, 1], urchin: [1, 0.55, 0.15], trilo: [0.2, 0.95, 0.88] };
+  const MOB_S = 0.8, MOB_R = 27;           // монстр: размер и радиус при размере 1
   const HULL = [-72, 3, -50, -10, 0, -20, 50, -10, 72, 3, 44, 17, 0, 24, -44, 17]; // выпуклый корпус; купол — круг
   const DOME = [0, -17, 21];
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -145,12 +146,12 @@
   };
 
   // ---------- Монстры ----------
-  const TYPES = ['eye', 'fuzz', 'bug'];
+  const TYPES = ['jelly', 'urchin', 'trilo'];
   let turn = 0; // чья очередь
   function spawn(G, u) {
-    const type = TYPES[turn++ % 3], s = size(G);
-    G.mobs.push({ type, x: u.x, y: u.y + 24 * u.s, vx: 0, vy: 70, s, r: 27 * s, hp: HP[type], t: rand(0, 9), born: 0, tx: u.x + rand(-90, 90), ty: u.y + 95, next: 1.3, dash: 0,
-      look: [0, 1], blink: 0, wink: rand(1, 4), scare: 0, hurt: 0, cd: 0, flap: 0, ph: rand(0, TAU), doom: 0, tilt: 0 });
+    const type = TYPES[turn++ % 3], s = size(G) * MOB_S;
+    G.mobs.push({ type, x: u.x, y: u.y + 24 * u.s, vx: 0, vy: 70, s, r: MOB_R * s, hp: HP[type], t: rand(0, 9), born: 0, tx: u.x + rand(-90, 90), ty: u.y + 95, next: 1.3, dash: 0,
+      look: [0, 1], scare: 0, hurt: 0, cd: 0, beat: rand(0, 1), pulse: 0, spin: rand(0, TAU), ph: rand(0, TAU), doom: 0, tilt: 0 });
     api.sfx('mobOut', api.pan(u.x), type);
   }
   Ufo.spawn = (G, type, x, y) => { const m = G.mobs[G.mobs.length] = {}; spawn(G, { x, y, s: size(G) }); const k = G.mobs.pop(); Object.assign(m, k, { type, hp: HP[type], born: 1, x, y, tx: x, ty: y, vy: 0 }); return m; }; // для тестов
@@ -170,29 +171,28 @@
     if (m.doom > 0 && (m.doom -= dt) <= 0) { kill(G, m, 0, -60); return; }
     const d = gaze(G, m, dt), leave = G.state === 'clear' && !m.doom;
     m.scare += ((d < 150 ? 1 - d / 190 : 0) - m.scare) * (1 - Math.exp(-dt * 9));
-    if ((m.wink -= dt) < 0) { m.wink = rand(1.6, 5); m.blink = 1; }
-    m.blink = Math.max(0, m.blink - dt * 5);
     const low = Math.min(690, (AK.Water.on ? AK.Water.shoreAt(m.x) : 900) - 110);
     if (leave) { m.ty = -160; m.tx = m.x; }
     else if ((m.next -= dt) < 0) {
-      m.next = m.type === 'bug' ? rand(1.1, 1.9) : rand(1.8, 3.6);
+      m.next = m.type === 'trilo' ? rand(1.1, 1.9) : rand(1.8, 3.6);
       m.tx = rand(L + 70, RX - 70); m.ty = Math.random() < 0.6 ? rand(400, low) : rand(T + 70, 420);
-      if (m.type === 'bug') { const a = Math.atan2(m.ty - m.y, m.tx - m.x), l = rand(110, 210); m.tx = m.x + Math.cos(a) * l; m.ty = m.y + Math.sin(a) * l; m.dash = 1; }
+      if (m.type === 'trilo') { const a = Math.atan2(m.ty - m.y, m.tx - m.x), l = rand(110, 210); m.tx = m.x + Math.cos(a) * l; m.ty = m.y + Math.sin(a) * l; m.dash = 1; }
     }
     const e = dt => 1 - Math.exp(-dt);
-    const cap = leave ? 420 : m.type === 'eye' ? 130 : m.type === 'fuzz' ? 105 : 300;
+    const cap = leave ? 420 : m.type === 'jelly' ? 150 : m.type === 'urchin' ? 100 : 300;
     let wx = (m.tx - m.x) * 2, wy = (m.ty - m.y) * 2;
     const l = Math.hypot(wx, wy) || 1, f = Math.min(1, cap / l);
     wx *= f; wy *= f;
-    if (m.type === 'fuzz' && !leave) { // толстый: летит, подпрыгивая на крыльях
-      m.vx += (wx - m.vx) * e(dt * 1.6);
-      m.vy += 330 * dt;
-      if (m.y > m.ty && m.vy > 20) { m.vy = -rand(130, 175); m.flap = 1; }
-    } else {
-      const k = m.type === 'bug' ? 5 : 1.8;
-      m.vx += (wx - m.vx) * e(dt * k); m.vy += (wy + (m.type === 'eye' ? 26 * Math.sin(m.t * 2.3 + m.ph) : 14 * Math.sin(m.t * 9)) - m.vy) * e(dt * k);
-    }
-    m.flap = Math.max(0, m.flap - dt * 2.6);
+    // медуза плывёт толчками, ёж катится, панцирник бросается рывками
+    let k = 1.5, bob = 20 * Math.sin(m.t * 1.7 + m.ph);
+    if (m.type === 'jelly') {
+      m.beat = (m.beat + dt * (0.72 + 0.7 * m.scare)) % 1;
+      m.pulse = m.beat < 0.22 ? U.smooth(m.beat / 0.22) : 1 - U.smooth((m.beat - 0.22) / 0.78);
+      k = m.beat < 0.3 ? 5 : 0.8; bob = m.beat < 0.3 ? -30 : 16;
+    } else if (m.type === 'urchin') m.spin += (0.35 + m.vx * 0.035) * dt;
+    else { k = 5; bob = 0; m.beat += dt * (6 + 9 * m.dash); m.dash = Math.max(0, m.dash - dt * 1.4); }
+    if (leave) { k = 2.5; bob = 0; }
+    m.vx += (wx - m.vx) * e(dt * k); m.vy += (wy + bob - m.vy) * e(dt * k);
     for (const o of G.mobs) if (o !== m) { // не слипаются
       const dx = m.x - o.x, dy = m.y - o.y, q = Math.hypot(dx, dy) || 1, need = m.r + o.r + 16;
       if (q < need) { m.vx += (dx / q) * (need - q) * 9 * dt; m.vy += (dy / q) * (need - q) * 9 * dt; }
@@ -202,7 +202,9 @@
     if (m.x > RX - m.r) { m.x = RX - m.r; m.vx = -Math.abs(m.vx); }
     if (m.y > low + 30) { m.y = low + 30; m.vy = -Math.abs(m.vy); }
     if (m.y < T + m.r) { if (leave) { if (m.y < T - 70) m.dead = true; } else { m.y = T + m.r; m.vy = Math.abs(m.vy); } }
-    m.tilt += (clamp(m.vx * 0.0022, -0.4, 0.4) - m.tilt) * (1 - Math.exp(-dt * 6));
+    if (m.type === 'trilo') { // головой туда, куда плывёт
+      if (Math.hypot(m.vx, m.vy) > 30) { const a = Math.atan2(m.vx, -m.vy) - m.tilt; m.tilt += Math.atan2(Math.sin(a), Math.cos(a)) * (1 - Math.exp(-dt * 7)); }
+    } else m.tilt += ((m.type === 'jelly' ? clamp(m.vx * 0.003, -0.5, 0.5) : 0) - m.tilt) * (1 - Math.exp(-dt * 5));
     if (m.born < 0.5 || leave) return;
     for (const b of G.balls) {
       if (b.stuck || b.grip || m.dead) continue;
@@ -220,6 +222,7 @@
     m.cd = 0.12; m.hurt = 1; m.vx += vx; m.vy += vy; m.next = Math.min(m.next, 0.5);
     if (--m.hp <= 0) { kill(G, m, vx, vy); return; }
     api.sparks(px, py, 10, COL[m.type], 300);
+    for (let i = 0; i < 12; i++) api.crumb(m.x + rand(-0.6, 0.6) * m.r, m.y + rand(-0.6, 0.6) * m.r, [0.62, 0.74, 0.9]); // пластины панциря
     api.sfx('mobHit', api.pan(m.x));
   }
   function kill(G, m, vx, vy) {
@@ -348,105 +351,138 @@
     R.color(0.8, 1, 1, 0.8 * a, 1); R.soft(u.x + u.hx, u.y + u.hy, 34 * sc * (1.4 - 0.4 * a));
   }
 
-  // Глазун: глаз на перепончатых крыльях, смотрит на мяч
+  // Существа с чужого моря, той же породы, что тарелка и медузы на дне: стекло, тёмный металл и свой свет. Нарисованы
+  // для радиуса 27, а размер задаёт m.s
+  const glow = (c, a) => R.color(c[0], c[1], c[2], a, 1);
+  // Иглы ежа — ровно по шару, чтобы он крутился по-настоящему
+  const SPINES = Array.from({ length: 30 }, (_, i) => { const z = 1 - (2 * i + 1) / 30, r = Math.sqrt(1 - z * z), a = i * 2.39996; return [Math.cos(a) * r, Math.sin(a) * r, z]; });
   const MOB = {
-    eye(m, t) {
-      const f = Math.sin(m.t * (8 + 6 * m.scare)), c = COL.eye;
-      for (const d of [-1, 1]) {
-        const e = [d * 34, -17 - 12 * f], a = [d * 62, -10 - 26 * f], b = [d * 53, 13 - 12 * f], g = [d * 35, 17 - 4 * f];
-        R.color(c[0] * 0.42, c[1] * 0.35, c[2] * 0.6, 0.96); R.color2(c[0] * 0.9, c[1] * 0.8, c[2], 0.96);
-        quadG(b[0], b[1], a[0], a[1], e[0], e[1], e[0], e[1]); quadG(g[0], g[1], b[0], b[1], e[0], e[1], e[0], e[1]);
-        quadG(d * 14, 14, g[0], g[1], e[0], e[1], d * 16, -10);
-        R.color(0.24, 0.07, 0.33, 1); line(d * 16, -8, e[0], e[1], 4.4); line(e[0], e[1], a[0], a[1], 3); line(e[0], e[1], b[0], b[1], 2); line(e[0], e[1], g[0], g[1], 2);
-        tri(e[0] - d * 3, e[1], e[0] + d * 3, e[1] - 1, e[0] + d * 1, e[1] - 9);
-      }
-      for (const d of [-1, 1]) { R.color(0.95, 0.86, 0.7, 1); tri(d * 8, -23, d * 17, -18, d * 17 + d * 3, -33); }
-      R.color(0.3, 0.08, 0.38, 1); disc(0, 0, 27.6);
-      R.color(0.5, 0.4, 0.55, 1); R.color2(0.9, 0.87, 0.84, 1); shade(oval(0, 0, 25.5, 25.5, 0, TAU, 26), -7, -9, 0.12);
-      for (let i = 0; i < 7; i++) { const a = i * 0.9 + 0.5, r1 = 14 + (i % 3) * 2; R.color(0.92, 0.2, 0.3, 0.6); line(Math.cos(a) * 25, Math.sin(a) * 25, Math.cos(a + 0.16) * 20, Math.sin(a + 0.16) * 20, 1.4); line(Math.cos(a + 0.16) * 20, Math.sin(a + 0.16) * 20, Math.cos(a) * r1, Math.sin(a) * r1, 1); }
-      const x = m.look[0] * 9, y = m.look[1] * 8, z = 1 - 0.14 * m.scare;
-      R.color(0.14, 0.05, 0.2, 1); disc(x, y, 13.6 * z);
-      R.color(1, 0.55, 0.1, 1); R.color2(1, 0.93, 0.35, 1); shade(oval(x, y, 12 * z, 12 * z, 0, TAU, 20), x, y + 3, 0.15);
-      R.color(0.02, 0.01, 0.04, 1); R.poly(oval(x + m.look[0] * 2, y + m.look[1] * 2, 4.6 - 1.6 * m.scare, 8 * z, 0, TAU, 12));
-      R.color(1, 1, 1, 0.95); disc(x - 4.4, y - 5, 3); disc(x + 3.6, y + 4.4, 1.3);
-      // веки
-      const lid = Math.min(0.97, 0.26 + 0.74 * Math.sin(m.blink * Math.PI) - 0.16 * m.scare), h = -26 + 52 * lid * 0.86;
-      R.color(0.42, 0.13, 0.52, 1); R.color2(0.75, 0.3, 0.88, 1);
-      const v = [], a0 = Math.asin(clamp(h / 26, -1, 1));
-      for (let i = 0; i <= 14; i++) { const a = lerp(Math.PI - a0, TAU + a0, i / 14); v.push(Math.cos(a) * 26.4, Math.sin(a) * 26.4); }
-      shade(pts(v), -5, Math.min(h - 3, -17), 0.2);
-      R.color(0.18, 0.04, 0.24, 1); { const w = Math.cos(a0) * 26; line(-w, h, w, h, 2.4); }
-    },
-    // Пушистик: круглый, зубастый, трепыхает крылышками
-    fuzz(m, t) {
-      const c = COL.fuzz, n = 26, f = Math.sin(m.t * 17) * (0.35 + 0.65 * m.flap) + m.flap * 0.5, sq = 1 + 0.07 * Math.sin(m.t * 5) - 0.1 * m.flap;
-      for (const d of [-1, 1]) {
-        R.color(0.55, 0.2, 0.05, 1); R.color2(1, 0.82, 0.4, 1);
-        for (let i = 0; i < 4; i++) { const a = -0.55 + i * 0.36 - f * 0.75, l = 27 - i * 3; quadG(d * 21, -5 + i * 3, d * 21, 1 + i * 3, d * (22 + Math.cos(a) * l), -2 + i * 3 + Math.sin(a) * l + 0.8, d * (22 + Math.cos(a) * l), -2 + i * 3 + Math.sin(a) * l - 0.4); }
-        R.color(0.3, 0.12, 0.04, 1); line(d * 9, 22, d * 10, 31 + 2 * Math.sin(m.t * 6 + d), 3); disc(d * 11.5, 32 + 2 * Math.sin(m.t * 6 + d), 3.4);
-      }
-      for (const d of [-1, 1]) { R.color(0.96, 0.9, 0.78, 1); tri(d * 7, -23, d * 17, -18, d * 15, -36); R.color(0.75, 0.62, 0.48, 1); line(d * 10, -27, d * 16, -25, 1.4); }
-      // мех: три слоя прядей, верхние светлее
-      for (let q = 0; q < 3; q++) {
-        const z = 1 - q * 0.2, b = 0.5 + q * 0.27;
-        R.color(c[0] * b, c[1] * b, c[2] * b, 1);
-        for (let i = 0; i < n; i++) {
-          const a = (i + q * 0.5) / n * TAU, l = (28.5 + 3 * Math.sin(m.t * 4 + i * 2.4 + q) + 2.5 * m.scare) * z, r0 = 21 * z, w = 0.17;
-          tri(Math.cos(a - w) * r0, Math.sin(a - w) * r0 * sq, Math.cos(a + w) * r0, Math.sin(a + w) * r0 * sq, Math.cos(a + 0.06) * l, Math.sin(a + 0.06) * l * sq);
-        }
-        disc(0, 0, 21.8 * z);
-      }
-      R.color(1, 0.95, 0.65, 0.35); soft(-6, -8, 17);
-      const big = 1 + 0.28 * m.scare, shut = Math.max(0.08, 1 - Math.sin(m.blink * Math.PI));
-      for (const d of [-1, 1]) {
-        R.color(0.25, 0.09, 0.03, 1); R.poly(oval(d * 7.6, -5, 7.4 * big, 8.4 * big * shut, 0, TAU, 16));
-        R.color(1, 1, 0.97, 1); R.poly(oval(d * 7.6, -5, 6.2 * big, 7.2 * big * shut, 0, TAU, 16));
-        if (shut > 0.4) { R.color(0.03, 0.02, 0.05, 1); disc(d * 7.6 + m.look[0] * 2.6, -5 + m.look[1] * 3, 3.1 - 0.8 * m.scare); R.color(1, 1, 1, 1); disc(d * 7.6 + m.look[0] * 2.6 - 1, -6.4 + m.look[1] * 3, 1); }
-        R.color(0.35, 0.12, 0.03, 1); line(d * 3, -14 - 3 * m.scare + 3 * (1 - m.scare), d * 13, -15 - 4 * m.scare, 2.8);
-      }
-      if (m.scare > 0.35) { R.color(0.2, 0.03, 0.05, 1); R.poly(oval(0, 10, 4.5 + 2 * m.scare, 5 + 3 * m.scare, 0, TAU, 14)); R.color(0.95, 0.35, 0.4, 1); R.poly(oval(0, 13, 3.2, 2.4, 0, TAU, 10)); }
-      else {
-        R.color(0.2, 0.03, 0.05, 1); R.poly(pts([-12, 5, -6, 7.5, 0, 8.2, 6, 7.5, 12, 5, 9, 12, 4, 15.5, -4, 15.5, -9, 12]));
-        R.color(1, 1, 0.95, 1); for (const d of [-7.4, -2.6, 2.6, 7.4]) { const y = 8.4 - Math.abs(d) * 0.2; tri(d - 2.3, y - 0.8, d + 2.3, y - 0.8, d, y + 4.6); }
-      }
-    },
-    // Жук: твёрдый панцирь в светящихся пятнах; после первого удара одно надкрылье отлетает
-    bug(m, t) {
-      const c = COL.bug, hurt = m.hp < 2, open = 0.32 + 0.1 * Math.sin(m.t * 3) + 0.2 * m.dash;
-      for (const d of [-1, 1]) for (let i = 0; i < 2; i++) { // прозрачные крылья — размытый веер
-        for (let q = -1; q <= 1; q++) {
-          const a = -0.35 + i * 0.62 + q * 0.2 + 0.18 * Math.sin(m.t * 61 + i);
-          R.color(0.6, 0.95, 1, 0.17, 0.4);
-          const l = 44 - i * 9, v = [d * 9, -8 + i * 8];
-          for (const [u, w] of [[0.35, -0.16], [0.8, -0.2], [1, 0], [0.8, 0.17], [0.35, 0.11]]) v.push(d * (9 + Math.cos(a) * l * u - Math.sin(a) * l * w), -8 + i * 8 + Math.sin(a) * l * u + Math.cos(a) * l * w);
-          R.poly(pts(v));
+    // Медуза: стеклянный купол со светящимся нутром сжимается — толчок, щупальца тянутся следом
+    jelly(m, t) {
+      const c = COL.jelly, p = m.pulse, w = 27 * (1.08 - 0.26 * p), h = 27 * (0.94 + 0.2 * p), y0 = 6, lag = clamp(-m.vx * 0.05, -9, 9);
+      R.lit(0);
+      for (let i = 0; i < 9; i++) { // тонкие щупальца
+        const u = (i - 4) / 4, len = 5.2 + 1.1 * (i % 2) + p;
+        let x = u * w * 0.86, y = y0;
+        for (let j = 1; j <= 7; j++) {
+          const q = j / 7, x1 = u * w * (0.86 - 0.3 * q * p) + lag * q * q + Math.sin(m.t * 2.6 - j * 0.7 + i * 0.8) * 3.2 * q, y1 = y0 + j * len;
+          glow(c, 0.5 * (1 - q) + 0.08); line(x, y, x1, y1, 1.8 - 1.1 * q);
+          x = x1; y = y1;
         }
       }
-      for (const d of [-1, 1]) for (let i = 0; i < 3; i++) {
-        const y = -4 + i * 9, k = 3 * Math.sin(m.t * 5 + i * 1.9 + d);
-        R.color(0.04, 0.16, 0.17, 1); line(d * 13, y, d * 25, y + 5 + k, 2.8); line(d * 25, y + 5 + k, d * 29, y + 13 + k, 2.1);
+      for (let i = 0; i < 4; i++) { // широкие, с бахромой
+        const u = (i - 1.5) / 1.5;
+        let x = u * 7, y = 0, wd = 4.2;
+        for (let j = 1; j <= 6; j++) {
+          const q = j / 6, x1 = u * (7 + 4 * q) + lag * 0.7 * q + Math.sin(m.t * 2.1 - j * 0.8 + i * 1.7) * 3 * q, y1 = j * (4.6 + 0.5 * p), wn = 4.2 * (1 - q) + 0.4 + 0.9 * (j % 2);
+          R.color(0.95, 0.55, 0.85, 0.7 * (1 - 0.7 * q), 0.25); R.color2(c[0] * 0.8, c[1] * 0.8, c[2] * 0.9, 0.62 * (1 - q), 0.25);
+          quadG(x - wd, y, x + wd, y, x1 + wn, y1, x1 - wn, y1);
+          x = x1; y = y1; wd = wn;
+        }
       }
-      // голова вверх, жвалы и усики
-      R.color(0.03, 0.12, 0.14, 1); disc(0, -20, 12.4);
-      R.color(0.08, 0.3, 0.32, 1); R.color2(0.3, 0.75, 0.68, 1); shade(oval(0, -20, 11, 10, 0, TAU, 18), -3, -24, 0.3);
+      // купол: тёмное стекло, край светлее
+      const dome = [], N = 20, pt = (q, k) => [Math.cos(q) * w * k, y0 - Math.sin(q) * h * k];
+      for (let i = 0; i <= N; i++) { const [x, y] = pt(Math.PI * (1 - i / N), 1); dome.push(x, y); }
+      for (let i = 1; i < 12; i++) { const u = 1 - i / 6; dome.push(u * w, y0 + 2.6 * Math.abs(Math.sin(i * Math.PI / 2 + 0.01)) + 1.6 * (1 - u * u)); } // волнистый край
+      const o = pts(dome);
+      R.color(0.1, 0.03, 0.2, 0.72); R.poly(o);
+      R.color(c[0] * 0.62, c[1] * 0.6, c[2] * 0.8, 0.7, 0.2); R.color2(c[0] * 0.35, c[1] * 0.25, c[2] * 0.55, 0.12, 0.35); shade(o, 0, -4, 0.45);
+      for (let i = -3; i <= 3; i++) { // рёбра купола
+        const s = Math.sin(i * 0.44);
+        let a = [0, y0 - h];
+        for (let j = 1; j <= 6; j++) { const q = j / 6 * Math.PI / 2, b = [s * w * Math.sin(q), y0 - h * Math.cos(q)]; glow(c, 0.12 + 0.12 * j / 6); line(a[0], a[1], b[0], b[1], 1.1); a = b; }
+      }
+      // нутро: четыре лепестка и горячее ядро, смещаются к мячу
+      const lx = m.look[0] * 3.4, ly = -7 + m.look[1] * 2.6, beat = 0.7 + 0.3 * p + 0.3 * m.scare;
+      glow([1, 0.45, 0.85], 0.26 * beat); soft(lx, ly, 17);
+      for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.78 + 0.1 * Math.sin(m.t); glow([1, 0.6, 0.85], 0.42 * beat); ring(lx + Math.cos(a) * 5.6, ly + Math.sin(a) * 4.4, 4.4, 0.24); }
+      glow([1, 0.85, 0.95], 0.7 * beat); disc(lx, ly, 2);
+      R.color(0.85, 0.55, 1, 0.65, 0.25); for (let i = 0; i < N; i++) R.line(o[i * 2], o[i * 2 + 1], o[i * 2 + 2], o[i * 2 + 3], 1.6 * sc);
+      for (let i = 0; i < 7; i++) { const u = i / 3 - 1, k = 0.45 + 0.55 * Math.max(0, Math.sin(m.t * 5 - i * 0.9)); R.color(0.35 * k, 0.9 * k, k, 1); disc(u * w * 0.9, y0 + 1.5 * (1 - u * u) + 1, 1.5); glow([0.2, 0.75, 1], 0.28 * k); soft(u * w * 0.9, y0 + 2, 6); } // огни по краю — как у тарелки
+      R.color(1, 1, 1, 0.6); for (let i = 0; i < 4; i++) { const a = pt(Math.PI * (0.84 - i * 0.055), 0.82), b = pt(Math.PI * (0.84 - (i + 1) * 0.055), 0.82); line(a[0], a[1], b[0], b[1], 2.2); }
+    },
+    // Ёж: шар из тёмного металла в кристальных иглах; катится по воздуху, а близкий мяч топорщит иглы
+    urchin(m, t) {
+      const c = COL.urchin, R0 = 18, L1 = 15 + 6 * m.scare + 1.2 * Math.sin(m.t * 2.6), ca = Math.cos(m.spin), sa = Math.sin(m.spin), cb = Math.cos(m.t * 0.55), sb = Math.sin(m.t * 0.55);
+      const spine = ([x, y, z], front) => {
+        const x1 = x * cb + z * sb, z1 = z * cb - x * sb;
+        if (z1 > 0.12 !== front) return;
+        const u = x1 * ca - y * sa, v = x1 * sa + y * ca, l = Math.hypot(u, v) || 1e-3, k = 0.62 + 0.38 * z1, b = R0 * 0.88, e = R0 + L1, wd = 3.4;
+        const nx = -v / l * wd, ny = u / l * wd, hot = (front ? 1 : 0.6) * (0.85 + 0.15 * Math.sin(m.t * 4 + z * 9));
+        for (const q of [-1, 1]) { // две грани: светлая и в тени
+          const f = (nx * q * LX + ny * q * LY) / wd > 0 ? 1 : 0.55;
+          const g = b + (e - b) * 0.42, w = 0.6 * q; // у корня — цвет брони, к концу раскаляется
+          R.color(0.1 * f * k, 0.1 * f * k, 0.2 * f * k, 1); R.color2(0.72 * f * hot, 0.26 * f * hot, 0.12 * f, 1);
+          quadG(u * b, v * b, u * b + nx * q, v * b + ny * q, u * g + nx * w, v * g + ny * w, u * g, v * g);
+          R.color(0.72 * f * hot, 0.26 * f * hot, 0.12 * f, 1); R.color2(1.1 * hot, (0.55 + 0.3 * f) * hot, 0.3 * hot, 1);
+          quadG(u * g, v * g, u * g + nx * w, v * g + ny * w, u * e, v * e, u * e, v * e);
+        }
+        glow(c, 0.5 * hot); soft(u * e, v * e, 7);
+        if (front) { R.color(0.05, 0.05, 0.1, 0.85); disc(u * b, v * b, 2.5 + z1); }
+      };
+      R.lit(0);
+      for (const s of SPINES) spine(s, false);
+      R.color(0.015, 0.02, 0.045, 1); disc(0, 0, R0 + 1.2);
+      R.lit(R.gi ? 0.25 : 0);
+      R.color(0.07, 0.075, 0.14, 1); R.color2(0.36, 0.39, 0.55, 1); shade(oval(0, 0, R0, R0, 0, TAU, 24), -6, -7, 0.35);
+      R.lit(0);
+      glow(c, 0.3); { const v = oval(0, 0, R0 - 0.8, R0 - 0.8, 0.25, 1.75, 10); for (let i = 0; i + 3 < v.length; i += 2) R.line(v[i], v[i + 1], v[i + 2], v[i + 3], 1.8 * sc); } // отсвет снизу
+      for (const s of SPINES) spine(s, true);
+      // линза смотрит на мяч
+      const x = m.look[0] * 6, y = m.look[1] * 6, z = 1 + 0.18 * m.scare;
+      R.color(0.02, 0.02, 0.04, 1); disc(x, y, 8.4 * z); R.color(0.5, 0.55, 0.7, 1); ring(x, y, 8.4 * z, 0.16);
+      R.color(0.75, 0.2, 0.03, 1); R.color2(1, 0.85, 0.42, 1); shade(oval(x, y, 5.6 * z, 5.6 * z, 0, TAU, 16), x + m.look[0], y + m.look[1], 0);
+      glow(c, 0.6); soft(x, y, 13); R.color(1, 1, 1, 0.85); disc(x - 2.2, y - 2.5, 1.3);
+    },
+    // Панцирник: пластины внахлёст, из стыков бьёт свет, по бокам бежит волна плавников. Первый удар сбивает панцирь
+    trilo(m, t) {
+      const c = COL.trilo, hurt = m.hp < 2, wave = i => Math.sin(m.beat - i * 0.95), sway = i => 1.1 * Math.sin(m.beat * 0.5 - i * 0.55), lit = R.gi ? 0.28 : 0, D = 0.8;
+      R.lit(0);
       for (const d of [-1, 1]) {
-        const j = 0.25 * Math.sin(m.t * 4);
-        R.color(0.95, 0.8, 0.45, 1); line(d * 4.5, -28, d * (9 + j * 4), -35, 3.2); line(d * (9 + j * 4), -35, d * (4 + j * 5), -40, 2.3);
-        R.color(0.1, 0.4, 0.4, 1); line(d * 8, -26, d * 18, -33 + 2 * Math.sin(m.t * 5 + d), 1.4); R.color(c[0], c[1], c[2], 1); disc(d * 18, -33 + 2 * Math.sin(m.t * 5 + d), 2);
-        R.color(0.02, 0.03, 0.05, 1); disc(d * 6.4, -21, 4.6); R.color(1, 0.35, 0.2, 1); disc(d * 6.4 + m.look[0], -21 + m.look[1], 3.2); R.color(1, 0.95, 0.8, 1); disc(d * 6.4 + m.look[0] - 0.9, -22.2 + m.look[1], 1);
+        let x = d * 9, y = -20; // усы — длинной дугой назад
+        for (let j = 1; j <= 9; j++) { const q = j / 9, a = -1.25 + 2.3 * q, r = 25 + 9 * q, x1 = d * (9 + r * (Math.cos(a) - 0.315) + 2 * Math.sin(m.beat * 0.5 - j * 0.5 + d) * q), y1 = -20 + r * (Math.sin(a) + 0.949) * 0.72; R.color(0.42 + 0.2 * q, 0.62 + 0.3 * q, 0.75 + 0.2 * q, 0.95 - 0.5 * q); line(x, y, x1, y1, 1.8 - 1.2 * q); x = x1; y = y1; }
+        x = d * 3; y = 24; // хвостовые нити
+        for (let j = 1; j <= 5; j++) { const q = j / 5, x1 = d * (3 + 6 * q) + 3 * q * Math.sin(m.beat * 0.6 - j * 0.7), y1 = 24 + 17 * q; glow(c, 0.7 * (1 - q) + 0.12); line(x, y, x1, y1, 1.8 - 1.2 * q); x = x1; y = y1; }
+        for (let i = 7; i >= 0; i--) { // плавники: узкие лопасти внахлёст
+          const y = -5 + i * 4, a = 0.05 + i * 0.15 + 0.3 * wave(i), l = 24 - 0.42 * (i - 2.5) ** 2, x0 = d * (13.5 - i * 0.9) + sway(i), ux = d * Math.cos(a), uy = Math.sin(a), f = 0.7 + 0.3 * wave(i);
+          const p = (u, w) => [x0 + ux * l * u - uy * d * w, y + uy * l * u + Math.cos(a) * w], q = [p(0, -3), p(0.45, -4), p(0.82, -2.4), p(1, 1), p(0.72, 2.6), p(0.35, 3.4), p(0, 3)];
+          R.color(c[0] * 0.75 * f, c[1] * 0.75 * f, c[2] * 0.8 * f, 0.8, 0.15); R.color2(0.03, 0.2, 0.3, 0.9); shade(pts(q.flat()), x0, y, 0.3);
+          glow([0.6, 1, 0.95], 0.7 * f); for (let j = 0; j < 3; j++) line(q[j][0], q[j][1], q[j + 1][0], q[j + 1][1], 1);
+        }
       }
-      R.color(0.42, 0.2, 0.06, 1); R.color2(1, 0.62, 0.2, 1); shade(oval(0, 4, 16, 22, 0, TAU, 20), -3, -2, 0.25);
-      R.color(0.3, 0.12, 0.03, 0.8); for (let i = 0; i < 4; i++) line(-13 + i, -3 + i * 6, 13 - i, -3 + i * 6, 1.6);
-      for (const d of [-1, 1]) {
-        if (hurt && d > 0) continue;
-        const a = -d * open, ca = Math.cos(a), sa = Math.sin(a), v = [], hx = (x, y) => x * ca - y * sa, hy = (x, y) => -13 + x * sa + y * ca; // раскрыто наружу
-        for (const [u, w] of [[0, -13], [9, -12], [17, -5], [20, 5], [17, 17], [9, 25], [1, 27]]) { const x = d * u, y = w + 13; v.push(hx(x, y), hy(x, y)); }
-        const o = pts(v);
-        R.color(0.02, 0.1, 0.12, 1); for (let i = 0; i < o.length; i += 2) { const j = (i + 2) % o.length; R.line(o[i], o[i + 1], o[j], o[j + 1], 3 * sc); }
-        R.color(c[0] * 0.25, c[1] * 0.42, c[2] * 0.5, 1); R.color2(c[0] * 0.8 + 0.2, c[1], c[2] * 0.95, 1); shade(o, d * 9 - 3, 0, 0.35);
-        for (const [u, w, r] of [[8, -3, 2.8], [13, 7, 3.4], [7, 15, 2.6]]) { const x = d * u, y = w + 13, e = 0.7 + 0.3 * Math.sin(m.t * 4 + u); const px = hx(x, y), py = hy(x, y); R.color(0.85, 1, 0.4, e, 0.5); disc(px, py, r); R.color(0.7, 1, 0.3, 0.35 * e, 1); soft(px, py, r * 3.4); }
-        R.color(1, 1, 1, 0.55); line(hx(d * 4, 5), hy(d * 4, 5), hx(d * 11, 8), hy(d * 11, 8), 1.6);
+      R.color(0.012, 0.03, 0.05, 1); R.poly(oval(0, 4, 18, 24));
+      const e = 0.75 + 0.25 * Math.sin(m.t * 5) + 0.3 * m.dash;
+      { const q = hurt ? 0.55 : 1; R.color(0.02, 0.3 * q, 0.34 * q, 1); R.color2(0.5 * q, q, 0.92 * q, 1); shade(oval(0, 6, 14.5, 20), 0, 4, 0); } // свет изнутри
+      glow(c, 0.25 * e); soft(0, 6, 30);
+      const metal = k => { R.color(0.17 * D * k, 0.24 * D * k, 0.38 * D * k, 1); R.color2(0.7 * D * k, 0.86 * D * k, 1.0 * D * k, 1); };
+      for (let i = 5; i >= 0; i--) {
+        const w = 18.2 - i * i * 0.42, y = -3 + i * 5, s = sway(i), v = [s - w, y + 3.4, s - w * 0.55, y + 0.4, s, y - 0.8, s + w * 0.55, y + 0.4, s + w, y + 3.4, s + w * 0.94, y + 6.6, s + w * 0.5, y + 4.6, s, y + 3.6, s - w * 0.5, y + 4.6, s - w * 0.94, y + 6.6];
+        if (hurt && i > 0 && i < 5) { // остались обломки по краям
+          R.lit(lit); metal(0.75);
+          for (const d of [-1, 1]) shade(pts([s + d * w, y + 3.4, s + d * w * (0.62 + 0.1 * (i % 2)), y + 1, s + d * w * 0.7, y + 5.2, s + d * w * 0.94, y + 6.6]), s + d * w * 0.8, y + 3.6, 0.2);
+          continue;
+        }
+        R.lit(lit); metal(1 - i * 0.05); shade(pts(v), s - 3, y + 1.4, 0.4);
+        R.lit(0); R.color(0.85, 0.97, 1, 0.55); line(s - w * 0.9, y + 3.1, s - w * 0.5, y + 0.6, 0.9); line(s - w * 0.5, y + 0.6, s, y - 0.5, 0.9);
       }
+      if (hurt) { R.lit(0); glow(c, 0.12 + 0.4 * Math.max(0, Math.sin(m.t * 13) * Math.sin(m.t * 4.1))); soft(0, 9, 26); R.color(0.5, 1, 0.92, 0.7); for (let i = 1; i < 5; i++) { const y = 1 + i * 5; line(sway(i) - 9 + i, y + 2, sway(i) - 1, y, 1.2); line(sway(i) + 9 - i, y + 2, sway(i) + 1, y, 1.2); } }
+      // головной щит с шипами назад
+      const head = [];
+      for (let i = 0; i <= 14; i++) { const a = Math.PI + Math.PI * i / 14; head.push(Math.cos(a) * 21.5, -3 + Math.sin(a) * 20); }
+      head.push(24, 7, 17.5, 1.5, 9, -1.5, 0, -2.6, -9, -1.5, -17.5, 1.5, -24, 7);
+      const h = pts(head);
+      R.lit(0); R.color(0.012, 0.03, 0.05, 1); for (let i = 0; i < 28; i += 2) R.line(h[i], h[i + 1], h[i + 2], h[i + 3], 2.6 * sc);
+      R.lit(lit); metal(1); shade(h, -4, -11, 0.42);
+      metal(1.1); shade(pts([-4.4, -2.4, -6.4, -10, -3.6, -19, 0, -21, 3.6, -19, 6.4, -10, 4.4, -2.4]), -1.5, -14, 0.4); // гребень
+      R.lit(0);
+      R.color(0.03, 0.07, 0.13, 0.9); for (const d of [-1, 1]) { line(d * 4.4, -2.4, d * 6.4, -10, 1.1); line(d * 6.4, -10, d * 3.6, -19, 1.1); }
+      for (const d of [-1, 1]) { // глаза — раскосые щели
+        const eye = (w, g, k) => { const v = []; for (let i = 0; i <= 8; i++) { const q = i / 8; v.push([lerp(9.2, 16.6, q) + g * 0.3, lerp(-15.4, -4.6, q) - Math.sin(q * Math.PI) * w - g * (0.5 - q)]); } for (let i = 7; i > 0; i--) { const q = i / 8; v.push([lerp(9.2, 16.6, q), lerp(-15.4, -4.6, q) + Math.sin(q * Math.PI) * w * k]); } return pts(v.flatMap(([x, y]) => [d * x, y])); };
+        R.color(0.008, 0.02, 0.04, 1); R.poly(eye(4.2, 1.4, 0.5));
+        R.color(c[0], c[1], c[2], 1); R.color2(0.85, 1, 1, 1); shade(eye(2.3 + 0.9 * m.scare, 0, 0.1), d * 13, -10.6, 0);
+        glow(c, 0.5 * e); soft(d * 13, -10.8, 10);
+      }
+      R.color(1, 1, 1, 0.6); for (let i = 2; i < 6; i++) R.line(lerp(h[i * 2], X(0, -8), 0.09), lerp(h[i * 2 + 1], Y(0, -8), 0.09), lerp(h[i * 2 + 2], X(0, -8), 0.09), lerp(h[i * 2 + 3], Y(0, -8), 0.09), 1.5 * sc);
     },
   };
 
@@ -469,7 +505,7 @@
       const s = m.s * U.smooth(m.born) * (1 + 0.12 * m.hurt), c = COL[m.type];
       if (s < 0.02) continue;
       R.lit(0);
-      if (!R.gi) { R.color(0, 0, 0, 0.3); R.soft(m.x + 12, m.y + 18, 36 * s); }
+      if (!R.gi) { R.color(0, 0, 0, 0.3); R.soft(m.x + 10, m.y + 15, 34 * s); }
       R.color(c[0], c[1], c[2], 0.1, 1); R.soft(m.x, m.y, 62 * s);
       at(m.x, m.y, m.tilt, s);
       MOB[m.type](m, t);

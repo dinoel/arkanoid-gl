@@ -674,7 +674,7 @@
     for (let i = 0; i < 7; i++) tone({ t: t + i * 0.2, f: 900 - i * 100, f2: 640 - i * 78, d: 0.17, vol: 0.07, type: 'square', lp: 1900, pan });
   };
   // Голос монстра: у каждого свой
-  const VOICE = { eye: [520, 840, 'triangle'], fuzz: [190, 330, 'sawtooth'], bug: [980, 1420, 'square'] };
+  const VOICE = { jelly: [430, 690, 'sine'], urchin: [165, 270, 'triangle'], trilo: [760, 1130, 'triangle'] };
   A.mobOut = (pan, type) => {
     if (!A.ready) return;
     const [a, b, w] = VOICE[type], t = ctx.currentTime;

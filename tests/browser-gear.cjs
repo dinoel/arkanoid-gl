@@ -63,8 +63,8 @@ withBrowser('gear', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
 
     const ufo = await evaluate(`(() => { const G = AK.G; level([], true); const u = G.ufo, b = G.balls[0]; let mobs = 0;
       run(10, () => { away(); mobs = Math.max(mobs, G.mobs.length); });
-      for (const type of ['eye', 'fuzz', 'bug']) AK.Ufo.spawn(G, type, 360, 400);
-      run(1.5, away); const m = AK.Ufo.spawn(G, 'eye', 360, 600); // летает, так что мяч шлём под него, пока не попадёт
+      for (const type of ['jelly', 'urchin', 'trilo']) AK.Ufo.spawn(G, type, 360, 400);
+      run(1.5, away); const m = AK.Ufo.spawn(G, 'jelly', 360, 600); // летает, так что мяч шлём под него, пока не попадёт
       run(3, () => { if (b.vy > -300 || b.y < m.y) Object.assign(b, { stuck: false, x: m.x, y: m.y + 60, vx: 0, vy: -500 }); return m.dead; }); run(0.3, away);
       G.mobs = []; // при толпе тарелка не прилетает
       run(40, () => { away(); if (u.phase === 'wait') u.wait = Math.min(u.wait, 0.5); return u.phase === 'hover'; });
