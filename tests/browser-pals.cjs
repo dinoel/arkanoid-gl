@@ -27,7 +27,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
   const at = await evaluate(`(() => {
     const G = AK.G, f = G.fishes[0], r = document.getElementById('wrap').getBoundingClientRect(), k = r.width / 720;
     for (const o of G.fishes) { o.update = () => {}; }
-    return { x: r.x + f.x * k, y: r.y + f.y * k, state: G.state };
+    return { x: r.x + f.x * k, y: r.y + f.y * k, sky: r.y + 600 * k, state: G.state };
   })()`);
   assert.equal(at.state, 'serve');
   const tap = async (x, y) => {
@@ -38,7 +38,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
     return evaluate('({ pet: AK.G.fishes[0].petted || 0, fire: !!AK.G.input.fire })');
   };
   assert.deepEqual(await tap(at.x, at.y), { pet: 1, fire: false }, 'погладили, мяч на месте');
-  assert.deepEqual(await tap(at.x, at.y - 200), { pet: 1, fire: true }, 'мимо рыбки — обычный пуск');
+  assert.deepEqual(await tap(at.x, at.sky), { pet: 1, fire: true }, 'мимо рыбки — обычный пуск'); // в небе: под водой может оказаться другая рыбка
 
   const seen = await evaluate(`(async () => {
     const G = AK.G, errors = [], names = [];
@@ -52,6 +52,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
       for (let i = 0; i < 60 || (type === 'multi' && !G.fry.length && i < 400) || (type === 'slow' && !bubs && i < 600); i++) {
         for (const b of G.balls) { b.x = 60; b.y = 330; b.vx = 0; b.vy = -1; b.bub = null; }
         G.powerups = G.powerups.filter(u => u.test); // случайный бонус из разбитого струёй кирпича сменил бы рыбке силу
+        G.input.x = G.paddle.x = 560; // мяч стоит слева: рядом с ракеткой рыбка пузырей не пускает, а касание увело ракетку за рыбкой
         run(1);
         bubs = Math.max(bubs, G.bubs.length);
         if (i % 12 === 0) errors.push(shot());
