@@ -912,6 +912,7 @@
     if (h < acc + pStrong * (1 - acc)) return ['strong', d >= 5 && h2 < 0.4 ? 3 : 2];
     return ['normal', 1];
   }
+  // Броню сбивает первый удар в неё (game.js), дальше кирпич бьётся с любой стороны.
   // Бронированные рёбра: те, чья внешняя нормаль смотрит вниз (к ракетке — бить сверху), вверх (бить снизу) или,
   // изредка, от оси поля; у поворачивающегося кирпича — половина рёбер подряд. На круге броню не различить — он
   // остаётся без неё.
@@ -923,15 +924,16 @@
     const rule = turns(s.motion) ? 'half' : Math.abs(s.x - CX) < 2 ? (h < 0.5 ? 'down' : 'up') : h < 0.45 ? 'down' : h < 0.9 ? 'up' : 'out';
     const c = Math.cos(s.ang || 0), sn = Math.sin(s.ang || 0), side = Math.sign(s.x - CX);
     const a = [];
-    let cnt = 0;
+    let cnt = 0, len = 0, per = 0;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, ex = v[j * 2] - v[i * 2], ey = v[j * 2 + 1] - v[i * 2 + 1], l = Math.hypot(ex, ey) || 1;
       const lx = (o * ey) / l, ly = (-o * ex) / l, nx = lx * c - ly * sn, ny = lx * sn + ly * c;
       const on = rule === 'half' ? i < n / 2 : rule === 'down' ? ny > 0.5 : rule === 'up' ? ny < -0.5 : nx * side > 0.5;
       a.push(on);
-      if (on) cnt++;
+      per += l;
+      if (on) { cnt++; len += l; }
     }
-    if (!cnt || cnt === n) return null;
+    if (!cnt || cnt === n || len < 0.15 * per) return null; // клочок брони на уголке ничего не закрывает
     return s.motion || a.some((on, i) => !on && reachable(s, i, walls)) ? a : null;
   }
   // Может ли мяч коснуться ребра i неподвижного кирпича s хоть где-то: у трети, середины, двух третей ребра

@@ -309,6 +309,67 @@
   // и босс — без него
   const isMetal = k => k.kind === 'steel' || k.kind === 'explosive' || k.kind === 'door' || k.kind === 'switch';
   const matOf = k => (k.boss || k.kind === 'glass' || k.kind === 'gate' || k.kind === 'phase' || k.kind === 'crystal' ? 0 : isMetal(k) ? R.MAT_METAL : R.MAT_STONE);
+  // Броня: толстые стальные накладки поверх рёбер, с тёмной оправой, бликом и заклёпками — видно издалека, с какой
+  // стороны кирпич закрыт. На стыке двух закрытых рёбер накладки сходятся в угол
+  const PLATE_OUT = 2.5, PLATE_IN = 7.5, PQ = new Float32Array(8), PM = [0, 0];
+  // Угол накладки у вершины между рёбрами с нормалями (ax, ay) и (bx, by): куда и во сколько раз дальше отступать
+  function miter(ax, ay, bx, by) {
+    const q = 1 / Math.max(0.5, 1 + ax * bx + ay * by);
+    PM[0] = (ax + bx) * q; PM[1] = (ay + by) * q;
+  }
+  function plates(k, wo, s, t, gi) {
+    const n = k.n, on = k.armor, deep = Math.min(PLATE_IN, inradius(k) * 0.55) * s;
+    const normal = i => {
+      const j = (i + 1) % n, ex = wo[j * 2] - wo[i * 2], ey = wo[j * 2 + 1] - wo[i * 2 + 1], l = Math.hypot(ex, ey) || 1;
+      return [(k.orient * ey) / l, (-k.orient * ex) / l, l];
+    };
+    // углы накладки: out — наружу, inn — внутрь от ребра
+    const corners = (i, N, out, inn) => {
+      const p = (i + n - 1) % n, j = (i + 1) % n;
+      for (const [v, at, o] of [[i, on[p] ? normal(p) : N, 0], [j, on[j] ? normal(j) : N, 1]]) {
+        miter(N[0], N[1], at[0], at[1]);
+        const x = wo[v * 2], y = wo[v * 2 + 1];
+        PQ[o ? 2 : 0] = x + PM[0] * out; PQ[o ? 3 : 1] = y + PM[1] * out;
+        PQ[o ? 4 : 6] = x - PM[0] * inn; PQ[o ? 5 : 7] = y - PM[1] * inn;
+      }
+    };
+    const quad = f => R[f](PQ[0], PQ[1], PQ[2], PQ[3], PQ[4], PQ[5], PQ[6], PQ[7]);
+    const f = gi ? 1 : FLAT + 0.15;
+    for (let i = 0; i < n; i++) if (on[i]) { corners(i, normal(i), PLATE_OUT + 1.3, deep + 1.3); R.color(0.02, 0.03, 0.06, 0.9); quad('quad'); }
+    let run = 0;
+    for (let i = 0; i < n; i++) {
+      if (!on[i]) { run = 0; continue; }
+      const N = normal(i), d = N[0] * LX + N[1] * LY, h = (0.82 + 0.22 * d + 0.06 * Math.sin(t * 1.7 + k.phase)) * f;
+      corners(i, N, PLATE_OUT, deep);
+      R.color(0.86 * h, 0.91 * h, h, 1); R.color2(0.42 * h, 0.47 * h, 0.56 * h, 1); quad('quadG');
+      R.color(1, 1, 1, 0.55 + 0.25 * d); R.line(PQ[0], PQ[1], PQ[2], PQ[3], 1.1);
+      // заклёпки — по длинному ребру две, по дуге — через шаг
+      run += N[2];
+      const at = N[2] >= 30 ? [0.2, 0.8] : run >= 13 ? [0.5] : [];
+      if (at.length) run = 0;
+      for (const u of at) {
+        const x = U.lerp(U.lerp(PQ[0], PQ[2], u), U.lerp(PQ[6], PQ[4], u), 0.52), y = U.lerp(U.lerp(PQ[1], PQ[3], u), U.lerp(PQ[7], PQ[5], u), 0.52);
+        R.color(0.08, 0.1, 0.16, 0.85); R.disc(x + 0.4, y + 0.6, 2.3 * s);
+        R.color(0.95 * f, 0.97 * f, f, 1); R.disc(x, y, 1.6 * s);
+      }
+    }
+  }
+  const RIM = [0.76, 0.44];
+  function rims(k, wi, s, r, gg, b) {
+    const n = k.n;
+    for (let m = Math.min(k.hp - 1, RIM.length) - 1; m >= 0; m--) {
+      const f = RIM[m], X = i => U.lerp(k.x, wi[i * 2], f), Y = i => U.lerp(k.y, wi[i * 2 + 1], f);
+      if (k.circle) { // круглый — одним кольцом
+        const q = Math.hypot(wi[0] - k.x, wi[1] - k.y) * f;
+        R.color(0.02, 0.02, 0.05, 0.8); R.ring(k.x, k.y, q + 1.8 * s, 3.6 * s / (q + 1.8 * s));
+        R.color(0.45 + 0.55 * r, 0.45 + 0.55 * gg, 0.45 + 0.55 * b, 1); R.ring(k.x - 0.3, k.y - 0.5, q + 0.9 * s, 1.8 * s / (q + 0.9 * s));
+        continue;
+      }
+      for (let i = 0, j = n - 1; i < n; j = i++) { R.color(0.02, 0.02, 0.05, 0.8); R.line(X(j), Y(j), X(i), Y(i), 3.6 * s); }
+      R.color(0.45 + 0.55 * r, 0.45 + 0.55 * gg, 0.45 + 0.55 * b, 1);
+      for (let i = 0, j = n - 1; i < n; j = i++) R.line(X(j) - 0.3, Y(j) - 0.5, X(i) - 0.3, Y(i) - 0.5, 1.7 * s);
+    }
+  }
   function brick(g, k, t) {
     const s = appear(g, k);
     if (s <= 0) return;
@@ -381,30 +442,18 @@
     }
     R.fade(fade);
 
-    // заклёпки у прочных/стальных
-    if (hardy && n <= 8 && k.kind !== 'armor') {
+    // прочность видна сразу: сколько ударов кирпич ещё выдержит сверх последнего, столько на нём врезанных ободков;
+    // каждый удар гасит один
+    if (k.hp > 1 && TOUGH[k.kind] && !k.boss) rims(k, wi, s, r, gg, b);
+    // заклёпки у стальных
+    else if (hardy && n <= 8 && (!TOUGH[k.kind] || k.boss)) {
       for (let i = 0; i < n; i++) {
         const x = U.lerp(k.x, wi[i * 2], 0.7), y = U.lerp(k.y, wi[i * 2 + 1], 0.7);
         R.color(0.05, 0.05, 0.08, 0.5); R.disc(x + 0.6, y + 0.8, 1.9 * s);
         R.color(0.9, 0.92, 1, 0.75); R.disc(x, y, 1.5 * s);
       }
     }
-    // броня: стальная полоса по ребру с заклёпками
-    if (k.armor) {
-      for (let i = 0; i < n; i++) {
-        if (!k.armor[i]) continue;
-        const j = i + 1 < n ? i + 1 : 0;
-        const ax = (wo[i * 2] + wi[i * 2]) / 2, ay = (wo[i * 2 + 1] + wi[i * 2 + 1]) / 2;
-        const bx = (wo[j * 2] + wi[j * 2]) / 2, by = (wo[j * 2 + 1] + wi[j * 2 + 1]) / 2;
-        R.color(0.85, 0.88, 0.95, 0.55); R.line(ax, ay, bx, by, 1.2);
-        if (Math.hypot(bx - ax, by - ay) < 14) continue;
-        for (const f of [0.25, 0.75]) {
-          const x = U.lerp(ax, bx, f), y = U.lerp(ay, by, f);
-          R.color(0.05, 0.05, 0.08, 0.5); R.disc(x + 0.5, y + 0.7, 1.7 * s);
-          R.color(0.92, 0.94, 1, 0.85); R.disc(x, y, 1.3 * s);
-        }
-      }
-    }
+    if (k.armor) plates(k, wo, s, t, gi);
     if (k.kind === 'explosive') AK.Charge.draw(R, k, s, t, k.arm || 0, gi ? LIT_BRICK : 0);
     // стекло: блик-отражение — две косые черты, не поворачиваются вместе с кирпичом
     if (glass) {
@@ -422,7 +471,7 @@
     // живой: внутри бьётся зелёное сердце, по граням — жилки; раненый бьётся чаще, а с каждым заживлением
     // сердце тускнеет — когда силы (k.sap) кончились, оно замирает
     if (k.kind === 'regen') {
-      const v = 0.3 + 0.7 * k.sap / k.maxHp, p = k.sap > 0 ? beat(t * (k.hp < k.maxHp ? 1.6 : 0.9) + k.phase) : 0;
+      const v = 0.3 + 0.35 * k.sap, p = k.sap > 0 ? beat(t * (k.hp < k.maxHp ? 1.6 : 0.9) + k.phase) : 0;
       R.lit(0);
       R.color(0.4, 1, 0.55, (0.22 + 0.32 * p) * v, 1);
       for (let i = 0; i < n; i++) R.line(k.x, k.y, U.lerp(k.x, wi[i * 2], 0.8), U.lerp(k.y, wi[i * 2 + 1], 0.8), 1.1);
@@ -1075,6 +1124,12 @@
       } else if (p.type === 1) {
         R.color(c[0], c[1], c[2], 0.5 * a, 1);
         R.soft(p.x, p.y, p.size * (1.4 - 0.4 * a));
+      } else if (p.type === 7) { // сбитая пластина брони
+        const q = Math.min(1, a * 3), ux = Math.cos(p.a) * p.size / 2, uy = Math.sin(p.a) * p.size / 2, vx = -Math.sin(p.a) * 4.5, vy = Math.cos(p.a) * 4.5;
+        const sh = 0.75 + 0.25 * Math.sin(p.a * 2); // поворачиваясь, ловит свет
+        R.color(0.02, 0.03, 0.06, 0.85 * q); R.line(p.x - ux * 1.04, p.y - uy * 1.04, p.x + ux * 1.04, p.y + uy * 1.04, 11);
+        R.color(c[0] * 1.15 * sh, c[1] * 1.15 * sh, c[2] * 1.15 * sh, q); R.color2(c[0] * 0.55 * sh, c[1] * 0.55 * sh, c[2] * 0.55 * sh, q);
+        R.quadG(p.x - ux - vx, p.y - uy - vy, p.x + ux - vx, p.y + uy - vy, p.x + ux + vx, p.y + uy + vy, p.x - ux + vx, p.y - uy + vy);
       } else if (p.type === 6) { // капля воды
         R.color(c[0], c[1], c[2], 0.75 * Math.min(1, a * 2)); R.disc(p.x, p.y, p.size);
         R.color(1, 1, 1, 0.7 * Math.min(1, a * 2), 1); R.disc(p.x - p.size * 0.3, p.y - p.size * 0.3, p.size * 0.35);

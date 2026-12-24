@@ -84,9 +84,10 @@
   const STONE = 2, STONE_IMM = 1, STONE_DRAFT = 5, STARE = 0.3;
   const SHOT_R = { fire: 9, spore: 7, dart: 6 };
   // Особые кирпичи (levelgen.js). Живой, если его не добить за REGEN_T с, зарастает одной трещиной, и так до
-  // целого, но всего он зарастает не больше maxHp раз (k.sap): иначе последний живой кирпич, по которому мяч
-  // попадает реже раза в REGEN_T с (приманка тянет мяч лишь через LURE_T0), не добить никогда. Призрак PHASE_ON с виден, за PHASE_FADE гаснет, PHASE_OFF с его нет — мяч проходит насквозь, — и так
-  // же проявляется; твердеет он, только когда в нём нет мяча.
+  // целого, но всего он зарастает не больше двух раз, а трёхударный — одного (k.sap): больше четырёх ударов он не
+  // берёт. Иначе последний живой кирпич, по которому мяч попадает реже раза в REGEN_T с (приманка тянет мяч лишь
+  // через LURE_T0), не добить никогда. Призрак PHASE_ON с виден, за PHASE_FADE гаснет, PHASE_OFF с его нет — мяч
+  // проходит насквозь, — и так же проявляется; твердеет он, только когда в нём нет мяча.
   const REGEN_T = 3.2;
   const PHASE_ON = 3.4, PHASE_FADE = 0.45, PHASE_OFF = 1.7, PHASE_T = PHASE_ON + PHASE_OFF + 2 * PHASE_FADE;
   const ZONE_B = AK.LevelGen.bounds.B;
@@ -123,7 +124,7 @@
       bx: s.x, by: s.y, bang: s.ang || 0, x: s.x, y: s.y, ang: s.ang || 0, vx: 0, vy: 0, w: 0,
       motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, color: s.color, note: s.note,
       flash: 0, cracks: [], alive: true, dirty: true, phase: Math.random() * TAU, boss: s.boss || null,
-      armor: s.armor || null, heal: 0, sap: s.hp, vis: 1, phOff: s.phOff || 0,
+      armor: s.armor || null, heal: 0, sap: s.hp > 2 ? 1 : 2, vis: 1, phOff: s.phOff || 0,
       mine: !!s.mine, t0: s.t0 || 0, // кирпич шахты (mine.js): стоит в координатах шахты, движение — с t0
       pz: s.pz ? Object.assign({}, s.pz) : null, // механизм головоломки (puzzle.js)
     };
@@ -404,6 +405,7 @@
   // Кирпич трескается по тем линиям, по которым потом развалится (shards.js)
   const addCrack = (k, px, py) => AK.Shards.crack(k, ...toBrick(k, px, py));
 
+  const STEEL = [0.72, 0.77, 0.86];
   const SCORE = { normal: 50, strong: 60, explosive: 100, steel: 0, glass: 30, armor: 70, regen: 60, crystal: 150, phase: 80,
     door: 0, switch: 0, gate: 0, mirror: 0, key: 120, heart: 300 };
 
@@ -421,12 +423,36 @@
   }
   // Удар пришёлся в броню (сталь — вся броня)
   const armored = (k, nx, ny) => !!FIXED[k.kind] || (k.armor !== null && k.armor[edgeOf(k, nx, ny)]);
-  // Мяч или лазер попал в броню: звон и искры, кирпич цел
+  // Мяч или лазер попал в сталь: звон и искры, кирпич цел. Но броню кирпича сбивает первый же удар — дальше он бьётся
+  // с любой стороны (поэтому лишний удар всегда один)
   function armorHit(k, px, py, power, nx, ny, ball) {
     k.flash = 0.6;
+    if (k.armor) {
+      strip(k, nx, ny);
+      unlure(ball);
+      G.combo++; G.score += 10;
+    }
     if (ball && ball.wet > 0) Wt.spray(px, py, nx, ny, ball.wet);
     sfx('steel', power, pan(px));
     sparks(px, py, 7, [0.8, 0.9, 1], 380, nx, ny, 0.9);
+  }
+
+  // Броня отлетает: каждая пластина — сама по себе, кувыркаясь, в сторону своего ребра и чуть за мячом (−nx, −ny)
+  function strip(k, nx, ny) {
+    const w = k.world, n = k.n, on = k.armor;
+    k.armor = null;
+    for (let i = 0; i < n; i++) {
+      if (!on[i]) continue;
+      // короткие рёбра подряд (дуга) — одна пластина
+      let j = i;
+      while (j + 1 < n && on[j + 1] && Math.hypot(w[(j + 1) * 2] - w[i * 2], w[(j + 1) * 2 + 1] - w[i * 2 + 1]) < 20) j++;
+      const e = (j + 1) % n, ax = w[i * 2], ay = w[i * 2 + 1], bx = w[e * 2], by = w[e * 2 + 1], l = Math.hypot(bx - ax, by - ay) || 1;
+      const x = (ax + bx) / 2, y = (ay + by) / 2, ox = (k.orient * (by - ay)) / l, oy = (-k.orient * (bx - ax)) / l, v = fx.range(110, 190);
+      const life = fx.range(0.9, 1.2);
+      G.particles.push({ x: x + ox * 3, y: y + oy * 3, vx: k.vx + ox * v + nx * 60 + fx.range(-50, 50), vy: k.vy + oy * v + ny * 60 - 70, life, max: life,
+        size: l, a: Math.atan2(by - ay, bx - ax), w: fx.range(5, 11) * (fx() < 0.5 ? -1 : 1), col: STEEL, g: 800, drag: 0.6, type: 7 });
+      i = j;
+    }
   }
 
   function damageBrick(k, dmg, px, py, ivx, ivy, power, nx, ny, ball) {
@@ -465,6 +491,7 @@
     const base = k.reborn ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
     G.score += Math.round((base * (1 + G.combo * 0.15)) / 10) * 10;
     if (k.kind === 'explosive') { arm(k, at); if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi); return; } // рассыплется, когда рванёт
+    if (k.armor) strip(k, 0, 0); // разбит с открытой стороны — пластины разлетаются вместе с осколками
     spawnDebris(k, ivx, ivy, at);
     // вспышка короткая: видно должно быть, как кирпич разваливается
     sparks(k.x, k.y, 5, k.color, 260);
@@ -1088,6 +1115,7 @@
     for (const p of G.particles) {
       p.vy += p.g * dt;
       if (p.type === 4) { p.vx += 260 * Math.sin(p.ph + p.life * 5) * dt; p.vy += 170 * Math.cos(p.ph * 1.7 + p.life * 4) * dt; } // уголёк кружит
+      if (p.type === 7) p.a += p.w * dt; // пластина брони кувыркается
       const dr = Math.exp(-p.drag * dt);
       if (p.tr && (p.tt += dt) > 0.016) { p.tt = 0; p.tr.unshift(p.x, p.y); if (p.tr.length > 16) p.tr.length = 16; }
       p.vx *= dr; p.vy *= dr;

@@ -100,6 +100,7 @@
     'Mouse, finger or ← →': 'Мышь, палец или ← →', 'Click, let go or Space': 'Щелчок, отпустить палец или пробел',
     'Hold the button or a 2nd finger': 'Держать кнопку или второй палец',
     Fish: 'Рыбки', 'Silver ones bring back the bonuses you miss. A golden one eats a bonus and gets its power': 'Серебристые приносят упущенные бонусы. Золотая бонус съест и получит его силу',
+    Bricks: 'Кирпичи', 'Each ring is one more hit. The first hit on a steel plate knocks it off': 'Каждый ободок — ещё один удар. Стальную накладку сбивает первый удар в неё',
     Gold: 'Золото', 'Points. A fish that eats four turns golden and saves your ball': 'Очки. Рыбка, съевшая четыре, станет золотой и спасёт мяч',
     Shards: 'Осколки', 'Catch them: points and less water': 'Лови: это очки, и воды меньше',
     'Every fourth level. Hit the eye': 'Каждый четвёртый уровень. Бей в глаз',
