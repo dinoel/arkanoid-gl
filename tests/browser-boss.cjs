@@ -54,8 +54,8 @@ withBrowser('boss', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
 
   // Сбой в одном кадре не останавливает игру
   await evaluate("(() => { let bad = 3; AK.Draw.frame = () => { window.frames_ = (window.frames_ || 0) + 1; if (bad-- > 0) throw new Error('кадр не нарисован'); }; })()");
-  await sleep(500);
-  assert.ok(await evaluate('window.frames_') > 5, 'после сбоя кадры идут дальше');
+  for (let i = 0; i < 100 && !(await evaluate('window.frames_ > 5')); i++) await sleep(100); // на слабой машине кадры редкие
+  assert.ok(await evaluate('window.frames_ > 5'), 'после сбоя кадры идут дальше');
   assert.equal(tab.events.length, 3, JSON.stringify(tab.events).slice(0, 900));
   console.log('PASS: every boss from assembly to defeat, all shots drawn and heard: ' + Object.entries(seen).map(([k, v]) => k + ' ' + v.shots.join('+')).join(', ') + '; a broken frame does not stop the game.');
 });
