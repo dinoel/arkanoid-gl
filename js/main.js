@@ -355,7 +355,8 @@
     const fixed = AK.Settings.GRAPHICS[AK.S.graphics];
     layout();
     capped = 0; trial = null; alive = true;
-    if (fixed) setQuality(fixed);
+    // На встроенной и мобильной видеокарте свет и при выбранном вручную качестве считается в два приёма, через кадр
+    if (fixed) setQuality(R.weakGpu ? { ...fixed, rate: 2 } : fixed);
     else {
       const saved = boot === true ? loadAuto() : null;
       lvl = saved ? saved.lvl : startLevel(); ceil = saved ? saved.ceil : -1;
@@ -780,18 +781,19 @@
   R.onRestore = () => {
     clearTimeout(lostTimer);
     document.body.classList.remove('lost');
+    warmed = 0;
     applyQuality(true);
   };
 
   // ---------- Старт ----------
   useLang();
-  if (!R.init(canvas)) {
+  function noGl() {
     layout();
     document.body.classList.add('lost');
     err.textContent = T('This browser does not support WebGL2.');
     overlay.classList.add('hidden');
-    return;
   }
+  if (!R.init(canvas)) { noGl(); return; }
   applyQuality(true);
   if (!R.software) { // без видеокарты фону лучше постоять
     AK.Sky.init($('live'));
@@ -813,6 +815,22 @@
     else if (!R.skyEvery || coarse.matches) AK.Sky.still();
     else AK.Sky.frame(now, { fps: R.weakGpu ? 15 : 20, light: true, hole: [s.left, s.top, s.width, s.height].map(parseFloat) });
   }
+  // Пока открыто меню, доделываем то, что иначе сорвало бы первые кадры игры: рисуем её кадр под меню, как только
+  // собрались программы, и ещё один, когда загрузились кадры взрывов и морское дно. Дольше WARM_MS не ждём.
+  const WARM_MS = 6000;
+  let warmed = 0;
+  function warmUp(now) {
+    if (warmed > 1 || (warmed && now < WARM_MS && !(R.blastReady && (!AK.Deep.depth || R.reefReady())))) return;
+    warmed++;
+    R.warm(() => AK.Draw.frame(G.time));
+  }
+  // Собрались ли программы. Без главных из них играть нельзя, без света — можно, но ступени качества тогда другие.
+  function settled() {
+    const gi = R.giAvailable;
+    try { if (!R.settle(false)) return false; } catch (e) { console.error(e); R.ok = false; noGl(); return false; }
+    if (gi !== R.giAvailable) applyQuality(true);
+    return true;
+  }
   let lastT = performance.now();
   function frame(now) {
     sync();
@@ -820,7 +838,9 @@
     // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем, а в рекламу — незачем.
     const menu = !overlay.classList.contains('hidden');
     if (!busy) backdrop(now, menu);
-    if (busy || menu || !R.ok) {
+    const ready = R.ok && settled();
+    if (ready && menu && !busy && !R.software) warmUp(now);
+    if (busy || menu || !ready) {
       lastT = now;
       resumed = true;
       requestAnimationFrame(frame);

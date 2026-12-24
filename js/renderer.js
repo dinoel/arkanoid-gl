@@ -601,39 +601,80 @@
   }`;
 
   let gl, canvas;
+  const DROP = [0x8CE0]; // COLOR_ATTACHMENT0
   let pMain, pBg, pBright, pBlur, pComp;
-  let vao, vbo, fullVao;
+  let sceneBufs, lightBufs, bufs, fullVao; // bufs — тот круг буферов, из которого рисуется сейчас
   let T = null; // render targets
   let hdr = false;
   const FL = 16, MAXV = 3 * 40000;
-  const data = new Float32Array(MAXV * FL);
-  let nv = 0;
+  const data = new Float32Array(MAXV * FL), idx = new Uint32Array(MAXV * 3);
+  let nv = 0, ni = 0; // вершин и номеров вершин (по три на треугольник) накоплено к отрисовке
   let cr = 1, cg = 1, cb = 1, ca = 1;
   let dr = 1, dg = 1, db = 1, da = 1;
   let cl = 0, clx = 0, cly = 0, clt = 0; // освещение текущих примитивов (см. R.lit)
-  let uView;
+  let uView, pStone;
 
   function compile(type, src) {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
     return s;
   }
+  // Буферы вершин по кругу. Один общий, пока видеокарта ещё рисует из него прошлый кадр, переписать нельзя: браузер
+  // либо ждёт её, либо копирует буфер целиком, — а на телефоне это несколько мегабайт каждый кадр.
+  function ring(n) {
+    const list = [], st = FL * 4;
+    for (let i = 0; i < n; i++) {
+      const b = { vao: gl.createVertexArray(), vbo: gl.createBuffer(), size: 0 };
+      gl.bindVertexArray(b.vao); gl.bindBuffer(gl.ARRAY_BUFFER, b.vbo);
+      for (const [k, size, at] of [[0, 2, 0], [1, 4, 8], [2, 3, 24], [3, 4, 36], [4, 3, 52]]) {
+        gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, size, gl.FLOAT, false, st, at);
+      }
+      b.ibo = gl.createBuffer(); b.isize = 0;
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ibo);
+      list.push(b);
+    }
+    return { list, i: 0 };
+  }
+  // Программы сначала все отдаём драйверу и ни о чём не спрашиваем: тогда он собирает их разом на своих потоках.
+  // Спросить, что вышло, — значит ждать, пока он закончит, поэтому это делает R.settle или первое обращение к u.
+  let making = [], parallel = null; // программы, про которые ещё не спрашивали
   function program(vs, fs) {
-    const p = gl.createProgram();
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    const p = gl.createProgram(), sh = [compile(gl.VERTEX_SHADER, vs), compile(gl.FRAGMENT_SHADER, fs)];
+    for (const s of sh) gl.attachShader(p, s);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
+    let u = null;
+    const pr = { p, get u() { return u || (u = made(p, sh)); } };
+    making.push(pr);
+    return pr;
+  }
+  function made(p, sh) {
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Shader: ' + (sh.map(s => gl.getShaderInfoLog(s) || '').join('') || gl.getProgramInfoLog(p)));
+    for (const s of sh) gl.deleteShader(s);
     const u = {};
     const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) {
       const name = gl.getActiveUniform(p, i).name;
       u[name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, name); // массив: «u_src[0]» → u.u_src
     }
-    return { p, u };
+    return u;
   }
+  // Готовы ли все программы. wait = false — не ждать драйвер, если он ещё занят (умеет ли браузер об этом сказать,
+  // зависит от него; не умеет — ждём). Не собралась главная — ошибка, а без света и кадров взрыва играть можно.
+  R.settle = (wait = true) => {
+    if (!making.length) return true;
+    if (gl.isContextLost()) return false; // вернётся — build начнёт заново
+    if (!wait && parallel && making.some(pr => gl.getProgramParameter(pr.p, parallel.COMPLETION_STATUS_KHR) === false)) return false;
+    making = [];
+    for (const pr of [pMain, pBg, pBright, pBlur, pComp, pStone]) pr.u;
+    uView = pMain.u.u_view;
+    bakeStone();
+    if (R.giAvailable) {
+      try { AK.GI.check(); } catch (e) { console.warn('No global illumination:', e); AK.GI.ready = R.giAvailable = false; }
+    }
+    try { if (blast) blast.check(); } catch (e) { console.warn('No explosion frames:', e); blast = null; R.blastReady = false; }
+    return true;
+  };
 
   function target(w, h, plain = false) {
     const tex = gl.createTexture();
@@ -693,7 +734,9 @@
   // Всё, что лежит у видеокарты: расширения, программы, буферы, текстуры. Размерные цели создаст R.resize.
   function build() {
     T = msaa = targetAA = giTex = wTex = gpuOpen = null;
-    wTw = wTh = nv = gpuQ.length = gpuFree.length = 0;
+    making = [];
+    parallel = gl.getExtension('KHR_parallel_shader_compile');
+    wTw = wTh = nv = ni = gpuQ.length = gpuFree.length = 0;
     hdr = !!gl.getExtension('EXT_color_buffer_float');
     tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     R.gpu = tq ? { frame: 0, gi: 0 } : null;
@@ -702,19 +745,9 @@
     pBright = program(VS_FULL, FS_BRIGHT);
     pBlur = program(VS_FULL, FS_BLUR);
     pComp = program(VS_FULL, FS_COMP);
-    uView = pMain.u.u_view;
+    pStone = program(VS_FULL, FS_STONE);
 
-    vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    const st = FL * 4;
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, st, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, st, 8);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, st, 24);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, st, 36);
-    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, st, 52);
+    sceneBufs = ring(6); lightBufs = ring(4);
 
     fullVao = gl.createVertexArray();
     gl.bindVertexArray(fullVao);
@@ -728,7 +761,6 @@
       try { AK.GI.init(gl, program, full, VS_FULL, R.software ? 'low' : 'high'); } catch (e) { console.warn('No global illumination:', e); }
     }
     R.giAvailable = !!(AK.GI && AK.GI.ready);
-    bakeStone();
     initSky();
     initReef();
     initBlast();
@@ -738,27 +770,43 @@
   // Одна и та же панорама в меню и WebGL. До загрузки или при открытии
   // с file:// оставляем однотонное небо со звёздами.
   let skyTex, skyW = 1; // skyW — ширина загруженной картины
-  // Живая панорама (sky.js) рисуется в свою текстуру раз в несколько кадров; в ней только то, что видно за полем,
-  // с запасом на преломление воды. R.skyEvery — раз во сколько кадров, 0 — за полем неподвижная картина.
+  // Живая панорама (sky.js) рисуется в свою текстуру за несколько кадров; в ней только то, что видно за полем,
+  // с запасом на преломление воды. R.skyEvery — за сколько, 0 — за полем неподвижная картина.
   const SKY_RECT = [0.235, 0, 0.53, 1], WHOLE = [0, 0, 1, 1];
-  let liveSky = null, livePaint = null, liveN = 0, liveOff = false;
+  let liveSky = null, livePaint = null, liveOff = false;
+  // Новый кадр панорамы рисуется в запасную текстуру полосами, по одной за кадр игры: skyN — какая по счёту, skyT —
+  // время этого кадра панорамы, skyPer — на сколько полос он разбит. Закончен — текстуры меняются местами.
+  let nextSky = null, skyN = 0, skyT = 0, skyPer = 0;
   R.skyEvery = 2;
+  function dropSky() { freeTarget(liveSky); freeTarget(nextSky); liveSky = nextSky = null; }
   function paintSky() {
     if (liveOff || !AK.Sky || !AK.Sky.ready || AK.Sky.calm()) return;
     // Точек столько, сколько покажет поле (на слабой видеокарте чуть меньше: за полем картина приглушена)
     const w = Math.min(R.weakGpu ? 760 : 1300, Math.round(canvas.width * SKY_RECT[2] / 0.5)), h = Math.round(w * 887 / (1774 * SKY_RECT[2]));
-    if (liveSky && liveSky.w !== w) { freeTarget(liveSky); liveSky = null; }
-    if (!R.skyEvery || (liveSky && ++liveN % R.skyEvery)) return;
+    if (liveSky && liveSky.w !== w) dropSky();
+    const n = R.skyEvery;
+    if (!n) return;
     try {
       if (!livePaint) livePaint = AK.Sky.painter(gl);
-      if (!liveSky) liveSky = target(w, h, true);
-      livePaint.draw(liveSky.fb, liveSky.w, liveSky.h, SKY_RECT);
-    } catch (e) { console.warn(e.message); liveOff = true; freeTarget(liveSky); liveSky = null; }
+      if (!liveSky) {
+        liveSky = target(w, h, true);
+        livePaint.draw(liveSky.fb, w, h, SKY_RECT);
+        return;
+      }
+      if (!nextSky) { nextSky = target(w, h, true); skyPer = 0; }
+      if (skyPer !== n) { skyPer = n; skyN = 0; }
+      if (!skyN) skyT = AK.Sky.time();
+      const y = Math.round(h * skyN / n);
+      livePaint.draw(nextSky.fb, w, h, SKY_RECT, { t: skyT, parts: n > 1 ? [[0, y, w, Math.round(h * (skyN + 1) / n) - y]] : null });
+      skyN = (skyN + 1) % n;
+      if (!skyN) [liveSky, nextSky] = [nextSky, liveSky];
+    } catch (e) { console.warn(e.message); liveOff = true; dropSky(); }
   }
   // Программу и текстуры живой панорамы лучше создать заранее, в меню: в игре это сорвало бы первые кадры
   R.warmSky = () => { if (R.ok) paintSky(); };
   function initSky() {
-    liveSky = livePaint = null; liveOff = false; // прежние пропали вместе с контекстом
+    liveSky = nextSky = null; liveOff = false; // прежние пропали вместе с контекстом
+    livePaint = !AK.Sky || R.software || location.protocol === 'file:' || AK.Sky.calm() ? null : AK.Sky.painter(gl); // программа — вместе с остальными
     skyTex = gl.createTexture();
     bindTex(6, skyTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -815,7 +863,7 @@
   R.blastReady = false;
   function initBlast() {
     R.blastReady = false; blast = null;
-    try { blast = AK.Blast.painter(gl, program, full, VS_FULL); } catch (e) { console.warn(e.message); return; }
+    blast = AK.Blast.painter(gl, program, full, VS_FULL);
     const mine = blast; // пока файл читался, контекст мог пропасть и вернуться
     AK.Blast.load(img => { if (blast === mine && !gl.isContextLost()) { mine.take(img); R.blastReady = mine.ready; } });
   }
@@ -823,10 +871,9 @@
   // Рисует накопленное R.flip поверх уже нарисованного и возвращается к обычным примитивам
   R.flips = () => {
     flush();
+    if (R.warming) blast.quad(-9e3, -9e3, 1, 0, 1, 0, null, 0, 0, 1, 1); // взрыва нет — рисуем его за краем
     blast.draw(view, R.gi ? 1 : 0, R.amb);
     gl.useProgram(pMain.p);
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   };
 
   R.resize = function (pw, ph) {
@@ -874,7 +921,7 @@
     gl.generateMipmap(gl.TEXTURE_2D);
   }
   function bakeStone() {
-    const pr = program(VS_FULL, FS_STONE), t = { tex: gl.createTexture() };
+    const pr = pStone, t = { tex: gl.createTexture() };
     gl.bindTexture(gl.TEXTURE_2D, t.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, STONE_N, STONE_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     t.fb = gl.createFramebuffer();
@@ -903,13 +950,21 @@
 
   function full() { gl.bindVertexArray(fullVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   function bindTex(unit, tex) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); }
-  function to(t) { gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fb : null); gl.viewport(0, 0, t ? t.w : canvas.width, t ? t.h : canvas.height); }
+  // Цель следующего прохода; он закрасит её целиком. Видеокарта телефона рисует плитками в своей быстрой памяти и без
+  // очистки сначала загрузила бы туда прежнее содержимое — у сцены со сглаживанием это 35 МБ каждый кадр.
+  function to(t) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fb : null);
+    gl.viewport(0, 0, t ? t.w : canvas.width, t ? t.h : canvas.height);
+    if (t && !R.software) gl.clear(gl.COLOR_BUFFER_BIT);
+  }
 
   // ---- Глобальное освещение ----
   // R.gi — есть ли свет в этом кадре; R.giOn — выбор игрока; R.amb — рассеянный свет, который есть везде.
   // R.giEvery — раз во сколько кадров свет считается заново: 2 — через кадр, в остальных кадрах рисунок берёт
-  // прошлый. Свет меняется плавно, на глаз разница почти не видна, а работы у видеокарты от него вдвое меньше.
+  // прошлый. Свет меняется плавно, на глаз разница почти не видна, а работы у видеокарты от него вдвое меньше. Сам
+  // расчёт при этом разложен на два кадра поровну (GI.begin, GI.finish): кадры одинаковые, без рывков через один.
   R.gi = false; R.giOn = true; R.giAvailable = false; R.giDebug = -1; R.amb = [0.1, 0.105, 0.13]; R.giEvery = 1;
+  R.giLag = 0; // на сколько кадров свет, который сейчас считается, в среднем отстанет от рисунка (см. draw.js)
   let giTex = null, giPhase = 0; // giTex — карта света, посчитанная в прошлый раз (сменилось качество — её нет)
   R.toggleGI = () => { R.giOn = !R.giOn; return R.giOn && R.giAvailable; };
 
@@ -968,19 +1023,33 @@
     const top = whole ? V0 : 0, k = 2 / (whole ? V1 - V0 : H);
     view.set([2 / W, -k, -1 + (2 * shx) / W, 1 + k * (top - shy)]);
     gl.uniform4fv(uView, view);
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    nv = 0; cl = clx = cly = clt = 0;
+    bufs = whole ? sceneBufs : lightBufs;
+    nv = ni = 0; cl = clx = cly = clt = 0;
   }
 
   // Сцена освещения: rgb — излучение, альфа — заслонка. Рисуется теми же примитивами в низком разрешении.
-  let giShx = 0, giShy = 0;
+  let giShx = 0, giShy = 0, giSplit = false;
+  // Прогрев: игра рисует настоящий кадр, пока её холст скрыт под меню (main.js). Драйвер телефона доделывает программу
+  // и выделяет память под текстуры только при первом рисовании — пусть это случится здесь, а не на первых ударах.
+  R.warming = false;
+  R.warm = frame => {
+    R.warming = true;
+    try { frame(); } finally { R.warming = false; }
+  };
+
   R.beginGI = function (shx, shy, every = R.giEvery) {
+    R.settle();
     R.gi = R.giOn && R.giAvailable;
     if (!R.gi) { giTex = null; return false; }
+    const kept = giTex === AK.GI.light; // свет уже есть — можно показывать его, пока считается новый
     giPhase = (giPhase + 1) % Math.max(1, every);
-    if (giPhase && giTex === AK.GI.light) return false; // этот кадр — со светом прошлого
+    if (giPhase && kept) { // этот кадр — со светом прошлого; в первом из них доделываем начатый
+      if (AK.GI.pending) { gpuStart('gi'); gl.disable(gl.BLEND); bindTex(3, null); AK.GI.finish(); gpuStop(); }
+      return false;
+    }
     giTex = AK.GI.light; giPhase = 0;
+    giSplit = every > 1 && kept;
+    R.giLag = giSplit ? 1.5 : 0;
     gpuStart('gi');
     const t = AK.GI.scene;
     batchTo(t.fb, t.w, t.h, shx, shy);
@@ -1007,7 +1076,7 @@
     flush();
     gl.disable(gl.BLEND);
     bindTex(3, null);
-    AK.GI.compute(sky);
+    if (giSplit) AK.GI.begin(sky); else AK.GI.compute(sky);
     gpuStop();
   };
 
@@ -1110,9 +1179,16 @@
 
   function flush() {
     if (!nv) return;
+    const b = bufs.list[bufs.i], need = nv * FL * 4;
+    bufs.i = (bufs.i + 1) % bufs.list.length;
+    gl.bindVertexArray(b.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.vbo);
+    if (need > b.size) { b.size = Math.ceil(need * 1.2 / 65536) * 65536; gl.bufferData(gl.ARRAY_BUFFER, b.size, gl.DYNAMIC_DRAW); }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, nv * FL);
-    gl.drawArrays(gl.TRIANGLES, 0, nv);
-    nv = 0;
+    if (ni * 4 > b.isize) { b.isize = Math.ceil(ni * 4.8 / 16384) * 16384; gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, b.isize, gl.DYNAMIC_DRAW); }
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, idx, 0, ni);
+    gl.drawElements(gl.TRIANGLES, ni, gl.UNSIGNED_INT, 0);
+    nv = ni = 0;
   }
 
   // waves — ударные волны: [x, y, радиус, сдвиг] в px поля
@@ -1124,6 +1200,7 @@
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaa.fb);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.scene.fb);
       gl.blitFramebuffer(0, 0, msaa.w, msaa.h, 0, 0, msaa.w, msaa.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, DROP); // сцена сведена, хранить её по четыре точки на пиксель незачем
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     }
@@ -1173,6 +1250,7 @@
   };
 
   // ---- Примитивы ----
+  // Вершины кладём в data, а какие из них составляют треугольники — в idx: у четырёхугольника их четыре, а не шесть.
   function ensure(k) { if (nv + k > MAXV) flush(); }
   function vert(x, y, r, g, b, a, u, v, m) {
     const i = nv * FL;
@@ -1182,6 +1260,51 @@
     data[i + 13] = ce0; data[i + 14] = ce1; data[i + 15] = ce2;
     nv++;
   }
+  // Вершина без узора, цвета color
+  function dot(x, y) {
+    const i = nv * FL;
+    data[i] = x; data[i + 1] = y; data[i + 2] = cr; data[i + 3] = cg; data[i + 4] = cb; data[i + 5] = ca;
+    data[i + 6] = data[i + 7] = data[i + 8] = 0;
+    data[i + 9] = cl; data[i + 10] = clx; data[i + 11] = cly; data[i + 12] = clt;
+    data[i + 13] = data[i + 14] = data[i + 15] = 0;
+    nv++;
+  }
+  // Треугольник из трёх последних вершин и четырёхугольник из четырёх
+  function face3() { idx[ni] = nv - 3; idx[ni + 1] = nv - 2; idx[ni + 2] = nv - 1; ni += 3; }
+  function face4() {
+    const a = nv - 4;
+    idx[ni] = idx[ni + 3] = a; idx[ni + 1] = a + 1; idx[ni + 2] = idx[ni + 4] = a + 2; idx[ni + 5] = a + 3;
+    ni += 6;
+  }
+  // Веер: вершина c и n вершин по кругу сразу за ней
+  function around(c, n) {
+    for (let i = 1; i <= n; i++) { idx[ni++] = c; idx[ni++] = c + i; idx[ni++] = c + (i < n ? i + 1 : 1); }
+  }
+  // Лента — рисунок, записанный один раз: пока он не изменился, повторяем готовые вершины, а не считаем их заново.
+  // fresh — пора записать снова (draw рисует как обычно), dx, dy — насколько рисунок с тех пор сдвинулся.
+  R.tape = () => ({ v: null, i: null, nv: 0, ni: 0, gi: false });
+  R.play = (tp, fresh, draw, dx = 0, dy = 0) => {
+    if (!fresh && tp.nv && tp.gi === R.gi) {
+      ensure(tp.nv);
+      data.set(tp.nv * FL === tp.v.length ? tp.v : tp.v.subarray(0, tp.nv * FL), nv * FL);
+      if (dx || dy) for (let k = nv * FL, e = k + tp.nv * FL; k < e; k += FL) { data[k] += dx; data[k + 1] += dy; }
+      for (let k = 0, n = tp.ni, q = tp.i; k < n; k++) idx[ni + k] = q[k] + nv;
+      nv += tp.nv; ni += tp.ni;
+      R.lit(0);
+      return;
+    }
+    if (nv > MAXV / 2) flush();
+    const v0 = nv, i0 = ni;
+    draw();
+    tp.nv = 0;
+    if (nv <= v0 || ni <= i0) return; // нечего записывать, или буфер по дороге ушёл в отрисовку
+    const n = nv - v0, m = ni - i0;
+    if (!tp.v || tp.v.length < n * FL) tp.v = new Float32Array(Math.ceil(n * 1.25) * FL);
+    if (!tp.i || tp.i.length < m) tp.i = new Uint32Array(Math.ceil(m * 1.25));
+    tp.v.set(data.subarray(v0 * FL, nv * FL));
+    for (let k = 0; k < m; k++) tp.i[k] = idx[i0 + k] - v0;
+    tp.nv = n; tp.ni = m; tp.gi = R.gi;
+  };
   let ce0 = 0, ce1 = 0, ce2 = 0; // края кирпича у следующей вершины (R.bevelM, R.faceM)
 
   // Освещение следующих примитивов: k — доля освещения (0 — светится сам, 1 — только отражает свет),
@@ -1196,28 +1319,20 @@
   R.color = (r, g, b, a = 1, add = 0) => { a *= fade; cr = r * a; cg = g * a; cb = b * a; ca = a * (1 - add); };
   R.color2 = (r, g, b, a = 1, add = 0) => { a *= fade; dr = r * a; dg = g * a; db = b * a; da = a * (1 - add); };
 
-  R.tri = (x0, y0, x1, y1, x2, y2) => {
-    ensure(3);
-    vert(x0, y0, cr, cg, cb, ca, 0, 0, 0);
-    vert(x1, y1, cr, cg, cb, ca, 0, 0, 0);
-    vert(x2, y2, cr, cg, cb, ca, 0, 0, 0);
-  };
-  R.quad = (x0, y0, x1, y1, x2, y2, x3, y3) => { R.tri(x0, y0, x1, y1, x2, y2); R.tri(x0, y0, x2, y2, x3, y3); };
-  R.rect = (x, y, w, h) => R.quad(x, y, x + w, y, x + w, y + h, x, y + h);
-
-  // Квадрат с градиентом по вертикали: color сверху, color2 снизу.
-  R.rectV = (x, y, w, h) => {
-    ensure(6);
-    vert(x, y, cr, cg, cb, ca, 0, 0, 0); vert(x + w, y, cr, cg, cb, ca, 0, 0, 0); vert(x + w, y + h, dr, dg, db, da, 0, 0, 0);
-    vert(x, y, cr, cg, cb, ca, 0, 0, 0); vert(x + w, y + h, dr, dg, db, da, 0, 0, 0); vert(x, y + h, dr, dg, db, da, 0, 0, 0);
-  };
+  R.tri = (x0, y0, x1, y1, x2, y2) => { ensure(3); dot(x0, y0); dot(x1, y1); dot(x2, y2); face3(); };
+  function quad(x0, y0, x1, y1, x2, y2, x3, y3) { ensure(4); dot(x0, y0); dot(x1, y1); dot(x2, y2); dot(x3, y3); face4(); }
+  R.quad = quad;
+  R.rect = (x, y, w, h) => quad(x, y, x + w, y, x + w, y + h, x, y + h);
 
   // Четырёхугольник с градиентом: первые две вершины цвета color, вторые две — color2
   R.quadG = (x0, y0, x1, y1, x2, y2, x3, y3) => {
-    ensure(6);
-    vert(x0, y0, cr, cg, cb, ca, 0, 0, 0); vert(x1, y1, cr, cg, cb, ca, 0, 0, 0); vert(x2, y2, dr, dg, db, da, 0, 0, 0);
-    vert(x0, y0, cr, cg, cb, ca, 0, 0, 0); vert(x2, y2, dr, dg, db, da, 0, 0, 0); vert(x3, y3, dr, dg, db, da, 0, 0, 0);
+    ensure(4);
+    dot(x0, y0); dot(x1, y1);
+    vert(x2, y2, dr, dg, db, da, 0, 0, 0); vert(x3, y3, dr, dg, db, da, 0, 0, 0);
+    face4();
   };
+  // Прямоугольник с градиентом по вертикали: color сверху, color2 снизу.
+  R.rectV = (x, y, w, h) => R.quadG(x, y, x + w, y, x + w, y + h, x, y + h);
 
   // Четырёхугольник сетки: вершины i0…i3 из xy (x, y), у каждой свой цвет из rgba (r, g, b, a) — плавная
   // светотень по объёмному телу
@@ -1226,9 +1341,9 @@
     vert(xy[i * 2], xy[i * 2 + 1], c[i * 4] * a, c[i * 4 + 1] * a, c[i * 4 + 2] * a, a, 0, 0, 0);
   }
   R.quadM = (xy, rgba, i0, i1, i2, i3) => {
-    ensure(6);
-    mv(xy, rgba, i0); mv(xy, rgba, i1); mv(xy, rgba, i2);
-    mv(xy, rgba, i0); mv(xy, rgba, i2); mv(xy, rgba, i3);
+    ensure(4);
+    mv(xy, rgba, i0); mv(xy, rgba, i1); mv(xy, rgba, i2); mv(xy, rgba, i3);
+    face4();
   };
 
   // ---- Кирпич с материалом (FS_MAIN material) ----
@@ -1240,15 +1355,13 @@
     vert(world[i], world[i + 1], cr, cg, cb, ca, local[i] + u, local[i + 1] + v, mat);
   }
   R.bevelM = (wo, wi, lo, li, i, j, ou, ov, mat, eg) => {
-    ensure(6);
+    ensure(4);
     const i2 = i * 2, j2 = j * 2, e = i * 12;
-    // Шесть вершин без временных массивов на каждое ребро.
     bevelVert(wo, lo, i2, ou, ov, mat, eg, e);
     bevelVert(wo, lo, j2, ou, ov, mat, eg, e + 3);
     bevelVert(wi, li, j2, ou, ov, mat, eg, e + 6);
-    bevelVert(wo, lo, i2, ou, ov, mat, eg, e);
-    bevelVert(wi, li, j2, ou, ov, mat, eg, e + 6);
     bevelVert(wi, li, i2, ou, ov, mat, eg, e + 9);
+    face4();
     ce0 = ce1 = ce2 = 0;
   };
   // Расстояния у вершин фасок до краёв: на ребро 12 чисел — у A, B, C, D (до своего ребра, до прямой
@@ -1278,19 +1391,15 @@
   // грани в координатах кирпича; до краёв всюду не меньше ширины фаски bw.
   R.faceM = (v, li, cx, cy, lx, ly, k, ou, ov, mat, bw) => {
     const n = v.length / 2;
-    ensure(n * 3);
+    ensure(n + 1);
     ce0 = bw; ce1 = ce2 = 99;
+    vert(cx, cy, dr, dg, db, da, ou, ov, mat);
     for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const ax = v[i * 2], ay = v[i * 2 + 1], bx = v[j * 2], by = v[j * 2 + 1];
-      let dx = ax - cx, dy = ay - cy, l = Math.hypot(dx, dy) || 1;
-      const sa = 1 + k * ((dx * lx + dy * ly) / l);
-      dx = bx - cx; dy = by - cy; l = Math.hypot(dx, dy) || 1;
-      const sb = 1 + k * ((dx * lx + dy * ly) / l);
-      vert(cx, cy, dr, dg, db, da, ou, ov, mat);
-      vert(ax, ay, cr * sa, cg * sa, cb * sa, ca, li[i * 2] + ou, li[i * 2 + 1] + ov, mat);
-      vert(bx, by, cr * sb, cg * sb, cb * sb, ca, li[j * 2] + ou, li[j * 2 + 1] + ov, mat);
+      const x = v[i * 2], y = v[i * 2 + 1], dx = x - cx, dy = y - cy;
+      const s = 1 + k * ((dx * lx + dy * ly) / (Math.hypot(dx, dy) || 1));
+      vert(x, y, cr * s, cg * s, cb * s, ca, li[i * 2] + ou, li[i * 2 + 1] + ov, mat);
     }
+    around(nv - n - 1, n);
     ce0 = ce1 = ce2 = 0;
   };
 
@@ -1306,56 +1415,48 @@
       if (k) f *= 1 + (k * ((u * c - w * s) * lx + (u * s + w * c) * ly)) / (Math.hypot(u, w) || 1);
       ce0 = v[i + 4]; ce1 = v[i + 5]; ce2 = v[i + 6];
       vert(x + px * c - py * s, y + px * s + py * c, cr * f + dr * e, cg * f + dg * e, cb * f + db * e, ca, u + ou, w + ov, mat);
+      idx[ni++] = nv - 1;
     }
     ce0 = ce1 = ce2 = 0;
   };
   // Капсула взрывного кирпича (FS_MAIN cell): w, h — половины сторон, (c, s) — поворот с масштабом, seed — сдвиг цикла,
   // arm — запуск, 0…1
   R.cell = (x, y, c, s, w, h, t, seed, arm) => {
-    ensure(6);
+    ensure(4);
     ce0 = w; ce1 = h; ce2 = arm;
     const W1 = w + 1, H1 = h + 1;
-    for (const [u, v] of [[-W1, -H1], [W1, -H1], [W1, H1], [-W1, -H1], [W1, H1], [-W1, H1]]) vert(x + u * c - v * s, y + u * s + v * c, t, seed, 0, fade, u, v, CELL);
+    for (const [u, v] of [[-W1, -H1], [W1, -H1], [W1, H1], [-W1, H1]]) vert(x + u * c - v * s, y + u * s + v * c, t, seed, 0, fade, u, v, CELL);
+    face4();
     ce0 = ce1 = ce2 = 0;
   };
   // Контур v, видный целиком из точки (x, y): веер из неё — для невыпуклых осколков
   R.fan = (v, x, y) => {
-    const n = v.length;
-    ensure((n / 2) * 3);
-    for (let i = 0; i < n; i += 2) {
-      const j = i + 2 < n ? i + 2 : 0;
-      vert(x, y, cr, cg, cb, ca, 0, 0, 0);
-      vert(v[i], v[i + 1], cr, cg, cb, ca, 0, 0, 0);
-      vert(v[j], v[j + 1], cr, cg, cb, ca, 0, 0, 0);
-    }
+    const n = v.length / 2;
+    ensure(n + 1);
+    dot(x, y);
+    for (let i = 0; i < n; i++) dot(v[i * 2], v[i * 2 + 1]);
+    around(nv - n - 1, n);
   };
 
   R.poly = v => {
     const n = v.length / 2;
-    ensure((n - 2) * 3);
-    for (let i = 1; i < n - 1; i++) {
-      vert(v[0], v[1], cr, cg, cb, ca, 0, 0, 0);
-      vert(v[i * 2], v[i * 2 + 1], cr, cg, cb, ca, 0, 0, 0);
-      vert(v[i * 2 + 2], v[i * 2 + 3], cr, cg, cb, ca, 0, 0, 0);
-    }
+    ensure(n);
+    for (let i = 0; i < n; i++) dot(v[i * 2], v[i * 2 + 1]);
+    for (let i = 1, a = nv - n; i < n - 1; i++) { idx[ni++] = a; idx[ni++] = a + i; idx[ni++] = a + i + 1; }
   };
 
   // Веер из центра (cx,cy) цвета color2 к краям цвета color, с куполообразной подсветкой краёв.
   // lx,ly — направление на свет; k — сила.
   R.polyShade = (v, cx, cy, lx, ly, k) => {
     const n = v.length / 2;
-    ensure(n * 3);
+    ensure(n + 1);
+    vert(cx, cy, dr, dg, db, da, 0, 0, 0);
     for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const ax = v[i * 2], ay = v[i * 2 + 1], bx = v[j * 2], by = v[j * 2 + 1];
-      let dx = ax - cx, dy = ay - cy, l = Math.hypot(dx, dy) || 1;
-      const sa = 1 + k * ((dx * lx + dy * ly) / l);
-      dx = bx - cx; dy = by - cy; l = Math.hypot(dx, dy) || 1;
-      const sb = 1 + k * ((dx * lx + dy * ly) / l);
-      vert(cx, cy, dr, dg, db, da, 0, 0, 0);
-      vert(ax, ay, cr * sa, cg * sa, cb * sa, ca, 0, 0, 0);
-      vert(bx, by, cr * sb, cg * sb, cb * sb, ca, 0, 0, 0);
+      const x = v[i * 2], y = v[i * 2 + 1], dx = x - cx, dy = y - cy;
+      const s = 1 + k * ((dx * lx + dy * ly) / (Math.hypot(dx, dy) || 1));
+      vert(x, y, cr * s, cg * s, cb * s, ca, 0, 0, 0);
     }
+    around(nv - n - 1, n);
   };
 
   // Луч прожектора: веер из (x,y) с осью под углом ang, полууглом half и длиной len. У вершины — color,
@@ -1369,6 +1470,7 @@
       vert(x, y, cr * fa, cg * fa, cb * fa, ca * fa, 0, 0, 0);
       vert(x + Math.cos(a0) * len, y + Math.sin(a0) * len, dr * f0, dg * f0, db * f0, da * f0, 0, 0, 0);
       vert(x + Math.cos(a1) * len, y + Math.sin(a1) * len, dr * f1, dg * f1, db * f1, da * f1, 0, 0, 0);
+      face3();
     }
   };
 
@@ -1376,14 +1478,14 @@
     let dx = x1 - x0, dy = y1 - y0;
     const l = Math.sqrt(dx * dx + dy * dy) || 1;
     dx = (-dy / l) * w * 0.5; dy = ((x1 - x0) / l) * w * 0.5;
-    R.quad(x0 + dx, y0 + dy, x1 + dx, y1 + dy, x1 - dx, y1 - dy, x0 - dx, y0 - dy);
+    quad(x0 + dx, y0 + dy, x1 + dx, y1 + dy, x1 - dx, y1 - dy, x0 - dx, y0 - dy);
   };
 
   function sprite(x, y, r, m) {
-    ensure(6);
-    const x0 = x - r, x1 = x + r, y0 = y - r, y1 = y + r;
-    vert(x0, y0, cr, cg, cb, ca, -1, -1, m); vert(x1, y0, cr, cg, cb, ca, 1, -1, m); vert(x1, y1, cr, cg, cb, ca, 1, 1, m);
-    vert(x0, y0, cr, cg, cb, ca, -1, -1, m); vert(x1, y1, cr, cg, cb, ca, 1, 1, m); vert(x0, y1, cr, cg, cb, ca, -1, 1, m);
+    ensure(4);
+    vert(x - r, y - r, cr, cg, cb, ca, -1, -1, m); vert(x + r, y - r, cr, cg, cb, ca, 1, -1, m);
+    vert(x + r, y + r, cr, cg, cb, ca, 1, 1, m); vert(x - r, y + r, cr, cg, cb, ca, -1, 1, m);
+    face4();
   }
   R.soft = (x, y, r) => sprite(x, y, r, 1);
   R.disc = (x, y, r) => sprite(x, y, r, 2);

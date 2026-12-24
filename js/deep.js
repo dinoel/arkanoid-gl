@@ -165,12 +165,12 @@
     for (const m of Deep.jelly) drawJelly(m);
     for (const f of Deep.fry) drawFry(f);
     drawCrab(Deep.crab, F - 13);
-    for (const q of Deep.sunk) {
-      const a = q.lie ? clamp((REST - q.lie) / 2, 0, 1) : 1, z = 1 - 0.3 * clamp((q.lie ? q.at : 0) / SAND[1], 0, 1);
-      if (q.lie) { R.color(0, 0.01, 0.02, 0.4 * a); R.soft(q.x + 3, q.y + 4, q.r * 2); }
-      AK.Draw.shard(q, q.x, q.y, q.a, z, a, t);
-      if (!q.lie) { R.color(FILM[0], FILM[1], FILM[2], 0.38); R.fan(AK.P.transform(q.local, q.x, q.y, q.a, q.world), q.x, q.y); } // в толще — под плёнкой воды
-    }
+    // Лежащие осколки не шевелятся: их строим десять раз в секунду, чтобы они плавно таяли, и когда упал новый
+    sunkTape ||= R.tape();
+    const lying = Deep.sunk.reduce((n, q) => n + (q.lie ? 1 : 0), 0), late = Math.abs(t - sunkTape.t) > 0.1 || sunkTape.n !== lying || sunkTape.last !== Deep.sunk[0];
+    if (late) { sunkTape.t = t; sunkTape.n = lying; sunkTape.last = Deep.sunk[0]; }
+    R.play(sunkTape, late, () => { for (const q of Deep.sunk) if (q.lie) drawSunk(q, t); });
+    for (const q of Deep.sunk) if (!q.lie) drawSunk(q, t);
     R.lit(0);
     for (const b of Deep.balls) {
       const k = Math.exp(-b.t * 0.7), a = clamp((6 - b.lie) / 1.5, 0, 1);
@@ -179,6 +179,14 @@
       R.color(lerp(0.34, 0.95, k) * a, lerp(0.5, 1, k) * a, lerp(0.58, 1, k) * a, a); R.sphere(b.x, b.y, b.r);
     }
   };
+
+  let sunkTape = null;
+  function drawSunk(q, t) {
+    const a = q.lie ? clamp((REST - q.lie) / 2, 0, 1) : 1, z = 1 - 0.3 * clamp((q.lie ? q.at : 0) / SAND[1], 0, 1);
+    if (q.lie) { R.color(0, 0.01, 0.02, 0.4 * a); R.soft(q.x + 3, q.y + 4, q.r * 2); }
+    AK.Draw.shard(q, q.x, q.y, q.a, z, a, t);
+    if (!q.lie) { R.color(FILM[0], FILM[1], FILM[2], 0.38); R.fan(AK.P.transform(q.local, q.x, q.y, q.a, q.world), q.x, q.y); } // в толще — под плёнкой воды
+  }
 
   // Малёк: каплевидное тельце с полосой, хвост виляет; dir — куда смотрит (при развороте сплющивается)
   function drawFry(f) {

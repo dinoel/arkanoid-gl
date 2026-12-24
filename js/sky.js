@@ -133,13 +133,16 @@
   // ---------- Рисование в чужой или свой WebGL ----------
   // Занимает блоки текстур 8–11 и ничего после себя не включает: вызвавший сам выберет программу, цель и текстуры.
   function painter(gl) {
-    let prog = null, u = {}, vao = null, tex = [];
+    let u = null, vao = null, tex = [];
     function shader(type, src) {
       const s = gl.createShader(type);
       gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Sky: ' + gl.getShaderInfoLog(s));
       return s;
     }
+    // Программу отдаём драйверу сразу, а что вышло, спросим перед первым рисованием: пока грузятся картинки, он успеет
+    const prog = gl.createProgram(), sh = [shader(gl.VERTEX_SHADER, VS), shader(gl.FRAGMENT_SHADER, FS)];
+    for (const s of sh) gl.attachShader(prog, s);
+    gl.bindAttribLocation(prog, 0, 'a_p'); gl.linkProgram(prog);
     function texture(unit, img, mips) {
       const x = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, x);
@@ -161,10 +164,8 @@
       return x;
     }
     function make() {
-      prog = gl.createProgram();
-      gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
-      gl.bindAttribLocation(prog, 0, 'a_p'); gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('Sky: ' + gl.getProgramInfoLog(prog));
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('Sky: ' + (gl.getShaderInfoLog(sh[1]) || gl.getProgramInfoLog(prog)));
+      u = {};
       for (const n of ['art', 'mask', 'fighter', 'noise', 'size', 'rect', 't', 'lod', 'fine', 'up', 'fly']) u[n] = gl.getUniformLocation(prog, 'u_' + n);
       vao = gl.createVertexArray(); gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -175,16 +176,17 @@
     }
     return {
       // rect — часть картины [x, y, ширина, высота] в долях; up — цель это холст страницы; fly — с кораблями;
-      // parts — только эти прямоугольники цели [x, y, w, h] (y снизу), если остальное всё равно закрыто
-      draw(fb, w, h, rect, { up = false, fly = false, parts = null } = {}) {
+      // parts — только эти прямоугольники цели [x, y, w, h] (y снизу), если остальное закрыто или дорисуется потом;
+      // t — момент, с
+      draw(fb, w, h, rect, { up = false, fly = false, parts = null, t = Sky.time() } = {}) {
         if (!pics.ok) return false;
-        if (!prog) make();
+        if (!u) make();
         gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND);
         gl.useProgram(prog); gl.bindVertexArray(vao);
         for (let i = 0; i < 4; i++) { gl.activeTexture(gl.TEXTURE8 + i); gl.bindTexture(gl.TEXTURE_2D, tex[i]); }
         gl.uniform1i(u.art, 8); gl.uniform1i(u.mask, 9); gl.uniform1i(u.fighter, 10); gl.uniform1i(u.noise, 11);
         gl.uniform2f(u.size, w, h); gl.uniform4fv(u.rect, rect);
-        gl.uniform1f(u.t, Sky.time()); gl.uniform1f(u.up, up ? 1 : 0); gl.uniform1f(u.fly, fly ? 1 : 0);
+        gl.uniform1f(u.t, t); gl.uniform1f(u.up, up ? 1 : 0); gl.uniform1f(u.fly, fly ? 1 : 0);
         const aw = pics.art.naturalWidth;
         gl.uniform1f(u.lod, Math.max(0, Math.log2(rect[2] * aw / w) - 0.25)); gl.uniform1f(u.fine, Math.log2(aw / PW));
         if (parts) {

@@ -101,14 +101,16 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   await until('AK.Sky.ready', 'картинки загружены');
   const phone = await evaluate(`(() => {
     const { R } = AK, look = () => [document.getElementById('gl').width, R.giOn, R.skyEvery];
-    AK.G.update = () => {}; AK.Draw.frame = () => { if (R.skyEvery) window.heavy = true; };
-    tick(5);
+    let warm = 0;
+    AK.G.update = () => {}; AK.Draw.frame = () => { if (R.warming) warm++; if (R.skyEvery) window.heavy = true; };
+    R.settle(); tick(5);
     const living = document.body.classList.contains('living');
     AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 });
     const first = look(); tick(900);
-    return { weak: R.weakGpu && !R.software, living, first, last: look(), inPlay: document.body.classList.contains('living'), saved: localStorage.getItem('brick-tide.auto') };
+    return { weak: R.weakGpu && !R.software, living, first, last: look(), warm, inPlay: document.body.classList.contains('living'), saved: localStorage.getItem('brick-tide.auto') };
   })()`);
   assert.ok(phone.weak && phone.living, 'на телефоне меню живое: ' + JSON.stringify(phone));
+  assert.ok(phone.warm > 0 && phone.warm < 3, 'пока открыто меню, игра рисует кадр-два заранее: ' + phone.warm);
   assert.deepEqual([phone.first, phone.last], [[780, true, 3], [780, true, 0]], 'чёткость и свет те же, фон стоит');
   assert.ok(!phone.inPlay && !phone.saved, 'в игре на телефоне второй холст стоит, качество не понижали');
 

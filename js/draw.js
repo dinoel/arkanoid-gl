@@ -30,13 +30,27 @@
     return U.smooth(clamp((g.levelTime - t0) / 0.35, 0, 1));
   }
 
+  // ---------- Ленты ----------
+  // Сетка, водоросли и рыбки — больше половины всех вершин кадра, а меняются от кадра к кадру чуть-чуть. Поэтому каждая
+  // строится через кадр, а между ними повторяется готовая (R.play); рыбка при этом сдвигается вслед за собой. Чтобы
+  // работа делилась между кадрами поровну, у каждой ленты своя очередь (slot). Кадры реже 30 в секунду — строим каждый
+  // раз. key — от чего ещё зависит рисунок: сменилось — строим сразу.
+  let frameNo = 0;
+  function due(tp, t, slot, key) {
+    const late = Math.abs(t - tp.t);
+    if (tp.key === key && !(late > 0.03 || (late > 0.012 && (frameNo + slot) % 2 === 0))) return false;
+    tp.t = t; tp.key = key;
+    return true;
+  }
+  const gridTape = R.tape(), weedTape = R.tape(), frontTape = R.tape();
+
   // ---------- Поле тяготения ----------
   // Сетка прогибается к массам: узел смещён по направлению поля тем сильнее, чем поле больше
   // (с насыщением), а линии ярче там, где поле сильное, — так видны гравитационные колодцы.
   const GS = 32;
   // Поле в узлах — самое дорогое в кадре для процессора (узлов 700, кирпичей под сотню), а меняется оно медленно.
-  // Поэтому за кадр пересчитывается каждая GRID_EVERY-я строка: на глаз то же, а работы вчетверо меньше.
-  const GRID_EVERY = 4;
+  // Поэтому за раз пересчитывается каждая GRID_EVERY-я строка: на глаз то же, а работы вчетверо меньше.
+  const GRID_EVERY = 2; // сетка строится через кадр: вместе каждая строка — раз в четыре кадра
   let gx = null, gy = null, gi = null, gw = null, gdx = null, gdy = null, ga = null, gcols = 0, grows = 0;
   let gridFor = null, gridTurn = 0;
   const fv = [0, 0];
@@ -118,6 +132,22 @@
   // Без этого он весь светился бы сам: стена вдвое ярче, чем со светом, и треть её выгорает до белого.
   const FLAT_LIGHT = 0.5, FLAT = 1 - LIT_BRICK + LIT_BRICK * FLAT_LIGHT;
 
+  // Свет, который считается в два кадра (renderer.js), отстаёт от рисунка: у бегущего мяча тень на полу оставалась бы
+  // позади. Поэтому мяч и ракетка стоят в сцене света там, где окажутся к этому времени; lead — через сколько секунд.
+  // У препятствий мяч не опережаем: он мог бы попасть внутрь кирпича.
+  let lead = 0, prevT = 0, padX = 360;
+  const at = [0, 0];
+  function ahead(g, b) {
+    at[0] = b.x; at[1] = b.y;
+    if (!lead) return at;
+    const p = g.paddle, x = b.x + b.vx * lead, y = b.y + b.vy * lead;
+    if (b.stuck) { at[0] += padX - p.x; return at; }
+    if (x < g.L + b.r || x > g.R - b.r || y < g.T + b.r) return at;
+    if (Math.abs(y - p.y) < p.r + b.r && Math.abs(x - padX) < p.hw + p.r + b.r) return at;
+    for (const k of g.bricks) if (k.alive && (k.x - x) ** 2 + (k.y - y) ** 2 < (k.rad + b.r) ** 2) return at;
+    at[0] = x; at[1] = y;
+    return at;
+  }
   function giScene(g, t, spots) {
     const { H, L, R: RX, T } = g;
     const c2 = g.lv.c2;
@@ -167,10 +197,10 @@
     // ракетка светится голубым (под магнитом — ярче), торцы — оранжевым
     const p = g.paddle, pe = E_PADDLE * (1 + p.flash * 1.5 + g.magnet * 1.5) * (p.stone > 0 ? 0.1 : 1); // камень не светится
     R.color(0.1 * pe, 0.78 * pe, pe, 1);
-    R.poly(capsule(p.x, p.y, p.hw, p.r, cap));
+    R.poly(capsule(padX, p.y, p.hw, p.r, cap));
     const ce = E_CAP * (0.45 + 0.15 * Math.sin(t * 5) + p.flash * 0.5) * (p.stone > 0 ? 0.1 : 1);
     R.color(ce, ce * 0.32, ce * 0.06, 1);
-    R.disc(p.x - p.hw, p.y, p.r); R.disc(p.x + p.hw, p.y, p.r);
+    R.disc(padX - p.hw, p.y, p.r); R.disc(padX + p.hw, p.y, p.r);
     for (const z of g.lasers) { R.color(E_LASER, E_LASER * 0.4, E_LASER * 0.4, 1); R.line(z.x, z.y, z.x, z.y + 18, 4); }
     if (g.boss) g.boss.gi(t);
     for (const s of g.shots) { const c = s.col, e = E_SHOT; R.color(c[0] * e, c[1] * e, c[2] * e, 1); R.disc(s.x, s.y, s.r * 0.8); }
@@ -192,9 +222,10 @@
     const fire = g.pw.fire > 0, kl = AK.S.ballLight;
     const er = (fire ? E_FIRE : E_BALL * 0.85) * kl, eg = (fire ? E_FIRE * 0.55 : E_BALL * 0.92) * kl, eb = (fire ? E_FIRE * 0.22 : E_BALL) * kl;
     for (const b of g.balls) {
-      if (R.giLight(b.x, b.y, b.r, er, eg, eb, true)) continue;
+      const [x, y] = ahead(g, b);
+      if (R.giLight(x, y, b.r, er, eg, eb, true)) continue;
       R.color(er, eg, eb, 1);
-      R.disc(b.x, b.y, b.r);
+      R.disc(x, y, b.r);
     }
   }
 
@@ -654,6 +685,14 @@
       }
       if (d.inW) underWater(d.x, d.y, 70, 1, own);
     }
+  }
+
+  // Рыбка: между построениями лента едет за ней; на крутом повороте и в сальто строим каждый кадр
+  function fishAt(f, i, t) {
+    const tp = f.tape || (f.tape = R.tape());
+    const turn = Math.abs(f.ang - tp.ang) > 0.12;
+    if (due(tp, t, i, turn ? NaN : 0)) { tp.x = f.x; tp.y = f.y; tp.ang = f.ang; R.play(tp, true, () => f.draw(underWater)); }
+    else R.play(tp, false, () => f.draw(underWater), f.x - tp.x, f.y - tp.y);
   }
 
   // ---------- Вода ----------
@@ -1247,6 +1286,9 @@
       const aim = g.focus?.aim;
       const updateGI = R.beginGI(sx, sy, aim ? (aim.lit ? 4 : 1) : R.giEvery);
       if (aim && updateGI) aim.lit = true;
+      const p = g.paddle, dt = clamp(t - prevT, 0, 0.05);
+      lead = R.giLag * dt; prevT = t;
+      padX = lead ? clamp(p.x + clamp(p.vx * lead, -24, 24), Math.min(p.x, g.L + p.hw + p.r), Math.max(p.x, g.R - p.hw - p.r)) : p.x;
       const spots = R.gi ? spotLights(g) : [];
       if (updateGI) { giScene(g, t, spots); R.endGI(SKY); }
       R.topLights(spots);
@@ -1258,14 +1300,15 @@
       } else R.ships(null);
       R.begin(t, sx, sy, g.lv.c1, g.lv.c2);
       if (Wt.on) wetSpots();
-      gravityGrid(g);
+      frameNo++;
+      R.play(gridTape, due(gridTape, t, 0, g.lv) || !!(g.focus && g.focus.gridDirty), () => gravityGrid(g));
       spotBeams(g);
       if (!R.gi) shadows(g); // при глобальном освещении тени настоящие
       lureRings(g, t);
       rigging(g);
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
       AK.Deep.draw(g, t, false);
-      AK.Seabed.draw(false);
+      R.play(weedTape, due(weedTape, t, 1, Wt.floor + Wt.on), () => AK.Seabed.draw(false));
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) if (k.kind === 'mirror') AK.Puzzle.mirror(k, appear(g, k), t); else brick(g, k, t);
       for (const e of g.explQ) if (e.k) armed(g, e, t);
@@ -1275,9 +1318,9 @@
       if (g.boss) g.boss.over(t);
       powerups(g, t);
       crumbs(g, t);
-      for (const f of g.fishes) f.draw(underWater);
+      g.fishes.forEach((f, i) => fishAt(f, i, t));
       feedPips(g);
-      AK.Seabed.draw(true);
+      R.play(frontTape, due(frontTape, t, 0, Wt.floor + Wt.on), () => AK.Seabed.draw(true));
       AK.Deep.draw(g, t, true);
       AK.Pals.draw(g, t);
       magnetFx(g, t);

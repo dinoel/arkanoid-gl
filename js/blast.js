@@ -51,8 +51,8 @@
 
   // ---------- Рисунок ----------
   B.draw = G => {
-    if (!G.blasts.length) return;
     const R = AK.R;
+    if (!G.blasts.length && !R.warming) return;
     // без глобального освещения (gi) отсвет вокруг огня рисуем сами
     for (const b of G.blasts) {
       if (b.set === FIRE) {
@@ -143,7 +143,7 @@
 
   // Возвращает { ready, take(картинка), quad(…), draw(…) }; контекст пропал — создаётся заново
   B.painter = function (gl, program, full, VS_FULL) {
-    const pr = program(VS, FS), data = new Float32Array(MAX * OCT * FL), P = { ready: false, n: 0 };
+    const pr = program(VS, FS), pack = program(VS_FULL, FS_PACK), data = new Float32Array(MAX * OCT * FL), P = { ready: false, n: 0 };
     let ta, tm;
     const vao = gl.createVertexArray(), vbo = gl.createBuffer();
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
@@ -157,9 +157,10 @@
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       return t;
     }
+    P.check = () => { pr.u; };
     P.take = img => {
       if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) return;
-      const src = texture(), pack = program(VS_FULL, FS_PACK), fb = gl.createFramebuffer();
+      const src = texture(), fb = gl.createFramebuffer();
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, img);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
