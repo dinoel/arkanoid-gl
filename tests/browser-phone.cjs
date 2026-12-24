@@ -116,9 +116,12 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   // ---- Лёжа: палец сбоку от поля ведёт ракетку за собой, а не притягивает её к краю ----
   await press('resume');
   await evaluate("Object.assign(AK.G.balls[0], { x: 360, y: 500, vx: 60, vy: -400 })");
+  // после пальца в портрете ракетка ещё доезжает до его места, на медленной машине — долго
+  await until('Math.abs(AK.G.input.x - AK.G.paddle.x) < 0.5', 'ракетка доехала');
   const from = await game('paddle.x');
   await touch('touchStart', [780, 250]); await sleep(150);
-  assert.ok(Math.abs(await game('paddle.x') - from) < 5, 'от касания ракетка не прыгает');
+  const now = await game('paddle.x');
+  assert.ok(Math.abs(now - from) < 5, `от касания ракетка не прыгает: ${from} → ${now}`);
   await touch('touchMove', [760, 250]);
   await until(`AK.G.paddle.x < ${from - 20}`, 'повела влево');
   await touch('touchEnd');
