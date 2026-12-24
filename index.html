@@ -307,33 +307,44 @@
     text-shadow: 0 1px 4px #000b1f, 0 0 1em #000b1f; transition: opacity .6s;
   }
 
-  /* Стоит: счёт в две строки над полем, под полем — место для пальца (roomy — его хватает на подписи) */
+  /* Стоит: холст занимает весь экран (main.js layout). Счёт — одной строкой прямо на небе, под полем — глубина с
+     морским дном и место для пальца (roomy — его хватает на подписи, snug — впритык) */
   .tall #hud {
-    top: calc(-1 * var(--head)); height: calc(5.833% + var(--head)); padding: 0 1em; align-items: center;
-    background: linear-gradient(#04050a99, #04050af2 60%); letter-spacing: .03em;
+    top: calc(-1 * var(--head)); height: calc(5.833% + var(--head)); padding: 0 .6em 0 .9em; align-items: center;
+    letter-spacing: .03em; text-shadow: 0 1px 3px #000b1f, 0 0 .5em #000b1fcc;
   }
-  .tall #hud .lbl { display: block; margin: 0; font-size: clamp(11px, 3.4vw, 14px); letter-spacing: .06em; }
-  .tall #hud b { display: block; font-size: clamp(20px, 6.9vw, 30px); line-height: 1.1; }
-  .tall #hud.long b { font-size: clamp(16px, 5.6vw, 26px); }
+  .tall #hud > div { text-align: center; }
+  .tall #hud .lbl { display: block; margin: 0; font-size: clamp(10px, 2.9vw, 14px); line-height: 1.15; letter-spacing: .05em; color: #a9dcf5; }
+  .tall #hud .lbl:first-child:has(+ #score) { display: none; } /* большое число слева и так — счёт */
+  .tall #hud b { display: block; font-size: clamp(17px, 5.4vw, 27px); line-height: 1.05; }
+  .tall #hud #score { font-size: clamp(18px, 6.3vw, 32px); }
+  .tall #hud.long #score { font-size: clamp(16px, 5.2vw, 28px); }
+  .tall #gl { position: absolute; left: 0; box-shadow: none; }
+  body.tall:not(.lost, :has(#overlay:not(.hidden))) :is(#sky,#live) { visibility: hidden; } /* их целиком закрывает холст */
   .tall #hud.long #combo { font-size: clamp(14px, 4.6vw, 20px); }
   .tall #lives { font-size: clamp(17px, 5.2vw, 23px); letter-spacing: .06em; }
   .tall #combo { font-size: clamp(16px, 5.6vw, 24px); font-weight: 700; min-width: 0; white-space: nowrap; }
   .tall #combo b { font-weight: inherit; }
-  .tall .lighthouse #hud b { font-size: clamp(17px, 5.8vw, 27px); }
-  .tall .lighthouse #hud .lbl { font-size: clamp(11px, 3.2vw, 14px); letter-spacing: 0; }
+  .tall .lighthouse #hud b { font-size: clamp(16px, 5.2vw, 26px); }
+  .tall .lighthouse #hud .lbl { letter-spacing: 0; }
   .tall #pause svg { width: 30px; height: 30px; }
   .roomy #powers { left: 0; right: 0; bottom: auto; top: 100%; justify-content: center; margin-top: .6em; }
   .roomy.touch .lighthouse #powers { bottom: auto; margin-top: 4.7em; }
+  .snug.touch .lighthouse #powers { top: auto; bottom: .3em; left: 1em; margin: 0; justify-content: flex-start; }
+  .tall #powers span { background: #041a30a8; }
   .phone .lighthouse #focusBar { font-size: min(11px, 3vw); letter-spacing: 0; padding: 0 .7em; gap: .5em; }
-  .roomy.phone .lighthouse #focusBar {
-    inset: 100% 0 auto; height: auto; padding: .55em 1em; flex-wrap: wrap; gap: .1em 1.2em; font-size: 16px; border: 0;
+  .roomy .lighthouse #focusBar {
+    inset: 100% 0 auto; height: auto; padding: .55em 1em; flex-wrap: wrap; gap: .1em 1.2em; font-size: 16px;
   }
+  .tall .lighthouse #focusBar { border: 0; background: none; text-shadow: 0 1px 3px #000b1f, 0 0 .5em #000b1f; } /* под ней море */
   .roomy #focusHint { flex: 1 0 100%; font-size: 18px; }
   .roomy #pad {
     position: absolute; left: 0; right: 0; top: 100%; height: var(--zone); box-sizing: border-box; padding-top: 2em;
     display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
     pointer-events: none; color: #a9cfe8; text-shadow: 0 1px 4px #000b1f, 0 0 1em #000b1f; transition: opacity .6s;
   }
+  .snug #pad { padding: 0; }
+  .snug #pad svg { display: none; }
 
   /* Лежит: счёт в колонке слева, палец — где угодно сбоку от поля */
   .wide #hud {
@@ -376,9 +387,9 @@
   /* Кнопка Poki — 62×46 у левого края, на экране шире 1210 — 92×64: строка счёта начинается правее, колонка — ниже */
   .pill:not(.wide) #hud { padding-left: 70px; }
   .pill.tall #hud { gap: .4em; padding-right: .5em; }
-  @media (max-width: 345px) { .pill.tall .lighthouse #hud b { font-size: 16px; } .pill.tall .lighthouse #hud .lbl { font-size: 10px; } .pill.tall #hud #lives { font-size: 15px; } }
+  @media (max-width: 345px) { .pill.tall #hud { gap: .2em; padding-right: .4em; } .pill.tall .lighthouse #hud :is(b,#score) { font-size: 15px; } .pill.tall .lighthouse #hud .lbl { font-size: 9px; letter-spacing: -.03em; } .pill.tall #hud #lives { font-size: 14px; letter-spacing: 0; } }
   .pill.tall #hud > div { white-space: nowrap; }
-  .pill.tall #hud.long b { font-size: clamp(15px, 5vw, 26px); }
+  .pill.tall #hud.long #score { font-size: clamp(15px, 5vw, 26px); }
   .pill.tall #overlay { padding-top: calc(66px + var(--safe-top)); }
   /* в строке остаётся мало места: серия уходит на поле, под паузу */
   .pill.tall #combo { position: absolute; right: .7em; top: calc(100% + .3em); text-shadow: 0 1px 4px #000b1f, 0 0 .5em #000b1f; }
@@ -546,7 +557,7 @@
 <script src="js/sky.js?v=3267d91e"></script>
 <script src="js/blast.js?v=e6693001"></script>
 <script src="js/charge.js?v=f72f98b6"></script>
-<script src="js/renderer.js?v=1802839d"></script>
+<script src="js/renderer.js?v=ae5dbc94"></script>
 <script src="js/gi.js?v=1efda1fb"></script>
 <script src="js/music-kit.js?v=d72e0c66"></script>
 <script src="js/music-samples.js?v=7f96d115"></script>
@@ -561,15 +572,16 @@
 <script src="js/levels.js?v=468b56ea"></script>
 <script src="js/mine.js?v=58a390f5"></script>
 <script src="js/boss.js?v=73c24d05"></script>
-<script src="js/water.js?v=46ab7ad6"></script>
-<script src="js/seabed.js?v=687a124e"></script>
-<script src="js/pals.js?v=b20dbdf6"></script>
-<script src="js/fish.js?v=5208008a"></script>
-<script src="js/fish-top.js?v=92242139"></script>
-<script src="js/game.js?v=7f19f536"></script>
+<script src="js/water.js?v=1c5a5d3f"></script>
+<script src="js/seabed.js?v=720031f1"></script>
+<script src="js/deep.js?v=067ce02f"></script>
+<script src="js/pals.js?v=54f00f38"></script>
+<script src="js/fish.js?v=76b17a89"></script>
+<script src="js/fish-top.js?v=a7614572"></script>
+<script src="js/game.js?v=9a724d0f"></script>
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=ef4c6a77"></script>
-<script src="js/draw.js?v=733d5956"></script>
-<script src="js/main.js?v=b451fdd2"></script>
+<script src="js/draw.js?v=fd817eab"></script>
+<script src="js/main.js?v=140361dc"></script>
 </body>
 </html>

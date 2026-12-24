@@ -1177,9 +1177,32 @@
   }
 
   // ---------- Рамка ----------
+  // На весь экран телефона (R.deep): стенки — тонкое стекло, сквозь него видны небо и море; вниз они уходят под воду и
+  // растворяются в ней. Счёт стоит прямо на небе; корабль и босс, выезжая сверху, проходят за тёмным стеклом.
+  function glassFrame(g, c2, pulse) {
+    const { W, H, HUD, WALL, L, R: RX, T } = g, up = R.top;
+    const h = Math.min(120, (R.bottom - H) * 0.7), a = g.mine || g.boss ? 0.9 : 0.34;
+    R.color(0.003, 0.008, 0.024, a); R.color2(0.003, 0.008, 0.024, g.mine || g.boss ? 0.8 : 0.12); R.rectV(0, up, W, HUD - up);
+    R.lit(R.gi ? 0.8 : 0);
+    R.color(0.05, 0.08, 0.14, 0.42);
+    R.rect(0, HUD, W, WALL);
+    for (const x of [0, RX]) {
+      R.color(0.05, 0.08, 0.14, 0.42); R.rect(x, T, WALL, H - T);
+      R.color2(0.05, 0.08, 0.14, 0); R.rectV(x, H, WALL, h);
+      R.color(0.55, 0.72, 0.95, 0.30); R.rect(x ? W - 2.5 : 1.5, T, 1, H - T); // блик на внешнем ребре
+      R.color2(0.55, 0.72, 0.95, 0); R.rectV(x ? W - 2.5 : 1.5, H, 1, h);
+    }
+    R.color(0.55, 0.72, 0.95, 0.30); R.rect(1.5, HUD, W - 3, 1);
+    R.lit(0);
+    R.color(c2[0], c2[1], c2[2], pulse, 1);
+    R.rect(L - 1.5, T, 1.5, H - T); R.rect(RX, T, 1.5, H - T); R.rect(L - 1.5, T - 1.5, RX - L + 3, 1.5);
+    R.color2(c2[0], c2[1], c2[2], 0, 1); R.rectV(L - 1.5, H, 1.5, h); R.rectV(RX, H, 1.5, h);
+  }
   function frame(g, t) {
     const { W, H, HUD, WALL, L, R: RX, T } = g;
     const c2 = [0.12, 0.62, 1];
+    const pulse = 0.65 + 0.25 * Math.sin(t * 2);
+    if (R.deep) { glassFrame(g, c2, pulse); return; }
     R.color(0.012, 0.015, 0.03, 1); R.color2(0.035, 0.045, 0.08, 1); R.rectV(0, 0, W, HUD);
     // стенки освещаются тем, что рядом с ними
     R.lit(R.gi ? 1 : 0);
@@ -1188,7 +1211,6 @@
     R.color(0.26, 0.3, 0.42, 1);
     R.rect(0, HUD, W, 2); R.rect(2, HUD, 2, H - HUD); R.rect(RX + 2, HUD, 2, H - HUD);
     R.lit(0);
-    const pulse = 0.65 + 0.25 * Math.sin(t * 2);
     R.color(c2[0], c2[1], c2[2], pulse, 1);
     R.rect(L - 1.5, T, 1.5, H - T); R.rect(RX, T, 1.5, H - T); R.rect(L - 1.5, T - 1.5, RX - L + 3, 1.5);
     // заклёпки рамки
@@ -1214,6 +1236,7 @@
   }
 
   AK.Draw = {
+    shard,
     frame(t) {
       const g = AK.G;
       const [jx, jy] = shakeAt(t), amp = g.shake * (0.3 + 0.7 * g.pace); // в замедлении — слабее: иначе экран укачивает
@@ -1241,6 +1264,7 @@
       lureRings(g, t);
       rigging(g);
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
+      AK.Deep.draw(g, t, false);
       AK.Seabed.draw(false);
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) if (k.kind === 'mirror') AK.Puzzle.mirror(k, appear(g, k), t); else brick(g, k, t);
@@ -1254,6 +1278,7 @@
       for (const f of g.fishes) f.draw(underWater);
       feedPips(g);
       AK.Seabed.draw(true);
+      AK.Deep.draw(g, t, true);
       AK.Pals.draw(g, t);
       magnetFx(g, t);
       paddle(g, t);

@@ -35,7 +35,7 @@
   function addFrond(kind, x, red = false, scale = 1) {
     const K = KINDS[kind], n = K.n;
     const fr = {
-      kind, n, gen, x0: clamp(x, L + 6, RX - 6), y0: H - rand(2, 9), max: rand(K.len[0], K.len[1]) * scale,
+      kind, n, gen, x0: clamp(x, L + 6, RX - 6), y0: AK.Water.floor - rand(2, 9), max: rand(K.len[0], K.len[1]) * scale,
       frac: rand(K.frac[0], K.frac[1]), w: rand(K.w[0], K.w[1]), stiff: K.stiff, buoy: K.buoy,
       ph: rand(0, TAU), tw: rand(0, TAU), tone: rand(0.85, 1.12), red, front: Math.random() < 0.22, len: 0,
       p: new Float32Array(n * 2), o: new Float32Array(n * 2),
@@ -63,19 +63,24 @@
       for (let i = 0, m = 1 + ((Math.random() * 3) | 0); i < m; i++) {
         const r = rand(3, 7), sh = [];
         for (let a = 0; a < 10; a++) sh.push(rand(0.85, 1.12));
-        Sb.stones.push({ x: cx + rand(-24, 24), y: H - rand(0, 7), rx: r * rand(1.2, 1.6), ry: r * 0.8, sh,
+        Sb.stones.push({ x: cx + rand(-24, 24), y: AK.Water.floor - rand(0, 7), rx: r * rand(1.2, 1.6), ry: r * 0.8, sh,
           c: [[0.3, 0.3, 0.29], [0.24, 0.26, 0.29], [0.34, 0.32, 0.28]][(Math.random() * 3) | 0] });
       }
     }
     for (let i = 0, m = 4 + ((Math.random() * 4) | 0); i < m; i++) addFrond('ribbon', rand(L + 20, RX - 20), false, 0.6);
     Sb.stones.sort((a, b) => a.y - b.y);
-    for (let i = 0; i < MOTES; i++) Sb.motes.push(mote({}));
+    for (let i = 0, m = MOTES + (AK.Water.floor - H) / 8; i < m; i++) Sb.motes.push(mote({}));
+  };
+  // Дно опустилось на dy (экран стал выше) — сад опускается вместе с ним
+  Sb.shift = dy => {
+    for (const fr of Sb.fronds) { fr.y0 += dy; for (let j = 1; j < fr.n * 2; j += 2) { fr.p[j] += dy; fr.o[j] += dy; } }
+    for (const s of Sb.stones) s.y += dy;
   };
 
   // Пылинка взвеси в случайном месте толщи
   function mote(m) {
-    const x = rand(L + 4, RX - 4), top = Math.min(shore(x) + 6, H - 4);
-    m.x = x; m.y = rand(top, H - 2); m.s = rand(0.5, 1.2); m.a = rand(0.08, 0.22); m.ph = rand(0, TAU);
+    const x = rand(L + 4, RX - 4), bot = AK.Water.floor, top = Math.min(shore(x) + 6, bot - 4);
+    m.x = x; m.y = rand(top, bot - 2); m.s = rand(0.5, 1.2); m.a = rand(0.08, 0.22); m.ph = rand(0, TAU);
     return m;
   }
 

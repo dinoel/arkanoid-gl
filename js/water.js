@@ -22,6 +22,7 @@
   const WAKE_CREST = 2, WAKE_DIP = 1.5, WAKE_FOAM = 0.03; // на ходу: горб у носа, впадина у кормы, пена
 
   const Wt = {
+    floor: H,                               // y дна: на стоящем телефоне глубже нижнего края поля (deep.js)
     on: true, level: Y0, levelT: Y0, wet: Y0,
     cols: COLS, rows: ROWS, x0: L, y0: GY0, cell: CELL,
     shore: new Float32Array(NS),            // y кромки в узлах — для шейдера и физики

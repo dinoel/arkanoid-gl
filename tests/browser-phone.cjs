@@ -33,9 +33,18 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   assert.ok(await shown('pad'), 'с подсказкой, что делать');
   await evaluate('window.draw = AK.Draw.frame; AK.Draw.frame = () => {}');
   await evaluate("AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 })");
-  const box = await evaluate("(() => { const r = document.getElementById('gl').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()");
-  assert.ok(box.top > 20 && box.h - box.bottom > 200, 'поле прижато к верху, под ним место для пальца: ' + JSON.stringify(box));
+  const box = await evaluate("(() => { const r = document.getElementById('wrap').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()");
+  assert.ok(box.top >= 10 && box.h - box.bottom > 200, 'поле прижато к верху, под ним место для пальца: ' + JSON.stringify(box));
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'ничего не торчит за экран');
+  // сцена — во весь экран: сверху небо с тонкой строкой счёта, снизу вода до дна; картина дна загрузилась
+  const scene = await evaluate(`(() => { const r = document.getElementById('gl').getBoundingClientRect(), h = document.getElementById('hud').getBoundingClientRect(), k = innerWidth / 720;
+    return { gl: [r.left, r.top, r.right, r.bottom].map(Math.round), hud: h.height, ratio: document.getElementById('gl').height / document.getElementById('gl').width,
+      top: AK.R.top * k + ${box.top}, floor: AK.Water.floor * k + ${box.top}, deep: AK.Deep.depth }; })()`);
+  assert.deepEqual(scene.gl, [0, 0, 390, 844], 'холст закрывает экран');
+  assert.ok(scene.hud >= 44 && scene.hud <= 60, 'счёт — одной строкой: ' + scene.hud);
+  assert.ok(Math.abs(scene.top) < 1 && Math.abs(scene.floor - 844) < 1.5 && scene.deep > 300, 'небо до верха, дно у нижнего края: ' + JSON.stringify(scene));
+  assert.ok(Math.abs(scene.ratio - 844 / 390) < 0.01, 'картинка не сплющена');
+  await until('AK.R.reefReady()', 'картина дна загрузилась');
   const small = await evaluate(`['score', 'level', 'lives', 'combo', 'powers', 'bannerSub', 'padTip'].filter(id => parseFloat(getComputedStyle(document.getElementById(id)).fontSize) < 15)`);
   assert.deepEqual(small, [], 'надписи в игре не мельче 15 px');
   assert.ok(await game('balls[0].r') > 8 && await game('paddle.r') > 11, 'мяч и ракетка на телефоне крупные');
@@ -67,6 +76,24 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   await until('AK.G.magnet > 0.5', 'второй палец — магнит');
   await touch('touchEnd');
 
+  // ---- Прицел: точка поля под пальцем не сбивается от того, что холст выше поля ----
+  await evaluate('AK.playPuzzle(0)');
+  await until("AK.G.state === 'serve' && AK.G.focus && AK.G.balls[0]", 'головоломка началась');
+  await sleep(600);
+  const at = await evaluate("(() => { const b = AK.G.balls[0]; window.pointed = null; const was = AK.Focus.point; AK.Focus.point = (aim, x, y) => { window.pointed = [x, y]; return was(aim, x, y); }; return [b.x, b.y]; })()");
+  const px = 390 / 720;
+  await touch('touchStart', [200 * px, box.top + 400 * px]); await sleep(150);
+  const got = await evaluate('window.pointed');
+  assert.ok(got && Math.abs(got[0] - 200) < 3 && Math.abs(got[1] - 400) < 3, 'прицел в точке под пальцем: ' + JSON.stringify([got, at]));
+  await touch('touchEnd'); await sleep(100);
+  await evaluate('AK.playPuzzle(0)'); await sleep(600);
+  await touch('touchStart', [300, y]); await sleep(150);
+  assert.ok(!await evaluate('!!AK.G.focus.aim'), 'касание дна прицел не включает');
+  await touch('touchEnd');
+  await evaluate("AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 })");
+  await until("AK.G.state === 'serve' && AK.G.levelTime >= 0", 'снова обычный уровень');
+  await sleep(1600);
+
   // ---- Пауза и меню ----
   await touch('touchStart', [195, y]);
   await touch('touchStart', [195, y], [...await middle('pause'), 2]); await sleep(80);
@@ -84,6 +111,7 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   await size(844, 390);
   await until('AK.G.paused', 'повернули телефон — пауза');
   assert.ok(await evaluate("document.body.classList.contains('wide')"), 'лёжа счёт сбоку');
+  assert.deepEqual(await evaluate('[AK.Deep.depth, AK.Water.floor, AK.R.top, AK.R.bottom, AK.R.deep]'), [0, 960, 0, 960, false], 'и холст — ровно поле');
 
   // ---- Лёжа: палец сбоку от поля ведёт ракетку за собой, а не притягивает её к краю ----
   await press('resume');
@@ -125,6 +153,16 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   })()`);
   assert.equal(lit.error, 0, 'рисует без ошибок');
   assert.ok(lit.n > 10, 'на поле снова есть картинка: ' + lit.n);
+  // дно вернулось вместе с видеокартой: у песка картина пёстрая, а не ровная тёмная вода
+  await sleep(1000);
+  const sand = await evaluate(`(() => {
+    const gl = document.getElementById('gl').getContext('webgl2'), w = gl.drawingBufferWidth, px = new Uint8Array(4 * w), seen = new Set();
+    AK.Draw.frame(1 / 60);
+    gl.readPixels(0, Math.round(w * 0.12), w, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    for (let i = 0; i < px.length; i += 4) seen.add((px[i] >> 4) * 256 + (px[i + 1] >> 4) * 16 + (px[i + 2] >> 4));
+    return { colors: seen.size, error: gl.getError() };
+  })()`);
+  assert.ok(sand.colors > 25 && !sand.error, 'кораллы видны: ' + JSON.stringify(sand));
   const shot = await tab.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(out, 'phone-restored.png'), Buffer.from(shot.data, 'base64'));
 

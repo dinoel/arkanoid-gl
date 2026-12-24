@@ -174,15 +174,16 @@
 
   // ---------- Масштаб ----------
   // На экранах с масштабом рисуем до renderCap пикселей на точку (её снижает adapt(), если видеокарта не успевает)
-  let renderCap = 2, renderDpr = 1, cw = 720, ch = 960;
+  let renderCap = 2, renderDpr = 1, cw = 720, ch = 960, full = 960; // cw × ch — поле, full — высота холста
   // Место поля на экране (классы на body, оформление — в index.html):
-  //   tall — телефон стоит: поле прижато к верху, счёт над ним крупно, а под ним — место для пальца (roomy —
-  //     просторное, туда же уходят подписи бонусов и прицела);
+  //   tall — телефон или планшет стоит: холст занимает весь экран, сверху небо со счётом, под полем — глубина с морским
+  //     дном (deep.js), она же место для пальца (roomy — туда же уходят подписи бонусов и прицела, snug — помещаются
+  //     впритык);
   //   wide — экран шире поля (телефон лежит, окно на компьютере): счёт в колонке слева, бонусы справа;
   //   phone — экран маленький, хоть телефон, хоть окошко на странице: надписи и сама игра крупнее;
   //   pill — у левого края стоит кнопка Poki, счёт её обходит.
   const coarse = matchMedia('(pointer: coarse)');
-  const HEAD = [30, 54]; // px над полем под счёт: меньше не прочесть, больше незачем
+  const BAR = 46;        // px: строка счёта на стоящем телефоне — ниже не прочесть и не попасть пальцем, выше незачем
   const SIDE = 110;      // px сбоку от поля: в такую колонку счёт уже помещается
   const PILL_H = 46;     // высота кнопки Poki
   function layout() {
@@ -191,16 +192,22 @@
     cw = Math.floor(720 * s); ch = Math.floor(960 * s);
     const touch = coarse.matches, phone = Math.min(w, h) < (touch ? 560 : 600);
     const room = h - ch - inset('top') - inset('bottom'), side = (w - cw) / 2 - Math.max(inset('left'), inset('right'));
-    const tall = touch && phone && room >= 40, wide = !tall && side >= SIDE;
-    const head = tall ? Math.min(HEAD[1], Math.max(HEAD[0], room * 0.3)) : 0;
-    const top = tall ? inset('top') + head : (h - ch) / 2;
-    const zone = Math.floor(h - top - ch - inset('bottom')), roomy = tall && zone >= 110;
+    const tall = touch && room >= 40, wide = !tall && side >= SIDE;
+    const head = tall ? Math.round(Math.max(BAR - ch * 0.05833, 10, room * 0.07)) : 0;
+    const top = Math.round(tall ? inset('top') + head : (h - ch) / 2);
+    full = tall ? h : ch;
+    // сколько неба над полем и воды под ним видно, px поля
+    const k = 720 / cw;
+    R.field(tall ? -top * k : 0, tall ? (h - top) * k : 960);
+    AK.Deep.set(tall ? (h - top) * k - 960 : 0);
+    const zone = Math.floor(h - top - ch - inset('bottom')), roomy = tall && zone >= 66, snug = roomy && zone < 130;
     const pill = touch && AK.Poki.here;
-    for (const [k, on] of Object.entries({ touch, phone, tall, wide, roomy, pill })) document.body.classList.toggle(k, on);
+    for (const [k, on] of Object.entries({ touch, phone, tall, wide, roomy, snug, pill })) document.body.classList.toggle(k, on);
     // счёт стоит в одной строке с кнопкой Poki; в колонке — под ней
     if (pill) AK.Poki.pill(wide ? 8 : Math.max(0, Math.round(tall ? inset('top') + (head + ch * 0.05833 - PILL_H) / 2 : top + (ch * 0.05833 - PILL_H) / 2)));
     G.big = AK.S.big ?? phone; // со следующего уровня
-    Object.assign(wrap.style, { width: cw + 'px', height: ch + 'px', left: Math.round((w - cw) / 2) + 'px', top: Math.round(top) + 'px' });
+    Object.assign(wrap.style, { width: cw + 'px', height: ch + 'px', left: Math.round((w - cw) / 2) + 'px', top: top + 'px' });
+    Object.assign(canvas.style, { top: (tall ? -top : 0) + 'px', height: full + 'px' });
     wrap.style.fontSize = Math.max((ch / 960) * 16, phone ? (wide ? (touch ? 14 : 12) : 15) : 0) + 'px';
     wrap.style.setProperty('--head', Math.round(head) + 'px');
     wrap.style.setProperty('--side', Math.floor(side) + 'px');
@@ -209,7 +216,7 @@
   function resize() {
     layout();
     renderDpr = Math.min(window.devicePixelRatio || 1, renderCap);
-    R.resize(Math.max(1, Math.round(cw * renderDpr)), Math.max(1, Math.round(ch * renderDpr)));
+    R.resize(Math.max(1, Math.round(cw * renderDpr)), Math.max(1, Math.round(full * renderDpr)));
   }
 
   // ---------- Качество под видеокарту ----------
@@ -579,7 +586,7 @@
     hold();
   }
   const worldY = e => {
-    const rect = canvas.getBoundingClientRect();
+    const rect = wrap.getBoundingClientRect();
     return (e.clientY - rect.top) * G.H / rect.height;
   };
   window.addEventListener('pointermove', e => {
@@ -595,7 +602,7 @@
     const touch = e.pointerType === 'touch';
     if (G.focus?.aim) { if (touch) touchDown(e); return; }
     // Внизу остаётся полоса для ведения ракетки пальцем, магнита и лазера.
-    if (G.focus && (G.state === 'serve' || worldY(e) < 720) && AK.Focus.begin(G, e.pointerId)) {
+    if (G.focus && (G.state === 'serve' ? !touch || worldY(e) < G.H : worldY(e) < 720) && AK.Focus.begin(G, e.pointerId)) {
       canvas.setPointerCapture(e.pointerId);
       AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
       return;

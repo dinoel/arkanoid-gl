@@ -74,7 +74,7 @@
 
   // ---------- Где кто ----------
   const surf = (G, x) => G.surfAt(x);
-  const dry = (G, x) => surf(G, x) > BOT - 20;
+  const dry = (G, x) => surf(G, x) > AK.Water.floor - 42;
   const isTop = f => !('yaw' in f);
   // кончик носа: направление
   const nx = f => (isTop(f) ? Math.cos(f.ang) : f.dx), ny = f => (isTop(f) ? Math.sin(f.ang) : f.dy);
@@ -147,13 +147,13 @@
     if (p.x + side * gap > RX - 24 || p.x + side * gap < L + 24) side = -side;
     const x = p.x + side * gap, y = surf(G, x) + 12;
     const out = Math.abs(dx) > p.hw + p.r + 20; // не под ракеткой
-    if (j.aim === null && out && ((Math.abs(dx) < gap + 130 && f.y < surf(G, f.x) + 24) || j.t > 2.2)) j.aim = 0;
+    if (j.aim === null && out && ((Math.abs(dx) < gap + 130 && f.y < surf(G, f.x) + 24) || j.t > 2.2 + (AK.Water.floor - H) / 250)) j.aim = 0; // со дна глубже поля плыть дольше
     if (j.aim !== null) {
       j.aim += dt;
       if (j.aim > 0.12) { toss(f, u); return null; }
       return { x: f.x, y: f.y, v: 60, head: -Math.PI / 2 - Math.sign(dx || 1) * 0.45 };
     }
-    return { x, y, v: 480 };
+    return { x, y, v: f.y > H ? 640 : 480 };
   }
   // Подбрасывает капсулу так, чтобы она упала на ракетку (updatePowerups в game.js: тяжесть 520, не быстрее 210)
   function toss(f, u) {
@@ -523,7 +523,7 @@
     j.t += dt;
     const bs = j.bs, peek = bs.t > 2.6;
     if (f.G.boss !== bs || bs.t > 4 || j.t > 6 || f.left > 0) { f.job = null; return null; }
-    const y = peek ? lerp(surf(f.G, j.x), BOT, 0.45) : BOT;
+    const y = peek ? lerp(surf(f.G, j.x), AK.Water.floor - 22, 0.45) : AK.Water.floor - 22;
     return { x: j.x + Math.sin(f.t * (peek ? 2 : 14)) * (peek ? 3 : 1.2), y, v: peek ? 60 : 620, near: Math.abs(j.x - f.x) < 20 };
   }
   // Погладили на подаче: рыбка рада — пузыри, круг на месте или сальто. true — попали по рыбке

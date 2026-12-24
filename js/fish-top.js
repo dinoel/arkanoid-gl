@@ -78,9 +78,9 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const lane = G => Math.min(G.paddle.y + DEPTH, H - 22);
   // Вода без дела: от кромки (ниже на MARGIN) до дна; когда воды нет (уровень пройден, вода ушла) — за нижний край
-  const BOT = H - 16;
+  const bot = f => Math.min(AK.Water.floor, f && f.left > 0 ? H + 60 : Infinity) - 16; // как в fish.js
   const surf = (G, x) => (AK.Water.on ? AK.Water.shoreAt(x) : G.paddle.y - 10);
-  const dry = (G, x) => surf(G, x) > BOT - 24;
+  const dry = (G, x) => surf(G, x) > bot() - 24;
 
   // Чешуя: ряды поперёк тела (v — доля полуширины, + — к боку n) и столбцы вдоль (s — доля длины);
   // соседние ряды сдвинуты на полшага. Рисуются от хвоста к голове, чтобы передние ложились сверху.
@@ -99,7 +99,7 @@
 
   Fish.spawn = function (G, api) {
     const f = Object.create(proto);
-    const x = rand(L + 80, RX - 80), y = (Math.min(surf(G, x) + MARGIN, BOT) + BOT) / 2, ang = Math.random() < 0.5 ? 0 : Math.PI;
+    const x = rand(L + 80, RX - 80), y = (Math.min(surf(G, x) + MARGIN, bot()) + bot()) / 2, ang = Math.random() < 0.5 ? 0 : Math.PI;
     Object.assign(f, {
       G, api, left: 0, gold: 0, flare: 0, food: 0, fed: 0, ate: 0, x, y, ang, sp: 0, om: 0, acc: 0, vx: 0, vy: 0,
       t: 0, ph: 0, amp: 1, br: 0, mouth: 0, gill: 0, lean: 0, tf: ang + Math.PI, pecL: 0.3, pecR: 0.3, bub: [],
@@ -337,20 +337,20 @@
   function keepIn(f) {
     const G = f.G;
     f.x = clamp(f.x, L + 10, RX - 10);
-    if (dry(G, f.x)) { f.y = Math.min(f.y, H + 60); return; }
-    f.y = clamp(f.y, Math.min(surf(G, f.x) + 4, BOT), H - 10);
+    if (dry(G, f.x)) { f.y = Math.min(f.y, AK.Water.floor + 60); return; }
+    f.y = clamp(f.y, Math.min(surf(G, f.x) + 4, bot()), AK.Water.floor - 10);
   }
 
   // ---------- Без дела ----------
   // Занятия и их вес: плавает куда глаза глядят, отдыхает у дна, щиплет водоросли, следит за мячом,
   // делает рывок, крутит петлю, глотает воздух у поверхности
   const MODES = [['cruise', 3], ['rest', 1.4], ['nibble', 2.4], ['watch', 1.4], ['dart', 0.8], ['loop', 0.9], ['gulp', 0.7]];
-  const topAt = (G, x) => Math.min(surf(G, x) + MARGIN, BOT);
+  const topAt = (G, x) => Math.min(surf(G, x) + MARGIN, bot());
   // Случайная точка воды без дела: x в поле, y — от кромки до дна
-  function spot(f, x = rand(L + 40, RX - 40)) { return { x, y: rand(topAt(f.G, x), BOT) }; }
+  function spot(f, x = rand(L + 40, RX - 40)) { return { x, y: rand(topAt(f.G, x), bot(f)) }; }
   function pickMode(f) {
     const G = f.G, Wt = AK.Water, Sb = AK.Seabed;
-    const deep = BOT - topAt(G, f.x);
+    const deep = bot(f) - topAt(G, f.x);
     const ok = ([m]) => m !== f.last &&
       (m === 'nibble' ? Wt.on && Sb.fronds.length > 0 : m === 'gulp' ? Wt.on : m === 'loop' ? deep > 70 : true);
     const list = MODES.filter(ok);
@@ -360,9 +360,9 @@
     f.nib = null; f.loop = null; f.peck = 0; f.peckPh = 0;
     switch (m) {
       case 'cruise': f.goal = spot(f); f.vmax = rand(110, 210); f.modeT = 6; break;
-      case 'rest': f.goal = { x: f.x, y: lerp(f.y, BOT, 0.6) }; f.vmax = 30; f.modeT = rand(1.5, 3); break;
+      case 'rest': f.goal = { x: f.x, y: lerp(f.y, bot(f), 0.6) }; f.vmax = 30; f.modeT = rand(1.5, 3); break;
       case 'nibble':
-        f.nib = Sb.pick(f.x, x => topAt(G, x), BOT); f.vmax = 150; f.modeT = 7;
+        f.nib = Sb.pick(f.x, x => topAt(G, x), bot(f)); f.vmax = 150; f.modeT = 7;
         if (!f.nib) { f.mode = 'cruise'; f.goal = spot(f); f.vmax = 150; f.modeT = 6; }
         break;
       case 'watch': f.vmax = 280; f.modeT = rand(2.5, 4); f.goal = { x: f.x, y: f.y }; break;
@@ -411,7 +411,7 @@
     let sx = Math.abs(f.x - x) > 8 ? Math.sign(f.x - x) : Math.cos(f.ang) >= 0 ? 1 : -1;
     if ((sx > 0 ? RX - 40 - f.x : f.x - L - 40) < 60) sx = -sx;
     const gx = clamp(f.x + sx * rand(150, 220), L + 40, RX - 40);
-    f.mode = f.last = 'dart'; f.goal = { x: gx, y: clamp(f.y + clamp(f.y - y, -60, 60), topAt(f.G, gx), BOT) };
+    f.mode = f.last = 'dart'; f.goal = { x: gx, y: clamp(f.y + clamp(f.y - y, -60, 60), topAt(f.G, gx), bot(f)) };
     // когда есть корм, пугается ненадолго
     const T = f.api.food(f) ? 0.4 : 1.2;
     f.vmax = v; f.modeT = T; f.scare = T; f.nib = null; f.loop = null;
@@ -439,7 +439,7 @@
   }
   function idle(f, dt, hit) {
     const G = f.G, Wt = AK.Water, Sb = AK.Seabed;
-    if (dry(G, f.x)) { swim(f, dt, 0, (H + 50 - f.y) * 3, null, false); f.mode = null; return; }
+    if (dry(G, f.x)) { swim(f, dt, 0, (AK.Water.floor + 50 - f.y) * 3, null, false); f.mode = null; return; }
     if (!f.mode || (f.modeT -= dt) <= 0) pickMode(f);
     startle(f, hit);
     // золотая крошка (game.js): учуяв, встрепенётся; пока летит — ждёт у поверхности, куда та упадёт, а в воде
@@ -481,7 +481,7 @@
         for (const b of G.balls) if (!low || b.y > low.y) low = b;
         const x = clamp(low ? low.x : G.paddle.x, L + 30, RX - 30);
         f.goal.x += (x - f.goal.x) * (1 - Math.exp(-dt * 2));
-        f.goal.y = Math.min(topAt(G, f.goal.x) + 4, BOT);
+        f.goal.y = Math.min(topAt(G, f.goal.x) + 4, bot(f));
         gx = f.goal.x; gy = f.goal.y; near = Math.abs(gx - f.x) < 20;
         break;
       }
@@ -498,7 +498,7 @@
           f.mouth = 1; f.gill = 1;
           if (Wt.on) Wt.push(f.x, surf(G, f.x) + 2, -0.5, 8);
           bubbles(f, 2);
-          f.mode = 'rest'; f.goal = { x: f.x, y: lerp(f.y, BOT, 0.7) }; f.vmax = 60; f.modeT = rand(0.8, 1.5);
+          f.mode = 'rest'; f.goal = { x: f.x, y: lerp(f.y, bot(f), 0.7) }; f.vmax = 60; f.modeT = rand(0.8, 1.5);
         }
         break;
       }

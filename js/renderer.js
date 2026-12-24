@@ -31,7 +31,7 @@
   precision highp float;
   in vec4 v_col; in vec3 v_uv; in vec4 v_lit; in vec3 v_edge;
   uniform sampler2D u_stone;
-  uniform sampler2D u_light; uniform vec2 u_res; uniform vec3 u_amb; uniform float u_gi;
+  uniform sampler2D u_light; uniform vec2 u_vy; uniform vec2 u_res; uniform vec3 u_amb; uniform float u_gi;
   // прожекторы для верха кирпичей: xy — источник (px поля со встряской), z — его радиус; xy — ось луча,
   // zw — косинусы внешнего и внутреннего края конуса; излучение
   uniform int u_ns; uniform vec3 u_sp[${MAX_TOP}]; uniform vec4 u_sd[${MAX_TOP}]; uniform vec3 u_sc[${MAX_TOP}];
@@ -187,7 +187,8 @@
     // Освещаемая поверхность: цвет × (рассеянный + глобальный свет). v_lit.x — доля освещения (остальное —
     // собственное свечение), v_lit.yz — смещение в px, откуда брать свет (фаска смотрит наружу).
     if (u_gi > 0.5 && v_lit.x > 0.0) {
-      vec2 uv = gl_FragCoord.xy / u_res + vec2(v_lit.y, -v_lit.z) / vec2(${W}.0, ${H}.0);
+      vec2 fc = gl_FragCoord.xy / u_res; fc.y = fc.y * u_vy.x + u_vy.y; // доли поля; ниже него y меньше нуля
+      vec2 uv = fc + vec2(v_lit.y, -v_lit.z) / vec2(${W}.0, ${H}.0);
       vec3 Lc = texture(u_light, uv).rgb;
       // Фаска (задано смещение наружу): светлее та, что обращена к свету, темнее — отвёрнутая. Откуда свет —
       // по градиенту освещённости, насколько он направленный — по его величине относительно самого света.
@@ -200,9 +201,10 @@
         if (gm > 1e-6) Lc *= 1.0 + 0.75 * dot(normalize(v_lit.yz), gd / gm) * dk;
       }
       if (v_lit.w > 0.0) {
-        vec2 p = vec2(gl_FragCoord.x / u_res.x, 1.0 - gl_FragCoord.y / u_res.y) * vec2(${W}.0, ${H}.0);
+        vec2 p = vec2(fc.x, 1.0 - fc.y) * vec2(${W}.0, ${H}.0);
         Lc += topLight(p, v_lit.yz != vec2(0.0) ? normalize(v_lit.yz) : vec2(0.0)) * v_lit.w;
       }
+      if (fc.y < 0.0) Lc = Lc * exp(fc.y * 7.0) + vec3(0.16, 0.42, 0.50) * min(-fc.y * 8.0, 1.0); // в глубине под полем — свой свет
       vec3 L = u_amb + Lc;
       L /= 1.0 + L * 0.06; // мягкий предел у самого источника
       c.rgb *= mix(vec3(1.0), L, v_lit.x);
@@ -221,6 +223,9 @@
   in vec2 v_uv; out vec4 o;
   uniform float u_time; uniform vec3 u_c1; uniform vec3 u_c2; uniform vec2 u_shake;
   uniform sampler2D u_light; uniform vec2 u_res; uniform vec3 u_amb; uniform float u_gi;
+  uniform vec2 u_vy; // доля холста по y → доля поля: на телефоне холст выше поля (R.field)
+  // Под полем (deep.js): u_deep — y дна, есть ли глубина, насколько проступила картина; u_reef — картина дна, u_reefm — маска (tools/reef.cjs)
+  uniform vec3 u_deep; uniform sampler2D u_reef, u_reefm;
   // Вода (water.js): u_shore — y кромки в 64 узлах по ширине поля; u_wtex — рябь (r) и пена (g) на сетке,
   // которая занимает прямоугольник u_wg (x, y, ширина, высота в px поля); ниже u_wet пол ещё мокрый.
   uniform float u_won; uniform vec4 u_shore[16]; uniform sampler2D u_wtex; uniform vec4 u_wg; uniform float u_wet;
@@ -247,7 +252,8 @@
   // Панорама за игровым полем. Центральная часть тише краёв, чтобы даже
   // на гребне волны были видны мяч и осколки. Преломление воды сдвигает p.
   vec3 floorBase(vec2 p, vec2 uv) {
-    vec2 q = p / vec2(720.0, 960.0);
+    float up = u_vy.y + u_vy.x; // верх холста: картина неба растянута до него
+    vec2 q = vec2(p.x / 720.0, 1.0 - (1.0 - p.y / 960.0) / up);
     vec3 art = textureLod(u_sky, (vec2(0.25 + 0.5 * q.x, q.y * 0.96) - u_skyr.xy) / u_skyr.zw, u_skyl).rgb;
     vec3 col = art * vec3(0.37, 0.49, 0.62) + vec3(0.005, 0.017, 0.053) + 0.013 * u_c1;
     float s = h21(floor(p * 0.5));
@@ -395,11 +401,32 @@
     float w = max(smoothstep(-16.0, 0.0, d), 0.7 * smoothstep(u_wet - 6.0, u_wet + 6.0, wf.y));
     return col * (1.0 - 0.35 * w) + vec3(0.0, 0.004, 0.006) * w;
   }
-  void main() {
-    vec2 sp = vec2(v_uv.x * 720.0, (1.0 - v_uv.y) * 960.0); // экран, px
+  // Глубина под полем: картина рифа, прижатая к низу экрана. Водоросли и веера качаются, по дну и кораллам бегут
+  // блики, сверху падают косые лучи; у поля воду подсвечивают закат, мяч и взрывы. w — точка поля, y больше 960.
+  vec3 deepAt(vec2 w, vec2 uv) {
+    float t = u_time, up = u_deep.x - w.y, dn = w.y - 960.0;
+    vec2 q = vec2(w.x / 720.0, 1.0 - max(up, 1.0) / 640.0);
+    float sway = textureLod(u_reefm, q, 3.0).r;
+    q.x += sway * (0.013 * sin(t * 0.8 + up * 0.016 + w.x * 0.004) + 0.005 * sin(t * 1.9 + up * 0.045 + w.x * 0.02));
+    vec3 art = textureLod(u_reef, q, 0.0).rgb, mk = textureLod(u_reefm, q, 0.0).rgb * u_deep.z;
+    art = mix(vec3(0.010, 0.075, 0.125), art, u_deep.z);
+    vec3 c = art * 1.12;
+    float ca = caustic(vec2(w.x * 1.5, up * (up < 60.0 ? 4.0 : 1.6)), t * 0.8);
+    c *= 1.0 + mk.g * (ca * 2.6 - 0.22);
+    c += art * mk.b * (0.35 + 0.35 * sin(t * 1.4 + w.x * 0.021 + up * 0.03));
+    float x = w.x + dn * 0.42, ray = vn(vec2(x * 0.021 + t * 0.05, t * 0.11)) * 0.65 + vn(vec2(x * 0.06 - t * 0.08, 7.0 + t * 0.17)) * 0.35;
+    float far = u_deep.x - 960.0, open = mix(0.45, 1.0, smoothstep(120.0, 420.0, far)); // узкую полоску дымка не застилает
+    c += vec3(0.07, 0.25, 0.28) * smoothstep(0.42, 0.9, ray) * exp(-dn / (90.0 + 0.45 * far)) * (0.55 + 0.45 * smoothstep(0.0, 60.0, up)) * open;
+    c += textureLod(u_sky, (vec2(0.25 + 0.5 * uv.x, 0.90) - u_skyr.xy) / u_skyr.zw, u_skyl + 5.0).rgb * vec3(0.42, 0.40, 0.44) * exp(-dn / 75.0) * open;
+    if (u_gi > 0.5) { // свет игры доходит и сюда
+      vec3 Lc = texture(u_light, vec2(uv.x, 0.012)).rgb * exp(-dn / 95.0);
+      c = c * (1.0 + 0.9 * Lc) + vec3(0.02, 0.07, 0.085) * Lc;
+    }
+    return shoulder(c * 1.05) + (h21(gl_FragCoord.xy) - 0.5) / 200.0; // крупинка шума прячет ступени градиента
+  }
+  vec3 fieldAt(vec2 sp, vec2 uv) {
     vec2 p = sp + u_shake * 0.35;                            // пол — с параллаксом
-    vec2 uv = gl_FragCoord.xy / u_res;
-    if (u_won < 0.5) { o = vec4(floorAt(p, uv), 1.0); return; }
+    if (u_won < 0.5) return floorAt(p, uv);
     vec2 wf = sp - u_shake;                                  // поле: там же, где ракетка и мяч
     float d = wf.y - shoreAt(wf.x);
     // у борта ракетки вода взбирается на него — кромка изгибается к корпусу (мениск)
@@ -420,6 +447,15 @@
       }
       col = mix(col, wc, smoothstep(-1.0, 1.0, d));
     }
+    return col;
+  }
+  void main() {
+    vec2 uv = gl_FragCoord.xy / u_res; uv.y = uv.y * u_vy.x + u_vy.y;
+    vec2 sp = vec2(uv.x * 720.0, (1.0 - uv.y) * 960.0); // точка поля, px; выше поля y < 0, ниже — больше 960
+    if (u_deep.y < 0.5) { o = vec4(fieldAt(sp, uv), 1.0); return; }
+    float k = smoothstep(934.0, 1006.0, sp.y + 7.0 * sin(sp.x * 0.021 + u_time * 0.5) + 4.0 * sin(sp.x * 0.05 - u_time * 0.8));
+    vec3 col = k < 1.0 ? fieldAt(sp, uv) : vec3(0.0);
+    if (k > 0.0) col = mix(col, deepAt(sp - u_shake * 0.5, uv), k);
     o = vec4(col, 1.0);
   }`;
 
@@ -537,6 +573,7 @@
   in vec2 v_uv; out vec4 o;
   uniform sampler2D u_scene; uniform sampler2D u_b1; uniform sampler2D u_b2;
   uniform float u_ab; uniform float u_flash; uniform vec3 u_flashCol;
+  uniform float u_vh; // высота холста в px поля
   uniform int u_nw; uniform vec4 u_w[${MAX_WARP}]; // ударные волны: x, y (px поля), радиус и насколько сдвигает (px)
   void main() {
     vec2 d = v_uv - 0.5, w = vec2(0.0);
@@ -544,11 +581,11 @@
     // сжатый воздух преломляет всё, что за ним: снаружи гребня картина сдвинута к центру, внутри — от него
     for (int i = 0; i < ${MAX_WARP}; i++) {
       if (i >= u_nw) break;
-      vec2 q = v_uv * vec2(${W}.0, ${H}.0) - u_w[i].xy;
+      vec2 q = v_uv * vec2(${W}.0, u_vh) - u_w[i].xy;
       float r = length(q), x = (r - u_w[i].z) / (20.0 + 0.18 * u_w[i].z), k = max(0.0, 1.0 - x * x);
       w += q / max(r, 1.0) * 2.0 * x * k * k * u_w[i].w;
     }
-    w /= vec2(${W}.0, ${H}.0);
+    w /= vec2(${W}.0, u_vh);
     vec3 c;
     c.r = texture(u_scene, v_uv + d * ab + w * 0.8).r;
     c.g = texture(u_scene, v_uv + w).g;
@@ -693,6 +730,7 @@
     R.giAvailable = !!(AK.GI && AK.GI.ready);
     bakeStone();
     initSky();
+    initReef();
     initBlast();
     R.ok = true;
   }
@@ -738,6 +776,39 @@
     if (img.naturalWidth) upload();
     else img.addEventListener('load', upload, { once: true });
   }
+
+  // Морское дно под полем: картина и маска. Нужны только на стоящем телефоне — тогда и загружаются; пока их нет
+  // (или страница открыта с диска), в глубине просто тёмная вода.
+  const REEF = ['art/reef.webp', 'art/reef-mask.webp'], reef = { img: null, tex: [], n: 0, at: 0 }; // at — когда обе загрузились
+  function initReef() {
+    reef.n = reef.at = 0;
+    reef.tex = REEF.map((_, i) => {
+      const x = gl.createTexture();
+      bindTex(6, x);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(i ? [0, 0, 0, 255] : [3, 22, 38, 255]));
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      return x;
+    });
+    if (reef.img) loadReef();
+  }
+  function loadReef() {
+    if (location.protocol === 'file:' || reef.n || !R.ok && !reef.tex.length) return;
+    if (!reef.img) reef.img = REEF.map(src => { const i = new Image(); i.src = src; return i; });
+    reef.n = 1;
+    const tex = reef.tex; // пока файл читался, контекст мог пропасть и вернуться
+    reef.img.forEach((img, i) => {
+      const upload = () => {
+        if (tex !== reef.tex || gl.isContextLost()) return;
+        bindTex(6, tex[i]);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        if (i) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+        if (++reef.n > REEF.length) reef.at = performance.now();
+      };
+      if (img.complete && img.naturalWidth) upload(); else img.addEventListener('load', upload, { once: true });
+    });
+  }
+  R.reefReady = () => !!reef.img && reef.img.every(i => i.complete && i.naturalWidth > 0);
 
   // Кадры взрывов (blast.js). R.blastReady — картинка у видеокарты; до этого взрывы рисуются пятнами.
   let blast = null;
@@ -875,14 +946,27 @@
     }
   }
 
+  // Какие y поля показывает холст: v0 — верхний край, v1 — нижний. Обычно это само поле; на стоящем телефоне холст
+  // занимает весь экран (main.js): выше поля — небо под счётом, ниже — глубина с морским дном (deep.js).
+  let V0 = 0, V1 = H;
+  R.field = (v0 = 0, v1 = H) => {
+    V0 = v0; V1 = v1;
+    if (R.deep = v1 > H + 8) loadReef();
+  };
+  R.deep = false;
+  Object.defineProperties(R, { top: { get: () => V0 }, bottom: { get: () => V1 } });
+  const fieldY = u => gl.uniform2f(u, (V1 - V0) / H, 1 - V1 / H);
+
   const view = new Float32Array(4);
-  function batchTo(fb, w, h, shx, shy) {
+  // whole — весь вид холста, иначе только поле (сцена освещения)
+  function batchTo(fb, w, h, shx, shy, whole = false) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(0, 0, w, h);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(pMain.p);
-    view.set([2 / W, -2 / H, -1 + (2 * shx) / W, 1 - (2 * shy) / H]);
+    const top = whole ? V0 : 0, k = 2 / (whole ? V1 - V0 : H);
+    view.set([2 / W, -k, -1 + (2 * shx) / W, 1 + k * (top - shy)]);
     gl.uniform4fv(uView, view);
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -949,6 +1033,10 @@
     gl.uniform1f(pBg.u.u_gi, gi);
     gl.uniform1i(pBg.u.u_light, 3);
     gl.uniform2f(pBg.u.u_res, canvas.width, canvas.height);
+    fieldY(pBg.u.u_vy);
+    gl.uniform3f(pBg.u.u_deep, V1, R.deep ? 1 : 0, reef.at ? Math.min(1, (performance.now() - reef.at) / 900) : 0);
+    gl.uniform1i(pBg.u.u_reef, 7); gl.uniform1i(pBg.u.u_reefm, 12);
+    bindTex(7, reef.tex[0]); bindTex(12, reef.tex[1]);
     gl.uniform3fv(pBg.u.u_amb, R.amb);
     const sh = shipU;
     gl.uniform4f(pBg.u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
@@ -962,7 +1050,8 @@
     waterUniforms();
     full();
     const t = msaa || T.scene;
-    batchTo(t.fb, t.w, t.h, shx, shy);
+    batchTo(t.fb, t.w, t.h, shx, shy, true);
+    fieldY(pMain.u.u_vy);
     gl.uniform1f(pMain.u.u_gi, gi);
     gl.uniform1i(pMain.u.u_light, 3);
     bindTex(5, stoneTex);
@@ -1071,8 +1160,9 @@
     gl.uniform1f(pComp.u.u_ab, aberration || 0);
     gl.uniform1f(pComp.u.u_flash, flash || 0);
     const nw = Math.min(waves.length, MAX_WARP);
-    for (let i = 0; i < nw; i++) { const q = waves[i]; warp.set([q[0] + frameShake[0], H - q[1] - frameShake[1], q[2], q[3]], i * 4); }
+    for (let i = 0; i < nw; i++) { const q = waves[i]; warp.set([q[0] + frameShake[0], V1 - q[1] - frameShake[1], q[2], q[3]], i * 4); }
     gl.uniform1i(pComp.u.u_nw, nw);
+    gl.uniform1f(pComp.u.u_vh, V1 - V0);
     if (nw) gl.uniform4fv(pComp.u.u_w, warp);
     gl.uniform3fv(pComp.u.u_flashCol, flashCol || [1, 1, 1]);
     full();

@@ -25,7 +25,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
     run(150);
   })()`);
   const at = await evaluate(`(() => {
-    const G = AK.G, f = G.fishes[0], r = document.getElementById('gl').getBoundingClientRect(), k = r.width / 720;
+    const G = AK.G, f = G.fishes[0], r = document.getElementById('wrap').getBoundingClientRect(), k = r.width / 720;
     for (const o of G.fishes) { o.update = () => {}; }
     return { x: r.x + f.x * k, y: r.y + f.y * k, state: G.state };
   })()`);
@@ -47,9 +47,10 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
     for (const type of ['fire', 'laser', 'expand', 'slow', 'multi']) {
       const top = G.fishes[0], side = G.fishes[1];
       for (const f of G.fishes) { f.left = 20; f.power = type; f.jetCd = f.bubCd = 0; }
-      if (type === 'multi') { G.powerups.push({ type, x: 360, y: 930, vx: 0, vy: 0, a: 0, t: 0 }); side.power = null; }
+      if (type === 'multi') { G.powerups.push({ test: true, type, x: 360, y: 930, vx: 0, vy: 0, a: 0, t: 0 }); side.power = null; }
       for (let i = 0; i < 60 || (type === 'multi' && !G.fry.length && i < 400); i++) {
         for (const b of G.balls) { b.x = 60; b.y = 330; b.vx = 0; b.vy = -1; b.bub = null; }
+        G.powerups = G.powerups.filter(u => u.test); // случайный бонус из разбитого струёй кирпича сменил бы рыбке силу
         run(1);
         if (i % 12 === 0) errors.push(shot());
       }

@@ -269,6 +269,7 @@
     G.slo = { pace: 1, hold: 0, used: 0, tired: false }; G.pace = 1;
     Wt.reset();
     AK.Seabed.reset();
+    AK.Deep.reset();
     if (!G.paddle) G.paddle = newPaddle();
     resetPowers();
     serve();
@@ -898,7 +899,7 @@
         G.particles.push({ x: b.x, y: b.y, vx: rand(-30, 30), vy: rand(-30, 30), life, max: life, size: rand(6, 8), col: [1, 0.5, 0.15], g: -200, drag: 1, type: 1 });
       }
     }
-    if (b.y - b.r > H + 30) b.dead = true;
+    if (b.y - b.r > H + 30) { b.dead = true; AK.Deep.lose(b); }
   }
 
   // Мяч и вода: всплеск, когда он в неё влетает или выскакивает, в воде — след; намокший мяч какое-то время
@@ -1104,7 +1105,7 @@
       d.age += dt;
       if (d.hot > 0) d.hot -= 1.5 * dt;
     }
-    G.debris = G.debris.filter(d => !d.caught && d.y < H + d.rad);
+    G.debris = G.debris.filter(d => !d.caught && (d.y < H + d.rad || AK.Deep.sink(d))); // ушедшие под поле дальше тонут сами (deep.js)
   }
 
   // Вспышки (puff и середина взрыва) слепят, поэтому в замедлении гаснут быстрее мира: иначе белое пятно больше секунды
@@ -1139,12 +1140,12 @@
       if (inW && !u.inW) { Wt.splash(u.x, u.y, 0.5, 16); sfx('splash', 0.4, pan(u.x)); }
       u.inW = inW;
       if (!u.held) { // а в зубах у рыбки (pals.js) плывёт с ней
-        u.vy = Math.min(u.vy + 520 * dt, inW ? 70 : 210); // в воде капсула тонет медленно
+        u.vy = Math.min(u.vy + 520 * dt, inW ? (u.y > H ? 105 : 70) : 210); // в воде капсула тонет медленно
         u.vx *= Math.exp(-dt * 0.8);
         u.x += u.vx * dt; u.y += u.vy * dt;
         // ложится на дно и ждёт рыбку, потом тает
-        if (inW && u.y > H - 24 && AK.Pals.on(G)) {
-          u.y = H - 24; u.vy = 0;
+        if (inW && u.y > Wt.floor - 24 && AK.Pals.on(G)) {
+          u.y = Wt.floor - 24; u.vy = 0;
           if (!u.fish && (u.lie = (u.lie || 0) + dt) > AK.Pals.LIE) u.dead = true;
         }
       }
@@ -1158,7 +1159,7 @@
         puff(u.x, u.y, c, 90, 0.4);
         sparks(u.x, u.y, 16, c, 340, 0, -1, 1.3);
       }
-      if (u.y > H + 20) u.dead = true;
+      if (u.y > Wt.floor + 20) u.dead = true;
     }
     G.powerups = G.powerups.filter(u => !u.dead);
   }
@@ -1308,7 +1309,7 @@
     let best = null, bd = Infinity;
     for (const c of G.food) {
       if (c.dead || c.pick || c.wet > FOOD_LIFE) continue;
-      const x = c.inW ? c.x : landing(c), y = c.inW ? Math.min(c.y + c.vy * 0.2, H - 20) : surfAt(x) + 16;
+      const x = c.inW ? c.x : landing(c), y = c.inW ? Math.min(c.y + c.vy * 0.2, Wt.floor - 20) : surfAt(x) + 16;
       const d = Math.hypot(x - f.x, y - f.y) + (c.inW ? 0 : 250); // в воде — первыми
       if (d < bd) { bd = d; best = { x, y, wet: c.inW }; }
     }
@@ -1362,7 +1363,7 @@
         c.vx *= Math.exp(-dt * 2);
         c.x += Math.sin(c.t * 3 + c.ph) * 14 * dt;
         c.spin *= Math.exp(-dt * 1.5);
-        if (c.bit ? c.y > H + c.piece.rad : c.wet > FOOD_LIFE) c.dead = true;
+        if (c.bit ? c.y > Wt.floor + c.piece.rad : c.wet > FOOD_LIFE) c.dead = true;
       } else {
         c.vy = Math.min(c.vy + 620 * dt, 320);
         c.vx *= Math.exp(-dt * 0.6);
@@ -1372,7 +1373,7 @@
       if (c.x > RX - 6) { c.x = RX - 6; c.vx = -Math.abs(c.vx); }
       if (c.y < T + 6) { c.y = T + 6; c.vy = Math.abs(c.vy) * 0.4; }
       // ложится на дно; несъеденный кусок кирпича потом уходит ниже, за край, а золото тает
-      if (c.y > H - 20 && !(c.bit && c.wet > FOOD_LIFE)) { c.y = H - 20; c.vy = 0; }
+      if (c.y > Wt.floor - 20 && !(c.bit && c.wet > FOOD_LIFE)) { c.y = Wt.floor - 20; c.vy = 0; }
       c.a = c.bit ? 1 : clamp(FOOD_LIFE - c.wet, 0, 1);
       // золото над водой ловит ракетка (крупное — то, что выпало из кирпича, а не крошки рыбкам)
       if (!inW && !c.bit && c.r > 4 && G.state !== 'over' && c.y < p.y + p.r && P.circleVsCapsule(c.x, c.y, c.r + 4, p.x, p.y, p.hw, p.r)) {
@@ -1394,6 +1395,7 @@
     for (const f of G.fishes) f.update(dt);
     AK.Pals.carry(G);
     AK.Seabed.update(dt, G);
+    AK.Deep.step(dt, G);
   }
 
   function updateLasers(dt) {
