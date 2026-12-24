@@ -242,12 +242,7 @@
     const r = R(), a = k.pz.shown, hw = -k.local[0] * s, c = Math.cos(a), n = Math.sin(a), at = (u, v) => [k.x + u * c - v * n, k.y + u * n + v * c];
     const gc = GROUP[k.pz.group] || GROUP.a;
     r.lit(0);
-    if (k.pz.turn) {
-      const b = k.ang === k.bang ? k.bang + k.pz.turn : k.bang, x = Math.cos(b) * hw, y = Math.sin(b) * hw;
-      r.color(...gc, 0.2, 1);
-      for (let i = -4; i < 4; i++) r.line(k.x + x * i / 4, k.y + y * i / 4, k.x + x * (i + 0.55) / 4, k.y + y * (i + 0.55) / 4, 5);
-      r.color(...gc, 0.32, 1); r.ring(k.x, k.y, hw + 5, 0.03);
-    }
+    if (k.pz.turn) other(r, k, hw, gc, 0.32);
     r.color(0.4, 0.8, 1, 0.1 + 0.5 * k.flash, 1); r.soft(k.x, k.y, hw * 1.2);
     r.color(0.1, 0.15, 0.24, 1); r.line(...at(-hw, 0), ...at(hw, 0), 14);
     r.color(0.13, 0.36, 0.52, 1); r.line(...at(-hw + 3, 0), ...at(hw - 3, 0), 10);
@@ -261,9 +256,65 @@
       r.color(0.09, 0.13, 0.21, 1); r.disc(...at(e, 0), 8.5);
       r.color(0.62, 0.7, 0.84, 1); r.disc(...at(e, 0), 6.2);
     }
-    if (k.pz.turn) {
-      r.color(0.04, 0.08, 0.16, 1); r.disc(k.x, k.y, 11);
-      r.color(...gc, 1, 1); r.ring(k.x, k.y, 10, 0.24); r.disc(k.x, k.y, 3.4);
+    if (k.pz.turn) pivot(r, k, gc);
+  }
+  // Поворотная планка: пунктиром — второе положение; ось цвета лампы
+  function other(r, k, hw, gc, orbit) {
+    const b = k.ang === k.bang ? k.bang + k.pz.turn : k.bang, x = Math.cos(b) * hw, y = Math.sin(b) * hw;
+    r.color(...gc, 0.2, 1);
+    for (let i = -4; i < 4; i++) r.line(k.x + x * i / 4, k.y + y * i / 4, k.x + x * (i + 0.55) / 4, k.y + y * (i + 0.55) / 4, 5);
+    if (orbit) { r.color(...gc, orbit, 1); r.ring(k.x, k.y, hw + 5, 0.03); }
+  }
+  function pivot(r, k, gc) {
+    r.color(0.04, 0.08, 0.16, 1); r.disc(k.x, k.y, 11);
+    r.color(...gc, 1, 1); r.ring(k.x, k.y, 10, 0.24); r.disc(k.x, k.y, 3.4);
+  }
+  // Жёлоб для лавы: огнеупорная плита в стальной оправе; с высокого края — бортик, стрелки показывают, куда потечёт
+  function chute(k, s, t) {
+    const r = R(), a = k.pz.shown, hw = -k.local[0] * s, c = Math.cos(a), n = Math.sin(a), at = (u, v) => [k.x + u * c - v * n, k.y + u * n + v * c];
+    const gc = GROUP[k.pz.group] || GROUP.a, down = n > 0 ? 1 : -1;
+    r.lit(0);
+    if (k.pz.turn) other(r, k, hw, gc, 0);
+    r.lit(r.gi ? 0.62 : 0);
+    r.color(0.03, 0.03, 0.05, 1); r.line(...at(-hw, 0), ...at(hw, 0), 14.5);
+    r.color(0.27, 0.23, 0.24, 1); r.line(...at(-hw + 1.5, 0.6), ...at(hw - 1.5, 0.6), 11);
+    r.color(0.5, 0.41, 0.38, 1); r.line(...at(-hw + 1.5, -2.6), ...at(hw - 1.5, -2.6), 4.4);
+    r.color(0.86, 0.74, 0.66, 1); r.line(...at(-hw + 1.5, -4.9), ...at(hw - 1.5, -4.9), 1.3);
+    r.color(0.12, 0.1, 0.12, 1);
+    for (let u = -hw + 20; u < hw - 8; u += 22) r.line(...at(u, -4.6), ...at(u + 3, 5.6), 1.4); // швы кирпичной кладки
+    for (const e of [-1, 1]) { r.color(0.46, 0.52, 0.64, 1); r.line(...at(e * (hw - 3), -5.4), ...at(e * (hw - 3), 5.8), 6); r.color(0.82, 0.88, 1, 1); r.line(...at(e * (hw - 3) - 2, -5.2), ...at(e * (hw - 3) - 2, 5.4), 1.2); }
+    r.lit(0);
+    for (let i = 0; i < 3; i++) {
+      const f = (t * 0.5 + i / 3) % 1, u = down * (2 * f - 1) * (hw - 14), q = 0.75 * Math.sin(f * Math.PI);
+      r.color(1, 0.55, 0.15, q, 1); r.line(...at(u - down * 4, -11), ...at(u, -14.5), 1.8); r.line(...at(u, -14.5), ...at(u - down * 4, -18), 1.8);
+    }
+    r.color(1, 1, 1, k.flash * 0.8, 1); r.line(...at(-hw, 0), ...at(hw, 0), 13);
+    if (k.pz.turn) pivot(r, k, gc);
+  }
+  // Решётка: лава протечёт между прутьями, мяч — нет
+  function grate(k, s) {
+    const r = R(), hw = -k.local[0] * s, hh = -k.local[1] + 1.5, c = Math.cos(k.ang), n = Math.sin(k.ang), at = (u, v) => [k.x + u * c - v * n, k.y + u * n + v * c];
+    r.lit(r.gi ? 0.62 : 0);
+    for (let u = -hw + 5, i = 0; u <= hw - 3; u += 9.2, i++) {
+      r.color(0.02, 0.03, 0.05, 1); r.line(...at(u, -hh - 1), ...at(u, hh + 1), 5.4);
+      r.color(0.5, 0.57, 0.7, 1); r.line(...at(u, -hh), ...at(u, hh), 3.6);
+      r.color(0.92, 0.96, 1, 1); r.line(...at(u - 1, -hh), ...at(u - 1, hh), 1.1);
+    }
+    r.color(0.02, 0.03, 0.05, 1); r.line(...at(-hw, 0), ...at(hw, 0), 4.6);
+    r.color(0.66, 0.73, 0.86, 1); r.line(...at(-hw, -0.4), ...at(hw, -0.4), 2.4);
+    r.lit(0);
+    if (k.flash > 0) { r.color(1, 1, 1, k.flash * 0.8, 1); r.line(...at(-hw, 0), ...at(hw, 0), 9); }
+  }
+  // Щит сердца: сколько на нём звеньев, столько бамперов мяч должен задеть; удар без заряда — щит вспыхивает
+  function shield(r, k, s, t) {
+    const n = k.pz.shield, rad = (Math.hypot(k.local[0], k.local[1]) + 6) * s, hit = k.flash, b = 0.5 + 0.5 * Math.sin(t * 2.6 + k.phase);
+    r.color(0.35, 0.75, 1, 0.1 + 0.06 * b + 0.45 * hit, 1); r.disc(k.x, k.y, rad);
+    r.color(0.45, 0.85, 1, 0.55 + 0.45 * hit, 1); r.ring(k.x, k.y, rad, 0.06);
+    r.color(1, 1, 1, 0.5, 1); arc(r, k.x, k.y, rad - 4, 0.14, 2.2);
+    for (let i = 0; i < n; i++) { // молнии-звенья снизу: по одной на бампер
+      const x = k.x + (i - (n - 1) / 2) * 17, y = k.y + rad;
+      r.color(0.02, 0.05, 0.12, 1); r.disc(x, y, 8.6); r.color(0.45, 0.85, 1, 1, 1); r.ring(x, y, 8, 0.2);
+      r.color(1, 0.95, 0.5, 1); r.poly([x + 1.8, y - 5.6, x - 3.4, y + 0.9, x - 0.4, y + 0.9]); r.poly([x - 1.8, y + 5.6, x + 3.4, y - 0.9, x + 0.4, y - 0.9]);
     }
   }
   // Вагон: колёса по бокам, у паровоза — фара, труба и дым, на стальных — полосы брони
@@ -400,6 +451,7 @@
       r.color(1, 0.85, 0.9, 0.95, 1);
       r.disc(k.x - z * 0.45, k.y - z * 0.2, z * 0.55); r.disc(k.x + z * 0.45, k.y - z * 0.2, z * 0.55);
       r.tri(k.x - z * 0.98, k.y - z * 0.05, k.x + z * 0.98, k.y - z * 0.05, k.x, k.y + z * 0.95);
+      if (k.pz.shield > 0) shield(r, k, s, t);
     }
   }
   // Свет механизмов для глобального освещения
@@ -418,5 +470,5 @@
     }
   }
 
-  Object.assign(AK.Puzzle, { drawUnder, deco, gi, mirror });
+  Object.assign(AK.Puzzle, { drawUnder, deco, gi, OWN: { mirror, chute, grate } }); // OWN — кто рисуется сам, без кирпича
 })(window.AK);

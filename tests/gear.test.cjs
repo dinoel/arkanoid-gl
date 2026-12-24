@@ -27,13 +27,17 @@ const box = k => {
 const breakIt = (G, k) => { k.hp = 1; G.destroyBrick(k, 0, 0, 400, false, 5, { x: k.x, y: k.y }); };
 
 test('машины появляются с пятого уровня: сперва по одной, потом парами; на боссах и в головоломках их нет', () => {
-  const AK = game(1), kinds = lv => AK.LevelGen.generate(lv, 77, null, null, true).bricks.filter(s => s.gear).map(s => s.gear.type);
+  const AK = game(1), kinds = (lv, seed = 77) => AK.LevelGen.generate(lv, seed, null, null, true).bricks.filter(s => s.gear).map(s => s.gear.type);
   const seen = {};
   for (let lv = 1; lv <= 40; lv++) for (const t of new Set(kinds(lv))) (seen[t] = seen[t] || []).push(lv);
+  const often = {};
+  for (const seed of [1, 2, 3, 4]) for (let lv = 1; lv <= 40; lv++) for (const t of new Set(kinds(lv, seed))) often[t] = (often[t] || 0) + 1;
   for (const lv of [1, 2, 3, 4, 8, 12, 40]) assert.equal(kinds(lv).length, 0, 'уровень ' + lv);
-  assert.equal(seen.lava[0], 5); assert.equal(seen.press[0], 6); assert.equal(seen.maker[0], 7); assert.equal(seen.cannon[0], 9);
-  for (const t of ['lava', 'press', 'maker', 'cannon']) assert.ok(seen[t].length >= 5, `${t} встречается часто: ${seen[t].length}`);
-  assert.ok(kinds(10).includes('lava') && kinds(10).includes('cannon'));
+  assert.equal(seen.lava[0], 5); assert.equal(seen.press[0], 6); assert.equal(seen.maker[0], 7); assert.equal(seen.cannon[0], 9); assert.equal(seen.fan[0], 10); assert.equal(seen.bumper[0], 11);
+  for (const t of ['lava', 'press', 'maker', 'cannon', 'fan', 'bumper']) assert.ok(often[t] >= 4 * 5, `${t} встречается часто: за 40 уровней в среднем ${often[t] / 4}`);
+  assert.ok(kinds(13).includes('lava') && kinds(13).includes('fan'));
+  // бамперам тесно с толкателем и принтером
+  for (let lv = 5; lv <= 60; lv++) { const k = kinds(lv); assert.ok(!k.includes('bumper') || !(k.includes('press') || k.includes('maker')), 'уровень ' + lv); }
   const G = AK.G;
   G.newGame(3, false, 1, 'puzzle'); assert.equal(G.gears.length, 0);
   G.newGame(3, false, 1, 'mine'); assert.equal(G.gears.length, 0);
@@ -274,4 +278,83 @@ test('новый уровень начинается чистым', () => {
   G.nextLevel();
   assert.equal(G.paddle.crust, 0); assert.equal(G.stones.length, 0);
   assert.ok(G.gears.every(q => !q.drops?.length));
+});
+
+test('вентилятор: мяч сворачивает по ветру, не меняя скорости', () => {
+  const { AK, G, b, g } = level(['fan'], { lv: 10 });
+  const top = G.bricks.filter(k => !G.isFixed(k)).sort((p, q) => p.y - q.y).slice(0, 3);
+  for (const k of G.bricks) if (k !== g.k) k.alive = top.includes(k);
+  frames(G, 2);
+  b.free = true;
+  const sp = G.targetSpeed(), way = Math.sign(Math.cos(g.a));
+  Object.assign(b, { x: g.x + way * 220, y: 860, vx: 0, vy: -sp, w: 0, stuck: false });
+  let v = [Infinity, 0];
+  frames(G, 0.8, () => { if (b.y < 760) { const q = Math.hypot(b.vx, b.vy); v = [Math.min(v[0], q), Math.max(v[1], q)]; } return b.y < 420; });
+  assert.ok(b.vx * way > sp * 0.25, `снесло по ветру: ${Math.round(b.vx)}`);
+  assert.ok(v[0] > sp * 0.8 && v[1] < sp * 1.25, 'скорость та же: ' + v.map(Math.round));
+  // бонус тоже сносит
+  const u = { type: 'expand', x: g.x + way * 160, y: g.y - 30, vx: 0, vy: 60, a: 0, t: 0, w: 0 };
+  G.powerups.push(u);
+  const x0 = u.x;
+  frames(G, 0.5, () => { Object.assign(b, { x: 360, y: 860, vx: 0, vy: -1 }); });
+  assert.ok((u.x - x0) * way > 20, 'бонус унесло: ' + Math.round(u.x - x0));
+});
+
+test('вентилятор: удар — порыв, он срывает треснувшие кирпичи; потом остывает и не дует', () => {
+  const { AK, G, b, park, g } = level(['fan'], { lv: 10 });
+  for (const k of G.bricks) if (k.kind === 'glass') k.alive = false; // стекло порыв срывает и целым
+  const hurt = G.bricks.filter(k => k.alive && !G.isFixed(k) && Math.hypot(k.x - g.x, k.y - g.y) < 560).slice(0, 9);
+  for (const k of hurt) { k.maxHp = 3; k.hp = 1; k.armor = null; }
+  const whole = G.bricks.filter(k => !G.isFixed(k) && !hurt.includes(k) && k.kind !== 'glass' && k.hp === k.maxHp);
+  AK.Gear.hit(G, g.k, b);
+  assert.ok(g.gust > 0);
+  frames(G, AK.Fan.GUST + 0.2, park);
+  const torn = hurt.filter(k => !k.alive).length;
+  assert.ok(torn >= 4 && torn <= AK.Fan.RIP_MAX, 'сорвал ' + torn);
+  assert.ok(whole.filter(k => !k.alive).length <= torn, 'целые держатся');
+  assert.ok(g.tired > 0);
+  AK.Gear.hit(G, g.k, b);
+  assert.equal(g.gust, 0, 'пока остывает, порыва нет');
+  frames(G, 3, park);
+  assert.ok(g.power < 0.05, 'не дует');
+  frames(G, AK.Fan.TIRED, park);
+  assert.ok(g.power > 0.7, 'снова дует');
+});
+
+test('бамперы: отбивают сильнее, заряжают мяч, заряд бьёт молнией по соседям', () => {
+  const { AK, G, b, g } = level(['bumper'], { lv: 11 });
+  assert.equal(G.gears.length, 3);
+  const low = G.gears.reduce((a, q) => (q.y > a.y ? q : a));
+  for (const k of G.bricks) if (!k.gear) k.alive = k.y < low.y - 40;
+  b.free = true;
+  const sp = G.targetSpeed();
+  Object.assign(b, { x: low.x, y: low.y + 120, vx: 0, vy: -sp, w: 0, volt: 0, stuck: false });
+  assert.ok(frames(G, 1, () => b.volt === 1), 'заряжен');
+  assert.ok(b.vy > sp * 1.3, 'отброшен: ' + Math.round(b.vy));
+  assert.ok(low.lit);
+  // заряженный бьёт кирпич: +1 удар и молния по ближним
+  const row = G.bricks.filter(k => !k.gear && !G.isFixed(k)).slice(0, 4);
+  for (const k of G.bricks) if (!k.gear) k.alive = row.includes(k);
+  row.forEach((k, i) => {
+    Object.assign(k, { x: 200 + i * 80, bx: 200 + i * 80, y: 600, by: 600, ang: 0, bang: 0, kind: 'normal', hp: 3, maxHp: 3, armor: null, motion: null, circle: 0, n: 4, food: false,
+      local: AK.P.rect(60, 25), inset: AK.P.inset(AK.P.rect(60, 25), 4), world: new Float32Array(8), worldIn: new Float32Array(8), rad: 33, orient: 1 });
+    AK.P.transform(k.local, k.x, k.y, 0, k.world);
+  });
+  frames(G, 1 / 60, () => { Object.assign(b, { x: 40, y: 860, vx: 0, vy: -1 }); });
+  Object.assign(b, { x: 200, y: 680, vx: 0, vy: -sp, volt: 2, hue: 0 });
+  frames(G, 0.4, () => !b.volt);
+  assert.equal(b.volt, 0, 'разрядился');
+  assert.equal(row[0].hp, 1, 'удар с зарядом — двойной');
+  assert.equal(row.slice(1).filter(k => k.hp < 3).length, 2, 'молния достала двух соседей');
+  assert.ok(G.arcs.length);
+});
+
+test('бамперы: горят все три — джекпот, и круг начинается заново', () => {
+  const { AK, G, b, park } = level(['bumper'], { lv: 11 });
+  const score = G.score, caps = G.powerups.length;
+  for (const g of G.gears) { Object.assign(b, { x: g.x, y: g.y + 60, vx: 0, vy: -500 }); AK.Gear.hit(G, g.k, b); }
+  assert.ok(G.score >= score + AK.Bumper.JACKPOT, 'очки: ' + (G.score - score));
+  assert.equal(G.powerups.length, caps + 1, 'капсула');
+  frames(G, 2, park);
+  assert.ok(G.gears.every(g => !g.lit && !g.burst), 'погасли');
 });

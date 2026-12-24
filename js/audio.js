@@ -643,6 +643,37 @@
     tone({ f: 170, f2: 34, d: 0.5, vol: 0.55, pan });
     noise({ ft: 'highpass', f: 2400, q: 0.6, d: 0.16, vol: 0.2, pan });
   };
+  // Вентилятор: мяч влетел в струю; порыв на dur секунд
+  A.whoosh = (pan, hard) => {
+    if (!A.ready || !gate('whoosh', 0.12)) return;
+    noise({ f: hard ? 700 : 480, f2: hard ? 2600 : 1300, q: 1.1, a: 0.07, d: 0.26, vol: hard ? 0.26 : 0.15, pan });
+  };
+  A.gust = (pan, dur) => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    tone({ f: 90, f2: 330, glide: 0.6, a: 0.2, d: dur, vol: 0.09, type: 'sawtooth', lp: 900, lp2: 400, pan });
+    noise({ f: 260, f2: 1500, q: 0.9, a: 0.35, d: dur * 0.8, vol: 0.4, pan });
+    noise({ t: t + 0.4, ft: 'highpass', f: 2600, f2: 1400, q: 0.5, a: 0.3, d: dur * 0.7, vol: 0.07, pan });
+  };
+  // Бампер: упругий «бом» и колокольчик, n-й — выше; молния от заряженного мяча; джекпот
+  A.bump = (pan, n = 1) => {
+    if (!A.ready || !gate('bump', 0.04)) return;
+    tone({ f: 330, f2: 95, d: 0.16, glide: 0.1, vol: 0.42, pan });
+    bell(A.note(5 + 2 * n), 0.17, pan, 0.5, 2.0, 1.6);
+    noise({ f: 2400, q: 1.4, d: 0.04, vol: 0.2, pan });
+  };
+  A.volt = (pan, n = 1) => {
+    if (!A.ready || !gate('volt', 0.05)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 3 + n; i++) noise({ t: t + i * 0.032, f: 3000 + 1500 * Math.random(), q: 2.2, d: 0.035, vol: 0.24, pan });
+    tone({ f: 1500, f2: 180, d: 0.2, glide: 0.16, vol: 0.11, type: 'sawtooth', lp: 4200, pan });
+  };
+  A.jackpot = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 12; i++) bell(A.note(5 + [0, 2, 4, 7][i % 4] + 2 * (i >> 2)), 0.12, pan, 0.45, 2.0, 1.5, t + i * 0.055);
+    tone({ f: 110, f2: 55, d: 0.5, vol: 0.4, pan });
+  };
   // ---- Тарелка и монстры (ufo.js) ----
   A.ufoCome = pan => {
     if (!A.ready) return;

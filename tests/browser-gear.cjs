@@ -61,6 +61,27 @@ withBrowser('gear', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
       put(); const got = run(1, () => g.ball === b); run(1.5); G.input.fire = true; run(0.1); const shot = !g.ball && g.cool > 0; run(1.2); return [got, shot]; })()`);
     assert.deepEqual(cannon, [true, true], 'пушка поймала и выстрелила');
 
+    const fan = await evaluate(`(() => { const g = level(['fan']), G = AK.G, b = G.balls[0]; run(1.5, away);
+      for (const k of G.bricks) if (!G.isFixed(k) && k.kind !== 'glass') { k.maxHp = 3; k.hp = 1; k.armor = null; }
+      const n = G.bricks.filter(k => k.alive).length; AK.Gear.hit(G, g.k, b); run(2.6, away); const torn = n - G.bricks.filter(k => k.alive).length;
+      run(5.5, away); Object.assign(b, { stuck: false, x: g.x + 200 * Math.cos(g.a), y: 760, vx: 0, vy: -540 }); run(0.5); return { torn, back: g.power > 0.5 }; })()`);
+    assert.ok(fan.torn >= 3 && fan.back, 'вентилятор: ' + JSON.stringify(fan));
+
+    const bumper = await evaluate(`(() => { level(['bumper']); const G = AK.G, b = G.balls[0], out = []; run(1, away);
+      for (const g of G.gears) { Object.assign(b, { stuck: false, x: g.x, y: g.y + g.k.circle + b.r + 14, vx: 0, vy: -540 }); run(0.2); out.push(g.lit); }
+      const k = G.bricks.find(k => k.alive && !G.isFixed(k)); b.volt = 3; AK.Bumper.zap(G, b, k); const arcs = G.arcs.length; run(1.6, away); return [...out, arcs > 0, G.gears.some(g => g.lit)]; })()`);
+    assert.deepEqual(bumper, [true, true, true, true, false], 'бамперы');
+
+    // те же машины в головоломках: лава по жёлобам, ряд сейфа, печать, щит
+    const pz = await evaluate(`(() => { const G = AK.G, out = {}, open = i => { AK.playPuzzle(i); run(0.8); G.state = 'play'; away(); }, api = AK.Gear.api;
+      const hit = f => AK.Puzzle.hit(G, G.bricks.find(k => k.kind === 'switch' && k.pz.fires === f), api, { precise: true }), hearts = () => G.bricks.filter(k => k.kind === 'heart' && k.alive).length;
+      open(12); hit('a'); hit('c'); out.lava = run(6, () => { away(); return hearts() === 3; });
+      open(13); hit('b'); run(0.6, away); out.safe = G.gears.map(g => g.n).join('');
+      open(14); const g = G.gears[0]; smash(g.sheet[0].k); run(5.6, away); out.back = g.sheet[0].k.alive; smash(g.k); run(1.5, away); out.gone = g.sheet.every(o => !o.k.alive);
+      open(17); const h = G.bricks.find(k => k.pz && k.pz.shield === 1), b = G.balls[0]; out.held = AK.Puzzle.shield(G, h, { volt: 0 }, api); b.volt = 2; run(0.4, away); out.open = !AK.Puzzle.shield(G, h, b, api); run(0.3, away);
+      return out; })()`);
+    assert.deepEqual(pz, { lava: true, safe: '111', back: true, gone: true, held: true, open: true });
+
     const ufo = await evaluate(`(() => { const G = AK.G; level([], true); const u = G.ufo, b = G.balls[0]; let mobs = 0;
       run(10, () => { away(); mobs = Math.max(mobs, G.mobs.length); });
       for (const type of ['jelly', 'urchin', 'trilo']) AK.Ufo.spawn(G, type, 360, 400);
@@ -93,7 +114,7 @@ withBrowser('gear', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
     assert.deepEqual(crew, { stole: true, gave: true, cap: true, fixed: true, cover: true, bomb: true, boom: true, wet: true });
 
     const heard = await evaluate('[...heard]');
-    for (const s of ['lava', 'forgeBreak', 'steam', 'pressHeat', 'pressGo', 'pressHit', 'crush', 'printer', 'printed', 'makerDie', 'cannonIn', 'cannonFire',
+    for (const s of ['lava', 'forgeBreak', 'steam', 'pressHeat', 'pressGo', 'pressHit', 'crush', 'printer', 'printed', 'makerDie', 'cannonIn', 'cannonFire', 'whoosh', 'gust', 'bump', 'volt', 'jackpot',
       'ufoCome', 'ufoHum', 'ufoShield', 'ufoGo', 'ufoDown', 'mobOut', 'mobDie', 'mobSip', 'mobGive', 'guardOn', 'heal', 'bombHeat', 'bombDrop', 'bombKick', 'slam']) assert.ok(heard.includes(s), graphics + ': слышно ' + s);
     console.log(graphics, Math.round((Date.now() - t0) / 1000) + ' s');
   }
@@ -106,6 +127,11 @@ withBrowser('gear', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
   await go();
   assert.deepEqual(await evaluate('[AK.G.level, AK.G.wrecks.length]'), [2, 1], 'продолжили — тарелка на месте');
 
+  for (const kind of ['fan', 'bumper']) {
+    await tab.send('Page.navigate', { url: (await evaluate('location.origin')) + '/index.html?gear=' + kind }); await sleep(300); await ready('/index.html');
+    await go();
+    assert.ok(await evaluate(`AK.G.gears.length > 0 && AK.G.gears.every(g => g.type === '${kind}')`), 'ссылка ?gear=' + kind);
+  }
   // По ссылке — сразу эта машина; поднял палец — выстрел
   await tab.send('Page.navigate', { url: (await evaluate('location.origin')) + '/index.html?gear=cannon' }); await sleep(300); await ready('/index.html');
   const run0 = await evaluate("localStorage.getItem('brick-tide.run')");
@@ -120,5 +146,5 @@ withBrowser('gear', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
   assert.ok(await evaluate('!AK.G.gears[0].ball && AK.G.gears[0].cool > 0'), 'палец поднят — выстрел');
   assert.equal(await evaluate("localStorage.getItem('brick-tide.run')"), run0, 'по ссылке свой уровень игрока цел');
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events).slice(0, 900));
-  console.log('PASS: lava, press, printer, cannon, saucer and monsters drawn and heard on low and high; tap to fire; wrecks saved');
+  console.log('PASS: lava, press, printer, cannon, fan, bumpers, machine puzzles, saucer and monsters drawn and heard on low and high; tap to fire; wrecks saved');
 });

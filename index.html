@@ -149,7 +149,7 @@
   .lost :is(#pauseMenu,#settings,#pad) { visibility: hidden; }
   #puzzlePicker #closeLevels { float: right; font-size: 1.55em; width: 1.55em; line-height: 1; }
   #pickerStars { float: right; margin: .35em .7em 0 0; font-weight: 700; color: #ffd473; }
-  /* карточки: значок, название, звёзды. Двенадцать штук делятся на 3, 4 и 6 столбцов */
+  /* карточки: значок, название, звёзды. Восемнадцать штук делятся на 3 и 6 столбцов */
   #puzzleList { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55em; }
   #puzzleList button {
     display: flex; flex-direction: column; align-items: center; gap: .3em; padding: .7em .3em .6em; text-align: center; min-width: 0;
@@ -163,16 +163,23 @@
   #puzzleList b { font-size: .95em; line-height: 1.15; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; }
   #puzzleList i { position: absolute; left: .55em; top: .4em; font-style: normal; font-weight: 700; font-size: .85em; color: var(--tone); }
   #puzzleList .result { margin-top: auto; color: #ffd473; white-space: nowrap; }
-  @media (max-width: 639px) and (orientation: portrait) { /* на телефоне все двенадцать видны сразу */
+  @media (max-width: 639px) and (orientation: portrait) { /* на телефоне все видны сразу */
     #puzzlePicker { padding: 1em .8em .8em; font-size: clamp(12px, min(2.1vh, 3.7vw), 18px); }
     #puzzlePicker h2 { font-size: 1.2em; }
     #puzzlePicker p { font-size: .82em; margin-top: .8em; }
+    #puzzlePicker h2 { margin-bottom: .45em; }
+    #puzzleList { gap: .4em; }
+    #puzzleList button { gap: .12em; padding: .38em .25em .3em; }
+    #puzzleList svg { width: 2.1em; }
+    #puzzleList b { line-height: 1.08; }
+    #puzzleList .result { line-height: 1.15; }
     #puzzleList small { display: none; }
   }
   @media (min-width: 640px) and (min-height: 561px) {
-    #puzzlePicker { width: min(94vw, 40em); }
-    #puzzleList { grid-template-columns: repeat(4, 1fr); }
+    #puzzlePicker { width: min(96vw, 54em); }
+    #puzzleList { grid-template-columns: repeat(6, 1fr); }
   }
+  @media (min-width: 640px) and (max-width: 899px) { #puzzleList small { display: none; } }
   @media (orientation: landscape) and (max-height: 560px) {
     #puzzlePicker { width: 96vw; padding: .7em 1em; }
     #puzzlePicker h2 { margin-bottom: .5em; }
@@ -180,7 +187,7 @@
     #puzzlePicker { max-height: 98vh; }
     #puzzleList { grid-template-columns: repeat(6, 1fr); }
   }
-  @media (max-width: 639px) and (max-height: 560px), (max-height: 380px) { #puzzlePicker p { display: none; } }
+  @media (max-width: 639px) and (max-height: 700px), (max-height: 380px) { #puzzlePicker p { display: none; } }
   #overlay .go:is(:hover,:focus-visible) { transform: scale(1.055); filter: drop-shadow(0 0 .52em var(--accent)); }
   #overlay .go svg { flex: none; width: 1.65em; color: var(--accent); fill: currentColor; }
   #overlay .go .note { margin-left: auto; white-space: nowrap; font-size: max(.78em, 12px); font-weight: 600; letter-spacing: .04em; color: #ffda7c; }
@@ -526,6 +533,27 @@
         <path d="M11 27c1 5 3 8 1 12s-8 4-9-1m34-11c-1 5-3 8-1 12s8 4 9-1M19 31c1 6 0 9-3 13m13-13c-1 6 0 9 3 13"/>
         <circle cx="18" cy="21" r="3.5" fill="currentColor"/><circle cx="30" cy="21" r="3.5" fill="currentColor"/>
       </symbol>
+      <symbol id="icon-foundry" viewBox="0 0 48 48">
+        <path d="M12 4h24v8l-6 7H18l-6-7zM3 32v12h16V32"/><path d="M29 32v12h16V32" opacity=".55"/><path d="M24 20c0 9-13 5-13 16" stroke-width="5"/>
+      </symbol>
+      <symbol id="icon-safe" viewBox="0 0 48 48">
+        <rect x="6" y="5" width="38" height="38" rx="4"/><circle cx="25" cy="24" r="10"/><circle cx="25" cy="24" r="3" fill="currentColor"/>
+        <path d="M25 11v6m0 14v6M12 24h6m14 0h6M3 14h5M3 34h5"/>
+      </symbol>
+      <symbol id="icon-printers" viewBox="0 0 48 48">
+        <path d="M13 17V5h22v12M12 35H5V17h38v18h-7"/><path d="M13 28h22v15H13z"/><path d="M19 36h10M36 23h1" stroke-width="3.4"/>
+      </symbol>
+      <symbol id="icon-battery" viewBox="0 0 48 48">
+        <path d="m10 25 21-16 8 11-21 15"/><circle cx="15" cy="34" r="9"/><circle cx="15" cy="34" r="2" fill="currentColor"/>
+        <path d="m39 8 5-4m-3 10 6-1M34 4l2-3" stroke-width="2.2" opacity=".7"/>
+      </symbol>
+      <symbol id="icon-tailwind" viewBox="0 0 48 48">
+        <path d="M3 18h27a6.5 6.5 0 1 0-6-9M3 26h35a6.5 6.5 0 1 1-6 9M3 34h18a5 5 0 1 1-5 7" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="icon-pinball" viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="14" opacity=".5"/>
+        <path d="m27 11-10 15h7l-3 11 10-15h-7z" fill="currentColor" stroke="none"/>
+      </symbol>
     </svg>
     <div id="puzzleList" data-live></div>
     <p>Hold and aim. A gold outline shows what blocks the way, a blue one shows where it will move.</p>
@@ -543,7 +571,7 @@
       <dt>Fish</dt><dd>Silver ones bring back the bonuses you miss. A golden one eats a bonus and gets its power</dd>
       <dt>Shards</dt><dd>Catch them: points and less water</dd>
       <dt>Boss</dt><dd>Every fourth level. Hit the eye</dd>
-      <dt>Machines</dt><dd>A furnace pours lava, a piston pushes its row, a printer adds bricks, a cannon fires your ball</dd>
+      <dt>Machines</dt><dd>A furnace pours lava, a piston pushes its row, a printer adds bricks, a cannon fires your ball, a fan bends its path, bumpers charge it</dd>
       <dt>Saucer</dt><dd>Its monsters steal gold, drop bombs and guard bricks. Down it with a burning ball or a bomb hit back up</dd>
       <dt>Ships</dt><dd>Break the hull before it reaches the paddle</dd>
       <dt>Puzzles</dt><dd>Hold, aim, let go. Break the hearts</dd>
@@ -552,9 +580,9 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=721f1630"></script>
-<script src="js/i18n.js?v=566bb408"></script>
+<script src="js/i18n.js?v=74026cef"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
-<script src="js/physics.js?v=a704e376"></script>
+<script src="js/physics.js?v=5db27f47"></script>
 <script src="js/shards.js?v=b12b9cb1"></script>
 <script src="js/sky.js?v=6605f786"></script>
 <script src="js/blast.js?v=625a5bf1"></script>
@@ -566,18 +594,20 @@
 <script src="js/music-synth.js?v=ebdeabb3"></script>
 <script src="js/music-gen.js?v=13a30170"></script>
 <script src="js/music.js?v=bdbfa64e"></script>
-<script src="js/audio.js?v=df21b465"></script>
-<script src="js/levelgen.js?v=53bbb3a0"></script>
-<script src="js/puzzle.js?v=f43573a3"></script>
-<script src="js/puzzle-draw.js?v=8fa8c049"></script>
-<script src="js/focus.js?v=73072617"></script>
-<script src="js/levels.js?v=468b56ea"></script>
+<script src="js/audio.js?v=7ed0b67a"></script>
+<script src="js/levelgen.js?v=85bd62ff"></script>
+<script src="js/puzzle.js?v=b20b3577"></script>
+<script src="js/puzzle-draw.js?v=6bb408a9"></script>
+<script src="js/focus.js?v=5a26bb4a"></script>
+<script src="js/levels.js?v=b91a6f38"></script>
 <script src="js/mine.js?v=58a390f5"></script>
 <script src="js/boss.js?v=6327d6f9"></script>
 <script src="js/boss-sea.js?v=aa754cc8"></script>
 <script src="js/boss-sky.js?v=936495eb"></script>
-<script src="js/gear.js?v=2b776a41"></script>
-<script src="js/gear-draw.js?v=4283eb9c"></script>
+<script src="js/gear.js?v=fdcd892e"></script>
+<script src="js/fan.js?v=402cb2fc"></script>
+<script src="js/bumper.js?v=40726835"></script>
+<script src="js/gear-draw.js?v=864c320a"></script>
 <script src="js/ufo.js?v=00bab923"></script>
 <script src="js/crew.js?v=aa282fa3"></script>
 <script src="js/water.js?v=1c5a5d3f"></script>
@@ -586,10 +616,10 @@
 <script src="js/pals.js?v=7db10a41"></script>
 <script src="js/fish.js?v=76b17a89"></script>
 <script src="js/fish-top.js?v=a7614572"></script>
-<script src="js/game.js?v=5d1624f0"></script>
+<script src="js/game.js?v=2cdaeb11"></script>
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=ef4c6a77"></script>
-<script src="js/draw.js?v=140806d2"></script>
-<script src="js/main.js?v=321c40b6"></script>
+<script src="js/draw.js?v=c43d6c49"></script>
+<script src="js/main.js?v=ce352e38"></script>
 </body>
 </html>

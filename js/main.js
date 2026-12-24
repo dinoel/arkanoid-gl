@@ -48,8 +48,8 @@
   }
   // Ссылка ?boss=phoenix — сразу бой с этим боссом (имена — в AK.Boss.KINDS). Свой уровень игрока при этом цел
   const foe = Object.keys(AK.Boss.KINDS).find(k => k === new URLSearchParams(location.search).get('boss'));
-  // ?gear=lava — сразу уровень с этой машиной: lava, press, maker, cannon (gear.js); ufo — с летающей тарелкой (ufo.js)
-  const gear = ['lava', 'press', 'maker', 'cannon', 'ufo'].find(k => k === new URLSearchParams(location.search).get('gear'));
+  // ?gear=lava — сразу уровень с этой машиной: lava, press, maker, cannon (gear.js), fan (fan.js), bumper (bumper.js); ufo — с летающей тарелкой (ufo.js)
+  const gear = ['lava', 'press', 'maker', 'cannon', 'fan', 'bumper', 'ufo'].find(k => k === new URLSearchParams(location.search).get('gear'));
   const duel = foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   if (foe) AK.Boss.only = foe;
   if (gear) { AK.Ufo.soon = gear === 'ufo'; AK.Gear.only = AK.Ufo.soon ? [] : [gear]; }
@@ -677,6 +677,7 @@
       lighthouse: '#ffcf77', twins: '#57efff', locks: '#ff9c65', eclipse: '#ef93ff',
       mirrors: '#b8dcff', fuse: '#ff7d5c', express: '#9be37a', bells: '#ffe27a',
       wormholes: '#b79bff', tides: '#4fb4ff', dipper: '#fff1c2', kraken: '#4fe0b6',
+      foundry: '#ff8a3c', safe: '#a9c1e8', printers: '#5cf0d2', battery: '#ffb547', tailwind: '#8fe6ff', pinball: '#ff7ad0',
     };
     list.replaceChildren();
     AK.Levels.forEach(({ title, name, focus: { id } }, i) => {

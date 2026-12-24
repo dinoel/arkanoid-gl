@@ -1,12 +1,14 @@
 'use strict';
 // Прицел головоломок. В полёте физика стоит, на подаче моторы могут идти замедленно.
 // До первого отскока мяч идёт по лучу без разброса, вращения и притяжения кладки. Зеркала и порталы (кроме
-// воронок) отскоком не считаются: луч идёт сквозь них дальше, пока не встретит что-то другое.
+// воронок) отскоком не считаются: луч идёт сквозь них дальше, пока не встретит что-то другое. Так же и бамперы. В струе
+// вентилятора луч гнётся, а ядро из пушки (gear.js) прошибает несколько кирпичей подряд.
 (function (AK) {
   const { clamp } = AK.U;
   const UP = -Math.PI / 2;
   const ICE = [0.24, 0.96, 1], GOLD = [1, 0.72, 0.18], ROSE = [1, 0.28, 0.52];
 
+  const GALE = 700; // столько шагов подряд луч считается в ветре: дольше мяч в нём не кружит
   const LEGS = 8; // столько отражений и порталов подряд; дальше мяч летит как обычный — между зеркалами он не заперт
 
   function create(G) {
@@ -100,12 +102,16 @@
     f.slow = 0;
     f.ready = b.stuck; // подача бесплатна
     if (b.stuck) f.strokes++;
+    const shell = !!b.grip;
+    if (shell) AK.Gear.launch(G, b, angle);
+    else {
     b.vx = speed * Math.cos(angle); b.vy = speed * Math.sin(angle);
+    }
     b.w = 0; b.stuck = false; b.precise = true; b.legs = 0;
     b.trail.length = 0;
     G.state = 'play';
     G.puzzle.idle = 0;
-    AK.A.launch?.(b.x / 450 - 0.8);
+    if (!shell) AK.A.launch?.(b.x / 450 - 0.8);
   }
 
   function finish(G) {
@@ -145,7 +151,7 @@
     }
     // Остальные (поезд, колокол) бывают где угодно: пока деталь далеко, шагаем сразу на столько, сколько мяч и она
     // заведомо не сойдутся
-    const reach = m.type === 'track' ? 1 + Math.abs(m.v) * dt * substeps / (step * substeps)
+    const reach = m.type === 'shift' ? 1 + m.v * dt / step : m.type === 'track' ? 1 + Math.abs(m.v) * dt * substeps / (step * substeps)
       : m.type === 'swing' ? 1 + m.l * m.a * m.f * dt / step : 0;
     for (let i = Math.max(1, Math.ceil(start / step)); i * step <= end; i++) {
       const s = i * step;
@@ -172,6 +178,7 @@
   }
   // Если сейчас путь закрыт, но к прилёту мяча освободится, покажем, куда
   // уйдут мешающие детали. У каждой своё время встречи с лучом.
+  const speedOf = (G, b) => G.targetSpeed() * (b?.grip ? AK.Gear.SHOT_V : 1);
   function openings(G, a, bx, by, r, dx, dy, from, d, target) {
     a.gaps ||= [];
     for (const k of G.focus.motors) {
@@ -180,7 +187,7 @@
       const s = k.motion.type === 'slide' && Math.abs(dy) > 0.01 ? y / dy : dx * x + dy * y;
       if (s <= 0 || from + s >= d || Math.abs(dy * x - dx * y) > k.rad + r) continue;
       if (!AK.P.circleVsPoly(bx + s * dx, by + s * dy, r, k.world, k.orient)) continue;
-      const time = k.pz.mt + (from + s) / G.targetSpeed();
+      const time = k.pz.mt + (from + s) / speedOf(G, a.b);
       AK.P.pose(k.motion, k.bx, k.by, k.bang, time, pose);
       const out = a.gaps[a.count++] ||= new Float32Array(8);
       AK.P.transform(k.local, pose.x, pose.y, pose.ang, out);
@@ -188,15 +195,18 @@
   }
   // Один прямой участок луча: из (x, y) по (dx, dy), от броска уже пройдено from. Что встретится и где — в seen.
   const seen = { d: 0, target: null, nx: 0, ny: 0 };
-  function cast(G, x, y, r, dx, dy, from, step, substeps, last, skip, preview) {
+  const settled = k => k.motion.type === 'shift' && k.vx === 0 && (k.pz.mt - k.motion.t0) * k.motion.v > Math.abs(k.motion.x1 - k.motion.x0); // ряд сейфа доехал и стоит
+  // limit — дальше не смотреть; gone — кирпичи, которые ядро уже прошибло (null — летит обычный мяч)
+  function cast(G, x, y, r, dx, dy, from, step, substeps, last, skip, preview, limit, gone, fire) {
     let target = null;
     let d = from + Math.min(dx < 0 ? (G.L + r - x) / dx : dx > 0 ? (G.R - r - x) / dx : Infinity,
       dy < 0 ? (G.T + r - y) / dy : dy > 0 ? (G.paddle.y - y) / dy : Infinity);
+    d = Math.min(d, from + limit);
     o.x = x - from * dx; o.y = y - from * dy;
     for (const k of G.bricks) {
-      if (!k.alive || k.ghost || k === last || k.kind === 'glass' || (G.pw.fire > 0 && !G.isFixed(k))) continue;
+      if (!k.alive || k.ghost || k === last || (k.kind === 'glass' && !(gone?.length < AK.Gear.SHOT)) || (fire && !G.isFixed(k)) || gone?.includes(k)) continue;
       if (k.kind === 'gate' && dx * k.pz.pass[0] + dy * k.pz.pass[1] > 0) continue;
-      if (k.motion && k.pz?.mt != null && AK.Puzzle.running(G, k)) {
+      if (k.motion && k.pz?.mt != null && AK.Puzzle.running(G, k) && !settled(k)) {
         const hit = intercept(k, r, dx, dy, from, d, step, substeps, G.STEP);
         if (hit < d) {
           d = hit; target = k;
@@ -205,6 +215,11 @@
         continue;
       }
       if (Math.abs((k.x - x) * dy - (k.y - y) * dx) > k.rad + r) continue;
+      if (k.circle) {
+        const c = from + circle(k.x - x, k.y - y, dx, dy, r + k.circle);
+        if (c < d) { d = c; target = k; seen.nx = x + (c - from) * dx - k.x; seen.ny = y + (c - from) * dy - k.y; }
+        continue;
+      }
       const v = k.world, before = d;
       for (let i = 0; i < v.length; i += 2) {
         const j = (i + 2) % v.length;
@@ -227,32 +242,47 @@
     }
     seen.d = Math.max(from, d); seen.target = target;
   }
-  // Весь путь до первого настоящего отскока; возвращает его длину. Прямые участки — в preview.path: x0, y0, x1, y1.
+  // Весь путь до первого настоящего отскока; возвращает его длину. Прямые участки — в preview.path: x0, y0, x1, y1;
+  // точки, где луч повернул, — в preview.joints; что по пути прошибёт ядро — в preview.holes.
+  const tip = { x: 0, y: 0, vx: 0, vy: 0 };
   function trace(G, b, angle, preview) {
-    const stride = G.targetSpeed() * G.STEP, substeps = Math.max(1, Math.ceil(stride / (b.r * 0.45)));
-    const path = preview ? preview.path ||= [] : null;
-    let x = b.x, y = b.y, dx = Math.cos(angle), dy = Math.sin(angle), from = 0, last = null, skip = b.skip, legs = 0;
-    if (path) path.length = 0;
-    if (preview) preview.count = 0;
+    const gun = b.grip ? G.gears.find(g => g.ball === b) : null, speed = G.targetSpeed() * (gun ? AK.Gear.SHOT_V : 1);
+    const stride = speed * G.STEP, substeps = Math.max(1, Math.ceil(stride / (b.r * 0.45))), step = stride / substeps;
+    const path = preview ? preview.path ||= [] : null, fire = G.lit(b), gone = gun ? [] : null;
+    let x = b.x, y = b.y, dx = Math.cos(angle), dy = Math.sin(angle), from = 0, last = null, skip = b.skip, legs = 0, blown = 0, volt = b.volt || 0, bumped = b.bumped;
+    if (gun) { x = gun.x + dx * AK.Gear.MUZZLE * gun.q; y = gun.y + dy * AK.Gear.MUZZLE * gun.q; }
+    const windy = !gun && AK.Fan.any(G);
+    if (preview) { path.length = 0; preview.count = 0; (preview.joints ||= []).length = 0; preview.holes = gone; }
     for (;;) {
-      cast(G, x, y, b.r, dx, dy, from, stride / substeps, substeps, last, skip, preview);
+      // в ветре — шаг за шагом, как полетит мяч; до ветра — одним прямым участком
+      let limit = Infinity;
+      if (windy) {
+        tip.x = x; tip.y = y; tip.vx = dx * speed; tip.vy = dy * speed;
+        if (blown < GALE && AK.Fan.turn(G, tip, G.STEP / substeps)) { dx = tip.vx / speed; dy = tip.vy / speed; limit = step; blown++; } else limit = AK.Fan.reach(G, x, y, dx, dy, step);
+      }
+      cast(G, x, y, b.r, dx, dy, from, step, substeps, last, skip, preview, limit, gone, fire);
       const { d, target: k } = seen, ex = x + (d - from) * dx, ey = y + (d - from) * dy;
       if (path) path.push(x, y, ex, ey);
-      if (preview && G.focus.timed) openings(G, preview, x, y, b.r, dx, dy, from, d, k);
+      if (preview && G.focus.timed && limit !== step) openings(G, preview, x, y, b.r, dx, dy, from, d, k);
+      if (!k && d >= from + limit - 1e-6) { from = d; x = ex; y = ey; last = null; if (skip && Math.hypot(x - skip.x, y - skip.y) > skip.r + b.r) skip = null; continue; }
+      if (gone && k && k.pair == null && !G.isFixed(k) && gone.length < AK.Gear.SHOT) { gone.push(k); from = d; x = ex; y = ey; continue; }
       const other = k?.pair != null && !k.pull ? G.puzzle.portals.find(q => q !== k && q.pair === k.pair) : null;
-      if ((k?.kind === 'mirror' || (other && AK.Puzzle.portalOn(G, other))) && ++legs < LEGS) {
+      const bump = k?.kind === 'bumper';
+      if ((k?.kind === 'mirror' || bump || (other && AK.Puzzle.portalOn(G, other))) && ++legs < LEGS) {
         from = d; x = ex; y = ey;
-        if (other) { x += other.x - k.x; y += other.y - k.y; last = null; skip = other; continue; }
+        if (preview) preview.joints.push(x, y);
+        if (other) { x += other.x - k.x; y += other.y - k.y; last = null; skip = other; if (preview) preview.joints.push(x, y); continue; }
         const n = 2 * (dx * seen.nx + dy * seen.ny) / (seen.nx ** 2 + seen.ny ** 2);
         dx -= n * seen.nx; dy -= n * seen.ny;
+        if (bump) { if (!volt || bumped !== k) volt = Math.min(AK.Bumper.CHARGE, volt + 1); bumped = k; }
         last = k; skip = null;
         continue;
       }
       if (preview) {
-        preview.target = k;
-        preview.blade = k?.motion && AK.Puzzle.running(G, k) ? preview.outline : null;
-        preview.clear = !!k && (k.pair != null || !G.isFixed(k) || (k.kind === 'switch' && AK.Puzzle.wanted(G, k)));
-        preview.chain = k?.kind === 'explosive' ? AK.Puzzle.chain(G, k, d / G.targetSpeed()) : null;
+        preview.target = k; preview.volt = volt; preview.legs = legs;
+        preview.blade = k?.motion && AK.Puzzle.running(G, k) && !settled(k) ? preview.outline : null;
+        preview.clear = !!k && (k.pair != null || (G.isFixed(k) ? (k.kind === 'switch' && AK.Puzzle.wanted(G, k)) || (k.kind === 'cannon' && !gun) || (k.kind === 'cannon' && k !== gun.k) : !(k.pz?.shield > volt)));
+        preview.chain = k?.kind === 'explosive' ? AK.Puzzle.chain(G, k, d / speed) : null;
       }
       return d;
     }
@@ -278,13 +308,17 @@
     }
     const { b, angle, path = a.path = [] } = a;
     if (a.traced !== angle) { a.traced = angle; a.distance = trace(G, b, angle, a); }
+    const gun = b.grip && G.gears.find(g => g.ball === b);
+    if (gun) gun.a = angle;
     const x = path[path.length - 2], y = path[path.length - 1];
     const color = a.clear ? ICE : GOLD;
     for (let i = 0; i < a.count; i++) outline(r, a.gaps[i], ICE, 0.53);
     if (a.blade) outline(r, a.blade, color, 1);
     if (a.chain) blast(r, a.chain, t);
-    r.color(...ICE, 0.28, 1); r.soft(b.x, b.y, 52);
-    r.color(...ICE, 0.9, 1); r.ring(b.x, b.y, 19, 0.07);
+    if (!gun) {
+      r.color(...ICE, 0.28, 1); r.soft(b.x, b.y, 52);
+      r.color(...ICE, 0.9, 1); r.ring(b.x, b.y, 19, 0.07);
+    }
     let s = 23 + t * 54 % 17;
     for (let i = 0, from = 0; i < path.length; i += 4) {
       const x0 = path[i], y0 = path[i + 1], x1 = path[i + 2], y1 = path[i + 3], len = Math.hypot(x1 - x0, y1 - y0) || 1;
@@ -294,8 +328,9 @@
         r.color(0.7, 1, 1, 0.9, 1); r.disc(x0 + (s - from) * (x1 - x0) / len, y0 + (s - from) * (y1 - y0) / len, 2.2);
       }
       from += len;
-      if (i + 4 < path.length) { r.color(0.8, 1, 1, 0.75, 1); r.soft(x1, y1, 13); }
     }
+    for (let i = 0; i < a.joints.length; i += 2) { r.color(0.8, 1, 1, 0.75, 1); r.soft(a.joints[i], a.joints[i + 1], 13); }
+    if (a.holes) for (const k of a.holes) { r.color(1, 0.8, 0.35, 0.8, 1); for (let i = 0, w = k.world; i < k.n; i++) { const j = (i + 1) % k.n; r.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 2.2); } }
     r.color(0, 0.06, 0.12, 0.84); r.disc(x, y, 10);
     r.color(...color, 1, 1); r.ring(x, y, 9, 0.23); r.disc(x, y, 2.3);
     for (const side of [-1, 1]) {

@@ -72,6 +72,7 @@
   //   slide — качается по горизонтали с размахом amp;
   //   spin — крутится на месте;
   //   liss — фигура Лиссажу: размахи ax, ay, частоты fx, fy, фазы px, py; может ещё и крутиться (w);
+  //   shift — разовый сдвиг (ряд сейфа, gear.js): с момента t0 едет от x0 до x1 со скоростью v и стоит;
   //   swing — маятник: висит на нити длины l из точки (px, py), отклоняется на a·sin(f·t + ph);
   //   track — конвейер: едет со скоростью v по петле-стадиону (см. P.trackAt), повторяя её изгибы.
   // Другие типы (кирпичи босса: их двигает boss.js) o не меняют.
@@ -89,6 +90,11 @@
       case 'slide': {
         const ph = m.f * t + m.ph;
         x = bx + m.amp * Math.sin(ph); vx = m.amp * m.f * Math.cos(ph);
+        break;
+      }
+      case 'shift': {
+        const d = m.x1 - m.x0, s = (t - m.t0) * m.v, go = s < Math.abs(d);
+        x = bx + (go ? m.x0 + Math.sign(d) * Math.max(0, s) : m.x1); vx = go && s > 0 ? Math.sign(d) * m.v : 0;
         break;
       }
       case 'spin': ang = bang + m.w * t; w = m.w; break;

@@ -1,6 +1,6 @@
 'use strict';
 // node tests/browser-puzzle.cjs — головоломки в настоящем браузере: меню выбора на телефоне и компьютере, каждая из
-// двенадцати рисуется вместе с прицелом без ошибок WebGL, звуки колоколов играют, после победы предлагается следующая.
+// восемнадцати рисуется вместе с прицелом без ошибок WebGL, звуки колоколов играют, после победы предлагается следующая.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -16,12 +16,12 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   await evaluate("localStorage.setItem('brick-tide.coached', 'true')"); // не в первый раз: открывается меню
   await tab.send('Page.navigate', { url: base + '/index.html' }); await sleep(100); await ready('/index.html');
   const count = await evaluate('AK.Levels.length');
-  assert.equal(count, 12);
+  assert.equal(count, 18);
 
   // ---- Меню выбора ----
   await click('goPuzzle');
   // Шрифт у каждой системы свой, поэтому меню проверяем и с широким
-  for (const font of ['', 'Verdana, "DejaVu Sans"']) for (const lang of ['en', 'ru']) for (const [w, h, mobile, columns] of [[390, 844, true, 3], [360, 640, true, 3], [320, 568, true, 3], [844, 390, true, 6], [1280, 720, false, 4]]) {
+  for (const font of ['', 'Verdana, "DejaVu Sans"']) for (const lang of ['en', 'ru']) for (const [w, h, mobile, columns] of [[390, 844, true, 3], [360, 640, true, 3], [320, 568, true, 3], [844, 390, true, 6], [768, 1024, true, 6], [1280, 720, false, 6]]) {
     await click('closeLevels');
     await size(w, h, mobile);
     await evaluate(`AK.I18n.use('${lang}'); puzzlePicker.style.fontFamily = ${JSON.stringify(font)}`);
@@ -39,7 +39,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   assert.equal(await picked(), 0);
   const path4 = [];
   for (const code of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowLeft']) { await key(code); path4.push(await picked()); }
-  assert.deepEqual(path4, [1, 5, 9, 1, 0, 11], 'стрелки ходят по карточкам и с края на край');
+  assert.deepEqual(path4, [1, 7, 13, 1, 0, 17], 'стрелки ходят по карточкам и с края на край');
   await click('closeLevels');
 
   // ---- Каждая головоломка: рисуется, целится, считает ----
@@ -90,10 +90,11 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     return evaluate("[overTitle.textContent, againText.textContent]");
   };
   assert.deepEqual(await win(4), ['EVERY RAY FOUND ITS MARK', 'NEXT PUZZLE']);
-  assert.deepEqual(await win(11), ['THE KRAKEN GOES DOWN', 'TRY AGAIN'], 'после последней следующей нет');
+  assert.deepEqual(await win(11), ['THE KRAKEN GOES DOWN', 'NEXT PUZZLE']);
+  assert.deepEqual(await win(count - 1), ['JACKPOT', 'TRY AGAIN'], 'после последней следующей нет');
   await sleep(800);
   await click('overMenu');
-  assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-6]\/36$/);
+  assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\/54$/);
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   console.log('Puzzle browser test passed:', titles.join(', '));
 }).catch(e => { console.error(e); process.exitCode = 1; });

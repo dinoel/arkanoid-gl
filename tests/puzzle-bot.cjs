@@ -2,7 +2,7 @@
 // Игрок для проверки головоломок: видит то же, что человек, — луч прицела, — и так же неточен. Перебирает углы,
 // выбирает самое широкое окно к полезной цели и стреляет с ошибкой noise градусов. Ракетку водит под мяч.
 // Что полезно на уровне — в value(): это и есть решение головоломки. Запуск руками:
-//   node tests/puzzle-bot.cjs <номер головоломки 1…12> [партий] [ошибка °]
+//   node tests/puzzle-bot.cjs <номер головоломки 1…18> [партий] [ошибка °]
 const { game } = require('./headless.cjs');
 const DEG = Math.PI / 180;
 function lightsOut(G) { // какие звёзды осталось нажать
@@ -19,8 +19,11 @@ function room(b) { return b.x < 76 || b.x > 644 || b.y > 478 ? 0 : b.y > 348 ? 1
 function value(G, b, p) {
   const k = p.target, f = G.focus, pz = G.puzzle, id = f.id;
   if (!k || k.pair != null) return 0;
+  if (id === 'battery') return aimGun(G, b, p);
+  if (id === 'pinball') return juggle(G, b, p);
   if (p.chain) { const n = p.chain.filter(c => c.k.kind === 'heart' || c.k.pz?.star).length; return n ? 2 + n : 0; }
   if (k === f.gem) return 4;
+  if (id === 'printers' && k.gear) return k.kind === 'maker' ? 4 : 1; // напечатанное — чтобы успеть вторым ударом
   if (k.kind === 'heart') return 3;
   if (k.kind === 'key') return 3;
   if (k.kind !== 'switch') return 0;
@@ -38,9 +41,50 @@ function value(G, b, p) {
     const side = s => f.hearts.some(h => h.alive && h.y < 200 && Math.sign(h.x - 360) === s);
     return hi ? (!side(-1) && side(1) ? 3 : 0) : (!side(1) && side(-1) ? 3 : 0);
   }
+  if (id === 'foundry') return pour(G, k);
+  if (id === 'safe') return combo(G) === k.pz.fires ? 3 : 0;
+  if (id === 'tailwind') { // средний вентилятор — туда, где на полках ещё лежат сердца
+    const left = s => f.hearts.filter(h => h.alive && Math.sign(h.x - 366) === s && Math.abs(h.x - 366) > 100).length;
+    return left(pz.flip.a ? -1 : 1) ? 0 : left(pz.flip.a ? 1 : -1) ? 2 : 0;
+  }
   if (id === 'express') return 0;
   if (id === 'kraken') return pz.flip[k.pz.fires] ? 0 : 3;
   return 0;
+}
+// Батарея: снаряд — по сердцам и кристаллу, а если их не видно — в следующую пушку
+function aimGun(G, b, p) {
+  const nice = k => k.kind === 'heart' || k === G.focus.gem, n = (p.holes || []).filter(nice).length, guns = G.gears, here = b.grip ? guns.findIndex(g => g.ball === b) : -1;
+  if ([...(p.holes || []), p.target].includes(G.focus.gem)) return 9;
+  if (n || nice(p.target)) return 3 + n;
+  return p.target.kind === 'cannon' && guns.indexOf(p.target.gear) === here + 1 ? 2 : 0;
+}
+// Пинбол: сердце, щит которого заряд пробьёт; нет такого — по бамперу, что виден, — зарядиться и смотреть оттуда
+function juggle(G, b, p) {
+  const k = p.target;
+  if (k === G.focus.gem) return 4;
+  if (k.kind === 'heart' && p.clear) return G.focus.gem.alive && G.goal === 1 ? 0 : 9; // последнее — после кристалла
+  return p.volt > (b.volt || 0) && (b.volt > 0 || b.y > 700) ? 1 : 0;
+}
+// Литейная: какая форма наполнится при нынешнем крене; полна — кренить, пока лава не бежит по жёлобам
+function pour(G, k) {
+  const H = [...G.focus.hearts].sort((a, b) => a.x - b.x), to = (a, b) => H[a ? (b ? 2 : 3) : b ? 1 : 0].alive;
+  const a = !!G.puzzle.flip.a, b = !!G.puzzle.flip.b, busy = G.gears.some(g => g.pour > 0 || g.drops?.some(d => d.y < 420));
+  if (busy) return 0;
+  if (to(a, b)) return k.pz.fires === 'c' ? 3 : 0;
+  const next = to(a, !b) ? 'b' : 'a';
+  return k.pz.fires === next ? 3 : 0;
+}
+// Сейф: ближайшая комбинация, при которой над живым сердцем есть сквозной проход; какую лампу жать (null — уже открыто)
+function combo(G) {
+  const P = G.gears.filter(g => g.type === 'press'), open = (g, n, x) => !g.bricks.some(k => k.alive && Math.abs(k.bx + g.dir * n * g.pitch - x) < -k.local[0] - 2);
+  let best = null;
+  for (let m = 0; m < 27; m++) {
+    const add = [m % 3, (m / 3 | 0) % 3, m / 9 | 0], cost = add[0] + add[1] + add[2];
+    if (best && cost >= best.cost) continue;
+    if (G.focus.hearts.some(h => h.alive && P.every((g, i) => open(g, (g.n + add[i]) % g.steps, h.x)))) best = { cost, add };
+  }
+  if (!best || !best.cost) return null;
+  return P[best.add.findIndex(Boolean)].k.pz.group;
 }
 // Пустые проёмы: куда лететь, если цели нет (Приливы: в открытую дверь)
 function doorway(G, b) {
@@ -73,9 +117,9 @@ function play(level, seed, noise = 0.6, secs = 200) {
     if (G.lives <= 0 || G.state === 'over') return { stars: 0, time: G.levelTime, dead: true, left: f.hearts.filter(k => k.alive).length };
     G.input.x = b?.stuck ? goalX : low ? low.x + 10 * Math.sin(i * 0.05) : goalX;
     if (b && f.ready && !f.aim && i % 5 === 0 && (b.stuck ? wait > 20 : wait > 8)) {
-      if (b.stuck && f.timed) { // держим и ждём просвета
+      if ((b.stuck || b.grip) && f.timed) { // держим и ждём просвета
         F.begin(G, 1); let hit = null;
-        for (let j = 0; j < 40 && !(hit = scan(G, AK, b, true)); j++) for (let q = 0; q < 12; q++) G.update(1 / 60);
+        for (let j = 0; j < 40 && !(hit = scan(G, AK, b, b.stuck)); j++) for (let q = 0; q < 12; q++) G.update(1 / 60);
         const a = hit ? hit.a + gauss() * noise : -90 + 50 * (rnd() - 0.5);
         F.steer(f.aim, a * DEG); F.release(G); shots++; if (hit) wide.push(hit.w); wait = 0; continue;
       }

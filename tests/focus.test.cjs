@@ -147,6 +147,7 @@ test('на всём ходу створок и колец остаётся пр�
         P.transform(k.local, k.x, k.y, k.ang, k.world);
       }
       for (const k of G.focus.motors) {
+        if (k.motion.type === 'shift') continue; // ряды сейфа ходят впритык, как ящики: мяч между ними не лезет
         for (let j = 0; j < k.world.length; j += 2) {
           assert.ok(k.world[j] >= G.L + gap && k.world[j] <= G.R - gap && k.world[j + 1] >= G.T + gap);
         }

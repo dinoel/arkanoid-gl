@@ -42,6 +42,10 @@
   const mirror = (x, y, len, deg, more) => ({ type: 'mirror', x, y, len, ang: deg * Math.PI / 180, ...more });
   const door = (x, y, w, hue, more) => ({ type: 'bar', kind: 'door', x, y, w, h: 14, hue, ...more });
   const bomb = (x, y, more) => ({ ...bar('*', x, y), regrow: 4, ...more });
+  const rad = deg => deg * Math.PI / 180;
+  const machine = (gear, x, y, more) => ({ type: 'machine', gear, x, y, ...more });
+  const chute = (x, y, len, deg, group, turn) => ({ type: 'chute', x, y, len, ang: rad(deg), group, turn: rad(turn) });
+  const box = (kind, x, y, w, h, more) => ({ type: 'bar', kind, x, y, w, h, ...more });
   AK.Levels = [
     {
       // Маяк в три этапа снизу вверх и одна забава по пути.
@@ -318,6 +322,116 @@
         tilt(329, 107, 60, -12), tilt(391, 107, 60, 12), ...shelf(232, 316, ['S', 335], ['v', 385], ['S', 404]),
         { type: 'portal', pair: 'p', x: 360, y: 282, r: 22, hue: 'c' }, { type: 'portal', pair: 'p', x: 360, y: 198, r: 22, hue: 'c' },
         gem(360, 146),
+      ],
+    },
+    // ---------- Головоломки с машинами (gear.js) ----------
+    {
+      // Сердца сидят в формах под решётками: мяч к ним не попадёт, только лава. Розовая лампа ездит и открывает печь на
+      // пару секунд; голубая и оранжевая кренят жёлоба. Голубой выбирает половину, оранжевые — ближнюю или дальнюю
+      // форму. Кристалл — между жёлобами, путь к нему один: в просвет между средними формами.
+      title: 'Foundry', name: 'Where the lava goes',
+      focus: { id: 'foundry', win: 'Every mould is full', timed: true },
+      hint: 'The pink lamp pours lava. The other two tilt the chutes',
+      hue: 0.04, spread: 0.1, speed: 540,
+      legend: { P: { kind: 'switch', fires: 'c', hold: 3 } },
+      parts: [
+        machine('lava', 360, 106, { group: 'c', secs: 1.7 }),
+        chute(360, 200, 200, -17, 'a', 34),
+        chute(203, 300, 124, -20, 'b', 40), chute(517, 300, 124, 20, 'b', -40),
+        ...[126, 278, 442, 594].flatMap(x => [
+          bar('H', x, 424), box('grate', x, 398, 64, 8), wall(x - 46, 380, x - 34, 452), wall(x + 34, 380, x + 46, 452), wall(x - 34, 440, x + 34, 452),
+        ]),
+        { ...bar('P', 360, 530, 84, 28), motion: slide(150, 0.8), track: 'c' },
+        tilt(64, 556, 96, -8), bar('X', 58, 596, 70, 26), tilt(656, 556, 96, 8), bar('x', 662, 596, 70, 26),
+        gem(360, 300),
+      ],
+    },
+    {
+      // Замок из трёх рядов: лампа сдвигает свой ряд на клетку, с третьей клетки он отскакивает обратно. Дыра над дырой
+      // над дырой — и к сердцу есть прямой путь. Порядок сердец решает, сколько ударов уйдёт на лампы.
+      // Кристалл едет в среднем ряду; разбит — там ещё одна дыра.
+      title: 'Safe', name: 'Line up the holes',
+      focus: { id: 'safe', win: 'The safe is cracked' },
+      hint: 'Each lamp pushes its row one step. Line up the holes',
+      hue: 0.58, spread: 0.1, speed: 540,
+      legend: { L: { kind: 'switch', fires: 'a', aimed: true }, M: { kind: 'switch', fires: 'b', aimed: true }, N: { kind: 'switch', fires: 'c', aimed: true } },
+      parts: [
+        machine('press', 0, 330, { group: 'a', dir: 1, cells: 'SS.SS', pitch: 82, h: 28, pos: 1, steps: 3 }),
+        machine('press', 0, 296, { group: 'b', dir: -1, cells: 'SS.Sc', pitch: 82, h: 28, pos: 0, steps: 3, legend: { c: { star: true } } }),
+        machine('press', 0, 262, { group: 'c', dir: 1, cells: 'S.S.S', pitch: 82, h: 28, pos: 1, steps: 3 }),
+        wall(227, 72, 241, 244), wall(312, 72, 326, 244), wall(394, 72, 408, 244), wall(479, 72, 493, 244),
+        ...[277, 360, 443].map(x => bar('H', x, 122, 46)),
+        bar('N', 64, 424, 76, 28), bar('L', 64, 520, 76, 28), bar('M', 656, 472, 76, 28),
+      ],
+    },
+    {
+      // Принтеры печатают друг другу стены: разбитый кирпич возвращается через redo секунд, так что бить надо дважды
+      // подряд. Сломан принтер — рассыпается всё, что он напечатал.
+      title: 'Print Shop', name: 'Two printers',
+      focus: { id: 'printers', win: 'Out of ink', timed: true },
+      hint: 'A printed wall comes back in seconds. Two quick shots break a printer',
+      hue: 0.5, spread: 0.3, speed: 540,
+      parts: [
+        machine('maker', 66, 330, { hp: 2, tint: [0.25, 1, 0.85], redo: 5, blocks: [[232, 214, 82, 16], [360, 214, 82, 16], [560, 330, 18, 76]] }),
+        machine('maker', 654, 330, { hp: 2, tint: [1, 0.5, 0.8], redo: 5, blocks: [[360, 184, 82, 16], [488, 214, 82, 16], [160, 330, 18, 76]] }),
+        wall(16, 278, 172, 290), wall(16, 370, 172, 382), wall(548, 278, 704, 290), wall(548, 370, 704, 382),
+        wall(177, 72, 189, 224), wall(274, 72, 318, 224), wall(402, 72, 446, 224), wall(531, 72, 543, 224),
+        ...[232, 360, 488].map(x => bar('H', x, 118)),
+        ring(360, 400, 74, 2, 60, 1.1, 'a'), gem(360, 400),
+      ],
+    },
+    {
+      // Три пушки по цепочке. Нижняя пробивает кладку до верхней левой, та бьёт вдоль потолка сквозь пять сердец в
+      // верхнюю правую, а правая — вниз, к последнему сердцу: снаряд прошибает ровно пять кирпичей, и столько их там и есть.
+      // Одна заслонка ходит поперёк шахты, другая — вверх-вниз поперёк верхнего хода.
+      // Нижней же пушкой берут кристалл из кладки посередине. Из верхнего хода вниз — ворота.
+      title: 'Battery', name: 'Three cannons',
+      focus: { id: 'battery', win: 'Full broadside', timed: true },
+      hint: 'Land in the cannon and aim. A shell goes through five bricks',
+      hue: 0.6, spread: 0.2, speed: 540,
+      parts: [
+        machine('cannon', 92, 590), machine('cannon', 92, 112), machine('cannon', 628, 112),
+        ...[242, 300, 358, 416, 474].map(x => bar('H', x, 112, 46)),
+        { ...bar('S', 176, 134, 16, 40), motion: { type: 'liss', ax: 0, ay: 22, fx: 1, fy: 1.4, px: 0, py: 0 }, track: 'd' },
+        shutter(106, 420, 56, 46, 1.1, 0, 'd'),
+        wall(168, 200, 326, 214), bar('v', 360, 207, 64, 14), wall(394, 200, 552, 214),
+        wall(168, 214, 182, 356), wall(538, 214, 552, 424), wall(552, 410, 704, 424),
+        ...[236, 270, 304].map(y => bar('%', 92, y, 148, 24)), ...[236, 270, 304, 338].map(y => bar('%', 628, y, 148, 24)),
+        bar('H', 628, 380, 60),
+        wall(268, 294, 452, 306), wall(440, 306, 452, 398), wall(326, 386, 440, 398),
+        ...[280, 304, 328].map(x => bar('%', x, 346, 18, 74)), gem(390, 346),
+      ],
+    },
+    {
+      // Сердца лежат на стальных полках: прямо не попасть, только по ветру. Средний вентилятор дует вправо или влево —
+      // решает лампа под ним; левый верхний несёт мяч над полкой посередине, а чуть выше — вдоль потолка к кристаллу.
+      title: 'Tailwind', name: 'The ray bends',
+      focus: { id: 'tailwind', win: 'Fair winds' },
+      hint: 'The wind bends the ray. Let it carry the ball over the shelves',
+      hue: 0.52, spread: 0.2, speed: 540,
+      parts: [
+        machine('fan', 360, 350, { base: 0, turn: Math.PI, group: 'a', len: 328, half: 94, acc: 2900 }),
+        ...[-1, 1].flatMap(s => [bar('H', 360 + s * 290, 346, 60), box('steel', 360 + s * 278, 372, 132, 12), bar('H', 360 + s * 290, 250, 60), box('steel', 360 + s * 278, 276, 132, 12)]),
+        machine('fan', 46, 200, { base: 0, len: 290, half: 102, acc: 5000 }),
+        bar('H', 372, 193, 60), box('steel', 372, 219, 170, 12),
+        box('steel', 622, 150, 164, 12), gem(664, 108),
+        bar('X', 360, 486, 76, 28),
+      ],
+    },
+    {
+      // Щит сердца пробивает только заряженный мяч: сколько молний на щите — столько бамперов задеть, не коснувшись
+      // ничего другого. От бампера можно целиться снова, прямо в воздухе. Каждый бампер зажигает свою лампу; горят все —
+      // открыт ящик с кристаллом. Один бампер дважды подряд не заряжает, так что мяч надо перебрасывать между ними.
+      title: 'Pinball', name: 'Charge the ball',
+      focus: { id: 'pinball', win: 'Jackpot' },
+      hint: 'Shields break after bumpers: one bolt, one bumper. Aim again in the air',
+      hue: 0.8, spread: 0.3, speed: 540,
+      parts: [
+        machine('bumper', 150, 440, { hue: 0, r: 42, fires: 'a' }), machine('bumper', 570, 440, { hue: 1, r: 42, fires: 'b' }), machine('bumper', 360, 290, { hue: 2, r: 42, fires: 'c' }),
+        { ...bar('H', 66, 200, 64, 28), shield: 1 }, wall(16, 246, 150, 260),
+        { ...bar('H', 654, 200, 64, 28), shield: 2 }, wall(570, 246, 704, 260),
+        { ...bar('H', 360, 108, 64, 28), shield: 3 },
+        wall(300, 500, 312, 580), wall(408, 500, 420, 580), wall(300, 488, 420, 500), { ...door(360, 573, 96, 'c'), needs: 'abc' }, gem(360, 534),
       ],
     },
   ];

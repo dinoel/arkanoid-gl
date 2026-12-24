@@ -125,7 +125,7 @@
   const E_SPOT = 60; // прожекторы на стенах
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
-    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03 };
+    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03, fan: 0.03, bumper: 0.1, grate: 0.02, chute: 0.03, tap: 0.1 };
   const AMB = R.amb.slice(); let gloom = 0;
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
@@ -166,7 +166,7 @@
       const s = appear(g, k);
       if (s <= 0) continue;
       const wo = s < 1 ? scaled(k.world, k.n, k.x, k.y, s, tmpO) : k.world;
-      const [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color, f = k.flash * E_HIT;
+      const [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color, f = k.kind === 'bumper' ? 0 : k.flash * E_HIT; // бампер вспыхивает своим цветом (gear-draw.js)
       if (k.kind === 'explosive') {
         const q = AK.Charge.light(k, t, 0) * s;
         R.color(q + f, q * 0.42 + f, q * 0.1 + f, 1);
@@ -1406,7 +1406,7 @@
       AK.Gear.under(g, t); AK.Ufo.under(t);
       R.play(weedTape, due(weedTape, t, 1, Wt.floor + Wt.on), () => AK.Seabed.draw(false));
       if (g.boss) g.boss.under(t);
-      for (const k of g.bricks) if (k.alive) if (k.kind === 'mirror') AK.Puzzle.mirror(k, appear(g, k), t); else brick(g, k, t);
+      for (const k of g.bricks) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
       for (const e of g.explQ) if (e.k) armed(g, e, t);
       AK.Gear.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);

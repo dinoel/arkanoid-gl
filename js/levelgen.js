@@ -1018,7 +1018,7 @@
       case 'phase': return U.mix3(U.hsl(hue, 0.5, 0.7), [0.78, 0.74, 1], 0.6);
       case 'forge': return [0.46, 0.4, 0.42];
       case 'maker': return [0.4, 0.68, 0.74];
-      case 'pusher': case 'ram': case 'cannon': return [0.56, 0.6, 0.68];
+      case 'pusher': case 'ram': case 'cannon': case 'fan': case 'bumper': case 'grate': case 'chute': return [0.56, 0.6, 0.68];
       default: return U.hsl(hue, 0.8, 0.56); // обычные и бронированные
     }
   }

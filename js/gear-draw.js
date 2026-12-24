@@ -1,5 +1,5 @@
 'use strict';
-// Рисунок машин из gear.js: печь и лава, пресс, принтер, пушка, корка на ракетке. Всё рисуется примитивами R в местных
+// Рисунок машин из gear.js: печь и лава, пресс, принтер, пушка, корка на ракетке; вентилятор (fan.js) и бамперы (bumper.js). Всё рисуется примитивами R в местных
 // координатах (at): единица — пиксель обычного размера, на телефоне машины крупнее.
 (function (AK) {
   const { U, R, Gear } = AK;
@@ -64,6 +64,7 @@
     for (let i = -2; i <= 2; i++) { const l = 12.6 * Math.sqrt(1 - (i * 8 / 23) ** 2); R.color(0.1, 0.09, 0.11, 1); line(i * 8, y - l, i * 8, y + l, 2.8); R.color(0.42, 0.4, 0.45, 1); line(i * 8 - 0.7, y - l, i * 8 - 0.7, y + l, 0.9); }
     { const v = oval(0, y, 23, 14); R.color(0.46, 0.46, 0.54, 1); for (let i = 0; i < v.length; i += 2) { const j = (i + 2) % v.length; R.line(v[i], v[i + 1], v[j], v[j + 1], 2.4 * sc); } }
     R.lit(0);
+    if (k.pz && g.pour > 0) { const e = clamp(g.pour / 0.4, 0, 1); R.color(1, 0.42, 0.08, 0.7 * e * f, 1); soft(0, bot + 2, 42); R.color(1, 0.72, 0.2, e); R.poly(oval(0, bot + 1, 13, 4.5, 14)); }
     // из носка сочится, из трещин светит — тем ярче, чем ближе к концу
     R.color(1, 0.45, 0.08, 0.5 + 0.5 * hurt); R.poly(oval(0, bot - 1, 17, 2.6, 12));
     for (const c of k.cracks) for (let i = 0; i + 3 < c.length; i += 2) {
@@ -127,7 +128,7 @@
 
   // ---------- Пресс ----------
   function rails(g, t) {
-    const h = g.h / 2 + 4, d = g.dir, x0 = d > 0 ? L + 40 * g.q : RX - 40 * g.q, x1 = d > 0 ? RX : L;
+    const h = g.h / 2 + (g.k.pz ? 2 : 4), d = g.dir, x0 = d > 0 ? L + 40 * g.q : RX - 40 * g.q, x1 = d > 0 ? RX : L;
     R.lit(0);
     R.color(0, 0.004, 0.012, 0.42); R.rect(Math.min(x0, x1), g.y - h, Math.abs(x1 - x0), h * 2);
     metal();
@@ -137,7 +138,7 @@
     }
     R.lit(0);
     // стрелки бегут туда, куда толкает, — ярче, когда пресс накалился
-    if (!g.bricks.length) return;
+    if (!g.bricks.length || g.k.pz) return;
     for (let i = 0, n = 9; i < n; i++) {
       const f = ((i + t * (0.25 + 0.5 * g.heat)) % n) / n, x = lerp(x0, x1, f), a = Math.sin(f * Math.PI) * (0.18 + 0.4 * g.heat);
       R.color(1, 0.62, 0.2, a, 1); R.line(x - d * 5, g.y - 7, x + d * 3, g.y, 2.2); R.line(x + d * 3, g.y, x - d * 5, g.y + 7, 2.2);
@@ -165,8 +166,17 @@
     R.color(0.72, 0.79, 0.92, 1); box(-20, -h, 40, 1.8);
     R.color(0.1, 0.11, 0.16, 1); box(-15, -h + 5, 25 + 4, 2 * h - 10);
     R.lit(0);
-    // спираль: греется
-    for (let i = 0; i < 4; i++) { const u = -11 + i * 7; R.color(0.02, 0.01, 0.02, 1); line(u, -h + 6, u, h - 6, 5.4); R.color(c[0], c[1], c[2], 1); line(u, -h + 7, u, h - 7, 3.6); if (g.heat > 0.55) { R.color(1.1, 0.85, 0.5, (g.heat - 0.55) * 1.8); line(u, -h + 9, u, h - 9, 1.3); } }
+    if (k.pz) { // сейф: цвет лампы, и столько огоньков, на сколько клеток ряд уже сдвинут
+      const gc = AK.Puzzle.GROUP[k.pz.group], e = 0.6 + 0.4 * Math.max(g.heat, k.flash);
+      R.color(gc[0], gc[1], gc[2], 0.3 + 0.5 * g.heat, 1); soft(0, 0, 40);
+      for (let i = 0; i < g.steps; i++) {
+        const u = d * (-10.5 + i * 7), on = i <= g.n;
+        R.color(0.01, 0.01, 0.03, 1); box(u - 2.7, -h + 7, 5.4, 2 * h - 14);
+        R.color(gc[0] * (on ? e : 0.16), gc[1] * (on ? e : 0.16), gc[2] * (on ? e : 0.16), 1); box(u - 1.8, -h + 8, 3.6, 2 * h - 16);
+      }
+    } else { // спираль: греется
+      for (let i = 0; i < 4; i++) { const u = -11 + i * 7; R.color(0.02, 0.01, 0.02, 1); line(u, -h + 6, u, h - 6, 5.4); R.color(c[0], c[1], c[2], 1); line(u, -h + 7, u, h - 7, 3.6); if (g.heat > 0.55) { R.color(1.1, 0.85, 0.5, (g.heat - 0.55) * 1.8); line(u, -h + 9, u, h - 9, 1.3); } }
+    }
     metal();
     for (const [u, v] of [[-17.2, -h + 3.4], [17.2, -h + 3.4], [-17.2, h - 3.4], [17.2, h - 3.4]]) bolt(u, v, 1.6);
     R.lit(0);
@@ -187,10 +197,10 @@
   }
 
   // ---------- Принтер ----------
-  const TEAL = [0.25, 1, 0.85];
+  const MINT = [0.25, 1, 0.85];
   function maker(g, k, t, s) {
     at(k.x, k.y, 0, g.q * s);
-    const work = !!g.job, pu = 0.6 + 0.4 * Math.sin(t * (work ? 14 : 3));
+    const TEAL = g.tint || MINT, work = !!g.job, pu = 0.6 + 0.4 * Math.sin(t * (work ? 14 : 3));
     R.color(TEAL[0], TEAL[1], TEAL[2], 0.16 + 0.12 * pu, 1); soft(0, 0, 72);
     metal();
     R.color(0.02, 0.03, 0.06, 1); disc(0, 0, 31.4);
@@ -211,7 +221,7 @@
     const a = g.job ? g.aim : g.rot * 1.7, c = Math.cos(a), z = Math.sin(a);
     R.color(0.55, 0.64, 0.8, 1); R.poly(pts([-z * 6 - c * 4, c * 6 - z * 4, c * 16 - z * 2.6, z * 16 + c * 2.6, c * 16 + z * 2.6, z * 16 - c * 2.6, z * 6 - c * 4, -c * 6 - z * 4]));
     R.color(TEAL[0], TEAL[1], TEAL[2], 0.6 + 0.4 * pu); R.sphere(X(0, 0), Y(0, 0), 8.4 * sc);
-    R.color(0.5, 1, 0.95, 0.7 * pu, 1); soft(0, 0, 22);
+    R.color(0.5 + TEAL[0] / 2, 0.5 + TEAL[1] / 2, 0.5 + TEAL[2] / 2, 0.7 * pu, 1); soft(0, 0, 22);
     R.color(1, 1, 1, 0.9); disc(-2.4, -3, 2);
     for (const q of k.cracks) for (let i = 0; i + 3 < q.length; i += 2) { R.color(0.02, 0.03, 0.05, 0.9); R.line(k.x + q[i] * s, k.y + q[i + 1] * s, k.x + q[i + 2] * s, k.y + q[i + 3] * s, 1.8 * g.q); }
     if (k.flash > 0) { R.color(1, 1, 1, k.flash * 0.6, 1); disc(0, 0, 30); }
@@ -219,16 +229,16 @@
   // Кирпич, который сейчас печатается: каркас, наполовину залитый, и яркая строка; к нему — луч от головки
   function printing(g, t) {
     if (!g.job || !g.job.k.alive) return;
-    const k = g.job.k, f = k.printing, w = g.bw / 2, h = g.bh / 2, y = k.y + h - 2 * h * f, c = k.color, sx = k.x + w * 0.92 * Math.sin(t * 31);
+    const TEAL = g.tint || MINT, k = g.job.k, f = k.printing, w = g.bw / 2, h = g.bh / 2, y = k.y + h - 2 * h * f, c = k.color, sx = k.x + w * 0.92 * Math.sin(t * 31);
     const x0 = g.x + Math.cos(g.aim) * 16 * g.q, y0 = g.y + Math.sin(g.aim) * 16 * g.q;
     R.lit(0);
     R.color(c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 0.85); R.rect(k.x - w, y, 2 * w, k.y + h - y);
     R.color(TEAL[0], TEAL[1], TEAL[2], 0.6, 1);
     R.line(k.x - w, k.y - h, k.x + w, k.y - h, 1.2); R.line(k.x + w, k.y - h, k.x + w, k.y + h, 1.2); R.line(k.x + w, k.y + h, k.x - w, k.y + h, 1.2); R.line(k.x - w, k.y + h, k.x - w, k.y - h, 1.2);
-    R.color(0.3, 1, 0.9, 0.22, 1); R.tri(x0, y0, k.x - w, y, k.x + w, y);
-    R.color(0.6, 1, 0.95, 0.85, 1); R.line(x0, y0, sx, y, 1.6);
+    R.color(TEAL[0], TEAL[1], TEAL[2], 0.22, 1); R.tri(x0, y0, k.x - w, y, k.x + w, y);
+    R.color(0.5 + TEAL[0] / 2, 0.5 + TEAL[1] / 2, 0.5 + TEAL[2] / 2, 0.85, 1); R.line(x0, y0, sx, y, 1.6);
     R.color(1, 1, 1, 0.95, 1); R.line(k.x - w, y, k.x + w, y, 2);
-    R.color(0.5, 1, 0.95, 0.9, 1); R.soft(sx, y, 13);
+    R.color(TEAL[0], TEAL[1], TEAL[2], 0.9, 1); R.soft(sx, y, 13);
   }
 
   // ---------- Пушка ----------
@@ -283,6 +293,112 @@
     for (const k of hit) { const w = k.world; R.color(1, 0.8, 0.35, 0.75, 1); for (let i = 0, n = k.n; i < n; i++) { const j = (i + 1) % n; R.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 2.2); } }
   }
 
+  // ---------- Вентилятор ----------
+  // Сбоку: кожух с раструбом на поворотной вилке, в прорези мелькают лопасти. Ось u — куда дует.
+  function fan(g, k, t, s) {
+    const wall = g.side ? (g.side > 0 ? -1 : 1) : 0, on = Math.min(1, g.spin), gust = g.gust > 0 ? 1 : 0, rest = g.tired > 0 ? 1 : 0;
+    const c = gust ? [1, 0.9, 0.55] : rest ? [1, 0.35, 0.2] : on > 0.1 ? [0.45, 0.95, 1] : [0.45, 0.5, 0.6], pu = 0.6 + 0.4 * Math.sin(t * (gust ? 17 : rest ? 5 : 3));
+    at(k.x, k.y, 0, g.q * s);
+    R.color(c[0], c[1], c[2], (0.1 + 0.12 * pu) * (0.4 + on), 1); soft(0, 0, 68);
+    metal();
+    if (wall) { // кронштейн от стены
+      R.color(0.03, 0.04, 0.07, 1); box(wall > 0 ? 0 : -33, -7.5, 33, 15);
+      R.color(0.5, 0.56, 0.68, 1); R.color2(0.2, 0.23, 0.31, 1); boxG(wall > 0 ? 0 : -33, -6, 33, 12);
+      R.color(0.3, 0.34, 0.43, 1); box(wall > 0 ? 28 : -33, -17, 5, 34); for (const v of [-13, 13]) bolt(wall * 30.5, v, 1.7);
+    }
+    at(k.x, k.y, g.shown, g.q * s);
+    const shell = d => pts([-26 - d, -13 - d, -14, -21 - d, 16, -25 - d, 26 + d, -25 - d, 26 + d, 25 + d, 16, 25 + d, -14, 21 + d, -26 - d, 13 + d]);
+    R.color(0.02, 0.03, 0.06, 1); R.poly(shell(1.6));
+    const up = Math.cos(g.shown) >= 0 ? 1 : -1;
+    R.color(0.21, 0.25, 0.34, 1); R.color2(0.66, 0.74, 0.88, 1); shade(shell(0), -4, -14 * up, 0.5);
+    R.lit(0);
+    // прорезь: темно, в ней мелькают лопасти — чем быстрее, тем смазаннее
+    R.color(0.015, 0.03, 0.06, 1); box(-8, -19.5, 23, 39);
+    const blur = clamp(on * 1.2, 0, 0.85);
+    R.color(0.5, 0.72, 0.85, 0.22 * blur); box(-6, -18.5, 19, 37);
+    for (let i = 0; i < 4; i++) {
+      const a = g.rot + (i / 4) * TAU, v = Math.sin(a) * 18.5, w = Math.cos(a), f = w > 0 ? 1 - 0.55 * blur : 0.35;
+      R.color(0.72 * f + 0.1, 0.82 * f + 0.1, 0.95 * f + 0.1, 1 - 0.35 * blur);
+      R.poly(pts([1.5, 0, 6, 0, 9 + 4 * w, v, -2.5 + 4 * w, v]));
+    }
+    metal();
+    R.color(0.1, 0.12, 0.18, 1); box(-5, -4.4, 18, 8.8); R.color(0.85, 0.9, 1, 1); box(-5, -3.4 * up - 0.6, 18, 1.4);
+    // решётка раструба и кольцо
+    R.color(0.45, 0.51, 0.63, 1); for (const v of [-13, -6.5, 6.5, 13]) box(14, v - 0.8, 9, 1.6);
+    R.color(0.95, 0.72, 0.16, 1); box(19, -25, 6, 50); R.color(0.08, 0.07, 0.08, 1); for (let v = -22; v < 24; v += 11) R.poly(pts([19, v + 5, 25, v, 25, v + 5, 19, v + 10]));
+    R.color(1, 1, 1, 0.5); box(24, -25, 1.6, 50);
+    for (const v of [-9, 9]) bolt(-21, v, 1.6);
+    R.lit(0);
+    R.color(c[0], c[1], c[2], 1); disc(-17, 0, 3.6); R.color(c[0], c[1], c[2], 0.5 * pu, 1); soft(-17, 0, 15);
+    if (k.flash > 0) { R.color(1, 1, 1, k.flash * 0.5, 1); R.poly(shell(0)); }
+  }
+  // Струя: воздух виден по бегущим росчеркам и лёгкой дымке у сопла
+  function jet(g, t) {
+    const p = Math.min(2.2, g.power);
+    if (p < 0.04) return;
+    const len = g.len, v0 = g.k.pz ? 0.62 : 0.55 + 0.35 * p, n = g.k.pz ? 26 : Math.round(18 + 9 * Math.min(p, 2));
+    at(g.x, g.y, g.shown, 1);
+    R.lit(0);
+    const w0 = g.half, w1 = g.half * 1.35, a = 0.05 * Math.min(1, p) + 0.03 * Math.max(0, p - 1);
+    R.color(0.55, 0.9, 1, a, 1); R.color2(0.55, 0.9, 1, 0, 1);
+    R.quadG(X(24 * g.q, -w0 * 0.8), Y(24 * g.q, -w0 * 0.8), X(24 * g.q, w0 * 0.8), Y(24 * g.q, w0 * 0.8), X(len, w1), Y(len, w1), X(len, -w1), Y(len, -w1));
+    for (let i = 0; i < n; i++) {
+      const cyc = t * v0 * (0.8 + 0.5 * hash(i)) + hash(i + 40), f = cyc - Math.floor(cyc), id = i + 57 * (Math.floor(cyc) % 91), lane = (hash(id) * 2 - 1) * 0.92;
+      const u = 26 * g.q + f * (len - 30 * g.q), l = (34 + 40 * hash(id + 3)) * (0.6 + 0.4 * p), wob = 5 * Math.sin(f * 9 + id), al = Math.sin(Math.PI * Math.min(1, f * 1.08)) * (0.2 + 0.2 * hash(id + 9)) * Math.min(1.5, p);
+      const e = x => lane * lerp(w0, w1, x / len) + wob * Math.min(1, x / 90);
+      let px = u, py = e(u);
+      for (let j = 1; j <= 3; j++) { const x = Math.min(len, u + (l * j) / 3), y = e(x) + 2.4 * Math.sin((x + id * 13) * 0.05); R.color(0.72, 0.96, 1, al * (j === 2 ? 1 : 0.55), 1); line(px, py, x, y, 1.5 + (g.gust > 0 ? 0.8 : 0)); px = x; py = y; }
+    }
+  }
+
+  // ---------- Бамперы ----------
+  // Юбка, кольцо и колпак со звездой; задетый проседает и вспыхивает, зажжённый светит колпаком
+  function bumper(g, k, t, s) {
+    const c = AK.Bumper.HUES[g.hue], lit = g.lit || (k.pz && k.pz.fires && AK.Puzzle.flipped(AK.G, k.pz.fires)), on = Math.max(lit ? 0.75 + 0.15 * Math.sin(t * 5 + g.hue * 2) : 0.12, g.pop, g.burst > 0 ? 0.5 + 0.5 * Math.sin(t * 40 + g.hue * 2) : 0);
+    const r = k.circle / g.q, q = 1 + 0.16 * g.pop;
+    at(k.x, k.y, 0, g.q * s);
+    R.color(c[0], c[1], c[2], 0.12 + 0.2 * on, 1); soft(0, 0, r * (2 + 0.5 * g.pop)); // прицел может замереть на самой вспышке: звезда должна читаться
+    metal();
+    R.color(0.02, 0.03, 0.06, 1); disc(0, 0, r + 1.4);
+    R.color(0.2, 0.24, 0.34, 1); R.color2(0.7, 0.78, 0.94, 1); shade(oval(0, 0, r, r, 28), -r * 0.3, -r * 0.42, 0.35);
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + 0.2; bolt(Math.cos(a) * r * 0.87, Math.sin(a) * r * 0.87, 1.4); }
+    R.lit(0);
+    // пружинное кольцо: при ударе бьёт наружу
+    const rr = r * (0.74 + 0.2 * g.pop);
+    R.color(0.02, 0.03, 0.06, 1); disc(0, 0, rr + 1.8);
+    R.color(c[0] * (0.35 + 0.5 * on), c[1] * (0.35 + 0.5 * on), c[2] * (0.35 + 0.5 * on), 1); disc(0, 0, rr);
+    R.color(0.02, 0.03, 0.07, 1); disc(0, 0, r * 0.62);
+    // колпак
+    const e = 0.3 + 0.55 * on;
+    R.color(c[0] * e * 0.55, c[1] * e * 0.55, c[2] * e * 0.55, 1); R.color2(Math.min(1.2, c[0] * e + 0.1 * on), Math.min(1.2, c[1] * e + 0.1 * on), Math.min(1.2, c[2] * e + 0.1 * on), 1); shade(oval(0, 0, r * 0.57 * q, r * 0.57 * q, 24), -r * 0.16, -r * 0.24, 0.2);
+    if (on > 0.5) R.color(0.05, 0.03, 0.1, 0.9); else R.color(1, 1, 1, 0.55); // на светящемся колпаке белая звезда тонет
+    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i / 5) * TAU, p = (b, l) => [Math.cos(b) * l * q, Math.sin(b) * l * q]; R.poly(pts([...p(a - 0.63, r * 0.15), ...p(a, r * 0.38), ...p(a + 0.63, r * 0.15), 0, 0])); }
+    R.color(1, 1, 1, 0.5); disc(-r * 0.2, -r * 0.3, r * 0.09);
+  }
+  function arcs(G) {
+    R.lit(0);
+    for (const a of G.arcs) {
+      const f = 1 - a.t / 0.26, p = a.pts, w = 0.6 + f;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        R.color(a.col[0], a.col[1], a.col[2], 0.35 * f, 1); R.line(p[i], p[i + 1], p[i + 2], p[i + 3], 9 * w);
+        R.color(0.85, 0.97, 1, f, 1); R.line(p[i], p[i + 1], p[i + 2], p[i + 3], 2.2 * w);
+      }
+    }
+  }
+  // Заряд на мяче: искры бегают вокруг него, по дуге на каждый бампер
+  function volts(G, t) {
+    for (const b of G.balls) {
+      if (!(b.volt > 0) || b.grip) continue;
+      const c = AK.Bumper.HUES[b.hue || 0];
+      R.color(c[0], c[1], c[2], 0.4, 1); R.soft(b.x, b.y, b.r * 3.6);
+      for (let i = 0; i < b.volt; i++) {
+        const a0 = t * 9 + (i / b.volt) * TAU, r = b.r + 5;
+        let x = b.x + Math.cos(a0) * r, y = b.y + Math.sin(a0) * r;
+        for (let j = 1; j <= 5; j++) { const a = a0 + j * 0.24, q = r + 3.4 * Math.sin(t * 60 + j * 2.6 + i * 4), u = b.x + Math.cos(a) * q, v = b.y + Math.sin(a) * q; R.color(0.8, 0.97, 1, 1, 1); R.line(x, y, u, v, 1.9); x = u; y = v; }
+      }
+    }
+  }
+
   // ---------- Слои ----------
   Gear.under = (G, t) => {
     if (G.stones.length) { R.lit(0); for (const s of G.stones) stone(s); }
@@ -294,7 +410,7 @@
     if (k.printing != null) return true;
     if (g.type === 'ram') { ram(g.press, k, s); return true; }
     if (!g.k) return false; // ряд пресса и готовые кирпичи принтера — обычные
-    if (s > 0) ({ lava: forge, press: pusher, maker, cannon })[g.type](g, k, t, s);
+    if (s > 0) ({ lava: forge, press: pusher, maker, cannon, fan, bumper })[g.type](g, k, t, s);
     R.lit(0);
     return true;
   };
@@ -306,11 +422,14 @@
       R.color(1, 0.34, 0.06, 0.55 * m);
       for (let i = 0, n = k.n; i < n; i++) { const j = (i + 1) % n; R.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 2); }
     }
-    for (const g of G.gears) if (g.type === 'lava') flow(g, t); else if (g.type === 'maker') printing(g, t); else if (g.type === 'cannon') sight(G, g, t);
+    for (const g of G.gears) if (g.type === 'lava') flow(g, t); else if (g.type === 'maker') printing(g, t); else if (g.type === 'cannon') sight(G, g, t); else if (g.type === 'fan') jet(g, t);
+    if (G.arcs.length) arcs(G);
+    volts(G, t);
     R.lit(0);
   };
   // Свет от машин (draw.js giScene)
   Gear.gi = (G, t) => {
+    for (const a of G.arcs) { const p = a.pts, e = 5 * (1 - a.t / 0.26); R.color(a.col[0] * e, a.col[1] * e, a.col[2] * e, 1); for (let i = 0; i + 3 < p.length; i += 2) R.line(p[i], p[i + 1], p[i + 2], p[i + 3], 5); }
     for (const s of G.stones) if (s.hot > 0.1) { R.color(2 * s.hot, 0.7 * s.hot, 0.1 * s.hot, 1); R.disc(s.x, s.y, s.r); }
     for (const g of G.gears) {
       if (g.type === 'lava') {
@@ -321,8 +440,15 @@
       } else if (g.type === 'press') {
         if (g.heat > 0.3) { const e = 3 * (g.heat - 0.3); R.color(e, e * 0.4, e * 0.08, 1); R.disc(g.k.x, g.y, 12 * g.q); }
       } else if (g.type === 'maker') {
+        const TEAL = g.tint || MINT;
         if (g.k.alive) { const e = g.job ? 2.6 : 1.3; R.color(TEAL[0] * e, TEAL[1] * e, TEAL[2] * e, 1); R.disc(g.x, g.y, 9 * g.q); }
-        if (g.job) { R.color(0.8, 2.6, 2.3, 1); R.rect(g.job.k.x - g.bw / 2, g.job.k.y + g.bh / 2 - g.bh * g.job.k.printing - 2, g.bw, 3); }
+        if (g.job) { R.color(TEAL[0] * 2.6, TEAL[1] * 2.6, TEAL[2] * 2.6, 1); R.rect(g.job.k.x - g.bw / 2, g.job.k.y + g.bh / 2 - g.bh * g.job.k.printing - 2, g.bw, 3); }
+      } else if (g.type === 'fan') {
+        const e = g.gust > 0 ? [2.6, 2, 0.8] : g.tired > 0 ? [1, 0.25, 0.12] : [0.35 * g.spin, 1.1 * g.spin, 1.3 * g.spin], c = Math.cos(g.shown), s = Math.sin(g.shown);
+        R.color(e[0], e[1], e[2], 1); R.disc(g.k.x - c * 17 * g.q, g.k.y - s * 17 * g.q, 4 * g.q);
+      } else if (g.type === 'bumper') {
+        const c = AK.Bumper.HUES[g.hue], e = (g.lit ? 1.4 : 0.35) + 1.5 * g.pop + (g.burst > 0 ? 2 : 0);
+        R.color(c[0] * e, c[1] * e, c[2] * e, 1); R.disc(g.k.x, g.k.y, g.k.circle * 0.6);
       } else {
         const c = g.ball ? [2.6, 1.8, 0.6] : g.cool ? [0.9, 0.2, 0.15] : [0.35, 1.6, 1.9], x = g.x + Math.cos(g.a) * 44 * g.q, y = g.y + Math.sin(g.a) * 44 * g.q;
         R.color(c[0], c[1], c[2], 1); R.disc(g.x, g.y, 8 * g.q); if (g.ball || g.recoil > 0.2) { R.color(5 * (g.ball ? 0.5 : g.recoil), 3.4 * (g.ball ? 0.5 : g.recoil), 1.2, 1); R.disc(x, y, 8 * g.q); }

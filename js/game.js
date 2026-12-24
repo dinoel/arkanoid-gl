@@ -35,12 +35,12 @@
   // кирпичей мяч, пролетая вплотную, сворачивал на десятки градусов.
   const GCONST = 800;
   const DENSITY = { normal: 0.8, explosive: 0.6, steel: 6, glass: 0.45, crystal: 1.4, phase: 0.5, // прочные, живые
-    door: 6, switch: 6, gate: 0.3, mirror: 6, key: 0.9, heart: 1.2, forge: 1.2, maker: 1.2, pusher: 6, ram: 6, cannon: 6 };
+    door: 6, switch: 6, gate: 0.3, mirror: 6, key: 0.9, heart: 1.2, forge: 1.2, maker: 1.2, pusher: 6, ram: 6, cannon: 6, fan: 6, bumper: 6, grate: 6, chute: 6, tap: 6 };
                               // и бронированные: 0.8 + 0.5 за каждую единицу прочности
   const TOUGH = { strong: 1, regen: 1, armor: 1 };
   // Неразбиваемые: сталь, механизмы головоломок (puzzle.js) — дверь, переключатель, ворота, зеркало — и машины (gear.js):
-  // пресс с плитой и пушка. В счёт уровня не идут, мяч от них отскакивает со звоном.
-  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, pusher: 1, ram: 1, cannon: 1 };
+  // пресс с плитой, пушка, вентилятор, бампер, решётка. В счёт уровня не идут, мяч от них отскакивает со звоном.
+  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, pusher: 1, ram: 1, cannon: 1, fan: 1, bumper: 1, grate: 1, chute: 1, tap: 1 };
   // Удары выбивают из стали массу: m *= exp(-j / STEEL_WEAR), j — импульс удара. Обычный удар уносит
   // несколько процентов, а мяч, улёгшийся в ямку между стальными кирпичами, своим давлением стачивает её
   // за пару секунд и выкатывается.
@@ -110,7 +110,7 @@
     shake: 0, flash: 0, aberr: 0,
     bricks: [], balls: [], debris: [], particles: [], powerups: [], lasers: [], waves: [], explQ: [], popups: [], blasts: [],
     shots: [], boss: null, fishes: [], food: [], jets: [], bubs: [], fry: [],
-    gears: [], stones: [], mobs: [], wrecks: [], ufo: null, goal: 0, // машины и камни от лавы (gear.js), монстры и тарелка (ufo.js)
+    gears: [], stones: [], arcs: [], mobs: [], wrecks: [], ufo: null, goal: 0, // машины и камни от лавы (gear.js), монстры и тарелка (ufo.js)
     streak: { n: 0, t: -9 },
     pw: { expand: 0, slow: 0, laser: 0, fire: 0 },
     input: { x: W / 2, fire: false, held: false, steer: false }, // steer — прижат только палец, ведущий ракетку: без магнита
@@ -421,7 +421,7 @@
 
   const STEEL = [0.72, 0.77, 0.86];
   const SCORE = { normal: 50, strong: 60, explosive: 100, steel: 0, glass: 30, armor: 70, regen: 60, crystal: 150, phase: 80,
-    door: 0, switch: 0, gate: 0, mirror: 0, key: 120, heart: 300, forge: 300, maker: 400, pusher: 0, ram: 0, cannon: 0 };
+    door: 0, switch: 0, gate: 0, mirror: 0, key: 120, heart: 300, forge: 300, maker: 400, pusher: 0, ram: 0, cannon: 0, fan: 0, bumper: 0, grate: 0, chute: 0, tap: 0 };
 
   // Ребро кирпича, о которое пришёлся удар с нормалью (nx, ny): то, чья внешняя нормаль к ней ближе всего
   function edgeOf(k, nx, ny) {
@@ -776,12 +776,12 @@
   // Зеркало отражает точно, без трения и разброса. За шаг мяч зашёл за его грань: находим миг касания (у кромки от
   // него зависит угол), отражаем там и доводим остаток шага — тогда луч прицела и полёт совпадают.
   function reflect(b, k, dt) {
-    const touch = s => P.circleVsPoly(b.x - b.vx * s, b.y - b.vy * s, b.r, k.world, k.orient);
+    const touch = s => (k.circle ? P.circleVsCircle(b.x - b.vx * s, b.y - b.vy * s, b.r, k.x, k.y, k.circle) : P.circleVsPoly(b.x - b.vx * s, b.y - b.vy * s, b.r, k.world, k.orient));
     let lo = 0, hi = dt;
     let h = touch(0);
     if (touch(hi)) { h = touch(0); b.x += h.nx * h.pen; b.y += h.ny * h.pen; if (b.vx * h.nx + b.vy * h.ny >= 0) return; } // был внутри и раньше
     else {
-      for (let i = 0; i < 14; i++) { const s = (lo + hi) / 2; if (touch(s)) lo = s; else hi = s; }
+      for (let i = 0; i < 26; i++) { const s = (lo + hi) / 2; if (touch(s)) lo = s; else hi = s; }
       h = touch(lo) || h;
       b.x -= b.vx * lo; b.y -= b.vy * lo;
     }
@@ -790,6 +790,7 @@
     b.x += b.vx * lo; b.y += b.vy * lo;
     k.flash = 0.8;
     AK.Focus.leg(b);
+    if (k.gear) { AK.Gear.hit(G, k, b); return; } // бампер
     sfx('glint', pan(px));
     sparks(px, py, 8, [0.7, 0.95, 1], 300, nx, ny, 0.8);
   }
@@ -823,7 +824,7 @@
           }
           G.combo = 0;
           p.flash = 1;
-          if (G.puzzle) G.puzzle.idle = 0;
+          if (G.puzzle) { G.puzzle.idle = 0; b.volt = 0; }
           if (G.focus && !G.focus.result && hny < -0.2) {
             b.precise = false;
             G.focus.strokes++;
@@ -846,11 +847,17 @@
       const h = k.circle ? P.circleVsCircle(b.x, b.y, b.r, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r, k.world, k.orient);
       if (!h) continue;
       const nx = h.nx, ny = h.ny, px = h.px, py = h.py, pen = h.pen;
-      if (k.kind === 'mirror') {
+      if (k.kind === 'mirror' || (k.kind === 'bumper' && k.pz)) {
         reflect(b, k, dt);
         continue;
       }
+      if (k.kind === 'bumper') { // bumper.js
+        b.x += nx * pen; b.y += ny * pen; b.pierce = 0;
+        if (P.resolve(b, b.r, nx, ny, 0, 0, 1, 0.05, 0.4) > 0) { k.flash = 1; AK.Gear.hit(G, k, b); }
+        continue;
+      }
       if (k.kind === 'gate' && AK.Puzzle.passes(k, b, nx, ny)) continue; // ворота пропускают в одну сторону
+      if (k.pz?.shield && AK.Puzzle.shield(G, k, b, pzApi)) { b.x += nx * pen; b.y += ny * pen; P.resolve(b, b.r, nx, ny, 0, 0, 1, 0.1, 0.4); b.precise = false; b.volt = b.pierce = 0; continue; }
       const hard = armored(k, nx, ny);
       // огненный мяч прожигает всё, кроме брони и сердца босса (от него отскакивает, но бьёт вдвое); стекло мяч бьёт
       // с налёта и летит дальше
@@ -876,7 +883,11 @@
       if (!j && b.precise) j = 1; // чиркнул по уходящей детали: луч обещал удар — он засчитан
       if (j > 0) {
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); if (k.gear) AK.Gear.hit(G, k, b); }
-        else damageBrick(k, b.precise || (heart && fireOn) ? CORE_HIT : 1, px, py, b.vx, b.vy, j, nx, ny, b);
+        else {
+          damageBrick(k, (b.precise || (heart && fireOn) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0), px, py, b.vx, b.vy, j, nx, ny, b);
+          if (b.volt > 0 && !G.puzzle) AK.Bumper.zap(G, b, k); // заряд от бампера: молния по соседям
+        }
+        if (G.puzzle) b.volt = 0; // в головоломке заряд живёт до первого же удара
         if (b.precise) b.precise = false;
       }
     }
@@ -918,7 +929,7 @@
     const sp = Math.hypot(b.vx, b.vy);
     const n = Math.max(1, Math.ceil((sp * dt) / (b.r * 0.45)));
     const h = dt / n;
-    const tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && pulled() ? fallSpeed2(b, tgt) : 0;
+    const windy = AK.Fan.any(G), tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && pulled() ? fallSpeed2(b, tgt) : 0;
     for (let i = 0; i < n; i++) {
       let ax = -KM * b.w * b.vy, ay = KM * b.w * b.vx;
       if (fall2) {
@@ -931,6 +942,7 @@
         ax += (ga[0] - ft * tx) * k + at * tx; ay += (ga[1] - ft * ty) * k + at * ty;
       }
       b.vx += ax * h; b.vy += ay * h;
+      if (windy && !(b.pierce > 0)) AK.Fan.turn(G, b, h, G.puzzle && !b.precise);
       if (G.magnet > 0.01) magnetTurn(b, h);
       if (G.boss) seek(b, h);
       const y0 = b.y;
@@ -1662,6 +1674,7 @@
   // Чем машины (gear.js) и тарелка с монстрами (ufo.js) действуют на игру
   const gearApi = {
     sfx, pan, sparks, puff, embers, popup, makeBrick, lit, shoot, explode, mend: healBrick,
+    hurt: (k, dmg, x, y, vx, vy) => damageBrick(k, dmg, x, y, vx, vy, 420, 0, -1, null),
     gold: (x, y, n) => spill({ x, y, vx: 0, rad: 30 }, n),
     // искра сварки: панцирник чинит кирпич
     weld(x, y) { sparks(x, y, 3, [0.75, 1, 1], 190); puff(x, y, [0.5, 1, 1], rand(9, 18), 0.12); },
@@ -1990,7 +2003,7 @@
       AK.Blast.step(G, dt, dt); // пока целишься, дым рассеивается и не мешает смотреть
       // На подаче можно дождаться просвета, не сдвигая ракетку. В полёте
       // останавливаем всё, иначе створка могла бы наехать на застывший мяч.
-      if (G.focus.timed && G.focus.aim.b.stuck) {
+      if (G.focus.timed && (G.focus.aim.b.stuck || G.focus.aim.b.grip)) {
         for (const k of G.focus.motors) if (k.alive && AK.Puzzle.running(G, k)) {
           k.pz.mt += dt * 0.4;
           pose(k, k.pz.mt);
