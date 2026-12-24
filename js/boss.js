@@ -59,6 +59,21 @@
     return Math.max(0, 1 - d / bs.bar);
   }
   const rage = bs => bs.core.alive && frac(bs) <= 0.5;
+  // Рыбка ударила хвостом (pals.js): пике сорвано, босс взмывает вверх, заряд сбит
+  function shove(bs) {
+    bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (rage(bs) ? 0.7 : 1);
+    bs.diveV = -3.4; bs.hurt = 1; bs.recoil = 1;
+    bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1.4);
+    for (const k of bs.parts) if (k.alive) k.flash = Math.max(k.flash, 0.35);
+  }
+  // Останется ли босс жив, если кирпич k потеряет dmg
+  function spare(bs, k, dmg) {
+    if (!bs.worth) return true;
+    let d = bs.worth(k) * Math.min(dmg, k.hp);
+    // выбитое звено хвоста или волос роняет и всё, что ниже (cut)
+    if (k.chain && k.hp <= dmg) for (const c of k.chain.slice(k.chain.indexOf(k) + 1)) if (c.alive) d += bs.worth(c) * Math.max(0, c.hp);
+    return frac(bs) - d / bs.bar > 0.02;
+  }
   // Насколько опустить центр босса, стоящего на высоте base, чтобы в пике его нижний край (below под центром)
   // оказался на bs.floor
   const sink = (bs, base, below) => Math.max(0, bs.floor - below - base) * bs.dive;
@@ -261,6 +276,7 @@
   }
   // Звено j верёвки ушло: всё, что ниже, отрывается и падает осколками
   function cut(bs, chain, r) {
+    if (!chain[0].chain) for (const k of chain) k.chain = chain;
     const j = chain.findIndex(k => !k.alive);
     if (j < 0 || j >= r.n) return;
     for (let i = j + 1; i < chain.length; i++) if (chain[i].alive) bs.api.destroy(chain[i], false);
@@ -845,7 +861,7 @@
   // взгляда ползёт за ракеткой не быстрее GAZE_SPEED; ракетка, задержавшаяся в конусе, каменеет (game.js:
   // рывок сквозь луч проходит), и взгляд гаснет.
   // Разбитый фонарь не светит; без обоих смотрит третий глаз. Жизнь общая на всё тело, как у ската.
-  const GAZE = 2.4, GAZE_HALF = 0.075, GAZE_SPEED = 300, GORGON_EYE_W = 4;
+  const WET_EYE = 2.5, GAZE = 2.4, GAZE_HALF = 0.075, GAZE_SPEED = 300, GORGON_EYE_W = 4;
   const GREEN = [0.4, 1, 0.5];
   // Пластины лица левой половины (правая — зеркальная) и середины: [точки, прочность]; кирпич выпуклый —
   // берём оболочку точек
@@ -930,14 +946,20 @@
     const srcs = [], sl = [{ col: [0, 0, 0] }, { col: [0, 0, 0] }];
     function sources() {
       srcs.length = 0;
-      for (const k of bs.lamps) if (k.alive && !k.ghost) srcs.push(k);
-      if (!srcs.length && bs.core.alive) srcs.push(bs.core);
+      const live = bs.lamps.some(k => k.alive);
+      for (const k of bs.lamps) if (k.alive && !k.ghost && !(k.out > 0)) srcs.push(k);
+      if (!live && bs.core.alive && !(bs.core.out > 0)) srcs.push(bs.core);
       return srcs;
     }
     const beamAng = k => Math.atan2(bs.aimY - k.y, bs.aimX - k.x);
+    // Глаз, который сейчас разгорается, — в него рыбка бьёт струёй; залитый водой гаснет на WET_EYE с, и взгляд сорван
+    bs.gaze = () => (bs.born && !bs.dying && bs.charging && bs.charge > 0.15 ? sources()[0] || null : null);
+    bs.douse = k => { k.out = WET_EYE; k.flash = 1; bs.gazeT = 0; bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1.6); };
 
     bs.pose = (dt, g) => {
       bs.mt += dt;
+      for (const k of bs.lamps) k.out = Math.max(0, (k.out || 0) - dt);
+      bs.core.out = Math.max(0, (bs.core.out || 0) - dt);
       const t = bs.mt, p = g.paddle;
       let nx = 360 + 130 * Math.sin(0.21 * t + bs.p1), ny = 310 + 30 * Math.sin(0.37 * t + bs.p2);
       // пике: опускается к ракетке, тянется к ней вбок
@@ -1042,10 +1064,16 @@
         // бегущий код вместо рта
         for (let i = 0; i < 5; i++) { at(-12 + i * 6, 20, pa); glyph((bs.code >> i) & 1, pa[0], pa[1], 6 * c.show * SZ, 0.9 * c.show, 2.4); }
         // фонари: линза разгорается с зарядом и взглядом
-        const heat = Math.max(bs.charge, bs.open);
+        const glow = Math.max(bs.charge, bs.open);
         for (const k of bs.lamps) {
           if (!k.alive || k.show <= 0) continue;
-          const z = k.show * SZ;
+          const z = k.show * SZ, heat = k.out > 0 ? 0 : glow;
+          if (k.out > 0) { // залит водой: тёмная линза с каплями
+            R.color(0.02, 0.06, 0.03, 1); R.disc(k.x, k.y, 8.5 * z);
+            R.color(0.35, 0.6, 0.7, 0.8, 1); R.ring(k.x, k.y, 8.5 * z, 0.2);
+            for (let i = 0; i < 3; i++) { R.color(0.6, 0.9, 1, 0.8, 1); R.disc(k.x - 4 + i * 4, k.y + ((t * 26 + i * 7) % 18) - 4, 1.4); }
+            continue;
+          }
           R.color(GREEN[0], GREEN[1], GREEN[2], (0.25 + 0.5 * heat) * k.show, 1); R.soft(k.x, k.y, (16 + 26 * heat) * SZ);
           R.color(0.02, 0.06, 0.03, 1); R.disc(k.x, k.y, 8.5 * z);
           R.color(0.5 + 0.4 * heat, 1, 0.55 + 0.35 * heat, 1, 1); R.disc(k.x, k.y, (3.5 + 3.5 * heat) * z);
@@ -1098,6 +1126,8 @@
       const n = level / EVERY - 1, bs = KINDS[n % KINDS.length](level, rng, Math.floor(n / KINDS.length));
       bs.bind = (bricks, api) => bind(bs, bricks, api);
       bs.update = (dt, g) => update(bs, dt, g);
+      bs.shove = () => shove(bs);
+      bs.spare = (k, dmg) => spare(bs, k, dmg);
       return bs;
     },
   };

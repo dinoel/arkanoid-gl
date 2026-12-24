@@ -103,7 +103,7 @@
     score: 0, lives: 3, level: 1, seed: 1, combo: 0, prevGen: null,
     shake: 0, flash: 0, aberr: 0,
     bricks: [], balls: [], debris: [], particles: [], powerups: [], lasers: [], waves: [], explQ: [], popups: [], blasts: [],
-    shots: [], boss: null, fishes: [], food: [],
+    shots: [], boss: null, fishes: [], food: [], jets: [], bubs: [], fry: [],
     streak: { n: 0, t: -9 },
     pw: { expand: 0, slow: 0, laser: 0, fire: 0 },
     input: { x: W / 2, fire: false, held: false, steer: false }, // steer — прижат только палец, ведущий ракетку: без магнита
@@ -272,6 +272,7 @@
     resetPowers();
     serve();
     for (const f of G.fishes) f.reset();
+    AK.Pals.reset(G);
     G.state = 'serve';
     if (G.mine) AK.Mine.start(G, mineApi);
     A.newSong(lv.rng);
@@ -442,6 +443,8 @@
     if (FIXED[k.kind]) { armorHit(k, px, py, power, nx, ny, ball); if (G.puzzle) AK.Puzzle.hit(G, k, pzApi, ball); return; }
     if (G.puzzle) G.puzzle.idle = 0;
     k.hp -= k.boss === 'core' ? Math.min(dmg, CORE_HIT) : dmg;
+    // из сердца босса выбивает самородок-другой
+    if (k.boss === 'core' && ball && k.hp > 0) for (let i = 0; i < 2; i++) nugget(k, rand(-1, 1));
     unlure(ball);
     G.combo++;
     const note = Math.min(k.note + Math.floor(G.combo / 2), 14);
@@ -827,6 +830,7 @@
       b.trail.length = 0;
       return;
     }
+    if (b.bub) { AK.Pals.float(G, b, dt); return; } // едет в пузыре
     const sp = Math.hypot(b.vx, b.vy);
     const n = Math.max(1, Math.ceil((sp * dt) / (b.r * 0.45)));
     const h = dt / n;
@@ -1106,9 +1110,16 @@
       const inW = Wt.depth(u.x, u.y) > 0;
       if (inW && !u.inW) { Wt.splash(u.x, u.y, 0.5, 16); sfx('splash', 0.4, pan(u.x)); }
       u.inW = inW;
-      u.vy = Math.min(u.vy + 520 * dt, inW ? 70 : 210); // в воде капсула тонет медленно
-      u.vx *= Math.exp(-dt * 0.8);
-      u.x += u.vx * dt; u.y += u.vy * dt;
+      if (!u.held) { // а в зубах у рыбки (pals.js) плывёт с ней
+        u.vy = Math.min(u.vy + 520 * dt, inW ? 70 : 210); // в воде капсула тонет медленно
+        u.vx *= Math.exp(-dt * 0.8);
+        u.x += u.vx * dt; u.y += u.vy * dt;
+        // ложится на дно и ждёт рыбку, потом тает
+        if (inW && u.y > H - 24 && AK.Pals.on(G)) {
+          u.y = H - 24; u.vy = 0;
+          if (!u.fish && (u.lie = (u.lie || 0) + dt) > AK.Pals.LIE) u.dead = true;
+        }
+      }
       if (u.x < L + 18 * q) { u.x = L + 18 * q; u.vx = Math.abs(u.vx); }
       if (u.x > RX - 18 * q) { u.x = RX - 18 * q; u.vx = -Math.abs(u.vx); }
       if (Math.abs(u.x - p.x) < p.hw + p.r + 16 * q && Math.abs(u.y - p.y) < p.r + 9 * q) {
@@ -1129,7 +1140,46 @@
   // действуют на игру
   const fishApi = { sfx, pan, sparks, targetSpeed, food: nearestFood };
   const pzApi = { sfx, pan, sparks };
-  function spawnFish() { G.fishes = [AK.FishTop.spawn(G, fishApi), AK.Fish.spawn(G, fishApi)]; }
+  function spawnFish() { G.fishes = [AK.FishTop.spawn(G, fishApi), AK.Fish.spawn(G, fishApi)]; AK.Pals.reset(G, true); }
+  // Чем рыбки-помощницы (pals.js) действуют на игру. Урон от них боссу не смертелен: сердце не трогают, а у кого
+  // жизнь общая на всё тело — не бьют кирпич, на котором она кончится
+  function palHit(k, dmg, px, py, vx, vy, power, nx, ny) {
+    if (k.boss && (k.boss === 'core' || !G.boss.spare(k, dmg))) { k.flash = 1; return; }
+    if (k.armor && armored(k, nx, ny)) armorHit(k, px, py, power, nx, ny);
+    else damageBrick(k, dmg, px, py, vx, vy, power, nx, ny);
+  }
+  AK.Pals.init({
+    sfx, pan, sparks, targetSpeed,
+    popShot: s => popShot(s, true),
+    slow: t => { G.slo.hold = Math.max(G.slo.hold, t); },
+    // струя долетела до кирпича?
+    jetHit(j) {
+      for (const k of G.bricks) {
+        if (!k.alive || k.ghost || Math.abs(j.x - k.x) > k.rad + 4 || Math.abs(j.y - k.y) > k.rad + 4) continue;
+        const h = k.circle ? P.circleVsCircle(j.x, j.y, 4, k.x, k.y, k.circle) : P.circleVsPoly(j.x, j.y, 4, k.world, k.orient);
+        if (!h) continue;
+        palHit(k, 1, h.px, h.py, j.vx * 0.4, j.vy * 0.4, 450, h.nx, h.ny);
+        return true;
+      }
+      return false;
+    },
+    // струя размочила окаменевшую ракетку
+    soak() { const p = G.paddle; if (p.stone > 0) p.stone = Math.min(p.stone, 0.03); },
+    // удар хвостом в брюхо босса: до двух ближних кирпичей вылетают, и он уходит вверх
+    tailHit(f, k) {
+      const x = f.x, y = f.y, bs = G.boss;
+      const list = G.bricks.filter(b => b.alive && !b.ghost && b.boss && b.boss !== 'core' && Math.hypot(b.x - k.x, b.y - k.y) < 62)
+        .sort((a, b) => Math.hypot(a.x - k.x, a.y - k.y) - Math.hypot(b.x - k.x, b.y - k.y)).slice(0, 2);
+      for (const b of list) palHit(b, 2, b.x, b.y + b.rad * 0.6, (b.x - x) * 4, -420, 650, 0, 1);
+      if (bs) bs.shove();
+      G.waves.push({ x: k.x, y: (y + k.y) / 2, t: 0, max: 0.45, r: 110 });
+      sparks(k.x, (y + k.y) / 2, 26, [0.75, 0.95, 1], 520, 0, -1, 1.5);
+      sparks(k.x, (y + k.y) / 2, 12, GOLDEN, 380, 0, -1, 1.2);
+      G.shake = Math.min(G.shake + 9, 18); G.flash = Math.min(G.flash + 0.12, 0.45);
+      sfx('slap', pan(x)); sfx('bossHurt', pan(x));
+      f.leaps = (f.leaps || 0) + 1;
+    },
+  });
 
   // ---------- Золото ----------
   // На уровне FOOD_MIN…FOOD_MAX кирпичей золотые: тёмный камень с вросшими светящимися самородками (draw.js).
@@ -1144,7 +1194,7 @@
   // Выходит выбор: поймать золото ракеткой — очки сейчас, упустить рыбкам — спасённый мяч потом.
   // Рыбки едят и кирпичи: в шахте (mine.js) кирпич, ушедший мимо ракетки в воду, крошится на куски (bit) —
   // они такие же, но золотеть от них рыбки не золотеют.
-  const FEED = 4, FOOD_MIN = 3, FOOD_MAX = 5, FOOD_LIFE = 10, FOOD_T = 4;
+  const FEED = 4, FOOD_MIN = 3, FOOD_MAX = 5, FOOD_BOSS = 4, FOOD_LIFE = 10, FOOD_T = 4;
   const FOOD_SINK = 38, FOOD_EAT = 15, GOLDEN = [1, 0.8, 0.3];
   const GOLD_PTS = 60;                 // очков за пойманный самородок (до множителя серии)
   const POP_V = [170, 260], POP_G = 760; // подскок самородка к нам: начальная скорость и тяжесть, px/s, px/s²
@@ -1158,8 +1208,10 @@
   // В шахте золото раздаётся каждому куску: на кусок — по кирпичу на FOOD_MINE бьющихся, но не больше двух
   const FOOD_MINE = 24;
   function markFood(list = G.bricks) {
-    const ok = list.filter(k => !k.boss && !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star);
-    const n = G.mine ? Math.min(2, Math.round(ok.length / FOOD_MINE))
+    // у босса золотые — FOOD_BOSS кирпичей покрупнее, кроме сердца и глаз
+    const boss = list.some(k => k.boss);
+    const ok = boss ? list.filter(k => k.rad > 11 && k.boss !== 'core' && k.boss !== 'lamp') : list.filter(k => !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star);
+    const n = boss ? Math.min(ok.length, FOOD_BOSS) : G.mine ? Math.min(2, Math.round(ok.length / FOOD_MINE))
       : Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))));
     for (let i = 0; i < n; i++) {
       const j = i + ((Math.random() * (ok.length - i)) | 0);
@@ -1179,6 +1231,10 @@
   G.crumb = (x, y, vx = 0, vy = 0, r = 3.3) => food(x, y, vx, vy, r);
   // Кусок piece кирпича k (shards.js) — рыбкам на корм
   G.bit = (x, y, vx, vy, k, piece) => Object.assign(food(x, y, vx, vy, rand(4.2, 6)), { bit: true, color: k.color, k, piece, rot: k.ang, spin: rand(-2, 2) });
+  function nugget(k, side) {
+    const c = food(k.x, k.y, side * 150 + k.vx * 0.3, -rand(60, 180), rand(6.5, 9) * (1 + G.size.item) / 2);
+    c.vz = rand(POP_V[0], POP_V[1]); c.spin = rand(-7, 7);
+  }
   function dropFood(k) {
     const n = 3 + (k.rad > 28 ? 2 : 1) + (Math.random() < 0.4 ? 1 : 0), a0 = Math.random();
     for (let i = 0; i < n; i++) {
@@ -1306,7 +1362,9 @@
     G.food = G.food.filter(c => !c.dead);
   }
   function updateFish(dt) {
+    AK.Pals.step(G, dt);
     for (const f of G.fishes) f.update(dt);
+    AK.Pals.carry(G);
     AK.Seabed.update(dt, G);
   }
 
@@ -1518,6 +1576,7 @@
       const lvl = AK.Boss.EVERY * (n + 1);
       const bs = AK.Boss.create(lvl, U.rng(U.seedFrom(G.seed, 'bridge' + n)));
       const parts = bs.specs.map(makeBrick);
+      markFood(parts);
       G.bricks.push(...parts);
       bs.bind(parts, bossApi);
       G.boss = bs;

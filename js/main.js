@@ -156,7 +156,7 @@
       set('combo', G.combo >= 3 ? (tall ? '×' : T('COMBO ×')) + G.combo : f ? strokes : '', v => { el.combo.innerHTML = v; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${T(POWER_LABELS[k])} ${Math.ceil(G.pw[k])}</span>`;
-      for (const f of G.fishes) if (f.left > 0) pw += `<span>${T('FISH')} ${Math.ceil(f.left)}</span>`;
+      for (const f of G.fishes) if (f.left > 0) pw += `<span>${AK.Pals.title(f)} ${Math.ceil(f.left)}</span>`;
       set('pw', pw, v => { el.powers.innerHTML = v; });
     },
     // Накал игры для музыки: мультимяч, комбо, бонусы и близость к концу уровня
@@ -530,6 +530,7 @@
   const TAKE_OVER = 20;     // px: оставшийся палец-кнопка, сдвинувшись дальше, сам берётся за ракетку
   const fingers = new Map(); // палец → clientX, где он коснулся
   let lead = null, grab = null;
+  let petting = null; // палец, коснувшийся рыбки на подаче: { id, x, y } — погладит её, а мяч не пустит
   function hold() {
     G.input.held = fingers.size > 0;
     G.input.steer = fingers.size === 1 && lead !== null;
@@ -572,7 +573,8 @@
     if (fingers.delete(e.pointerId) && e.pointerId === lead) {
       lead = null;
       // в головоломке подают прицелом
-      if (e.type === 'pointerup' && G.state === 'serve' && !G.focus && !G.paused) G.input.fire = true;
+      const pet = petting?.id === e.pointerId && Math.abs(e.clientX - petting.at) < 14 && AK.Pals.pet(G, petting.x, petting.y);
+      if (e.type === 'pointerup' && G.state === 'serve' && !G.focus && !G.paused && !pet) G.input.fire = true;
     }
     hold();
   }
@@ -598,7 +600,8 @@
       AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
       return;
     }
-    if (touch) { touchDown(e); return; }
+    if (touch) { petting = { id: e.pointerId, at: e.clientX, x: toWorldX(e.clientX), y: worldY(e) }; touchDown(e); return; }
+    if (AK.Pals.pet(G, toWorldX(e.clientX), worldY(e))) return;
     G.input.x = toWorldX(e.clientX);
     G.input.fire = G.input.held = true;
     G.input.steer = false;

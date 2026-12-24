@@ -1024,7 +1024,8 @@
   function powerups(g, t) {
     for (const u of g.powerups) {
       const c = g.PU_COLORS[u.type];
-      const y = u.y + Math.sin(u.t * 6) * 1.5, q = g.size.item;
+      const y = u.y + Math.sin(u.t * 6) * 1.5, q = g.size.item, left = AK.Pals.LIE - (u.lie || 0);
+      if (left < 1) R.fade(clamp(left, 0, 1)); // залежалась на дне — тает
       R.color(c[0], c[1], c[2], 0.35 + 0.15 * Math.sin(u.t * 8), 1); R.soft(u.x, y, 34 * q);
       R.lit(R.gi ? 0.55 : 0);
       R.color(c[0] * 0.35, c[1] * 0.35, c[2] * 0.35, 1);
@@ -1035,6 +1036,7 @@
       R.lit(0);
       icon(u.type, u.x, y, q);
       if (u.inW) underWater(u.x, y, 80 * q, 1, () => R.poly(capsule(u.x, y, 9 * q, 9.5 * q, cap)));
+      R.fade(1);
     }
   }
 
@@ -1073,6 +1075,9 @@
       } else if (p.type === 1) {
         R.color(c[0], c[1], c[2], 0.5 * a, 1);
         R.soft(p.x, p.y, p.size * (1.4 - 0.4 * a));
+      } else if (p.type === 6) { // капля воды
+        R.color(c[0], c[1], c[2], 0.75 * Math.min(1, a * 2)); R.disc(p.x, p.y, p.size);
+        R.color(1, 1, 1, 0.7 * Math.min(1, a * 2), 1); R.disc(p.x - p.size * 0.3, p.y - p.size * 0.3, p.size * 0.35);
       } else if (p.type === 3) { // каменная крошка
         const f = R.gi ? 1 : FLAT;
         R.lit(R.gi ? 1 : 0);
@@ -1194,10 +1199,12 @@
       for (const f of g.fishes) f.draw(underWater);
       feedPips(g);
       AK.Seabed.draw(true);
+      AK.Pals.draw(g, t);
       magnetFx(g, t);
       paddle(g, t);
       if (Wt.on) paddleWater(g);
       balls(g, t);
+      AK.Pals.drawBubbles(g, t);
       shots(g, t);
       lasers(g);
       particles(g);

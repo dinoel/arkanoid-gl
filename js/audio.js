@@ -254,6 +254,22 @@
     noise({ f: 900, f2: 2600, q: 1.1, a: 0.005, d: 0.09, vol: 0.2, pan });
     tone({ f: 260, f2: 820, d: 0.1, glide: 0.09, vol: 0.14, pan, type: 'triangle' });
   };
+  // Рыбка пустила струю: короткий свист воды; пузырь: надувается; прыжок: взмах вверх
+  A.jet = pan => {
+    if (!A.ready || !gate('jet', 0.08)) return;
+    noise({ f: 1800, f2: 4200, q: 1.4, a: 0.006, d: 0.16, vol: 0.2, pan });
+    tone({ f: 700, f2: 1500, d: 0.1, glide: 0.1, vol: 0.05, pan, type: 'triangle' });
+  };
+  A.blow = pan => {
+    if (!A.ready || !gate('blow', 0.1)) return;
+    tone({ f: 240, f2: 620, d: 0.3, glide: 0.28, vol: 0.12, pan });
+    tone({ t: ctx.currentTime + 0.2, f: 760, f2: 1500, d: 0.08, glide: 0.06, vol: 0.05, pan, type: 'triangle' });
+  };
+  A.leap = pan => {
+    if (!A.ready || !gate('leap', 0.15)) return;
+    noise({ f: 500, f2: 2600, q: 0.9, a: 0.08, d: 0.34, vol: 0.13, pan });
+    tone({ f: 300, f2: 900, d: 0.26, glide: 0.24, vol: 0.09, pan, type: 'triangle' });
+  };
   // Рыбка отбила мяч хвостом: мокрый шлепок — хлопок шума и глухой удар — и пузырёк вверх
   A.slap = pan => {
     if (!A.ready || !gate('slap', 0.08)) return;
