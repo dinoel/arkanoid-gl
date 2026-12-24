@@ -29,6 +29,7 @@ node tests/browser-puzzle.cjs       # меню и все головоломки
 node tests/browser-blast.cjs        # взрывы
 node tests/browser-pals.cjs         # помощь рыбок
 node tests/browser-boss.cjs         # все боссы на экране, со всеми снарядами
+node tests/browser-gear.cjs         # машины, тарелка и монстры
 npx --yes eslint@9.39.1 -c tools/eslint.config.cjs js  # необъявленные имена и другие поломки, которые видны лишь на ходу
 ```
 
