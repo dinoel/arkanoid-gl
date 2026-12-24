@@ -956,13 +956,21 @@
       for (let i = 5; i >= 0; i--) { const a = sp(-i * 5.5, Math.sin(t * 15 + i) * 1.2 * i * 0.6); R.color(0.09, 0.03, 0.18, 1); R.disc(a[0], a[1], (10.5 - i * 1.55) * (1 + 0.06 * Math.sin(t * 21 + i))); }
       const h = sp(2, -3.4); R.color(0.8, 0.6, 1, 0.85, 1); R.disc(h[0], h[1], 2.4);
     },
-    // камень из короны: кувыркается, в трещинах голубой свет
+    // камень из короны: кувыркается, светлая грань всегда к свету, в трещинах голубой ток
     rock(s, c) {
-      const a = s.t * 4 + s.ph, v = [], w = [];
-      for (let i = 0; i < 7; i++) { const q = a + (i / 7) * TAU, r = 11.5 * (0.82 + 0.3 * hash(i + Math.floor(s.ph * 9))); v.push(s.x + Math.cos(q) * r, s.y + Math.sin(q) * r); w.push(s.x - 1 + Math.cos(q) * r * 0.66, s.y - 1.6 + Math.sin(q) * r * 0.66); }
-      R.color(c[0], c[1], c[2], 0.4, 1); R.soft(s.x, s.y, 27);
-      R.color(0.24, 0.29, 0.3, 1); R.poly(v); R.color(0.46, 0.52, 0.52, 1); R.poly(w);
-      R.color(0.6, 1, 1, 0.9, 1); R.line(v[0], v[1], s.x, s.y, 1.6); R.line(s.x, s.y, v[6], v[7], 1.6); R.line(s.x, s.y, v[10], v[11], 1.3);
+      const a = s.t * 4 + s.ph, id = Math.floor(s.ph * 9), v = [], w = [], n = 7;
+      for (let i = 0; i < n; i++) {
+        const q = a + (i / n) * U.TAU, r = 14.5 * (0.84 + 0.28 * hash(i + id)), x = Math.cos(q) * r, y = Math.sin(q) * r;
+        v.push(s.x + x, s.y + y); w.push(s.x + LX * 3 + x * 0.7, s.y + LY * 3 + y * 0.7);
+      }
+      R.color(c[0], c[1], c[2], 0.6, 1); R.soft(s.x, s.y, 38);
+      R.color(0.3, 0.36, 0.38, 1); R.poly(v);
+      R.color(0.62, 0.68, 0.67, 1); R.poly(w);
+      for (let i = 0; i < n; i++) { const e = ((i + 1) % n) * 2; R.color(c[0], c[1], c[2], 0.85, 1); R.line(v[i * 2], v[i * 2 + 1], v[e], v[e + 1], 1.3); }
+      for (const i of [0, 3, 5]) { // трещины от середины, с изломом
+        const x = s.x + (v[i * 2] - s.x) * 0.45 + 2.5 * Math.sin(a + i), y = s.y + (v[i * 2 + 1] - s.y) * 0.45 - 2.5 * Math.cos(a + i);
+        R.color(c[0] * 0.5, c[1] * 0.9, c[2], 1, 1); R.line(s.x, s.y, x, y, 1.8); R.line(x, y, v[i * 2], v[i * 2 + 1], 1.3);
+      }
     },
   };
   function shots(g, t) {

@@ -839,6 +839,7 @@
   }
   let lastT = performance.now();
   function frame(now) {
+    requestAnimationFrame(frame); // сразу: ошибка в одном кадре не должна остановить игру насовсем
     sync();
     // В меню видна только панорама. Скрытая сцена не расходует GPU
     // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем, а в рекламу — незачем.
@@ -849,7 +850,6 @@
     if (busy || menu || !ready) {
       lastT = now;
       resumed = true;
-      requestAnimationFrame(frame);
       return;
     }
     const raw = now - lastT, dt = Math.min(raw / 1000, 0.05);
@@ -868,7 +868,6 @@
     AK.Draw.frame(G.time);
     AK.UI.hud(dt);
     if (playing) AK.UI.intensity();
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
   // Для тестов и съёмки: начать заданную игру без меню и рекламы

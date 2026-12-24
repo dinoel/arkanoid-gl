@@ -28,6 +28,8 @@ node tests/browser-sky.cjs          # живой фон
 node tests/browser-puzzle.cjs       # меню и все головоломки
 node tests/browser-blast.cjs        # взрывы
 node tests/browser-pals.cjs         # помощь рыбок
+node tests/browser-boss.cjs         # все боссы на экране, со всеми снарядами
+npx --yes eslint@9.39.1 -c tools/eslint.config.cjs js  # необъявленные имена и другие поломки, которые видны лишь на ходу
 ```
 
 Что отправлять на Poki и в каком порядке — `submission/README.md`.
@@ -414,6 +416,7 @@ node --test --test-isolation=none tests/music.test.cjs
 ```
 node --test tests/boss.test.cjs tests/fish.test.cjs tests/pals.test.cjs tests/pals-boss.test.cjs tests/deep.test.cjs tests/mine.test.cjs
 node tests/browser-pals.cjs
+node tests/browser-boss.cjs
 ```
 
 Головоломки: расписание ручных уровней среди генерированных; каждый уровень собирается (порталы парные, у

@@ -18,13 +18,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node --test tests/*.test.cjs
+      - name: необъявленные имена
+        run: npx --yes eslint@9.39.1 -c tools/eslint.config.cjs js
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, phone, poki, sky, puzzle, blast, pals]
+        test: [smoke, phone, poki, sky, puzzle, blast, pals, boss]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
