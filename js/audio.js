@@ -693,6 +693,42 @@
     noise({ ft: 'lowpass', f: 1500, f2: 200, q: 1.4, d: 0.2, vol: 0.34, pan });
     bell(A.note(8), 0.1, pan, 0.6, 2.0, 1.4);
   };
+  // Медуза вытянула самородок (n-й: всё выше) или бонус; отдаёт тарелке — звякает в стекле
+  A.mobSip = (pan, n = 1) => {
+    if (!A.ready || !gate('mobSip', 0.05)) return;
+    const t = ctx.currentTime;
+    tone({ f: 210 + n * 26, f2: 620 + n * 60, d: 0.17, glide: 0.15, vol: 0.12, pan });
+    noise({ f: 900, f2: 2400, q: 2.4, a: 0.03, d: 0.12, vol: 0.07, pan });
+    bell(A.note(7 + n), 0.07, pan, 0.4, 3.1, 1.1, t + 0.13);
+  };
+  A.mobGive = (pan, n = 1) => {
+    if (!A.ready || !gate('mobGive', 0.05)) return;
+    bell(1500 + (n % 8) * 130, 0.06, pan, 0.3, 2.76, 1);
+    tone({ f: 500, f2: 980, d: 0.1, glide: 0.09, vol: 0.05, pan, type: 'triangle' });
+  };
+  // Ёж раскаляется: писк всё выше и чаще; бомба падает со свистом; отбита — звонкий удар и взлёт
+  A.bombHeat = (pan, k) => {
+    if (!A.ready || !gate('bombHeat', 0.06)) return;
+    tone({ f: 520 + 620 * k, d: 0.06, vol: 0.05 + 0.05 * k, type: 'square', lp: 2600, pan });
+  };
+  A.bombDrop = pan => {
+    if (!A.ready) return;
+    tone({ f: 190, f2: 70, d: 0.18, glide: 0.14, vol: 0.3, pan });
+    tone({ f: 1500, f2: 420, d: 1.25, glide: 1.2, a: 0.08, vol: 0.05, type: 'triangle', pan });
+  };
+  A.bombKick = pan => {
+    if (!A.ready || !gate('bombKick', 0.05)) return;
+    tone({ f: 210, f2: 90, d: 0.14, vol: 0.4, pan });
+    bell(880, 0.12, pan, 0.5, 2.4, 1.8);
+    tone({ f: 380, f2: 1700, d: 0.4, glide: 0.36, vol: 0.07, type: 'sawtooth', lp: 2800, pan });
+  };
+  // Панцирник сел на кирпич: щелчок пластин и гул поля
+  A.guardOn = pan => {
+    if (!A.ready || !gate('guardOn', 0.1)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 4; i++) noise({ t: t + i * 0.045, f: 2600 + i * 350, q: 5, d: 0.03, vol: 0.2, pan });
+    tone({ t: t + 0.16, f: 240, f2: 360, d: 0.35, a: 0.04, vol: 0.1, type: 'triangle', pan });
+  };
   // Босс повержен: взрыв, долгий гаснущий рёв и рассыпающиеся колокольчики
   A.bossDie = () => {
     if (!A.ready) return;

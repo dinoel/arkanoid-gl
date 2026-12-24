@@ -1,8 +1,8 @@
 'use strict';
 // Летающая тарелка и её зверинец. На обычных уровнях, со второго, она время от времени прилетает, высаживает лучом двух-
-// трёх монстров и улетает. Монстры ничего плохого не делают — летают, глазеют на мяч и мешаются: мяч от них отскакивает,
-// а сбитый монстр даёт очки, иногда и бонус (первый за уровень — всегда огонь). Обычный мяч отскакивает от щита тарелки,
-// а горящий её сбивает: она падает в воду и до конца игры лежит на дне (G.wrecks).
+// трёх монстров и улетает. Монстры летают, глазеют на мяч и мешаются, а чем каждый занят — в crew.js. Мяч от них
+// отскакивает; сбитый монстр даёт очки, иногда и бонус (первый за уровень — всегда огонь). Обычный мяч отскакивает от щита
+// тарелки, а горящий (или её же бомба, отбитая вверх) её сбивает: она падает в воду и до конца игры лежит на дне (G.wrecks).
 (function (AK) {
   const { U, P } = AK;
   const { clamp, lerp, TAU } = U;
@@ -21,7 +21,7 @@
 
   const Ufo = AK.Ufo = { soon: false, COL };
   let api = null, told = false;
-  Ufo.init = a => { api = a; };
+  Ufo.init = a => { api = a; AK.Crew.init(a); };
   const on = G => !G.mine && !G.boss && !G.puzzle && (G.level >= FROM || G.demo || Ufo.soon);
   const size = G => (G.size.item > 1 ? 1.3 : 1);
 
@@ -29,7 +29,8 @@
     if (G.ufo && (G.ufo.phase === 'fall' || G.ufo.phase === 'sink')) lie(G, G.ufo); // не успела утонуть до конца уровня
     G.wrecks = G.wrecks || [];
     G.mobs = [];
-    turn = G.seed + G.level;
+    turn = G.level % 2 ? 0 : 3;
+    AK.Crew.start(G);
     G.ufo = on(G) ? { phase: 'wait', wait: Ufo.soon ? 1.5 : rand(...FIRST), t: 0, visits: 0, kills: 0, world: new Float32Array(HULL.length) } : null;
   };
 
@@ -38,9 +39,9 @@
     const side = Math.random() < 0.5 ? -1 : 1, s = size(G);
     const y = G.gears.some(g => g.type === 'cannon') ? 520 : 585; // у пушки — повыше, чтобы не висела перед стволом
     Object.assign(u, { phase: 'in', t: 0, side, s, cx: W / 2 + side * rand(0, 90), y0: y, x: W / 2 + side * (W / 2 + 120), y: y - 90, vx: 0, vy: 0, ang: 0, w: 0,
-      left: Math.min(u.visits ? 3 : 2, CROWD - G.mobs.length), next: 0.7, beam: 0, shield: 0, hx: 0, hy: 0, look: [0, 0], hum: 0 });
+      left: u.fetch ? 0 : Math.min(u.visits || G.level >= 5 ? 3 : 2, CROWD - G.mobs.length), out: 0, next: 0.7, beam: 0, shield: 0, hx: 0, hy: 0, look: [0, 0], hum: 0 });
     u.visits++;
-    if (!told && !G.demo) { told = true; AK.UI.banner(AK.T('FLYING SAUCER'), AK.T('Only a burning ball brings it down'), 2.6); }
+    if (!told && !G.demo) { told = true; AK.UI.banner(AK.T('FLYING SAUCER'), AK.T('A burning ball or its own bomb brings it down'), 2.6); }
   }
   function flight(G, u, dt) {
     u.t += dt;
@@ -56,15 +57,16 @@
         u.next = GAP; u.out = u.t;
         u.left--;
       }
-      if (G.state === 'clear' || (u.left <= 0 && u.t > (u.out || 0) + STAY)) { u.phase = 'out'; u.t = 0; u.vx = 0; u.vy = 0; api.sfx('ufoGo', api.pan(u.x)); }
+      // за добычей прилетает ненадолго, но медузу с золотом дождётся
+      if (G.state === 'clear' || (u.left <= 0 && u.t > (u.fetch ? 1.2 : (u.out || 0) + STAY) && !(AK.Crew.awaited(G) && u.t < 20))) { u.phase = 'out'; u.t = 0; u.vx = 0; u.vy = 0; api.sfx('ufoGo', api.pan(u.x)); }
     } else { // улетает: качнулась назад — и рванула
       u.vx += -u.side * (u.t < 0.35 ? -260 : 1500) * dt; u.vy -= (u.t < 0.35 ? 0 : 420) * dt;
       u.x += u.vx * dt; u.y += u.vy * dt;
-      if (Math.abs(u.x - W / 2) > W / 2 + 140) { u.phase = 'wait'; u.wait = rand(...NEXT); return; }
+      if (Math.abs(u.x - W / 2) > W / 2 + 140) { u.phase = 'wait'; u.wait = u.fetch ? Math.max(u.rest, 14) : rand(...NEXT); u.fetch = false; return; }
     }
     u.vx = dt > 0 && u.phase !== 'out' ? (u.x - x) / dt : u.vx; u.vy = dt > 0 && u.phase !== 'out' ? (u.y - y) / dt : u.vy;
     u.ang += (clamp(u.vx * 0.0009, -0.42, 0.42) - u.ang) * (1 - Math.exp(-dt * 7));
-    const beam = u.phase === 'hover' && u.left > 0 ? clamp(1.4 - Math.abs(u.next - GAP + 0.6), 0, 1) : u.phase === 'hover' && u.t < (u.out || 0) + 0.8 ? 1 : 0;
+    const beam = u.phase === 'hover' && u.left > 0 ? clamp(1.4 - Math.abs(u.next - GAP + 0.6), 0, 1) : u.phase === 'hover' && ((u.out && u.t < u.out + 0.8) || AK.Crew.giving(G)) ? 1 : 0;
     u.beam += (beam - u.beam) * (1 - Math.exp(-dt * 7));
     u.shield = Math.max(0, u.shield - dt * 2.2);
     if ((u.hum -= dt) <= 0) { u.hum = 0.5; api.sfx('ufoHum', api.pan(u.x), u.phase === 'out' ? 1.6 : 1); }
@@ -98,6 +100,7 @@
     api.sfx('explode', api.pan(u.x)); api.sfx('ufoDown', api.pan(u.x));
     api.slow(0.6);
     for (let i = 0; i < 2; i++) api.drop(null, u.x + (i ? 30 : -30), u.y - 10, i ? 70 : -70);
+    AK.Crew.spill(G, u.x, u.y);
     G.mobs.forEach((m, i) => { m.doom = 0.5 + i * 0.22; });
     if (G.demo) return;
     G.score += DOWN;
@@ -146,12 +149,14 @@
   };
 
   // ---------- Монстры ----------
-  const TYPES = ['jelly', 'urchin', 'trilo'];
+  // Первой всегда медуза, второй — ёж или панцирник, смотря по уровню
+  const TYPES = ['jelly', 'urchin', 'trilo', 'jelly', 'trilo', 'urchin'];
   let turn = 0; // чья очередь
   function spawn(G, u) {
-    const type = TYPES[turn++ % 3], s = size(G) * MOB_S;
+    const type = TYPES[turn++ % 6], s = size(G) * MOB_S;
     G.mobs.push({ type, x: u.x, y: u.y + 24 * u.s, vx: 0, vy: 70, s, r: MOB_R * s, hp: HP[type], t: rand(0, 9), born: 0, tx: u.x + rand(-90, 90), ty: u.y + 95, next: 1.3, dash: 0,
-      look: [0, 1], scare: 0, hurt: 0, cd: 0, beat: rand(0, 1), pulse: 0, spin: rand(0, TAU), ph: rand(0, TAU), doom: 0, tilt: 0 });
+      look: [0, 1], scare: 0, hurt: 0, cd: 0, beat: rand(0, 1), pulse: 0, spin: rand(0, TAU), ph: rand(0, TAU), doom: 0, tilt: 0,
+      job: null, gold: 0, cap: null, sips: [], heat: 0, glow: 0 });
     api.sfx('mobOut', api.pan(u.x), type);
   }
   Ufo.spawn = (G, type, x, y) => { const m = G.mobs[G.mobs.length] = {}; spawn(G, { x, y, s: size(G) }); const k = G.mobs.pop(); Object.assign(m, k, { type, hp: HP[type], born: 1, x, y, tx: x, ty: y, vy: 0 }); return m; }; // для тестов
@@ -171,16 +176,19 @@
     if (m.doom > 0 && (m.doom -= dt) <= 0) { kill(G, m, 0, -60); return; }
     const d = gaze(G, m, dt), leave = G.state === 'clear' && !m.doom;
     m.scare += ((d < 150 ? 1 - d / 190 : 0) - m.scare) * (1 - Math.exp(-dt * 9));
+    const job = leave ? AK.Crew.quit(m) : AK.Crew.work(G, m, dt);
     const low = Math.min(690, (AK.Water.on ? AK.Water.shoreAt(m.x) : 900) - 110);
     if (leave) { m.ty = -160; m.tx = m.x; }
+    else if (job) { m.tx = job.x; m.ty = job.y; m.next = 0.4; }
     else if ((m.next -= dt) < 0) {
       m.next = m.type === 'trilo' ? rand(1.1, 1.9) : rand(1.8, 3.6);
       m.tx = rand(L + 70, RX - 70); m.ty = Math.random() < 0.6 ? rand(400, low) : rand(T + 70, 420);
       if (m.type === 'trilo') { const a = Math.atan2(m.ty - m.y, m.tx - m.x), l = rand(110, 210); m.tx = m.x + Math.cos(a) * l; m.ty = m.y + Math.sin(a) * l; m.dash = 1; }
     }
     const e = dt => 1 - Math.exp(-dt);
-    const cap = leave ? 420 : m.type === 'jelly' ? 150 : m.type === 'urchin' ? 100 : 300;
-    let wx = (m.tx - m.x) * 2, wy = (m.ty - m.y) * 2;
+    const cap = leave ? 420 : job ? job.cap : m.type === 'jelly' ? 150 : m.type === 'urchin' ? 100 : 300;
+    const near = job ? 5 : 2;
+    let wx = (m.tx - m.x) * near, wy = (m.ty - m.y) * near;
     const l = Math.hypot(wx, wy) || 1, f = Math.min(1, cap / l);
     wx *= f; wy *= f;
     // медуза плывёт толчками, ёж катится, панцирник бросается рывками
@@ -192,19 +200,22 @@
     } else if (m.type === 'urchin') m.spin += (0.35 + m.vx * 0.035) * dt;
     else { k = 5; bob = 0; m.beat += dt * (6 + 9 * m.dash); m.dash = Math.max(0, m.dash - dt * 1.4); }
     if (leave) { k = 2.5; bob = 0; }
+    if (job) { k = job.k; bob = 0; wx += job.vx; wy += job.vy; }
     m.vx += (wx - m.vx) * e(dt * k); m.vy += (wy + bob - m.vy) * e(dt * k);
-    for (const o of G.mobs) if (o !== m) { // не слипаются
-      const dx = m.x - o.x, dy = m.y - o.y, q = Math.hypot(dx, dy) || 1, need = m.r + o.r + 16;
+    if (!job) for (const o of G.mobs) if (o !== m) { // не слипаются; занятому уступают место
+      const dx = m.x - o.x, dy = m.y - o.y, q = Math.hypot(dx, dy) || 1, need = m.r + o.r + (o.job ? 34 : 16);
       if (q < need) { m.vx += (dx / q) * (need - q) * 9 * dt; m.vy += (dy / q) * (need - q) * 9 * dt; }
     }
     m.x += m.vx * dt; m.y += m.vy * dt;
     if (m.x < L + m.r) { m.x = L + m.r; m.vx = Math.abs(m.vx); }
     if (m.x > RX - m.r) { m.x = RX - m.r; m.vx = -Math.abs(m.vx); }
     if (m.y > low + 30) { m.y = low + 30; m.vy = -Math.abs(m.vy); }
-    if (m.y < T + m.r) { if (leave) { if (m.y < T - 70) m.dead = true; } else { m.y = T + m.r; m.vy = Math.abs(m.vy); } }
-    if (m.type === 'trilo') { // головой туда, куда плывёт
-      if (Math.hypot(m.vx, m.vy) > 30) { const a = Math.atan2(m.vx, -m.vy) - m.tilt; m.tilt += Math.atan2(Math.sin(a), Math.cos(a)) * (1 - Math.exp(-dt * 7)); }
-    } else m.tilt += ((m.type === 'jelly' ? clamp(m.vx * 0.003, -0.5, 0.5) : 0) - m.tilt) * (1 - Math.exp(-dt * 5));
+    if (m.y < T + m.r) { if (leave) { if (m.y < T - 70) { m.dead = true; AK.Crew.fled(G, m); } } else { m.y = T + m.r; m.vy = Math.abs(m.vy); } }
+    // наклон: у занятого — какой велит дело, панцирник головой туда, куда плывёт
+    let to = job?.tilt;
+    if (to == null) to = m.type === 'jelly' ? clamp(m.vx * 0.003, -0.5, 0.5) : m.type === 'trilo' ? (Math.hypot(m.vx, m.vy) > 30 ? Math.atan2(m.vx, -m.vy) : m.tilt) : 0;
+    to -= m.tilt;
+    m.tilt += Math.atan2(Math.sin(to), Math.cos(to)) * (1 - Math.exp(-dt * 6));
     if (m.born < 0.5 || leave) return;
     for (const b of G.balls) {
       if (b.stuck || b.grip || m.dead) continue;
@@ -228,6 +239,9 @@
   function kill(G, m, vx, vy) {
     if (m.dead) return;
     m.dead = true;
+    AK.Crew.quit(m);
+    if (m.gold) api.gold(m.x, m.y, m.gold);
+    if (m.cap) api.drop(m.cap, m.x, m.y, 0);
     const c = COL[m.type];
     api.dust(m.x, m.y, m.r * 2.6, c); api.wave(m.x, m.y, 110); api.shake(4);
     api.sparks(m.x, m.y, 22, c, 420); api.sparks(m.x, m.y, 8, [1, 1, 0.9], 260);
@@ -238,9 +252,16 @@
     G.score += pts;
     api.popup(m.x, pts, 3, c, m.y);
     const first = G.ufo && G.ufo.phase !== 'fall' && G.ufo.phase !== 'sink' && !G.ufo.kills++; // первый роняет огонь — им и сбивают тарелку
-    if (first) api.drop('fire', m.x, m.y, 0); else if (Math.random() < 0.28) api.drop(null, m.x, m.y, 0);
+    if (first) api.drop('fire', m.x, m.y, m.cap ? 60 : 0); else if (!m.gold && !m.cap && Math.random() < 0.28) api.drop(null, m.x, m.y, 0);
   }
 
+  Object.assign(Ufo, { strike, kill });
+  // Отбитая бомба s долетела до тарелки
+  Ufo.bombed = (G, s) => {
+    const u = G.ufo, h = flying(u) && touch(u, s.x, s.y, s.r);
+    if (h) shotDown(G, u, s, h);
+    return !!h;
+  };
   // Взрыв в точке (x, y) радиуса r, луч лазера: true — попал
   Ufo.blast = (G, x, y, r) => { for (const m of G.mobs) if (m.born > 0.5 && Math.hypot(m.x - x, m.y - y) < r + m.r * 0.6) kill(G, m, (m.x - x) * 3, (m.y - y) * 3); };
   Ufo.laser = (G, z) => {
@@ -256,13 +277,14 @@
   Ufo.step = (G, dt) => {
     for (const w of G.wrecks) { w.t += dt; if (Math.random() < dt * (w.t < 6 ? 5 : 0.35)) AK.Deep.bubble(w.x + rand(-40, 40), AK.Water.floor - 30, rand(1.2, 3.4)); }
     const u = G.ufo;
+    AK.Crew.step(G, dt);
     if (G.mobs.length) { for (const m of G.mobs.slice()) mob(G, m, dt); G.mobs = G.mobs.filter(m => !m.dead); }
     if (!u || u.phase === 'gone') return;
     if (u.phase === 'fall') fall(G, u, dt);
     else if (u.phase === 'sink') sink(G, u, dt);
     else if (u.phase !== 'wait') flight(G, u, dt);
     else if (G.state === 'play' && (u.wait -= dt) <= 0) {
-      if (G.mobs.length >= CROWD - 1 || G.goal < 6) u.wait = 4; else { arrive(G, u); api.sfx('ufoCome', api.pan(u.x)); } // к концу уровня не прилетает
+      if (!u.fetch && (G.mobs.length >= CROWD - 1 || G.goal < 6)) u.wait = 4; else { arrive(G, u); api.sfx('ufoCome', api.pan(u.x)); } // к концу уровня не прилетает
     }
   };
 
@@ -279,6 +301,8 @@
   const pts = v => { const o = new Array(v.length); for (let i = 0; i < v.length; i += 2) { o[i] = X(v[i], v[i + 1]); o[i + 1] = Y(v[i], v[i + 1]); } return o; };
   const oval = (u, v, rx, ry, a0 = 0, a1 = TAU, n = 22) => { const o = []; for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n); o.push(u + Math.cos(a) * rx, v + Math.sin(a) * ry); } return pts(o); };
   const shade = (v, u, w, k) => R.polyShade(v, X(u, w), Y(u, w), LX, LY, k);
+
+  Ufo.pen = { at, disc, soft, ring, line, tri, quadG, pts, oval, shade, X, Y };
 
   // Корпус; dead — сбитая: огни погасли, купол треснул, борт в копоти
   function saucer(u, t, dead) {
@@ -302,6 +326,7 @@
     R.color(0.75, 0.97, 1, 0.75 * d); { const v = oval(0, -15, 21, 22, Math.PI, TAU, 16); for (let i = 0; i + 3 < v.length; i += 2) R.line(v[i], v[i + 1], v[i + 2], v[i + 3], 1.5 * sc); }
     R.color(1, 1, 1, 0.55 * d); line(-13, -22, -7, -31, 2.4); line(-15, -18, -14.3, -20, 2);
     if (dead) { R.color(0.02, 0.04, 0.07, 0.95); R.poly(pts([3, -34, 9, -29, 6, -24, 12, -20, 7, -15, 2, -21, 4, -27])); R.color(0.8, 0.95, 1, 0.5); line(3, -34, -4, -27, 1); line(2, -21, -6, -17, 1); }
+    if (!dead) AK.Crew.tank(u, t); // под брюхом — стеклянный трюм с краденым золотом
     // брюхо, диск, верхний скат
     R.lit(lit);
     R.color(0.08 * d, 0.1 * d, 0.17 * d, 1); R.color2(0.3 * d, 0.36 * d, 0.5 * d, 1); shade(oval(0, 6, 46, 18), -10, 0, 0.3);
@@ -397,18 +422,19 @@
       glow([1, 0.45, 0.85], 0.26 * beat); soft(lx, ly, 17);
       for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.78 + 0.1 * Math.sin(m.t); glow([1, 0.6, 0.85], 0.42 * beat); ring(lx + Math.cos(a) * 5.6, ly + Math.sin(a) * 4.4, 4.4, 0.24); }
       glow([1, 0.85, 0.95], 0.7 * beat); disc(lx, ly, 2);
+      AK.Crew.cargo(m, t);
       R.color(0.85, 0.55, 1, 0.65, 0.25); for (let i = 0; i < N; i++) R.line(o[i * 2], o[i * 2 + 1], o[i * 2 + 2], o[i * 2 + 3], 1.6 * sc);
       for (let i = 0; i < 7; i++) { const u = i / 3 - 1, k = 0.45 + 0.55 * Math.max(0, Math.sin(m.t * 5 - i * 0.9)); R.color(0.35 * k, 0.9 * k, k, 1); disc(u * w * 0.9, y0 + 1.5 * (1 - u * u) + 1, 1.5); glow([0.2, 0.75, 1], 0.28 * k); soft(u * w * 0.9, y0 + 2, 6); } // огни по краю — как у тарелки
       R.color(1, 1, 1, 0.6); for (let i = 0; i < 4; i++) { const a = pt(Math.PI * (0.84 - i * 0.055), 0.82), b = pt(Math.PI * (0.84 - (i + 1) * 0.055), 0.82); line(a[0], a[1], b[0], b[1], 2.2); }
     },
     // Ёж: шар из тёмного металла в кристальных иглах; катится по воздуху, а близкий мяч топорщит иглы
     urchin(m, t) {
-      const c = COL.urchin, R0 = 18, L1 = 15 + 6 * m.scare + 1.2 * Math.sin(m.t * 2.6), ca = Math.cos(m.spin), sa = Math.sin(m.spin), cb = Math.cos(m.t * 0.55), sb = Math.sin(m.t * 0.55);
+      const c = COL.urchin, R0 = 18, L1 = 15 + 6 * Math.max(m.scare, m.heat) + 1.2 * Math.sin(m.t * 2.6), ca = Math.cos(m.spin), sa = Math.sin(m.spin), cb = Math.cos(m.t * 0.55), sb = Math.sin(m.t * 0.55);
       const spine = ([x, y, z], front) => {
         const x1 = x * cb + z * sb, z1 = z * cb - x * sb;
         if (z1 > 0.12 !== front) return;
         const u = x1 * ca - y * sa, v = x1 * sa + y * ca, l = Math.hypot(u, v) || 1e-3, k = 0.62 + 0.38 * z1, b = R0 * 0.88, e = R0 + L1, wd = 3.4;
-        const nx = -v / l * wd, ny = u / l * wd, hot = (front ? 1 : 0.6) * (0.85 + 0.15 * Math.sin(m.t * 4 + z * 9));
+        const nx = -v / l * wd, ny = u / l * wd, hot = (front ? 1 : 0.6) * (1 + 0.7 * m.heat) * (0.85 + 0.15 * Math.sin(m.t * 4 + z * 9));
         for (const q of [-1, 1]) { // две грани: светлая и в тени
           const f = (nx * q * LX + ny * q * LY) / wd > 0 ? 1 : 0.55;
           const g = b + (e - b) * 0.42, w = 0.6 * q; // у корня — цвет брони, к концу раскаляется
@@ -429,7 +455,7 @@
       glow(c, 0.3); { const v = oval(0, 0, R0 - 0.8, R0 - 0.8, 0.25, 1.75, 10); for (let i = 0; i + 3 < v.length; i += 2) R.line(v[i], v[i + 1], v[i + 2], v[i + 3], 1.8 * sc); } // отсвет снизу
       for (const s of SPINES) spine(s, true);
       // линза смотрит на мяч
-      const x = m.look[0] * 6, y = m.look[1] * 6, z = 1 + 0.18 * m.scare;
+      const x = m.look[0] * 6, y = m.look[1] * 6, z = 1 + 0.18 * m.scare + 0.3 * m.heat;
       R.color(0.02, 0.02, 0.04, 1); disc(x, y, 8.4 * z); R.color(0.5, 0.55, 0.7, 1); ring(x, y, 8.4 * z, 0.16);
       R.color(0.75, 0.2, 0.03, 1); R.color2(1, 0.85, 0.42, 1); shade(oval(x, y, 5.6 * z, 5.6 * z, 0, TAU, 16), x + m.look[0], y + m.look[1], 0);
       glow(c, 0.6); soft(x, y, 13); R.color(1, 1, 1, 0.85); disc(x - 2.2, y - 2.5, 1.3);
@@ -501,6 +527,7 @@
   };
   Ufo.draw = t => {
     const G = AK.G, u = G.ufo;
+    AK.Crew.under(G, t);
     for (const m of G.mobs) {
       const s = m.s * U.smooth(m.born) * (1 + 0.12 * m.hurt), c = COL[m.type];
       if (s < 0.02) continue;
@@ -517,6 +544,7 @@
       at(u.x, u.y, u.ang, u.s);
       if (u.beam) beam(u, t);
       saucer(u, t, u.phase === 'fall');
+      if (u.lift) AK.Crew.lift(u, t);
       if (u.phase === 'fall') { R.color(1, 0.4, 0.1, 0.4 + 0.15 * Math.sin(t * 40), 1); soft(12, 0, 60); }
       shield(u);
     }
@@ -525,11 +553,12 @@
   // Свет от тарелки и монстров (draw.js giScene)
   Ufo.gi = t => {
     const G = AK.G, u = G.ufo;
-    for (const m of G.mobs) { const c = COL[m.type], e = 0.22 * m.born + 0.9 * m.hurt; R.color(c[0] * e, c[1] * e, c[2] * e, 1); R.disc(m.x, m.y, 22 * m.s * m.born); }
+    for (const m of G.mobs) { const c = COL[m.type], e = 0.22 * m.born + 0.9 * m.hurt + 1.1 * m.heat + 0.12 * m.gold; R.color(c[0] * e, c[1] * e, c[2] * e, 1); R.disc(m.x, m.y, 22 * m.s * m.born); }
     if (!u || !(flying(u) || u.phase === 'fall')) return;
     at(u.x, u.y, u.ang, u.s);
     if (u.phase === 'fall') { R.color(7, 2.6, 0.6, 1); disc(8, 0, 22); return; }
     const e = 0.4 + 0.7 * u.shield + 0.45 * u.beam;
     R.color(0.35 * e, 0.95 * e, 0.95 * e, 1); R.poly(oval(0, 5, 68, 10, 0, TAU, 14));
+    if (G.loot.gold) { const g = 0.2 + 0.015 * G.loot.gold; R.color(g, g * 0.72, g * 0.2, 1); disc(0, 26, 17); }
   };
 })(window.AK);

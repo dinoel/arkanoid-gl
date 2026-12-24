@@ -526,7 +526,7 @@
       R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
     }
     // золотой (game.js): в кирпич вросли самородки
-    if (k.food) nuggets(k, s, t, gi);
+    if (k.food || k.took) nuggets(k, s, t, gi);
     // трещины
     if (k.cracks.length) {
       const c = Math.cos(k.ang), sn = Math.sin(k.ang);
@@ -991,6 +991,8 @@
         R.color(c[0], c[1], c[2], 0.4, 1); R.soft(s.x, s.y, s.r * (3 + pu));
         R.color(c[0], c[1], c[2], 0.9, 1); R.ring(s.x, s.y, s.r * (1.15 + 0.25 * pu), 0.28);
         R.color(0.5 + c[0] * 0.5, 0.5 + c[1] * 0.5, 0.5 + c[2] * 0.5, 1, 1); R.disc(s.x, s.y, s.r * 0.5);
+      } else if (s.kind === 'bomb') {
+        AK.Crew.drawBomb(s, t);
       } else if (SHOT[s.kind]) {
         SHOT[s.kind](s, c, t);
       } else {
@@ -1133,10 +1135,20 @@
     }
     R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
   }
+  function socket(g, x, y, c, sn, s) {
+    const p = g.pts, n = p.length / 2;
+    for (const [w, r, a] of [[0.74, 0.05, 0.9], [0.52, 0.13, 0.8]]) {
+      for (let i = 0; i < n; i++) { NS[i * 2] = x + (p[i * 2] * c - p[i * 2 + 1] * sn) * s * w + (r > 0.1 ? 1.6 * s : 0); NS[i * 2 + 1] = y + (p[i * 2] * sn + p[i * 2 + 1] * c) * s * w + (r > 0.1 ? 1.8 * s : 0); }
+      R.color(r, r * 0.8, r * 0.6, a); R.poly(NS.subarray(0, n * 2));
+    }
+  }
   function nuggets(k, s, t, gi) {
     const c = Math.cos(k.ang), sn = Math.sin(k.ang);
     if (gi) R.lit(0.4, 0, 0, 1); // золото светится само сильнее кирпича
-    for (const g of nuggetsOf(k)) goldShape(g, k.x + (g.x * c - g.y * sn) * s, k.y + (g.x * sn + g.y * c) * s, c, sn, s, 1, t, gi, true, GOLD, 0.75);
+    // часть уже вытянула медуза (crew.js): на их месте пустые лунки
+    const ns = nuggetsOf(k), left = k.food ? Math.ceil(ns.length * (1 - k.took / AK.Crew.LOAD)) : 0;
+    ns.forEach((g, i) => { if (i >= left) socket(g, k.x + (g.x * c - g.y * sn) * s * 0.8, k.y + (g.x * sn + g.y * c) * s * 0.8, c, sn, s); }); // лунки не торчат за край
+    for (const g of ns) if (ns.indexOf(g) < left) goldShape(g, k.x + (g.x * c - g.y * sn) * s, k.y + (g.x * sn + g.y * c) * s, c, sn, s, 1, t, gi, true, GOLD, 0.75);
     R.lit(gi ? LIT_BRICK : 0, 0, 0, 1);
   }
   // Выпавшее золото и куски кирпичей; над рыбкой, которая уже ела, — точки: сколько съела из скольких нужно
@@ -1178,20 +1190,24 @@
       }
     }
   }
+  function pill(type, x, y, q) {
+    const c = AK.G.PU_COLORS[type];
+    R.lit(R.gi ? 0.55 : 0);
+    R.color(c[0] * 0.35, c[1] * 0.35, c[2] * 0.35, 1);
+    R.poly(capsule(x, y, 9 * q, 9.5 * q, cap));
+    R.color(c[0] * 0.75, c[1] * 0.75, c[2] * 0.75, 1);
+    R.color2(Math.min(1, c[0] * 1.15), Math.min(1, c[1] * 1.15), Math.min(1, c[2] * 1.15), 1);
+    R.polyShade(capsule(x, y, 9 * q, 7.8 * q, cap), x, y - 2 * q, LX, LY, 0.4);
+    R.lit(0);
+    icon(type, x, y, q);
+  }
   function powerups(g, t) {
     for (const u of g.powerups) {
       const c = g.PU_COLORS[u.type];
       const y = u.y + Math.sin(u.t * 6) * 1.5, q = g.size.item, left = AK.Pals.LIE - (u.lie || 0);
       if (left < 1) R.fade(clamp(left, 0, 1)); // залежалась на дне — тает
       R.color(c[0], c[1], c[2], 0.35 + 0.15 * Math.sin(u.t * 8), 1); R.soft(u.x, y, 34 * q);
-      R.lit(R.gi ? 0.55 : 0);
-      R.color(c[0] * 0.35, c[1] * 0.35, c[2] * 0.35, 1);
-      R.poly(capsule(u.x, y, 9 * q, 9.5 * q, cap));
-      R.color(c[0] * 0.75, c[1] * 0.75, c[2] * 0.75, 1);
-      R.color2(Math.min(1, c[0] * 1.15), Math.min(1, c[1] * 1.15), Math.min(1, c[2] * 1.15), 1);
-      R.polyShade(capsule(u.x, y, 9 * q, 7.8 * q, cap), u.x, y - 2 * q, LX, LY, 0.4);
-      R.lit(0);
-      icon(u.type, u.x, y, q);
+      pill(u.type, u.x, y, q);
       if (u.inW) underWater(u.x, y, 80 * q, 1, () => R.poly(capsule(u.x, y, 9 * q, 9.5 * q, cap)));
       R.fade(1);
     }
@@ -1344,7 +1360,13 @@
   }
 
   AK.Draw = {
-    shard,
+    shard, pill,
+    // самородок вне кирпича и поля: у медузы, в тарелке (crew.js). o хранит форму радиуса r
+    gold(o, x, y, a, s, t, glow = 0.7, r = 7) {
+      if (!o.shape) o.shape = nugget(r, 0.7);
+      goldShape(o.shape, x, y, Math.cos(a), Math.sin(a), s, 1, t, false, false, GOLD, glow);
+      R.lit(0);
+    },
     frame(t) {
       const g = AK.G;
       const [jx, jy] = shakeAt(t), amp = g.shake * (0.3 + 0.7 * g.pace); // в замедлении — слабее: иначе экран укачивает

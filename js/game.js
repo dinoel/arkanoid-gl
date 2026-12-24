@@ -84,8 +84,8 @@
   // должен продержаться на ней STARE с (вне луча набранное спадает вдвое быстрее), так что рывок сквозь луч
   // проходит безнаказанно. Оттаяв, ракетка осыпается крошкой и ещё STONE_IMM с не каменеет снова.
   const STONE = 2, STONE_IMM = 1, STONE_DRAFT = 5, STARE = 0.3;
-  const SHOT_R = { fire: 9, spore: 7, dart: 6, fry: 8, feather: 8, ball: 8, ink: 9, rock: 10 };
-  const SHOT_G = { ball: 420, ink: 260, rock: 380 }; // летят по дуге: ядра Галеона, чернила Наутилуса, камни Колосса
+  const SHOT_R = { fire: 9, spore: 7, dart: 6, fry: 8, feather: 8, ball: 8, ink: 9, rock: 10, bomb: 13 };
+  const SHOT_G = { ball: 420, ink: 260, rock: 380, bomb: 230 }; // летят по дуге: ядра Галеона, чернила Наутилуса, камни Колосса; бомбы ежа (crew.js)
   // Покачиваются на лету: рыбёшки Удильщика виляют, перья Феникса планируют; [размах px, частота рад/с]
   const SHOT_SWAY = { fry: [26, 5.5], feather: [62, 2.3] };
   // Особые кирпичи (levelgen.js). Живой, если его не добить за REGEN_T с, зарастает одной трещиной, и так до
@@ -130,7 +130,7 @@
       bx: s.x, by: s.y, bang: s.ang || 0, x: s.x, y: s.y, ang: s.ang || 0, vx: 0, vy: 0, w: 0,
       motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, color: s.color, note: s.note,
       flash: 0, cracks: [], alive: true, dirty: true, phase: Math.random() * TAU, boss: s.boss || null,
-      armor: s.armor || null, heal: 0, sap: s.hp > 2 ? 1 : 2, vis: 1, phOff: s.phOff || 0,
+      armor: s.armor || null, took: 0, fixed: 0, guard: null, heal: 0, sap: s.hp > 2 ? 1 : 2, vis: 1, phOff: s.phOff || 0,
       vital: !!s.vital, mat: s.mat || null, // важный для босса (золота в нём не бывает); материал кирпича босса
       mine: !!s.mine, t0: s.t0 || 0, // кирпич шахты (mine.js): стоит в координатах шахты, движение — с t0
       pz: s.pz ? Object.assign({}, s.pz) : null, // механизм головоломки (puzzle.js)
@@ -251,7 +251,7 @@
     G.gold = 0; // пойманных самородков за игру
     G.level = Math.max(1, level | 0); G.score = 0; G.lives = 3; G.prevGen = null; G.paused = false;
     G.paddle = newPaddle();
-    G.fishes = []; G.wrecks = [];
+    G.fishes = []; G.wrecks = []; G.loot = null;
     G.startLevel();
     spawnFish(); // рыбки живут в воде всегда; наевшись золотых крошек, рыбка золотеет
   };
@@ -470,6 +470,7 @@
   }
 
   function damageBrick(k, dmg, px, py, ivx, ivy, power, nx, ny, ball) {
+    if (k.guard && AK.Crew.cover(G, k, dmg, px, py, ivx, ivy)) return; // закрыт панцирником
     k.flash = 1;
     k.heal = 0;
     if (ball && ball.wet > 0) Wt.spray(px, py, nx, ny, ball.wet);
@@ -529,12 +530,12 @@
   G.isFixed = k => !!FIXED[k.kind]; // неразбиваемый: сталь или механизм головоломки
 
   // Живой кирпич зарастает трещиной
-  function healBrick(k) {
+  function healBrick(k, col = [0.45, 1, 0.55]) {
     k.heal = 0; k.hp++; k.sap--;
     k.cracks.splice(0, 2);
     if (k.hp >= k.maxHp) k.cracks.length = 0;
-    sparks(k.x, k.y, 8, [0.45, 1, 0.55], 150);
-    puff(k.x, k.y, [0.35, 1, 0.5], k.rad * 2, 0.4);
+    sparks(k.x, k.y, 8, col, 150);
+    puff(k.x, k.y, col, k.rad * 2, 0.4);
     sfx('heal', pan(k.x));
   }
   // Призрак: видимость vis по циклу; ghost — мяч проходит сквозь него
@@ -1323,7 +1324,16 @@
     c.vz = rand(POP_V[0], POP_V[1]); c.spin = rand(-7, 7);
   }
   function dropFood(k) {
-    const n = 3 + (k.rad > 28 ? 2 : 1) + (Math.random() < 0.4 ? 1 : 0), a0 = Math.random();
+    const n = 3 + (k.rad > 28 ? 2 : 1) + (Math.random() < 0.4 ? 1 : 0);
+    spill(k, Math.max(1, Math.round(n * (1 - (k.took || 0) / AK.Crew.LOAD)))); // остальное успела вытянуть медуза (crew.js)
+    if (!G.demo && !hintFood) {
+      hintFood = true;
+      AK.UI.banner(AK.T('GOLD'), AK.T('Catch it — or let the fish eat {0} and save your ball', FEED), 3.6);
+    }
+  }
+  // n самородков россыпью из кирпича или монстра k { x, y, vx, rad }
+  function spill(k, n) {
+    const a0 = Math.random();
     for (let i = 0; i < n; i++) {
       // веером во все стороны, но больше вверх — чтобы золото успело покрасоваться
       const a = (i / n + a0 + rand(-0.06, 0.06)) * TAU, sp = rand(80, 190);
@@ -1333,10 +1343,6 @@
     sparks(k.x, k.y, 22, GOLDEN, 300);
     puff(k.x, k.y, GOLDEN, k.rad * 2.6, 0.35);
     sfx('chime', pan(k.x));
-    if (!G.demo && !hintFood) {
-      hintFood = true;
-      AK.UI.banner(AK.T('GOLD'), AK.T('Catch it — or let the fish eat {0} and save your ball', FEED), 3.6);
-    }
   }
   // Пойман ракеткой: очки с множителем серии, надпись над ракеткой — как у осколков
   function catchGold(c) {
@@ -1491,6 +1497,7 @@
     return s;
   }
   function popShot(s, pts) {
+    if (s.kind === 'bomb') { if (pts && !s.up) G.score += SHOT_PTS; AK.Crew.kick(G, s, 0, -1); return; }
     s.dead = true;
     if (pts) G.score += SHOT_PTS;
     sparks(s.x, s.y, 10, s.col, 280);
@@ -1517,13 +1524,16 @@
           const life = rand(0.18, 0.3);
           G.particles.push({ x: s.x + rand(-3, 3), y: s.y + rand(-3, 3), vx: rand(-25, 25), vy: rand(-25, 25), life, max: life, size: rand(5, 8), col: [1, 0.45, 0.12], g: -120, drag: 1, type: 1 });
         }
+      } else if (s.kind === 'bomb') {
+        if (AK.Crew.bomb(G, s, dt)) continue;
+        if (Math.random() < dt * 30) gearApi.flame(s.x, s.y - s.r, rand(4, 7));
       } else if (s.kind === 'ball') {
         if (Math.random() < dt * 40) puff(s.x, s.y, [0.4, 0.75, 0.65], rand(5, 9), rand(0.3, 0.5), 2);
       } else if (Math.random() < dt * 25) {
         const life = rand(0.25, 0.45);
         G.particles.push({ x: s.x, y: s.y, vx: rand(-20, 20), vy: rand(-20, 20), life, max: life, size: rand(2, 4), col: s.col, g: 0, drag: 2, type: 1 });
       }
-      for (const b of G.balls) {
+      if (s.kind !== 'bomb') for (const b of G.balls) {
         if (!b.stuck && (b.x - s.x) ** 2 + (b.y - s.y) ** 2 < (b.r + s.r) ** 2) { popShot(s, true); break; }
       }
       if (s.dead) continue;
@@ -1540,6 +1550,7 @@
     const p = G.paddle;
     s.dead = true;
     p.stun = STUN; p.flash = 1;
+    if (s.kind === 'bomb') { AK.Blast.boom(G, s.x, s.y, 0.7); embers(s.x, s.y, 0.6); sfx('explode', pan(s.x)); }
     G.shake = Math.min(G.shake + 7, 18); G.aberr = Math.min(G.aberr + 0.6, 1.5);
     sparks(s.x, s.y, 18, [0.6, 0.85, 1], 420);
     puff(s.x, s.y, s.col, 60, 0.3);
@@ -1559,6 +1570,16 @@
   // Снаряд упал в воду: огонь шипит паром, остальное просто плюхается
   function douse(s) {
     s.dead = true;
+    if (s.kind === 'bomb') { // рвётся под водой: столб брызг и волна
+      for (const d of [-30, 0, 30]) Wt.splash(s.x + d, s.y, d ? 1 : 1.8, d ? 14 : 34);
+      for (let i = 0; i < 6; i++) puff(s.x + rand(-30, 30), s.y - rand(0, 34), [0.72, 0.84, 0.92], rand(18, 34), rand(0.45, 0.85), 2);
+      G.waves.push({ x: s.x, y: s.y, t: 0, max: 0.5, r: 120 });
+      Wt.push(s.x, s.y, 3, 34);
+      for (let i = 0; i < 14; i++) AK.Deep.bubble(s.x + rand(-26, 26), s.y + rand(14, 60), rand(1.5, 5));
+      G.shake = Math.min(G.shake + 4, 18);
+      sfx('slam', pan(s.x));
+      return;
+    }
     Wt.splash(s.x, s.y, s.g ? 0.8 : 0.45, s.g ? 16 : 10);
     if (s.g) Wt.push(s.x, s.y, 1.2, 16);
     if (s.kind === 'ink') G.boss?.splat?.(s.x, s.y, false);
@@ -1640,7 +1661,10 @@
 
   // Чем машины (gear.js) и тарелка с монстрами (ufo.js) действуют на игру
   const gearApi = {
-    sfx, pan, sparks, puff, embers, popup, makeBrick, lit,
+    sfx, pan, sparks, puff, embers, popup, makeBrick, lit, shoot, explode, mend: healBrick,
+    gold: (x, y, n) => spill({ x, y, vx: 0, rad: 30 }, n),
+    // искра сварки: панцирник чинит кирпич
+    weld(x, y) { sparks(x, y, 3, [0.75, 1, 1], 190); puff(x, y, [0.5, 1, 1], rand(9, 18), 0.12); },
     speed: () => targetSpeed(),
     shake: v => { G.shake = Math.min(G.shake + v, 18); },
     wave: (x, y, r) => { G.waves.push({ x, y, t: 0, max: 0.5, r }); },

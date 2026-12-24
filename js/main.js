@@ -53,7 +53,7 @@
   const duel = foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   if (foe) AK.Boss.only = foe;
   if (gear) { AK.Ufo.soon = gear === 'ufo'; AK.Gear.only = AK.Ufo.soon ? [] : [gear]; }
-  // Уровень «Классики», с которого продолжать: { seed, level, score, lives, wrecks — сбитые тарелки на дне }. Записывается в начале каждого уровня.
+  // Уровень «Классики», с которого продолжать: { seed, level, score, lives, wrecks — сбитые тарелки на дне, loot — добыча тарелки }. Записывается в начале каждого уровня.
   // Игра кончилась — уровень остаётся, а счёт и жизни начинаются заново.
   function loadRun() {
     const r = load('run'), ok = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
@@ -61,7 +61,7 @@
   }
   function saveRun(score = G.score, lives = G.lives) {
     if (duel) return;
-    if (mode === 'classic') save('run', { seed: G.seed, level: G.level, score, lives, wrecks: AK.Ufo.saved(G) });
+    if (mode === 'classic') save('run', { seed: G.seed, level: G.level, score, lives, wrecks: AK.Ufo.saved(G), loot: AK.Crew.saved(G) });
   }
   function showBests() {
     const mine = AK.Mine.loadBest(), run = loadRun(), far = run && run.level > 1;
@@ -414,7 +414,7 @@
     const level = mode === 'puzzle' ? AK.Puzzle.levelOf(puzzleIndex) : run?.level || 1;
     letGo();
     G.newGame(run?.seed || randomSeed(), false, level, mode);
-    if (run) { G.score = run.score; G.lives = run.lives; AK.Ufo.restore(G, run.wrecks); }
+    if (run) { G.score = run.score; G.lives = run.lives; AK.Ufo.restore(G, run.wrecks); AK.Crew.restore(G, run.loot); }
     playing = A.playing = true;
     revived = false;
     showPause(false);

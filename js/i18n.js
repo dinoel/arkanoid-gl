@@ -102,7 +102,10 @@
     'Hit the piston: it pushes the row': 'Попади в поршень — он толкнёт ряд',
     'It prints bricks until you break it': 'Он печатает кирпичи, пока его не разобьёшь',
     'Land in the cannon, tap to fire': 'Попади в пушку и коснись, чтобы выстрелить',
-    'FLYING SAUCER': 'ЛЕТАЮЩАЯ ТАРЕЛКА', 'Only a burning ball brings it down': 'Сбить её может только горящий мяч', 'SAUCER DOWN!': 'ТАРЕЛКА СБИТА!',
+    'FLYING SAUCER': 'ЛЕТАЮЩАЯ ТАРЕЛКА', 'A burning ball or its own bomb brings it down': 'Сбить её может горящий мяч или её же бомба',
+    'GOLD THIEF': 'ВОРУЕТ ЗОЛОТО', 'Shoot the jellyfish down and the gold falls back out': 'Сбей медузу, и золото высыплется обратно',
+    BOMBS: 'БОМБЫ', 'Dodge them, or hit one with the ball and send it back up': 'Уворачивайся или отбей бомбу мячом вверх',
+    'BRICK GUARD': 'ПАНЦИРНИК', 'It shields a brick and repairs it. Knock it off': 'Закрывает кирпич собой и чинит его. Сбей его', 'SAUCER DOWN!': 'ТАРЕЛКА СБИТА!',
     // сбои
     'Graphics were switched off by the browser. Restoring…': 'Браузер отключил графику. Восстанавливаю…',
     'Graphics did not come back. Tap here to reload.': 'Графика не вернулась. Нажми сюда, чтобы перезагрузить игру.',
@@ -118,7 +121,7 @@
     Shards: 'Осколки', 'Catch them: points and less water': 'Лови: это очки, и воды меньше',
     'Every fourth level. Hit the eye': 'Каждый четвёртый уровень. Бей в глаз',
     Machines: 'Машины', 'A furnace pours lava, a piston pushes its row, a printer adds bricks, a cannon fires your ball': 'Печь льёт лаву, поршень толкает ряд, принтер печатает кирпичи, пушка стреляет твоим мячом',
-    Saucer: 'Тарелка', 'It drops off monsters. Shoot it down with a burning ball': 'Высаживает монстров. Сбей её горящим мячом',
+    Saucer: 'Тарелка', 'Its monsters steal gold, drop bombs and guard bricks. Down it with a burning ball or a bomb hit back up': 'Её монстры воруют золото, бросают бомбы и закрывают кирпичи. Сбей её горящим мячом или отбитой вверх бомбой',
     Ships: 'Корабли', 'Break the hull before it reaches the paddle': 'Пробей корпус, пока он не дошёл до ракетки',
     Puzzles: 'Головоломки', 'Hold, aim, let go. Break the hearts': 'Зажми, прицелься, отпусти. Разбей сердца',
   };

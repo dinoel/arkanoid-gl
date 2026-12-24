@@ -1,7 +1,7 @@
 'use strict';
-// node tests/browser-gear.cjs — машины (gear.js) и летающая тарелка (ufo.js) с настоящими рисованием и звуком: каждая проходит
+// node tests/browser-gear.cjs — машины (gear.js), летающая тарелка (ufo.js) и дела монстров (crew.js) с настоящими рисованием и звуком: каждая проходит
 // всё, что умеет, на разном качестве; выстрел из пушки пальцем; ссылки ?gear=… и сбитая тарелка в сохранённой игре.
-// Правила проверяют gear.test.cjs и ufo.test.cjs, но без экрана.
+// Правила проверяют gear.test.cjs, ufo.test.cjs и crew.test.cjs, но без экрана.
 const assert = require('node:assert/strict');
 const withBrowser = require('./browser-launch.cjs');
 
@@ -74,9 +74,27 @@ withBrowser('gear', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
       run(14, away); return { mobs, shield, down, wrecks: G.wrecks.length }; })()`);
     assert.ok(ufo.mobs >= 2 && ufo.shield && ufo.down && ufo.wrecks === 1, JSON.stringify(ufo));
 
+    // чем заняты монстры (crew.js): медуза обирает кирпич и сдаёт золото тарелке, панцирник чинит, бомба ежа отбита вверх
+    const crew = await evaluate(`(() => { const G = AK.G, out = {}; level([], true); const u = G.ufo; u.wait = 1e9; G.pw.fire = 0;
+      const hire = type => { G.mobs = []; G.crew.m = null; const m = AK.Ufo.spawn(G, type, 360, 520); G.crew.rest = 0; return m; };
+      const loot = G.loot.gold; hire('jelly'); G.powerups.push({ type: 'slow', x: 200, y: 200, vx: 0, vy: 0, a: 0, t: 0 });
+      out.stole = run(14, () => { away(); return G.mobs[0].gold === 5; }); out.gave = run(12, () => { away(); return G.loot.gold === loot + 5; });
+      run(3, () => { away(); return u.phase === 'wait'; }); u.wait = 1e9;
+      for (const k of G.bricks) k.food = false;
+      const j = hire('jelly'); G.powerups = [{ type: 'laser', x: 380, y: 330, vx: 0, vy: -90, a: 0, t: 0 }]; out.cap = run(4, () => { away(); return j.cap === 'laser'; }); run(0.6, away);
+      for (const k of G.bricks) if (k.alive && k.maxHp === 1) { k.maxHp = 3; k.hp = 1; k.cracks = [[-9, -3, 0, 4, 9, -2]]; }
+      const t = hire('trilo'); run(12, () => { away(); return t.job && t.job.s === 'on'; }); const k = t.job.k; out.fixed = run(6, () => { away(); return k.fixed === 2; });
+      t.cd = 0; G.lasers.push({ x: k.x, y: k.y + k.rad + 40 }); run(0.3, away); out.cover = t.hp === 1 && k.hp === 3;
+      hire('urchin'); out.bomb = run(12, () => { away(); return G.shots.some(s => s.kind === 'bomb'); }); run(0.4, away);
+      const n = G.bricks.filter(q => q.alive).length; G.mobs = []; AK.Crew.kick(G, G.shots[0], 0, -1); run(1.5, away); out.boom = G.bricks.filter(q => q.alive).length < n;
+      for (const q of G.bricks) q.hp = 1;
+      hire('urchin'); run(12, () => { away(); return G.shots.length; }); G.mobs = []; run(4, () => { away(); G.input.x = G.shots[0] && G.shots[0].x < 360 ? 640 : 80; return !G.shots.length; }); out.wet = !G.paddle.stun;
+      return out; })()`);
+    assert.deepEqual(crew, { stole: true, gave: true, cap: true, fixed: true, cover: true, bomb: true, boom: true, wet: true });
+
     const heard = await evaluate('[...heard]');
     for (const s of ['lava', 'forgeBreak', 'steam', 'pressHeat', 'pressGo', 'pressHit', 'crush', 'printer', 'printed', 'makerDie', 'cannonIn', 'cannonFire',
-      'ufoCome', 'ufoHum', 'ufoShield', 'ufoGo', 'ufoDown', 'mobOut', 'mobDie']) assert.ok(heard.includes(s), graphics + ': слышно ' + s);
+      'ufoCome', 'ufoHum', 'ufoShield', 'ufoGo', 'ufoDown', 'mobOut', 'mobDie', 'mobSip', 'mobGive', 'guardOn', 'heal', 'bombHeat', 'bombDrop', 'bombKick', 'slam']) assert.ok(heard.includes(s), graphics + ': слышно ' + s);
     console.log(graphics, Math.round((Date.now() - t0) / 1000) + ' s');
   }
 
