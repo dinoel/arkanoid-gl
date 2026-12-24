@@ -204,5 +204,5 @@ test('the boss beaten, the ship falls apart, sinks, and a longer one comes down;
   assert.ok(m.bow - m.hullTop > len0, 'and it is longer');
   assert.ok(frames(15, () => m.phase === 'ship'), 'it comes down into place');
   assert.ok(G.bricks.some(k => k.alive && k.mine && k.ship === 1), 'with its own plates');
-  assert.ok(m.old, 'the wreck is still sinking out of sight');
+  assert.ok(!m.old || m.old.top + m.scroll > G.H, 'by then the wreck is out of sight');
 });

@@ -99,7 +99,7 @@
   const G = {
     W, H, L, R: RX, T, HUD, WALL, PADDLE_Y, STEP,
     state: 'serve', demo: true, paused: false, time: 0, lag: 0, acc: 0, // lag — на сколько замедления отстали часы игры от настоящих
-    pace: 1, slo: { pace: 1, hold: 0, used: 0, tired: false }, // ход времени; замедление взрывов (blastPace)
+    pace: 1, slo: { pace: 1, hold: 0, used: 0, rest: 0, on: false }, // ход времени; замедление взрывов (blastPace)
     gravity: true, gview: 1,
     big: false, size: NORMAL,
     dry: 0, lure: 0, lureEach: 0, // с без попаданий; прибавка к Gm всего и на каждый бьющийся кирпич
@@ -270,7 +270,7 @@
     G.lure = G.lureEach = 0;
     G.magnet = 0;
     G.levelTime = 0; G.combo = 0; G.acc = 0;
-    G.slo = { pace: 1, hold: 0, used: 0, tired: false }; G.pace = 1;
+    G.slo = { pace: 1, hold: 0, used: 0, rest: G.challenge ? 0 : G.slo.rest, on: false }; G.pace = 1;
     Wt.reset();
     AK.Seabed.reset();
     AK.Deep.reset();
@@ -622,11 +622,14 @@
   // Через сколько секунд игры рвётся заряд: от удара — на экране, в замедлении, почти секунда, от соседнего взрыва — вдвое
   // быстрее; RAD — докуда достаёт
   const FUSE = 0.12, FUSE_NEXT = 0.07, RAD = 66;
+  const FUSE_LIVE = 0.5, NEXT_LIVE = 0.16; // а на обычном ходу — столько
+  Object.assign(G, { FUSE_LIVE, NEXT_LIVE });
   G.FUSE = FUSE; G.FUSE_NEXT = FUSE_NEXT; G.BLAST_R = RAD;
   let blasting = false; // урон сейчас — от взрыва
   // Удар запускает заряд: кирпича для игры больше нет, но капсула стоит на месте и трещит, пока не рванёт (charge.js)
   function arm(k, at) {
-    const T = blasting ? FUSE_NEXT : FUSE, d = T / Math.max(G.pace, BLAST);
+    const film = G.slo.on || G.challenge, T = blasting ? (film ? FUSE_NEXT : NEXT_LIVE) : film ? FUSE : FUSE_LIVE;
+    const d = film ? T / Math.max(G.pace, BLAST) : T;
     if (at) addCrack(k, at.x, at.y);
     // своя копия: в головоломке заряд может вернуться и поехать дальше (puzzle.js grow)
     const o = Object.assign(Object.create(k), { world: k.world.slice(), worldIn: k.worldIn.slice(), x: k.x, y: k.y, ang: k.ang, vx: 0, vy: 0, w: 0, cracks: k.cracks.slice() });
@@ -642,7 +645,7 @@
     explode(e.x, e.y);
   }
   function explode(x, y) {
-    G.slo.hold = BLAST_HOLD;
+    if (G.slo.on) G.slo.hold = BLAST_HOLD;
     G.waves.push({ x, y, t: 0, max: 0.5, r: RAD * 2 });
     G.shake = Math.min(G.shake + 9, 18);
     G.aberr = Math.min(G.aberr + 0.8, 1.5);
@@ -796,6 +799,7 @@
         if (!j) j = P.resolve(b, b.r, hnx, hny, p.vx, p.vy, 1.0, 0.32, 0.4);
         if (j > 0) {
           if (hny < -0.2) {
+            seek(b, 0);
             const sp = Math.hypot(b.vx, b.vy), minVy = sp * 0.34;
             if (b.vy > -minVy) { b.vy = -minVy; b.vx = U.sign(b.vx) * Math.sqrt(Math.max(sp * sp - minVy * minVy, 0)); }
           }
@@ -857,6 +861,24 @@
     }
   }
 
+  // Бой с боссом: мяч тянется к сердцу. С ракетки он уходит подкрученным к нему — вначале чуть-чуть, а чем слабее босс
+  // (faint), тем вернее; в конце он доворачивает и в полёте. Доворачивает, только пока летит к сердцу, а не от него, —
+  // иначе мог бы закружить вокруг. dt = 0 — удар о ракетку.
+  function seek(b, dt) {
+    const bs = G.boss, c = bs?.core;
+    if (!c || !bs.born || bs.dying || !c.alive || c.ghost || b.precise || b.pass) return;
+    const sp = Math.hypot(b.vx, b.vy) || 1, t = Math.hypot(c.x - b.x, c.y - b.y) / sp, f = bs.faint;
+    const a = Math.atan2(b.vy, b.vx);
+    let d = Math.atan2(c.y + clamp(c.vy * t * 0.6, -90, 90) - b.y, c.x + clamp(c.vx * t * 0.6, -130, 130) - b.x) - a;
+    d -= TAU * Math.round(d / TAU);
+    if (dt > 0) {
+      if (f < 0.05 || Math.abs(d) > 1.3) return;
+      d = clamp(d, -SEEK_W * f * dt, SEEK_W * f * dt);
+    } else d = clamp(d * U.lerp(0.25, 0.95, f), -U.lerp(0.22, 1.1, f), U.lerp(0.22, 1.1, f));
+    b.vx = Math.cos(a + d) * sp; b.vy = Math.sin(a + d) * sp;
+  }
+
+  const SEEK_W = 2.4; // рад/с
   const ga = [0, 0];
   function updateBall(b, dt) {
     const p = G.paddle;
@@ -888,6 +910,7 @@
       }
       b.vx += ax * h; b.vy += ay * h;
       if (G.magnet > 0.01) magnetTurn(b, h);
+      if (G.boss) seek(b, h);
       const y0 = b.y;
       b.x += b.vx * h; b.y += b.vy * h;
       if (G.focus?.doors.length) AK.Focus.checkDoors(G, b, y0);
@@ -1192,7 +1215,7 @@
   AK.Pals.init({
     sfx, pan, sparks, targetSpeed,
     popShot: s => popShot(s, true),
-    slow: t => { G.slo.hold = Math.max(G.slo.hold, t); },
+    slow: t => { if (G.slo.on || !G.slo.rest) G.slo.hold = Math.max(G.slo.hold, t); },
     // струя долетела до кирпича?
     jetHit(j) {
       for (const k of G.bricks) {
@@ -1774,13 +1797,25 @@
   // «на столько-то за шаг», надо пересчитывать на длину шага — sub.
   const SLOW = 0.1; // ход времени, когда фокус даёт прицелиться (focus.js)
 
-  // Взрывы — тоже в замедлении. Время плавно тормозит, когда мяч вот-вот ударит во взрывчатку, стоит, пока горит
-  // фитиль и расходится волна, и плавно разгоняется обратно. LEAD — с игры, остальное — с экрана.
+  // Большие взрывы — тоже в замедлении: в головоломке любой, а в обычной игре — только цепочка из CHAIN зарядов и больше,
+  // и не чаще раза в REST с (красиво, но от частого устаёшь). Время плавно тормозит, когда мяч вот-вот ударит во
+  // взрывчатку, стоит, пока горит фитиль и расходится волна, и плавно разгоняется обратно. LEAD — с игры, остальное —
+  // с экрана.
+  const CHAIN = 3, REST = 45;
   const BLAST = 0.15;                     // ход времени во время взрыва
   const LEAD = 0.1;                       // за сколько до удара начинать
   const SLOW_IN = 0.2, SLOW_OUT = 0.6;    // торможение и разгон
   const BLAST_HOLD = 0.7;                 // сколько держать после взрыва
-  const BLAST_MAX = 3;                    // дольше не тянуть, даже если рвётся цепочка; потом столько же отдыхать
+  const BLAST_MAX = 3;                    // дольше не тянуть, даже если рвётся цепочка; головоломка потом столько же отдыхает
+
+  // Сколько зарядов рванёт, если рванёт k
+  function chainOf(k) {
+    const out = [k];
+    for (const a of out) for (const q of G.bricks) {
+      if (q.alive && !q.ghost && q.kind === 'explosive' && !out.includes(q) && Math.hypot(q.x - a.x, q.y - a.y) - q.rad * 0.5 < RAD) out.push(q);
+    }
+    return out.length;
+  }
 
   // Ударит ли какой-нибудь мяч во взрывчатку за ближайшие LEAD секунд: идём по его пути до первой преграды
   function fuseAhead() {
@@ -1796,7 +1831,7 @@
           const u = x - k.vx * t, v = y - k.vy * t; // кирпич к этому времени тоже сдвинется
           const h = k.circle ? P.circleVsCircle(u, v, b.r, k.x, k.y, k.circle) : P.circleVsPoly(u, v, b.r, k.world, k.orient);
           if (!h) continue;
-          if (k.kind === 'explosive') return true;
+          if (k.kind === 'explosive') return !!G.challenge || chainOf(k) >= CHAIN;
           const through = k.kind === 'glass' || (G.pw.fire > 0 && !FIXED[k.kind]) || (k.kind === 'gate' && AK.Puzzle.passes(k, b, h.nx, h.ny));
           if (!through) break path;
         }
@@ -1806,11 +1841,19 @@
   }
 
   function blastPace(dt) {
-    const s = G.slo, want = s.hold > 0 || G.explQ.length > 0 || fuseAhead();
+    const s = G.slo;
+    s.rest = Math.max(0, s.rest - dt);
+    if (!s.on && !s.rest && (s.hold > 0 || (G.challenge && G.explQ.length > 0) || fuseAhead())) { s.on = true; s.used = 0; }
+    if (s.on) {
+      const want = s.hold > 0 || G.explQ.length > 0 || fuseAhead();
+      s.used += dt;
+      if (!want || s.used > BLAST_MAX) {
+        s.on = false;
+        s.rest = G.challenge ? (want ? BLAST_MAX : 0) : s.used < 0.3 ? 1 : REST; // мяч пролетел мимо — не считается
+      }
+    }
     s.hold = Math.max(0, s.hold - dt);
-    s.used = clamp(s.used + (want ? dt : -dt), 0, BLAST_MAX);
-    if (s.used === BLAST_MAX) s.tired = true; else if (s.used === 0) s.tired = false;
-    s.pace = want && !s.tired ? Math.max(BLAST, s.pace * BLAST ** (dt / SLOW_IN)) : Math.min(1, s.pace * BLAST ** (-dt / SLOW_OUT));
+    s.pace = s.on ? Math.max(BLAST, s.pace * BLAST ** (dt / SLOW_IN)) : Math.min(1, s.pace * BLAST ** (-dt / SLOW_OUT));
     return s.pace;
   }
 

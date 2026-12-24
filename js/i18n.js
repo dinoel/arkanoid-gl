@@ -13,7 +13,7 @@
     'Move the mouse': 'Двигай мышью', 'Click to launch': 'Щёлкни — пуск',
     // баннеры
     'LEVEL {0}': 'УРОВЕНЬ {0}', 'LEVEL CLEAR': 'УРОВЕНЬ ПРОЙДЕН', 'BOSS · {0}': 'БОСС · {0}', 'hit the eye': 'бей в глаз',
-    '{0} DEFEATED': '{0} — ПОБЕДА',
+    '{0} DEFEATED': '{0} — ПОБЕДА', 'FINISH IT!': 'ДОБИВАЙ!', 'The ball flies to its heart by itself': 'Мяч сам летит в сердце',
     'EMBER SERPENT': 'ЖАР-ЗМЕЙ', 'MOON JELLYFISH': 'ЛУННАЯ МЕДУЗА', 'NIGHT STINGRAY': 'НОЧНОЙ СКАТ', 'CYBER GORGON': 'ИИ-ГОРГОНА',
     'ABYSS ANGLER': 'ГЛУБИННЫЙ УДИЛЬЩИК', 'the lantern is its heart': 'его сердце — фонарь',
     'GOLDEN NAUTILUS': 'ЗОЛОТОЙ НАУТИЛУС', 'strike before it hides': 'бей в глаз, пока не спрятался',

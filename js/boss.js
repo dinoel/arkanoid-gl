@@ -41,6 +41,7 @@
       charging: false, charge: 0, cool: 2.2, period: 3.4, hurt: 0, recoil: 0, look: [0, 1], api: null,
       dive: 0, diveV: 0, diving: false, diveIn: rng.range(6, 9), diveLeft: 0, fx: 360, floor: 738,
       chargeT: CHARGE, hush: false, // hush — занят своим: не стреляет и не пикирует
+      faint: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
       dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
       z: 1,                         // во сколько раз босс крупнее заданного в единицах
     };
@@ -63,7 +64,31 @@
     for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive ? Math.max(0, k.hp) : 0));
     return Math.max(0, 1 - d / bs.bar);
   }
-  const rage = bs => bs.core.alive && frac(bs) <= 0.5;
+  const rage = bs => bs.core.alive && frac(bs) <= 0.55 && bs.faint < 0.5;
+  // Раны: чтобы под конец не ловить мячом одну голову. Выбитые кирпичи тела отнимают жизнь и у сердца — все вместе
+  // TOLL её доли, но последнюю единицу снимает только удар в само сердце. А когда мало осталось жизни или тела, босс
+  // слабеет: не ярится, движется вдвое медленнее, чаще опускается, и мяч сам подкручивает к сердцу (game.js seek).
+  const TOLL = 0.5;
+  function wounds(bs, dt) {
+    const c = bs.core;
+    if (!bs.born || bs.dying || !c.alive) return;
+    let all = 0, left = 0;
+    for (const k of bs.parts) {
+      if (k === c || k.kind === 'steel') continue;
+      all++;
+      if (k.alive) { left++; k.paid = false; } else if (!k.paid) { k.paid = true; if (!bs.void) bs.toll++; }
+    }
+    if (bs.worth) bs.toll = 0; // жизнь и так общая на всё тело
+    const one = all / (c.maxHp * TOLL);
+    if (bs.toll > one - 1e-6 && c.hp > 1) { bs.toll -= one; c.hp--; bs.coreHp = c.hp; if (bs.eased) bs.eased(); c.flash = Math.max(c.flash, 0.6); }
+    const near = Math.max((0.45 - frac(bs)) / 0.2, c.hp <= 2 ? 1 : 0, (0.45 - left / (all || 1)) / 0.25);
+    bs.faint += ((bs.void ? 0 : clamp(near, 0, 1)) - bs.faint) * (1 - Math.exp(-dt * 1.5));
+    if (bs.faint > 0.6 && !bs.called) {
+      bs.called = true;
+      bs.api.banner(AK.T('FINISH IT!'), AK.T('The ball flies to its heart by itself'));
+      bs.api.sfx('bossFaint', pan(c.x));
+    }
+  }
   // Рыбка ударила хвостом (pals.js): пике сорвано, босс взмывает вверх, заряд сбит
   function shove(bs) {
     bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (rage(bs) ? 0.7 : 1);
@@ -204,7 +229,7 @@
     bs.fx += (p.x - bs.fx) * (1 - Math.exp(-dt * 1.2));
     if (bs.diving) {
       bs.diveLeft -= dt;
-      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (rage(bs) ? 0.7 : 1); }
+      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (bs.faint > 0.5 ? 0.45 : rage(bs) ? 0.7 : 1); }
     } else if (on && !bs.hush && (bs.diveIn -= dt) <= 0) {
       bs.diving = true; bs.diveLeft = bs.rng.range(3.5, 5);
       bs.api.sfx('bossDive', pan(bs.core.x));
@@ -224,7 +249,8 @@
     for (const b of g.balls) if (!b.stuck && Math.hypot(b.x - c.x, b.y - c.y) < 170) { tx = b.x; ty = b.y; }
     const d = Math.hypot(tx - c.x, ty - c.y) || 1, kl = 1 - Math.exp(-dt * 8);
     bs.look[0] += ((tx - c.x) / d - bs.look[0]) * kl; bs.look[1] += ((ty - c.y) / d - bs.look[1]) * kl;
-    bs.pose(dt, g);
+    wounds(bs, dt);
+    bs.pose(dt * (1 - 0.5 * bs.faint), g);
     commit(bs, dt);
     if (!bs.born && bs.t >= ASSEMBLE) {
       bs.born = true;
@@ -363,6 +389,24 @@
     R.color(1, 1, 1, 0.85, 1); R.disc(x - r * 0.32, y - r * 0.34, r * 0.15);
     if (bs.hurt > 0) { R.color(1, 1, 1, bs.hurt * 0.8, 1); R.disc(x, y, r * 1.05); }
   }
+  // Босс слабеет: сердце бьётся, вокруг него сходятся четыре скобы — сюда и целить
+  function target(bs) {
+    const c = bs.core, a = clamp(bs.faint * 2 - 0.4, 0, 1) * (c.ghost ? 0.3 : 1);
+    if (a <= 0 || bs.dying || !c.alive) return;
+    const beat = Math.max(0, Math.sin(bs.t * 7)) ** 6, r = c.rad * 1.15 + 12 + 5 * (1 - beat), w0 = bs.t * 0.9;
+    R.lit(0);
+    R.color(1, 0.35, 0.3, 0.35 * a * (0.4 + 0.6 * beat), 1); R.soft(c.x, c.y, r * 2.1);
+    for (let i = 0; i < 4; i++) {
+      const w = w0 + (i * Math.PI) / 2;
+      let x = 0, y = 0;
+      for (let j = 0; j <= 5; j++) {
+        const q = w + lerp(-0.5, 0.5, j / 5), px = c.x + Math.cos(q) * r, py = c.y + Math.sin(q) * r;
+        if (j) { R.color(1, 0.3 + 0.4 * beat, 0.3, 0.95 * a, 1); R.line(x, y, px, py, 3); }
+        x = px; y = py;
+      }
+      R.color(1, 0.9, 0.85, a, 1); R.line(c.x + Math.cos(w) * (r + 9), c.y + Math.sin(w) * (r + 9), c.x + Math.cos(w) * (r - 3), c.y + Math.sin(w) * (r - 3), 3);
+    }
+  }
   // Заряд в точке выстрела: свет растёт, к нему стягиваются искры
   function chargeFx(bs, x, y, col, t) {
     const ch = bs.charge;
@@ -377,6 +421,7 @@
   }
   // Шкала жизни сердца — неоновая полоса под верхней кромкой поля; отнятая жизнь гаснет следом белым
   function hpBar(bs) {
+    target(bs);
     const c = bs.core, a = clamp((bs.t - ASSEMBLE + 0.6) / 0.8, 0, 1) * (bs.dying ? Math.max(0, 1 - bs.deathT) : 1);
     if (a <= 0) return;
     const x0 = 150, x1 = 570, y = 84, w = x1 - x0, f = frac(bs), n = bs.ticks || c.maxHp;

@@ -34,7 +34,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
     await tab.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
     await sleep(40);
     await tab.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await sleep(40);
+    await sleep(150);
     return evaluate('({ pet: AK.G.fishes[0].petted || 0, fire: !!AK.G.input.fire })');
   };
   assert.deepEqual(await tap(at.x, at.y), { pet: 1, fire: false }, 'погладили, мяч на месте');

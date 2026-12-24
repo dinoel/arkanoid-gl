@@ -131,8 +131,8 @@ function bombs(places, wall) {
   return { G, b, keep, aim };
 }
 
-test('перед ударом во взрывчатку время плавно тормозит, взрыв идёт в замедлении, потом ход возвращается', () => {
-  const { G, b, keep: [bomb] } = bombs([[360, 300]]);
+test('перед ударом в цепочку зарядов время плавно тормозит, взрыв идёт в замедлении, потом ход возвращается', () => {
+  const { G, b, keep: [bomb] } = bombs([[360, 300], [425, 300], [295, 300]]);
   const pace = [];
   let hit = -1, boom = -1, glare = 0;
   for (let i = 0; i < 60 * 5; i++) {
@@ -150,7 +150,8 @@ test('перед ударом во взрывчатку время плавно 
   assert.equal(pace[0], 1, 'издали — обычный ход');
   assert.ok(hit > 0 && pace[hit] < 0.3, `в момент удара ход ${pace[hit].toFixed(2)}`);
   assert.ok(boom > hit, 'сначала удар, потом взрыв');
-  assert.ok(glare / 60 < 0.5, `белая вспышка ${(glare / 60).toFixed(2)} с`);
+  assert.ok(glare / 60 < 0.9, // три вспышки друг за другом
+    `белая вспышка ${(glare / 60).toFixed(2)} с`);
   for (let i = boom; i < boom + 40; i++) assert.ok(pace[i] < 0.16, 'взрыв — в замедлении');
   for (let i = 1; i < pace.length; i++) assert.ok(pace[i] / pace[i - 1] > 0.8 && pace[i] / pace[i - 1] < 1.25, `плавно, кадр ${i}`);
   const slow = pace.filter(v => v < 1).length / 60;
@@ -158,10 +159,31 @@ test('перед ударом во взрывчатку время плавно 
   assert.equal(pace.at(-1), 1);
 });
 
+test('замедление — редкость: один заряд и два подряд рвутся на обычном ходу, цепочка — не чаще раза в 45 секунд', () => {
+  for (const places of [[[360, 300]], [[360, 300], [425, 300]]]) {
+    const { G } = bombs(places);
+    frames(G, 4, () => { assert.equal(G.pace, 1); });
+    assert.ok(G.bricks.filter(k => k.alive).length === 1 && !G.explQ.length, 'но взорвалось всё');
+  }
+  const { G, keep, aim } = bombs([[360, 300], [425, 300], [295, 300]]);
+  const again = () => {
+    for (const k of keep.slice(0, 3)) Object.assign(k, { alive: true, hp: 1 });
+    G.state = 'play'; aim(keep[0]);
+    let low = 1;
+    frames(G, 4, () => { low = Math.min(low, G.pace); });
+    return low;
+  };
+  frames(G, 5);
+  assert.equal(again(), 1, 'сразу после — без замедления');
+  for (let i = 0; i < 45; i++) { G.dry = 0; G.balls.forEach(b => Object.assign(b, { x: 60, y: 600, vx: 0, vy: -1 })); frames(G, 1); }
+  assert.ok(again() < 0.3, 'отдохнули — снова кино');
+});
+
 test('взрывчатка за преградой или в стороне время не тормозит', () => {
-  for (const [places, wall] of [[[[360, 300]], [360, 330]], [[[360, 300]], null]]) {
+  const chain = [[360, 300], [425, 300], [295, 300]];
+  for (const [places, wall] of [[chain, [360, 330]], [chain, null]]) {
     const { G, b } = bombs(places, wall);
-    if (!wall) b.x = 360 + 60; // пролетает мимо
+    if (!wall) b.x = 425 + 65; // пролетает мимо
     let top = 1e9;
     frames(G, 0.6, () => { assert.equal(G.pace, 1); top = Math.min(top, b.y); });
     assert.ok(wall ? top > 340 && top < 365 : top < 250, `мяч долетел до ${top.toFixed(0)}`);
@@ -169,7 +191,7 @@ test('взрывчатка за преградой или в стороне вр
 });
 
 test('длинная цепочка взрывов не растягивает замедление без конца', () => {
-  const { G, keep, aim } = bombs(Array.from({ length: 11 }, (_, i) => [110 + i * 50, 300]));
+  const { G, keep } = bombs(Array.from({ length: 11 }, (_, i) => [110 + i * 50, 300]));
   let slow = 0, run = 0, longest = 0;
   frames(G, 12, () => {
     if (G.pace < 0.5) { slow += 1 / 60; run += 1 / 60; } else run = 0;
@@ -178,11 +200,6 @@ test('длинная цепочка взрывов не растягивает �
   assert.ok(keep.slice(0, 11).every(k => !k.alive), 'сработали все');
   assert.ok(longest > 2 && longest < 3.5, `дольше всего ${longest.toFixed(2)} с`);
   assert.equal(G.pace, 1);
-  // отдохнули — следующая бомба снова в замедлении (прежний мяч за это время мог упасть)
-  G.state = 'play';
-  Object.assign(keep[5], { alive: true, hp: 1 });
-  aim(keep[5]);
-  assert.ok(frames(G, 2, () => G.pace < 0.2));
 });
 
 test('в замедлении верёвки боссов висят спокойно, а не дрожат', () => {

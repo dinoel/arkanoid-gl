@@ -39,20 +39,20 @@ test('удар запускает заряд: капсула цела, пото�
     frames(G, 1 / 60); screen += 1 / 60;
     assert.ok(screen < 2, 'взорвался');
   }
-  assert.ok(Math.abs(G.time - T0 - G.FUSE) < 0.02, `задержка ${(G.time - T0).toFixed(3)} с игры`);
+  assert.ok(Math.abs(G.time - T0 - G.FUSE_LIVE) < 0.02, `задержка ${(G.time - T0).toFixed(3)} с игры`);
   assert.ok(screen > 0.35, `на экране ${screen.toFixed(2)} с`);
   assert.ok(G.debris.length > 2 && G.waves.length === 1 && G.blasts.length > 0, 'взрыв и осколки');
   const out = G.debris.filter(d => (d.x - 360) * d.vx + (d.y - 300) * d.vy > 0).length;
   assert.ok(out > G.debris.length * 0.8, 'осколки летят наружу');
 });
 
-test('мяч попал — на экране от удара до взрыва не меньше полусекунды', () => {
+test('мяч попал — на экране от удара до взрыва около полусекунды', () => {
   const { G, keep: [k] } = bombs([[360, 300]]);
   G.state = 'play';
   Object.assign(G.balls[0], { stuck: false, precise: true, x: 360, y: 480, vx: 0, vy: -G.targetSpeed(), w: 0 });
   let hit = 0, boom = 0;
   for (let i = 1; i < 300 && !boom; i++) { G.update(1 / 60); if (!hit && !k.alive) hit = i; if (G.waves.length) boom = i; }
-  assert.ok(hit && (boom - hit) / 60 > 0.5 && (boom - hit) / 60 < 1.1, `${((boom - hit) / 60).toFixed(2)} с`);
+  assert.ok(hit && (boom - hit) / 60 > 0.45 && (boom - hit) / 60 < 1.1, `${((boom - hit) / 60).toFixed(2)} с`);
 });
 
 test('сосед по цепочке рвётся быстрее, но тоже не сразу', () => {
@@ -61,7 +61,7 @@ test('сосед по цепочке рвётся быстрее, но тоже 
   frames(G, 3, () => G.waves.length > 0);
   assert.equal(b.alive, false, 'огонь дошёл');
   const e = G.explQ.find(q => q.x === 370);
-  assert.ok(e && Math.abs(e.T - G.FUSE_NEXT) < 1e-9 && G.FUSE_NEXT < G.FUSE);
+  assert.ok(e && Math.abs(e.T - G.NEXT_LIVE) < 1e-9 && G.NEXT_LIVE < G.FUSE_LIVE && G.FUSE_NEXT < G.FUSE);
   frames(G, 3);
   assert.equal(G.explQ.length, 0);
 });

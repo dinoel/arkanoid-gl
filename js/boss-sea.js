@@ -336,6 +336,7 @@
     bs.bound = () => { for (const a of bs.arms) a.chain = a.chain.map(m => bs.parts.find(k => k.m === m)); };
     const q = rig(bs.z);
     let cx = null, cy = 0, vx = 0, vy = 0, f = rng() < 0.5 ? 1 : -1, yaw = f > 0 ? 0 : Math.PI, dir = f, turnIn = 0;
+    bs.eased = () => { hpWas = bs.core.hp; }; // от раны тела не прячется, только от удара в глаз
     let hid = 0, roll = 0, spin = 0, rolling = 0, hideIn = rng.range(8, 11), hpWas = 0, puffT = 0, arm = 1;
     const blots = bs.blots = [], ghosts = [];
     const eyeAt = out => q.at(EYE_AT[0] * Z, EYE_AT[1] * Z, out);

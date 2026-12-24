@@ -21,14 +21,14 @@ test('взрыв разгорается, гаснет и кадр не выхо�
   let seen = 0, last = -1;
   frames(G, 5, () => {
     const b = G.blasts.find(q => !q.col);
-    if (!b) return;
+    if (!b) return seen > 0; // догорел
     const f = AK.Blast.frame(b);
     assert.ok(f >= last && f >= 0 && f < b.set.n - 1, `кадр ${f}`);
     last = f; seen++;
   });
-  assert.ok(seen / 60 > 1.2 && seen / 60 < 3.5, `на экране ${(seen / 60).toFixed(2)} с`); // вместе с замедлением
+  assert.ok(seen / 60 > 1.2 && seen / 60 < 1.6, `на экране ${(seen / 60).toFixed(2)} с`);
   assert.ok(last > 26, 'дошёл до конца: ' + last);
-  assert.equal(G.blasts.length, 0);
+  assert.equal(G.blasts.filter(q => !q.col).length, 0);
 });
 
 test('разбитый кирпич даёт пыль своего цвета', () => {

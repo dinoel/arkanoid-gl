@@ -225,3 +225,46 @@ test('the angler darkens the field and gives the light back when beaten', () => 
   frames(2.5);
   assert.ok(bs.dark < 0.2, `then ${bs.dark.toFixed(2)}`);
 });
+
+test('wounds: a boss that lost its body has at most half a heart, but the last blow is always to the heart itself', () => {
+  for (const kind of BOSSES) {
+    const { bs, frames, park } = duel(kind);
+    if (bs.worth) continue; // the manta and the Gorgon have one life for the whole body
+    const c = bs.core, full = c.hp;
+    for (const k of bs.parts) if (k !== c && k.kind !== 'steel') k.alive = false;
+    frames(3, park);
+    assert.ok(c.alive && !bs.dying, bs.name + ' still lives');
+    assert.ok(c.hp >= 1 && c.hp <= Math.ceil(full / 2), `${bs.name}: ${full} → ${c.hp}`);
+    c.hp = 1; bs.coreHp = 1;
+    frames(1, park);
+    assert.equal(c.hp, 1);
+  }
+});
+
+test('a dying boss is easy to finish: the ball bends to the heart, wherever it leaves the paddle', () => {
+  for (const kind of BOSSES) {
+    let quick = 0;
+    for (let i = 0; i < 4; i++) {
+      const { G, bs, frames, ball } = duel(kind, 4, 3 + i), c = bs.core;
+      for (const k of bs.parts) if (k !== c && k.kind !== 'steel' && !k.vital) k.alive = false;
+      c.hp = 2; bs.coreHp = 2;
+      G.maybeDrop = () => {};
+      frames(2, () => { bs.cool = 9; if (!bs.dying && c.hp === 2) Object.assign(ball, { x: 40, y: 560, vx: 0, vy: -1 }); });
+      const hp = bs.state?.().egg ? 9 : c.hp;
+      // off the paddle, at an angle that would miss
+      Object.assign(ball, { x: G.paddle.x, y: G.paddle.y - 60, vx: (i % 2 ? 1 : -1) * 260, vy: -420 });
+      if (bs.dying || frames(9, () => bs.dying || c.hp < hp || bs.state?.().egg)) quick++;
+    }
+    assert.ok(quick >= 3, `${kind}: ${quick} of 4 hit in nine seconds`);
+  }
+});
+
+test('far from the end the ball flies almost as the player sent it', () => {
+  const { G, bs, frames, ball } = duel('serpent');
+  bs.cool = 9;
+  Object.assign(ball, { x: G.paddle.x - 20, y: G.paddle.y - 200, vx: -150, vy: -450 });
+  const a0 = Math.atan2(-450, -150);
+  for (const k of bs.parts) k.ghost = k !== bs.core || k.ghost;
+  frames(0.3);
+  assert.ok(Math.abs(Math.atan2(ball.vy, ball.vx) - a0) < 0.12, 'no steering in flight');
+});

@@ -393,7 +393,7 @@
     // Сердце разбито (game.js): первый раз — не конец, а яйцо
     bs.cheat = k => {
       if (reborn || egg > 0 || !bs.born) return false;
-      egg = 1; hatch = 0; k.hp = k.maxHp = EGG; k.cracks = []; k.frac = null; k.flash = 1;
+      egg = 1; hatch = 0; bs.void = true; k.hp = k.maxHp = EGG; k.cracks = []; k.frac = null; k.flash = 1;
       bs.coreHp = EGG; bs.hpShow = 1; bs.charging = false; bs.charge = 0; bs.diving = false; bs.hush = true;
       ash = bs.parts.filter(p => p.alive && p !== k).sort((a, b) => Math.hypot(b.x - k.x, b.y - k.y) - Math.hypot(a.x - k.x, a.y - k.y)); ashT = 0;
       bs.api.sfx('phoenixAsh', pan(k.x)); bs.api.shake(12); bs.api.flash(0.25); bs.api.burst(k.x, k.y, [1, 0.7, 0.3], 2);
@@ -456,7 +456,7 @@
     };
     // Проклюнулся: все кирпичи снова целы и слетаются из яйца на свои места
     function rise(c) {
-      egg = 0; reborn = true; bs.hush = false; bs.cool = 1.6; bs.diveIn = Math.max(bs.diveIn, 5);
+      egg = 0; reborn = true; bs.void = false; bs.toll = 0; bs.hush = false; bs.cool = 1.6; bs.diveIn = Math.max(bs.diveIn, 5);
       c.maxHp = HP; c.hp = Math.ceil(HP * 0.5); bs.coreHp = c.hp; c.cracks = []; c.frac = null;
       flex(c, 1, 0, 0, 1); c.circle = c.rad = 17 * SZ;
       bs.tails.forEach(l => { l.r.n = 4; l.r.hung = false; });

@@ -470,6 +470,14 @@
     metal(330, 0.13, pan, 0.9);
     tone({ f: 150, f2: 95, glide: 0.4, d: 0.5, vol: 0.17, type: 'sawtooth', lp: 700, pan });
   };
+  // Босс ослаб: тон сползает вниз, и два удара сердца
+  A.bossFaint = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    tone({ f: 440, f2: 165, glide: 0.7, a: 0.02, d: 0.8, vol: 0.1, type: 'sawtooth', lp: 1500, lp2: 300, pan });
+    for (const d of [0.25, 0.47, 1.05, 1.27]) tone({ t: t + d, f: 72, f2: 44, glide: 0.08, d: 0.2, vol: 0.34, pan });
+    for (let i = 0; i < 3; i++) bell(660 * (1 + i * 0.25), 0.05, pan, 0.7, 2, 1.2, t + 0.9 + i * 0.09);
+  };
   // Удильщик щёлкнул зубами, Колосс поймал мяч, бросил его
   A.chomp = pan => {
     if (!A.ready || !gate('chomp', 0.1)) return;
