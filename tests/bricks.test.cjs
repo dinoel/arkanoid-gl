@@ -24,6 +24,7 @@ function pound(AK, k) {
 // Кирпич с бронёй снизу, одинокий и неподвижный; второй, далеко в углу, держит уровень
 function shielded(hp) {
   const AK = game(3), { G } = AK;
+  AK.Gear.only = []; // без машин
   G.newGame(7, false, 7, 'classic');
   frames(G, 1);
   const [k, rest] = G.bricks.filter(q => q.alive && !q.motion && !q.circle && q.n === 4);

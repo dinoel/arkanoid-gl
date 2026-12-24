@@ -67,6 +67,8 @@
 
   function bubble(x, y, r) { if (Deep.bub.length < 70) Deep.bub.push({ x, y, r, vy: rand(38, 62) + r * 5, ph: rand(0, TAU), t: 0 }); }
 
+  Deep.bubble = bubble;
+
   Deep.reset = () => { Deep.sunk = []; Deep.balls = []; };
 
   Deep.step = (dt, G) => {

@@ -28,7 +28,7 @@
   const EAT_T = 10;              // с: столько золота прибавляет съеденная капсула
   const FIRE_T = 4;              // с: столько горит спасённый мяч
   const JET_V = 950, JET_AIM = 0.14; // px/s, с: струя и сколько рыбка целится
-  const JET_CD = { brick: 1.1, boss: 2.4, shot: 2.6, stone: 2.6, lamp: 9 }; // с: перерыв после струи; boss — по кирпичу босса
+  const JET_CD = { brick: 1.1, boss: 2.4, shot: 2.6, stone: 2.6, crust: 4, lamp: 9 }; // с: перерыв после струи; boss — по кирпичу босса
   const BUB_R = 30, BUB_FALL = 92, BUB_CD = 4.5, BUB_LIFE = 10; // пузырь: радиус, как быстро опускает мяч, перерыв, срок
   const LEAP_G = 1100, TRICK_CD = 15, COMBO = 12; // px/s²: дуга прыжка; с: перерыв между сальто; серия для сальто
   const FLIP = 0.42, REACH = 30; // с, px: переворот в прыжке; с такого расстояния хвост достаёт до босса
@@ -327,10 +327,13 @@
     const x = x0 + ((x1 - x0) * (p.y - y0)) / (y1 - y0 || 1e-6);
     return Math.abs(x - p.x) < p.hw + p.r + 12;
   };
-  // Во что бить: окаменевшая ракетка, снаряд, летящий в неё, глаз Горгоны, а с силой laser — кирпич
+  // Во что бить: окаменевшая ракетка, корка лавы на ней (её смоет и серебристая), снаряд, летящий в неё, глаз Горгоны, а с силой laser — кирпич
+  const CRUSTY = 1.3; // с: столько корки ещё терпимо
   function jetTarget(G, f) {
     const p = G.paddle, bs = G.boss;
     if (p.stone > 0.5) return { kind: 'stone', o: p };
+    if (p.crust > CRUSTY) return { kind: 'crust', o: p };
+    if (!gold(f)) return null;
     let best = null, bt = Infinity;
     for (const s of G.shots) {
       if (s.dead || s.jet || s.vy <= 0 || s.y < 400) continue;
@@ -353,7 +356,7 @@
     const [eta] = falling(G);
     for (const f of G.fishes) {
       f.jetCd = Math.max(0, f.jetCd - dt);
-      if (!gold(f) || !free(f) || f.jetCd > 0 || eta < 0.5 || G.state !== 'play') continue;
+      if (!(gold(f) || G.paddle.crust > CRUSTY) || !free(f) || f.jetCd > 0 || eta < 0.5 || G.state !== 'play') continue;
       const tg = jetTarget(G, f);
       if (!tg) continue;
       // нужная другой рыбке цель уже занята
@@ -378,7 +381,7 @@
         for (let i = 0; i < 12; i++) drip(j.x, j.y, -j.vx * rand(0.02, 0.2) + rand(-110, 110), -j.vy * rand(0.02, 0.2) + rand(-60, 60));
         api.sfx('splash', 0.4, api.pan(j.x));
         if (j.kind === 'shot' && !o.dead) api.popShot(o);
-        else if (j.kind === 'stone') api.soak();
+        else if (j.kind === 'stone' || j.kind === 'crust') api.soak();
         else if (j.kind === 'lamp') G.boss?.douse?.(o);
       }
       if (j.t > 1.6 || j.y < 40 || j.x < L || j.x > RX) j.dead = true;

@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, phone, poki, sky, puzzle, blast, pals, boss]
+        test: [smoke, phone, poki, sky, puzzle, blast, pals, boss, gear]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -48,9 +48,12 @@
   }
   // Ссылка ?boss=phoenix — сразу бой с этим боссом (имена — в AK.Boss.KINDS). Свой уровень игрока при этом цел
   const foe = Object.keys(AK.Boss.KINDS).find(k => k === new URLSearchParams(location.search).get('boss'));
-  const duel = foe ? { seed: randomSeed(), level: AK.Boss.EVERY, score: 0, lives: START_LIVES } : null;
+  // ?gear=lava — сразу уровень с этой машиной: lava, press, maker, cannon (gear.js); ufo — с летающей тарелкой (ufo.js)
+  const gear = ['lava', 'press', 'maker', 'cannon', 'ufo'].find(k => k === new URLSearchParams(location.search).get('gear'));
+  const duel = foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   if (foe) AK.Boss.only = foe;
-  // Уровень «Классики», с которого продолжать: { seed, level, score, lives }. Записывается в начале каждого уровня.
+  if (gear) { AK.Ufo.soon = gear === 'ufo'; AK.Gear.only = AK.Ufo.soon ? [] : [gear]; }
+  // Уровень «Классики», с которого продолжать: { seed, level, score, lives, wrecks — сбитые тарелки на дне }. Записывается в начале каждого уровня.
   // Игра кончилась — уровень остаётся, а счёт и жизни начинаются заново.
   function loadRun() {
     const r = load('run'), ok = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
@@ -58,7 +61,7 @@
   }
   function saveRun(score = G.score, lives = G.lives) {
     if (duel) return;
-    if (mode === 'classic') save('run', { seed: G.seed, level: G.level, score, lives });
+    if (mode === 'classic') save('run', { seed: G.seed, level: G.level, score, lives, wrecks: AK.Ufo.saved(G) });
   }
   function showBests() {
     const mine = AK.Mine.loadBest(), run = loadRun(), far = run && run.level > 1;
@@ -411,7 +414,7 @@
     const level = mode === 'puzzle' ? AK.Puzzle.levelOf(puzzleIndex) : run?.level || 1;
     letGo();
     G.newGame(run?.seed || randomSeed(), false, level, mode);
-    if (run) { G.score = run.score; G.lives = run.lives; }
+    if (run) { G.score = run.score; G.lives = run.lives; AK.Ufo.restore(G, run.wrecks); }
     playing = A.playing = true;
     revived = false;
     showPause(false);
@@ -586,9 +589,9 @@
   function touchUp(e) {
     if (fingers.delete(e.pointerId) && e.pointerId === lead) {
       lead = null;
-      // в головоломке подают прицелом
+      // в головоломке подают прицелом; из пушки стреляют так же, как подают
       const pet = petting?.id === e.pointerId && Math.abs(e.clientX - petting.at) < 14 && AK.Pals.pet(G, petting.x, petting.y);
-      if (e.type === 'pointerup' && G.state === 'serve' && !G.focus && !G.paused && !pet) G.input.fire = true;
+      if (e.type === 'pointerup' && (G.state === 'serve' || AK.Gear.loaded(G)) && !G.focus && !G.paused && !pet) G.input.fire = true;
     }
     hold();
   }

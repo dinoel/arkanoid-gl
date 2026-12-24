@@ -6,6 +6,7 @@ const { game, frames } = require('./headless.cjs');
 
 function start(id = 'classic', level = 7) {
   const AK = game(5), { G } = AK;
+  AK.Gear.only = []; // уровень без машин (gear.js)
   G.newGame(7, false, level, id);
   frames(G, 1);
   return { AK, G };

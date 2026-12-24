@@ -125,7 +125,7 @@
   const E_SPOT = 60; // прожекторы на стенах
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
-    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6 };
+    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03 };
   const AMB = R.amb.slice(); let gloom = 0;
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
@@ -181,6 +181,7 @@
       R.poly(wo);
     }
     for (const e of g.explQ) if (e.k) { const q = AK.Charge.light(e.k, t + g.lag, armOf(e)); R.color(q, q * 0.45, q * 0.13, 1); R.poly(e.k.world); } // запущенные
+    AK.Gear.gi(g, t); AK.Ufo.gi(t);
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -220,9 +221,11 @@
     }
     // мячи — главный источник; считаются аналитически, в растр — только если их слишком много.
     // Яркость задаётся в настройках; без света мяч остаётся непрозрачным диском и отбрасывает мягкую тень.
-    const fire = g.pw.fire > 0, kl = AK.S.ballLight;
-    const er = (fire ? E_FIRE : E_BALL * 0.85) * kl, eg = (fire ? E_FIRE * 0.55 : E_BALL * 0.92) * kl, eb = (fire ? E_FIRE * 0.22 : E_BALL) * kl;
+    const kl = AK.S.ballLight;
     for (const b of g.balls) {
+      if (b.grip?.hide) continue; // в стволе пушки
+      const fire = g.lit(b);
+      const er = (fire ? E_FIRE : E_BALL * 0.85) * kl, eg = (fire ? E_FIRE * 0.55 : E_BALL * 0.92) * kl, eb = (fire ? E_FIRE * 0.22 : E_BALL) * kl;
       const [x, y] = ahead(g, b);
       if (R.giLight(x, y, b.r, er, eg, eb, true)) continue;
       R.color(er, eg, eb, 1);
@@ -287,7 +290,7 @@
   // ---------- Тени ----------
   function shadows(g) {
     for (const k of g.bricks) {
-      if (!k.alive) continue;
+      if (!k.alive || k.printing != null) continue;
       const s = appear(g, k);
       if (s <= 0) continue;
       R.color(0, 0, 0, k.kind === 'glass' ? 0.14 : k.kind === 'phase' ? 0.38 * k.vis : 0.38);
@@ -404,7 +407,7 @@
   }
   function brick(g, k, t) {
     const s = appear(g, k);
-    if (s <= 0) return;
+    if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s))) return; // машину рисует gear-draw.js
     const n = k.n;
     const wo = s < 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
     const wi = s < 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;
@@ -787,12 +790,12 @@
       x += cw(ch) + sp;
     }
   }
-  // Надпись всплывает над ракеткой и держится, пока идут поимки; с серией цифры крупнее
+  // Надпись всплывает над ракеткой (или над сбитым монстром) и держится, пока идут поимки; с серией цифры крупнее
   function popups(g) {
     const y0 = g.paddle.y - g.paddle.r - 20 * g.size.item;
     for (const q of g.popups) {
       const a = q.t < 0.7 ? 1 : Math.max(0, 1 - (q.t - 0.7) / 0.4);
-      const y = y0 - 48 * (1 - Math.exp(-q.age * 3));
+      const y = (q.y ?? y0) - 48 * (1 - Math.exp(-q.age * 3));
       const h = (17 + Math.min(q.n, 12) * 0.6) * g.size.item * (1 + 0.3 * Math.exp(-q.t * 14));
       const c = q.color, x = clamp(q.x, g.L + 50, g.R - 50);
       R.color(c[0], c[1], c[2], 0.14 * a, 1); R.soft(x, y, h * 2.4);
@@ -890,6 +893,7 @@
         for (let j = 0; j < Math.ceil(4 * end); j++) { const nx = x + (hash(i * 7 + j) * 2 - 1) * 5, ny = y + 5.5; R.line(x, y, nx, ny, 1.2); x = nx; y = ny; }
       }
     }
+    AK.Gear.crust(p, t);
     // оглушённая снарядом босса: голубой отсвет и треск разрядов вдоль корпуса
     if (p.stun > 0) {
       const a = Math.min(1, p.stun / 0.4);
@@ -1000,10 +1004,10 @@
 
   // ---------- Мячи ----------
   function balls(g, t) {
-    const fire = g.pw.fire > 0;
-    const col = fire ? [1, 0.55, 0.2] : [0.16, 0.82, 1];
     const S = AK.S, kt = 0.34 * S.ballTrail, kh = 0.47 * S.ballHalo, kb = S.ballBright; // см. settings.js
     for (const b of g.balls) {
+      if (b.grip?.hide) continue; // в стволе пушки
+      const fire = g.lit(b), col = fire ? [1, 0.55, 0.2] : [0.16, 0.82, 1];
       // e — доля пути до следующей точки хвоста (в замедлении): старые точки за это время тускнеют, а у мяча
       // проступает новая
       const tr = b.trail, m = kt > 0 ? tr.length / 2 : 0, e = m ? Math.min(1, b.tt * 120) : 0, full = m >= 18;
@@ -1377,14 +1381,17 @@
       rigging(g);
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
       AK.Deep.draw(g, t, false);
+      AK.Gear.under(g, t); AK.Ufo.under(t);
       R.play(weedTape, due(weedTape, t, 1, Wt.floor + Wt.on), () => AK.Seabed.draw(false));
       if (g.boss) g.boss.under(t);
       for (const k of g.bricks) if (k.alive) if (k.kind === 'mirror') AK.Puzzle.mirror(k, appear(g, k), t); else brick(g, k, t);
       for (const e of g.explQ) if (e.k) armed(g, e, t);
+      AK.Gear.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
       debris(g, t);
       if (g.boss) g.boss.over(t);
+      AK.Ufo.draw(t);
       powerups(g, t);
       crumbs(g, t);
       g.fishes.forEach((f, i) => fishAt(f, i, t));

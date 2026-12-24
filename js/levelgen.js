@@ -1016,6 +1016,9 @@
       case 'regen': return U.hsl(0.36 + 0.05 * Math.sin(hue * TAU), 0.7, 0.42);
       case 'crystal': return U.hsl(hue + 0.5, 0.85, 0.66);
       case 'phase': return U.mix3(U.hsl(hue, 0.5, 0.7), [0.78, 0.74, 1], 0.6);
+      case 'forge': return [0.46, 0.4, 0.42];
+      case 'maker': return [0.4, 0.68, 0.74];
+      case 'pusher': case 'ram': case 'cannon': return [0.56, 0.6, 0.68];
       default: return U.hsl(hue, 0.8, 0.56); // обычные и бронированные
     }
   }
@@ -1172,11 +1175,24 @@
     return { bricks, y0, y1, name: room.name, hue, gap: idx === 0 ? 0 : rng.range(36, 80) };
   }
 
-  function pickGen(level, rng, prev) {
+  // Заходит ли кирпич — подвижный со всем, что он заметает, — в прямоугольник z, отведённый машине
+  function inZone(s, z) {
+    const [y0, y1] = spanY(s), rad = Math.max(P.radius(s.local), s.circle || 0);
+    if (y1 < z.y0 || y0 > z.y1) return false;
+    let x0 = Infinity, x1 = -Infinity;
+    if (s.motion) { const sw = sweep(s); x0 = sw[0] - rad; x1 = sw[1] + rad; } else {
+      const w = P.transform(s.local, s.x, s.y, s.ang || 0, wa.subarray(0, s.local.length));
+      for (let i = 0; i < w.length; i += 2) { x0 = Math.min(x0, w[i]); x1 = Math.max(x1, w[i]); }
+    }
+    return x1 > z.x0 && x0 < z.x1;
+  }
+
+  // only — из каких раскладок выбирать
+  function pickGen(level, rng, prev, only) {
     if (level === 1) return 'grid';
     const opts = [['grid', 0.6], ['honeycomb', 0.8], ['triangles', 0.7], ['rings', 0.9], ['spiral', 0.8], ['mosaic', 1],
       ['fortress', level >= 4 ? 0.7 : 0], ['wave', 1], ['dartboard', 1], ['pixel', 0.9], ['parquet', 0.8],
-      ['mechanism', 1.2], ['pendulums', 1.1], ['conveyor', level >= 5 ? 1.1 : 0]].filter(o => o[0] !== prev && o[1] > 0);
+      ['mechanism', 1.2], ['pendulums', 1.1], ['conveyor', level >= 5 ? 1.1 : 0]].filter(o => o[0] !== prev && o[1] > 0 && (!only || only.includes(o[0])));
     return rng.weighted(opts);
   }
 
@@ -1203,10 +1219,13 @@
       const hue = rng();
       const spread = rng.range(0.15, 0.45) * (rng.chance(0.5) ? 1 : -1);
       let gen, bricks;
+      const plan = !forceGen && AK.Gear ? AK.Gear.plan(level, seedInt, SZ, SZ / SZ0, BALL_R) : null; // машины уровня (gear.js)
       for (let attempt = 0; attempt < 6; attempt++) {
-        gen = forceGen || (attempt < 5 ? pickGen(level, rng, prevGen) : 'grid');
+        gen = forceGen || (attempt < 5 ? pickGen(level, rng, prevGen, plan?.gens) : 'grid');
         const noise = U.noise(rng);
-        bricks = finish(settle(GENS[gen](rng, d, noise)), seedInt, d, hue, spread);
+        let raw = settle(GENS[gen](rng, d, noise));
+        if (plan) raw = raw.filter(s => !plan.zones.some(z => inZone(s, z))).concat(plan.specs);
+        bricks = finish(raw, seedInt, d, hue, spread);
         if (bricks.filter(b => b.kind !== 'steel').length >= 18 / (SZ / SZ0)) break;
       }
       return {

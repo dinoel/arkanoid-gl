@@ -26,14 +26,16 @@
 > Brick Tide is a brick breaker with real physics. You steer a floating paddle, keep the ball in play and smash stone
 > bricks that crack and fall apart into pieces. Bricks swing on chains, circle in orbits and bend the path of the ball
 > with their gravity. Catch the falling pieces for points: every piece you miss raises the water and lifts your paddle
-> closer to the bricks. Every fourth level is a boss fight. There are two more modes: Ships, where you break through
+> closer to the bricks. Furnaces pour lava, pistons shove whole rows, printers build new bricks and a cannon fires your
+> ball right through the wall. Flying saucers drop monsters: hit one with a burning ball and it sinks to the sea floor.
+> Every fourth level is a boss fight. There are two more modes: Ships, where you break through
 > the hull of a descending alien ship before it reaches you, and Puzzles: twelve
 > hand-made levels where you aim every shot through mirrors, portals, a moving train, ringing bells and a kraken's jaws.
 
 **Why do you think your game is a good fit for Poki?**
 
 > Anyone can start in a second: move, bounce, smash. It plays with one finger, a mouse or the keyboard, on phones,
-> tablets and desktop, and the first level starts right after loading. The download is about 2 MB. Levels are short and
+> tablets and desktop, and the first level starts right after loading. The download is under 3 MB. Levels are short and
 > generated, so they are different every game, and progress is saved. What makes it stand out from other brick
 > breakers: bricks that break into real pieces, levels that move, gravity, rising water, bosses, and music that
 > follows the action. The Poki SDK is already integrated. English and Russian are included, more languages are easy to add.

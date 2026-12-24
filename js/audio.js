@@ -569,6 +569,130 @@
     noise({ ft: 'highpass', f: 2600, q: 0.6, a: 0.03, d: dur, vol: 0.1, pan });
     tone({ f: 70, f2: 40, d: 0.5, vol: 0.3, pan });
   };
+  // ---- Машины (gear.js) ----
+  // Лава булькает и шкворчит
+  A.lava = pan => {
+    if (!A.ready || !gate('lava', 0.13)) return;
+    const f = 70 + Math.random() * 60;
+    tone({ f, f2: f * 2.1, a: 0.02, d: 0.13, vol: 0.13, pan });
+    noise({ ft: 'lowpass', f: 700, f2: 240, q: 0.8, a: 0.03, d: 0.26, vol: 0.12, pan });
+  };
+  A.forgeBreak = pan => {
+    if (!A.ready) return;
+    noise({ ft: 'lowpass', f: 2200, f2: 90, q: 0.7, d: 1.1, vol: 0.55, pan });
+    tone({ f: 130, f2: 38, d: 0.7, vol: 0.4, pan });
+    metal(170, 0.12, pan, 0.8);
+    noise({ ft: 'highpass', f: 3200, q: 0.5, a: 0.1, d: 1.3, vol: 0.09, pan });
+  };
+  // Мяч загорелся
+  A.ignite = pan => {
+    if (!A.ready || !gate('ignite', 0.12)) return;
+    noise({ f: 500, f2: 2600, q: 0.8, a: 0.04, d: 0.4, vol: 0.3, pan });
+    tone({ f: 160, f2: 420, d: 0.22, vol: 0.12, type: 'sawtooth', lp: 1400, pan });
+  };
+  // Пресс накаляется dur секунд; шток вылетает; плита бьёт в ряд; крайний кирпич — о стену
+  A.pressHeat = (pan, dur) => {
+    if (!A.ready || !gate('pressHeat', 0.3)) return;
+    tone({ f: 90, f2: 240, glide: dur, a: dur * 0.7, d: 0.35, vol: 0.06, type: 'sawtooth', lp: 500, lp2: 1500, pan });
+  };
+  A.pressGo = pan => {
+    if (!A.ready) return;
+    noise({ ft: 'highpass', f: 1500, f2: 4200, q: 0.7, a: 0.01, d: 0.3, vol: 0.2, pan });
+    tone({ f: 110, f2: 200, d: 0.22, vol: 0.12, type: 'square', lp: 700, pan });
+  };
+  A.pressHit = pan => {
+    if (!A.ready) return;
+    tone({ f: 96, f2: 40, d: 0.26, vol: 0.42, pan });
+    metal(240, 0.13, pan, 0.4);
+    noise({ ft: 'lowpass', f: 1200, f2: 200, d: 0.16, vol: 0.3, pan });
+  };
+  A.crush = pan => {
+    if (!A.ready || !gate('crush', 0.05)) return;
+    noise({ ft: 'lowpass', f: 2800, f2: 300, q: 0.8, d: 0.35, vol: 0.45, pan });
+    tone({ f: 150, f2: 52, d: 0.24, vol: 0.32, pan });
+    bell(A.note(9), 0.09, pan, 0.5, 2.0, 1.3);
+  };
+  // Принтер строчит dur секунд; кирпич готов; сломан
+  A.printer = (pan, dur) => {
+    if (!A.ready || !gate('printer', 0.2)) return;
+    const t = ctx.currentTime, n = Math.round(dur * 22);
+    for (let i = 0; i < n; i++) tone({ t: t + (i / n) * dur, f: 1150 + 340 * (i % 3) + i * 14, d: 0.022, vol: 0.026, type: 'square', lp: 3600, pan });
+  };
+  A.printed = pan => {
+    if (!A.ready || !gate('printed', 0.05)) return;
+    bell(A.note(6), 0.07, pan, 0.35, 3.0, 0.8);
+    tone({ f: 180, f2: 110, d: 0.07, vol: 0.14, pan });
+  };
+  A.makerDie = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    tone({ f: 1500, f2: 70, glide: 0.8, d: 0.9, vol: 0.13, type: 'square', lp: 3000, lp2: 300, pan });
+    noise({ ft: 'lowpass', f: 2600, f2: 120, d: 0.7, vol: 0.4, pan });
+    for (let i = 0; i < 6; i++) bell(A.note(12 - i * 2), 0.06, pan, 0.5, 2.4, 1.2, t + 0.08 + i * 0.07);
+  };
+  // Мяч скользнул в ствол; выстрел
+  A.cannonIn = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    metal(330, 0.09, pan, 0.35);
+    for (let i = 0; i < 3; i++) tone({ t: t + 0.08 + i * 0.09, f: 220 * 1.26 ** i, d: 0.09, vol: 0.1, type: 'triangle', pan });
+  };
+  A.cannonFire = pan => {
+    if (!A.ready) return;
+    noise({ ft: 'lowpass', f: 4200, f2: 120, q: 0.7, d: 0.6, vol: 0.7, pan });
+    tone({ f: 170, f2: 34, d: 0.5, vol: 0.55, pan });
+    noise({ ft: 'highpass', f: 2400, q: 0.6, d: 0.16, vol: 0.2, pan });
+  };
+  // ---- Тарелка и монстры (ufo.js) ----
+  A.ufoCome = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 9; i++) tone({ t: t + i * 0.17, f: i % 2 ? 620 : 830, f2: i % 2 ? 830 : 620, d: 0.19, vol: 0.05 + 0.006 * i, type: 'triangle', pan });
+    tone({ f: 60, f2: 130, glide: 1.5, a: 0.8, d: 0.9, vol: 0.14, pan });
+  };
+  // Висит и гудит; k — быстрее, когда улетает
+  A.ufoHum = (pan, k) => {
+    if (!A.ready || !gate('ufoHum', 0.3)) return;
+    tone({ f: 215 * k, f2: 268 * k, a: 0.12, d: 0.24, vol: 0.036, type: 'triangle', pan });
+    tone({ f: 268 * k, f2: 215 * k, a: 0.12, d: 0.24, vol: 0.036, type: 'triangle', pan, t: ctx.currentTime + 0.25 });
+  };
+  A.ufoShield = pan => {
+    if (!A.ready || !gate('ufoShield', 0.06)) return;
+    tone({ f: 1250, f2: 520, d: 0.28, vol: 0.11, type: 'triangle', pan });
+    bell(990, 0.07, pan, 0.6, 1.5, 2.2);
+  };
+  A.ufoGo = pan => {
+    if (!A.ready) return;
+    tone({ f: 300, f2: 1900, glide: 0.9, a: 0.1, d: 0.9, vol: 0.09, type: 'sawtooth', lp: 2600, pan });
+    noise({ f: 500, f2: 3800, q: 0.9, a: 0.35, d: 0.6, vol: 0.16, pan });
+  };
+  // Подбитая: воющее падение
+  A.ufoDown = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    tone({ f: 1050, f2: 95, glide: 1.5, d: 1.6, vol: 0.15, type: 'sawtooth', lp: 2400, lp2: 500, pan });
+    for (let i = 0; i < 7; i++) tone({ t: t + i * 0.2, f: 900 - i * 100, f2: 640 - i * 78, d: 0.17, vol: 0.07, type: 'square', lp: 1900, pan });
+  };
+  // Голос монстра: у каждого свой
+  const VOICE = { eye: [520, 840, 'triangle'], fuzz: [190, 330, 'sawtooth'], bug: [980, 1420, 'square'] };
+  A.mobOut = (pan, type) => {
+    if (!A.ready) return;
+    const [a, b, w] = VOICE[type], t = ctx.currentTime;
+    tone({ f: a, f2: b, d: 0.16, vol: 0.09, type: w, lp: 2200, pan });
+    tone({ t: t + 0.15, f: b, f2: a * 1.1, d: 0.2, vol: 0.08, type: w, lp: 2200, pan });
+  };
+  A.mobHit = pan => {
+    if (!A.ready || !gate('mobHit', 0.05)) return;
+    tone({ f: 420, f2: 180, d: 0.12, vol: 0.18, type: 'triangle', pan });
+    noise({ f: 1700, q: 1.2, d: 0.05, vol: 0.16, pan });
+  };
+  A.mobDie = (pan, type) => {
+    if (!A.ready || !gate('mobDie', 0.04)) return;
+    const [a, b, w] = VOICE[type];
+    tone({ f: b * 1.25, f2: a * 0.4, d: 0.32, vol: 0.13, type: w, lp: 2600, lp2: 600, pan });
+    noise({ ft: 'lowpass', f: 1500, f2: 200, q: 1.4, d: 0.2, vol: 0.34, pan });
+    bell(A.note(8), 0.1, pan, 0.6, 2.0, 1.4);
+  };
   // Босс повержен: взрыв, долгий гаснущий рёв и рассыпающиеся колокольчики
   A.bossDie = () => {
     if (!A.ready) return;
