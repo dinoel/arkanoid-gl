@@ -179,6 +179,49 @@ test('замедление — редкость: один заряд и два �
   assert.ok(again() < 0.3, 'отдохнули — снова кино');
 });
 
+// Обычный уровень, от которого остался один кирпич; мяч летит прямо в него
+function lastOne(seed, hp = 1) {
+  const AK = game(seed), { G } = AK;
+  G.newGame(seed, false, 1);
+  frames(G, 0.5);
+  G.state = 'play';
+  const k = G.bricks.find(q => q.alive && !G.isFixed(q) && !q.motion);
+  Object.assign(k, { kind: 'normal', armor: null, ghost: false });
+  for (const q of G.bricks) if (q !== k) q.alive = false;
+  k.hp = hp;
+  const b = G.balls[0];
+  Object.assign(b, { stuck: false, x: k.x, y: k.y + 260, vx: 0, vy: -520, w: 0 });
+  return { AK, G, b, k };
+}
+
+test('последний кирпич уровня — всегда в замедлении, даже если недавно уже было', () => {
+  for (const seed of [3, 4, 5]) {
+    const { G, k } = lastOne(seed);
+    G.slo.rest = 40;
+    let before = 0, after = 0;
+    frames(G, 4, () => { if (G.pace < 0.2) { if (k.alive) before++; else after++; } });
+    assert.ok(!k.alive && G.state !== 'play', 'уровень пройден');
+    assert.ok(before > 3, `мяч вползает в кирпич: ${before} кадров`);
+    assert.ok(after / 60 > 0.5 && after / 60 < 1.5, `и видно, как тот разлетается: ${(after / 60).toFixed(2)} с`);
+    assert.equal(G.pace, 1);
+  }
+});
+
+test('не последний удар по последнему кирпичу время не тормозит', () => {
+  const { G, k } = lastOne(3, 2);
+  frames(G, 0.8, () => { assert.equal(G.pace, 1); });
+  assert.equal(k.hp, 1);
+});
+
+test('уровень добит взрывом — взрыв в замедлении', () => {
+  const { G, k } = lastOne(3);
+  Object.assign(G.balls[0], { x: 60, y: 600, vx: 0, vy: -1 });
+  G.explQ.push({ x: k.x + 40, y: k.y, t: 0.4 });
+  let low = 1;
+  frames(G, 3, () => { if (k.alive) low = G.pace; });
+  assert.ok(!k.alive && low < 0.3, 'к взрыву время уже почти стоит: ' + low.toFixed(2));
+});
+
 test('взрывчатка за преградой или в стороне время не тормозит', () => {
   const chain = [[360, 300], [425, 300], [295, 300]];
   for (const [places, wall] of [[chain, [360, 330]], [chain, null]]) {

@@ -105,6 +105,7 @@
     },
     // Уровень «Классики» пройден: следующий — после перерыва
     levelDone() {
+      if (busy) return; // в кадре несколько шагов игры, а уровень кончается один раз
       report('complete');
       interlude(() => { A.playing = true; G.nextLevel(); saveRun(); report('start'); });
     },

@@ -256,7 +256,7 @@ test('Маяк проходится по этапам: ключи → дверь
 
   // разбиты сердца — уровень пройден
   for (const k of hearts) if (k.alive) G.destroyBrick(k, 0, 0, 1, true);
-  frames(4);
+  frames(6); // последний удар — в замедлении
   assert.equal(G.level, L + 1);
 });
 

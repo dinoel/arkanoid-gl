@@ -226,7 +226,7 @@ test('the angler darkens the field and gives the light back when beaten', () => 
   assert.ok(bs.dark < 0.2, `then ${bs.dark.toFixed(2)}`);
 });
 
-test('wounds: a boss that lost its body has at most half a heart, but the last blow is always to the heart itself', () => {
+test('wounds: a boss that lost its body loses a quarter of its heart, and the last blow is always to the heart itself', () => {
   for (const kind of BOSSES) {
     const { bs, frames, park } = duel(kind);
     if (bs.worth) continue; // the manta and the Gorgon have one life for the whole body
@@ -234,23 +234,45 @@ test('wounds: a boss that lost its body has at most half a heart, but the last b
     for (const k of bs.parts) if (k !== c && k.kind !== 'steel') k.alive = false;
     frames(3, park);
     assert.ok(c.alive && !bs.dying, bs.name + ' still lives');
-    assert.ok(c.hp >= 1 && c.hp <= Math.ceil(full / 2), `${bs.name}: ${full} → ${c.hp}`);
+    assert.ok(c.hp < full && c.hp >= Math.floor(full * 0.7), `${bs.name}: ${full} → ${c.hp}`);
     c.hp = 1; bs.coreHp = 1;
     frames(1, park);
     assert.equal(c.hp, 1);
   }
 });
 
-test('a dying boss is easy to finish: the ball bends to the heart, wherever it leaves the paddle', () => {
+// A boss with two units of life left and nothing around the heart; the ball is kept away for `wait` seconds
+function weak(kind, seed, wait) {
+  const d = duel(kind, 4, seed), { G, bs, frames, ball } = d, c = bs.core;
+  for (const k of bs.parts) if (k !== c && k.kind !== 'steel' && !k.vital && bs.spare(k, 99)) k.alive = false;
+  G.maybeDrop = () => {};
+  const away = () => { bs.cool = 9; G.dry = 0; Object.assign(ball, { x: 40, y: 560, vx: 0, vy: -1 }); };
+  frames(0.5, away); // the wounds of the body reach the heart
+  if (!bs.worth) c.hp = bs.coreHp = 2;
+  frames(wait, away);
+  return d;
+}
+
+test('the finish is up to the player: at first no help at all, the ball flies where it was sent', () => {
+  for (const kind of BOSSES) {
+    const { G, bs, frames, ball } = weak(kind, 3, 5);
+    if (bs.dying) continue;
+    assert.ok(bs.faint > 0.6 && bs.help < 0.02, `${kind}: the heart is marked (${bs.faint.toFixed(2)}), no help (${bs.help.toFixed(2)})`);
+    Object.assign(ball, { x: 360, y: 700, vx: -150, vy: -450 });
+    const a0 = Math.atan2(-450, -150);
+    for (const k of bs.parts) k.ghost = true;
+    frames(0.3);
+    assert.ok(Math.abs(Math.atan2(ball.vy, ball.vx) - a0) < 0.12, kind + ': no steering in flight');
+  }
+});
+
+test('but there is no endless chase: miss the heart long enough, and the ball bends to it', () => {
   for (const kind of BOSSES) {
     let quick = 0;
     for (let i = 0; i < 4; i++) {
-      const { G, bs, frames, ball } = duel(kind, 4, 3 + i), c = bs.core;
-      for (const k of bs.parts) if (k !== c && k.kind !== 'steel' && !k.vital) k.alive = false;
-      c.hp = 2; bs.coreHp = 2;
-      G.maybeDrop = () => {};
-      frames(2, () => { bs.cool = 9; if (!bs.dying && c.hp === 2) Object.assign(ball, { x: 40, y: 560, vx: 0, vy: -1 }); });
-      const hp = bs.state?.().egg ? 9 : c.hp;
+      const { G, bs, frames, ball } = weak(kind, 3 + i, 22), c = bs.core;
+      const hp = c.hp;
+      assert.ok(bs.dying || bs.help > 0.8, `${kind}: help ${bs.help.toFixed(2)}`);
       // off the paddle, at an angle that would miss
       Object.assign(ball, { x: G.paddle.x, y: G.paddle.y - 60, vx: (i % 2 ? 1 : -1) * 260, vy: -420 });
       if (bs.dying || frames(9, () => bs.dying || c.hp < hp || bs.state?.().egg)) quick++;
@@ -259,12 +281,17 @@ test('a dying boss is easy to finish: the ball bends to the heart, wherever it l
   }
 });
 
-test('far from the end the ball flies almost as the player sent it', () => {
-  const { G, bs, frames, ball } = duel('serpent');
-  bs.cool = 9;
-  Object.assign(ball, { x: G.paddle.x - 20, y: G.paddle.y - 200, vx: -150, vy: -450 });
-  const a0 = Math.atan2(-450, -150);
-  for (const k of bs.parts) k.ghost = k !== bs.core || k.ghost;
-  frames(0.3);
-  assert.ok(Math.abs(Math.atan2(ball.vy, ball.vx) - a0) < 0.12, 'no steering in flight');
+test('the last blow to any boss is always in slow motion, even right after another one', () => {
+  for (const kind of BOSSES) {
+    const { G, bs, frames, park } = duel(kind);
+    frames(1, park);
+    G.slo.rest = 40;
+    assert.equal(G.pace, 1);
+    bs.void = false; bs.cheat = null; // the phoenix: straight to the end
+    bs.api.destroy(bs.core, true);
+    let low = 0, at = 0;
+    frames(3, () => { if (G.pace < 0.2) low += 1 / 60; at = G.pace; });
+    assert.ok(bs.dying && low > 0.9 && low < 2.2, `${kind}: ${low.toFixed(2)} s`);
+    assert.equal(at, 1, kind + ': then the usual pace');
+  }
 });

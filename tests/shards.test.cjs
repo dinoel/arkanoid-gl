@@ -154,7 +154,7 @@ test('осколки лежат на кирпиче, пока он цел, и п
     assert.ok(Math.abs(bottom - floor) < 1.5, `на самом кирпиче: ${(bottom - floor).toFixed(1)} px`);
   });
   G.destroyBrick(low, 0, 0, 500, true, 0);
-  step(0.5);
+  step(2.5); // кирпич был последним — это в замедлении
   assert.ok(lying.every(d => !G.debris.includes(d) || d.y > low.y), 'упали');
 });
 

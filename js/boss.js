@@ -41,7 +41,7 @@
       charging: false, charge: 0, cool: 2.2, period: 3.4, hurt: 0, recoil: 0, look: [0, 1], api: null,
       dive: 0, diveV: 0, diving: false, diveIn: rng.range(6, 9), diveLeft: 0, fx: 360, floor: 738,
       chargeT: CHARGE, hush: false, // hush — занят своим: не стреляет и не пикирует
-      faint: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
+      faint: 0, miss: 0, help: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
       dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
       z: 1,                         // во сколько раз босс крупнее заданного в единицах
     };
@@ -64,12 +64,13 @@
     for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive ? Math.max(0, k.hp) : 0));
     return Math.max(0, 1 - d / bs.bar);
   }
-  const rage = bs => bs.core.alive && frac(bs) <= 0.55 && bs.faint < 0.5;
-  // Раны: чтобы под конец не ловить мячом одну голову. Выбитые кирпичи тела отнимают жизнь и у сердца — все вместе
-  // TOLL её доли, но последнюю единицу снимает только удар в само сердце. А когда мало осталось жизни или тела, босс
-  // слабеет: не ярится, движется вдвое медленнее, чаще опускается, и мяч сам подкручивает к сердцу (game.js seek).
-  const TOLL = 0.5;
-  function wounds(bs, dt) {
+  const rage = bs => bs.core.alive && frac(bs) <= 0.55 && bs.help < 0.6;
+  // Раны: выбитые кирпичи тела отнимают жизнь и у сердца — все вместе TOLL её доли, но последнюю единицу снимает только
+  // удар в само сердце. Под конец (faint) сердце берётся в прицел, а босс злой, как был. Но гоняться за одной головой
+  // скучно, поэтому, если в сердце долго не попасть, босс устаёт (help): движется медленнее, и мяч подкручивает к нему
+  // (game.js seek). Ждать MISS_T с, полная помощь — ещё через MISS_RAMP; попал — половина этого срока долой.
+  const TOLL = 0.25, MISS_T = 7, MISS_RAMP = 10;
+  function wounds(bs, dt, g) {
     const c = bs.core;
     if (!bs.born || bs.dying || !c.alive) return;
     let all = 0, left = 0;
@@ -81,11 +82,14 @@
     if (bs.worth) bs.toll = 0; // жизнь и так общая на всё тело
     const one = all / (c.maxHp * TOLL);
     if (bs.toll > one - 1e-6 && c.hp > 1) { bs.toll -= one; c.hp--; bs.coreHp = c.hp; if (bs.eased) bs.eased(); c.flash = Math.max(c.flash, 0.6); }
-    const near = Math.max((0.45 - frac(bs)) / 0.2, c.hp <= 2 ? 1 : 0, (0.45 - left / (all || 1)) / 0.25);
+    const near = Math.max((0.35 - frac(bs)) / 0.15, c.hp <= 2 ? 1 : 0, (0.3 - left / (all || 1)) / 0.2);
     bs.faint += ((bs.void ? 0 : clamp(near, 0, 1)) - bs.faint) * (1 - Math.exp(-dt * 1.5));
+    if (bs.faint < 0.5) bs.miss = 0;
+    else if (g.state === 'play') bs.miss += dt;
+    bs.help += (clamp((bs.miss - MISS_T) / MISS_RAMP, 0, 1) - bs.help) * (1 - Math.exp(-dt * 1.5));
     if (bs.faint > 0.6 && !bs.called) {
       bs.called = true;
-      bs.api.banner(AK.T('FINISH IT!'), AK.T('The ball flies to its heart by itself'));
+      bs.api.banner(AK.T('FINISH IT!'), AK.T('Strike the heart'));
       bs.api.sfx('bossFaint', pan(c.x));
     }
   }
@@ -229,7 +233,7 @@
     bs.fx += (p.x - bs.fx) * (1 - Math.exp(-dt * 1.2));
     if (bs.diving) {
       bs.diveLeft -= dt;
-      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (bs.faint > 0.5 ? 0.45 : rage(bs) ? 0.7 : 1); }
+      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (bs.faint > 0.5 ? 0.55 : rage(bs) ? 0.7 : 1); }
     } else if (on && !bs.hush && (bs.diveIn -= dt) <= 0) {
       bs.diving = true; bs.diveLeft = bs.rng.range(3.5, 5);
       bs.api.sfx('bossDive', pan(bs.core.x));
@@ -249,8 +253,8 @@
     for (const b of g.balls) if (!b.stuck && Math.hypot(b.x - c.x, b.y - c.y) < 170) { tx = b.x; ty = b.y; }
     const d = Math.hypot(tx - c.x, ty - c.y) || 1, kl = 1 - Math.exp(-dt * 8);
     bs.look[0] += ((tx - c.x) / d - bs.look[0]) * kl; bs.look[1] += ((ty - c.y) / d - bs.look[1]) * kl;
-    wounds(bs, dt);
-    bs.pose(dt * (1 - 0.5 * bs.faint), g);
+    wounds(bs, dt, g);
+    bs.pose(dt * (1 - 0.45 * bs.help), g);
     commit(bs, dt);
     if (!bs.born && bs.t >= ASSEMBLE) {
       bs.born = true;
@@ -258,7 +262,7 @@
     }
     // удар в сердце: вздрагивает всё тело
     if (c.alive && c.hp < bs.coreHp) {
-      bs.coreHp = c.hp; bs.hurt = 1;
+      bs.coreHp = c.hp; bs.hurt = 1; bs.miss *= 0.5;
       for (const k of bs.parts) if (k.alive) k.flash = Math.max(k.flash, 0.45);
       api.sfx('bossHurt', pan(c.x)); api.shake(5);
     }
