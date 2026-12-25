@@ -41,15 +41,15 @@ withBrowser('shoal', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
       if (!await evaluate('AK.Chart.open')) await click('goClassic');
       const card = await evaluate(`(() => {
         const d = document.getElementById('chart'), r = d.getBoundingClientRect(), box = e => e.getBoundingClientRect();
-        const all = [...d.querySelectorAll('b, span, em, h2, h3, button')].filter(e => box(e).width);
+        const px = e => parseFloat(getComputedStyle(e).fontSize), all = [...d.querySelectorAll('b, span, em, h2, h3, button')].filter(e => box(e).width);
         const near = [...d.querySelectorAll('#chartSwap button, #chartGo, #chartMenu')].map(e => Math.min(box(e).width, box(e).height));
         return { inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1, scroll: d.scrollHeight - d.clientHeight, out: all.filter(e => box(e).right > r.right + 1 || box(e).left < r.left - 1).length,
-          cut: [...d.querySelectorAll('#chartSwap b')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent), near: Math.min(...near), font: Math.min(...all.map(e => parseFloat(getComputedStyle(e).fontSize))),
+          cut: [...d.querySelectorAll('#chartSwap b')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent), near: Math.min(...near), font: Math.min(...all.filter(e => !e.style.fontSize).map(px)), name: Math.min(...all.map(px)), // имя в нижнем ряду на широком шрифте ужимается
           use: [...d.querySelectorAll('use')].filter(u => !document.querySelector(u.getAttribute('href'))).length };
       })()`), where = `${lang} ${w}×${h} ${font} ` + JSON.stringify(card);
       assert.ok(card.inside && card.scroll <= 1 && !card.out && !card.use, where);
       assert.deepEqual(card.cut, [], where);
-      assert.ok(card.near >= 30 && card.font >= (font ? 7.5 : 9), where);
+      assert.ok(card.near >= 30 && card.font >= 9 && card.name >= 7, where);
     }
     await click('chartMenu');
     assert.equal(await evaluate("AK.Chart.open || document.getElementById('overlay').classList.contains('hidden')"), false, 'в меню');

@@ -90,6 +90,8 @@
     if (!c.free) {
       if (!bs) { G.cage = null; return; }
       const k = bs.core, side = k.x < 360 ? 1 : -1;
+      // первая пленница: объясняем, что в пузыре, когда босс уже собрался, а его имя прочитано
+      if (bs.born && c.t > 3.3 && !c.told) { c.told = true; if (Shoal.have.length === START) api.held(c.role); }
       c.a += ((bs.born ? 1 : 0) - c.a) * (1 - Math.exp(-dt * 2));
       c.side = lerp(c.side ?? side, side, 1 - Math.exp(-dt * 1.2));
       const gx = clamp(k.x + c.side * (k.rad + 88), L + 40, RX - 40), gy = clamp(k.y - 26 + 10 * Math.sin(c.t * 1.7), 110, 600);

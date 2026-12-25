@@ -12,7 +12,7 @@ withBrowser('gear', '/index.html', async page => {
   const go = await gearStage(page, sounds, async () => {
     const lava = await evaluate(`(() => { const g = level(['lava']), G = AK.G; let crust = 0;
       run(1, away); smash(g.k);
-      run(16, () => { away(); const d = g.drops.reduce((m, d) => (!m || d.y > m.y ? d : m), null); if (d && d.y > 500 && G.levelTime < 11) G.input.x = d.x; else G.input.x = 660; crust = Math.max(crust, G.paddle.crust); });
+      run(16, () => { away(); const d = g.drops.reduce((m, d) => (!m || d.y > m.y ? d : m), null); if (d && d.y > 500 && G.levelTime < 11) G.input.x = d.x; else G.input.x = g.x > 360 ? 60 : 660; crust = Math.max(crust, G.paddle.crust); }); // прочь от струи
       return { crust, stones: G.stones.length }; })()`);
     assert.ok(lava.crust > 1, 'корка: ' + lava.crust);
     assert.ok(lava.stones > 0, 'камни на дне');

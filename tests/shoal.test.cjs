@@ -146,11 +146,14 @@ test('gold in the belly stays for the next level, the third fish cannot come', (
 
 test('the first five bosses hold a fish each; a victory frees it for good', () => {
   for (let sea = 1; sea <= 6; sea++) {
-    const { AK, G } = play(sea * 4, 5), who = AK.Shoal.captive(sea), saved = [];
+    const { AK, G } = play(sea * 4, 5), who = AK.Shoal.captive(sea), saved = [], said = [];
+    AK.UI.banner = t => said.push(t);
+    G.startLevel(); frames(G, 5); G.input.fire = true; frames(G, 1 / 60); G.input.fire = false;
     AK.UI.rescued = r => saved.push(r);
     assert.equal(G.cage?.role ?? null, who, 'sea ' + sea);
     if (!who) continue;
     assert.ok(!AK.Shoal.has(who));
+    assert.ok(said.includes('A FISH IN A BUBBLE'), 'the player is told');
     frames(G, 2, () => park(G));
     const c = G.boss.core, b = G.balls[0], boss = G.boss;
     b.free = true;

@@ -1262,6 +1262,7 @@
   }
   // Пленница босса (shoal.js): босс повержен — она спасена, хотя пузырь ещё падает
   AK.Shoal.init({
+    held() { if (!G.demo) AK.UI.banner(AK.T('A FISH IN A BUBBLE'), AK.T('Beat the boss to free it'), 2.6); },
     rescued(role) { if (AK.UI.rescued && !G.demo) AK.UI.rescued(role); },
     freed(role, x, y) {
       Wt.splash(x, y, 1, 24); sfx('pop', pan(x)); sfx('chime', pan(x));

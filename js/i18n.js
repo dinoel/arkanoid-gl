@@ -36,7 +36,7 @@
     Puffer: 'Фугу', 'Makes the paddle wider': 'С ней ракетка шире', 'Puffs up and bounces the balls back': 'раздувается и отбивает мячи',
     Blaze: 'Огненная', 'Sets the ball on fire now and then': 'Иногда поджигает мяч', 'All the balls burn': 'горят все мячи',
     'Small Fry': 'Мальки', 'One baby fish saves one ball': 'Один малёк спасёт один мяч', 'Three babies at once': 'сразу три малька',
-    '{0} IS FREE!': '{0} НА СВОБОДЕ!', 'SAVED!': 'СПАСЛА!', 'The fish has your back': 'Рыбка подстрахует', 'Now the fish needs a rest': 'Теперь рыбке надо отдохнуть',
+    '{0} IS FREE!': '{0} НА СВОБОДЕ!', 'A FISH IN A BUBBLE': 'РЫБКА В ПУЗЫРЕ', 'Beat the boss to free it': 'Победи босса — освободишь её', 'SAVED!': 'СПАСЛА!', 'The fish has your back': 'Рыбка подстрахует', 'Now the fish needs a rest': 'Теперь рыбке надо отдохнуть',
     'SEA {0} OF {1}': 'МОРЕ {0} ИЗ {1}', 'lap {0}': 'круг {0}', 'Two fish go with you': 'С тобой плывут две рыбки', 'A new fish! Tap it to take it along': 'Новая рыбка! Нажми, чтобы взять её', 'holds a fish captive': 'держит в плену рыбку',
     NEW: 'НОВАЯ', 'Take {0}': 'Взять: {0}', 'Not rescued yet': 'Ещё не спасена', 'Held captive by {0}, sea {1}': 'Её держит {0}, море {1}',
     'Choose fish': 'Выбрать рыбок', 'YOUR FISH': 'ТВОИ РЫБКИ',
