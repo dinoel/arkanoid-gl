@@ -54,7 +54,7 @@
   // ---------- Моря ----------
   // 1. Угольные отмели: тёплый закат, лёгкая качка, калимба и шейкер
   P.sea1 = {
-    t: 'Ember Shallows', bpm: 104, k: 'D', form: 'ABaCABb', lead: ['flute', 'violin', 'oboe', 'flute+glock@12*0.4'], n: ['horn', 0, 0.37, 2],
+    t: 'Ember Shallows', bpm: 104, k: 'D', form: 'ABaCABb', lead: ['flute', 'violin', 'oboe', 'flute+glock@12*0.25'], n: ['horn', 0, 0.37, 2],
     A: {
       c: 'D | G6 | Bm7 | A | D | G6 | Em7 | A7',
       m: 'z2 A2 d4 a3 g f4 | e2 d4 B2 d8 | z2 B2 d4 b3 a f4 | e2 f2 e4 c8 | z2 A2 d4 a3 b a4 | g2 d4 g2 b8 | a2 g4 e2 g4 B4 | c4 e4 g4 e4',
@@ -158,7 +158,7 @@
   };
   // 4. Пролив ветров: быстрый танец — флейта, пиццикато, барабаны
   P.sea4 = {
-    t: 'Windy Strait', bpm: 124, k: 'D', form: 'ABaCABb', lead: ['flute', 'violin', 'flute+glock@12*0.35', 'oboe'], n: ['horn', 0, 0.37, 2],
+    t: 'Windy Strait', bpm: 124, k: 'D', form: 'ABaCABb', lead: ['flute', 'violin', 'flute+glock@12*0.22', 'oboe'], n: ['horn', 0, 0.37, 2],
     A: {
       c: 'Em | D | Em | A | Em | G | D | Em',
       m: "e4 B2 e2 g4 f2 e2 | f4 d2 A2 d8 | e4 B2 e2 g4 a2 b2 | c'4 a2 e2 a8 | b4 g2 e2 b4 a2 g2 | d'4 b2 g2 b4 a2 g2 | a4 f2 d2 f4 e2 d2 | e12 z4",
@@ -260,7 +260,7 @@
   };
   // 7. Часовые глубины: тикают шестерёнки — клавесин, деревянные коробочки, колокольчики
   P.sea7 = {
-    t: 'Clockwork Deep', bpm: 112, k: 'Bm', form: 'ABaCABb', lead: ['harpsi', 'clarinet@-12', 'pizz+glock@12*0.5', 'oboe'], n: ['clarinet', -12, 0.34, 2],
+    t: 'Clockwork Deep', bpm: 112, k: 'Bm', form: 'ABaCABb', lead: ['harpsi', 'clarinet@-12', 'pizz+glock@12*0.35', 'oboe'], n: ['clarinet', -12, 0.34, 2],
     A: {
       c: 'Bm | F# | Bm | Em | Bm | G | Em | F#',
       m: "B2 d2 f2 d2 b4 f4 | ^A2 c2 f2 c2 ^a4 f4 | B2 d2 f2 b2 d'4 b4 | g2 e2 B2 e2 g8 | f2 d2 B2 d2 f4 b4 | g2 d2 B2 d2 g4 b4 | e2 g2 b2 g2 e4 g4 | f4 c2 ^A2 F8",
@@ -362,7 +362,7 @@
   };
   // 10. Ночной океан: главная тема в полный рост
   P.sea10 = {
-    t: 'Night Ocean', bpm: 118, k: 'D', up: 2, form: 'ABaCABb', lead: ['horn@-12+violin', 'violin+flute*0.6', 'flute+glock@12*0.4', 'violin+horn@-12*0.8'], n: ['brass', -12, 0.46, 2],
+    t: 'Night Ocean', bpm: 118, k: 'D', up: 2, form: 'ABaCABb', lead: ['horn@-12+violin', 'violin+flute*0.6', 'flute+glock@12*0.25', 'violin+horn@-12*0.8'], n: ['brass', -12, 0.46, 2],
     A: TIDE.A, B: TIDE.B, C: { ...TIDE.C, lead: 'glass+choir@-12*0.6' },
     band: [
       ['strings', 'pad', '', 0.16, 0, { lo: 50, hi: 71, soft: 0.3 }],
@@ -551,7 +551,7 @@
   // ---------- Режимы ----------
   // Головоломки: тихо думать и чуть улыбаться
   P.puzzle = {
-    t: 'Tide Pools', bpm: 92, k: 'C', form: 'aABCAB', lead: ['clarinet@-12', 'pizz+glock@12*0.4', 'flute', 'kalimba'], n: ['horn', 0, 0.37, 2],
+    t: 'Tide Pools', bpm: 92, k: 'C', form: 'aABCAB', lead: ['clarinet@-12', 'pizz+chimes*0.6', 'flute', 'kalimba'], n: ['horn', 0, 0.37, 2],
     A: {
       c: 'C | Am7 | Dm7 | G | Em7 | F | Dm7 | G',
       m: 'G4 e4 d2 c2 d4 | c8 z8 | A4 f4 e2 d2 e4 | d8 z8 | B4 g4 e4 g4 | a6 g2 f4 c4 | f4 e2 d2 f4 a4 | g8 d4 B4',

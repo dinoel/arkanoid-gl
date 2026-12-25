@@ -64,9 +64,10 @@
     organ: { rev: 0.45, hp: 80, wide: 0.35 }, choir: { rev: 0.6, hp: 140, wide: 0.6 }, pad: { rev: 0.3, hp: 130, wide: 0.7 }, glock: { pan: 0.3, rev: 0.5 },
     chimes: { pan: 0.35, rev: 0.55 }, tubular: { pan: -0.3, rev: 0.55 }, pizz: { pan: 0.25, rev: 0.32 }, spic: { pan: -0.22, rev: 0.28, hp: 80 },
     bass: { rev: 0.12, lp: 3800 }, low: { rev: 0.04 }, timpani: { pan: 0.15, rev: 0.35 }, harpsi: { pan: 0.18, rev: 0.32, hp: 140 }, piano: { pan: -0.15, rev: 0.3 },
-    marimba: { pan: 0.32, rev: 0.3 }, kalimba: { pan: -0.3, rev: 0.32 }, syn: { pan: 0.2, rev: 0.2, hp: 200 }, fx: { rev: 0.4 },
+    marimba: { pan: 0.32, rev: 0.3 }, kalimba: { pan: -0.3, rev: 0.32 }, syn: { pan: 0.2, rev: 0.2, hp: 200 }, fx: { rev: 0.4, lp: 5000 },
   };
-  // Семейства ударных: какая запись на какой знак рисунка; light — как удар видит цветомузыка
+  // Семейства ударных: какая запись на какой знак рисунка; light — как удар видит цветомузыка. У звенящих верх срезан (lp):
+  // из динамика телефона он шипит и режет уши
   const DRUM = {
     frame: { X: ['frame2'], x: ['frame1'], t: ['framehi2'], o: ['framehi1'], pan: -0.1, rev: 0.25, light: 'perc' },
     conga: { X: ['tumba'], x: ['conga'], t: ['slap'], o: ['quinto'], pan: 0.35, rev: 0.18, light: 'perc' },
@@ -77,13 +78,13 @@
     rope: { X: ['rope4', 'rope3'], x: ['rope2', 'rope3'], o: ['rope1'], pan: 0.12, rev: 0.28, light: 'snare' },
     snare: { X: ['snare2'], x: ['snare2', 'snare1'], o: ['snare1'], rev: 0.25, light: 'snare' },
     clap: { X: ['clap1', 'clap2'], x: ['clap1', 'clap2'], o: ['clap2'], pan: -0.2, rev: 0.4, light: 'snare' },
-    metal: { X: ['anvil'], x: ['brake'], o: ['brake'], pan: 0.4, rev: 0.45, light: 'snare' },
+    metal: { X: ['anvil'], x: ['brake'], o: ['brake'], pan: 0.4, rev: 0.45, lp: 4500, light: 'snare' },
     log: { X: ['log1'], x: ['log1'], t: ['log2'], o: ['log2'], pan: -0.4, rev: 0.25, light: 'perc' },
-    wood: { X: ['wood2'], x: ['wood1'], o: ['wood1'], pan: -0.35, rev: 0.25, light: 'hat' },
+    wood: { X: ['wood2'], x: ['wood1'], o: ['wood1'], pan: -0.35, rev: 0.25, lp: 2600, light: 'hat' },
     ratchet: { X: ['ratchet'], pan: 0.4, rev: 0.25, light: 'perc' },
-    shk: { X: ['shk1'], x: ['shk1'], o: ['shk2'], pan: 0.3, rev: 0.1, hp: 1500, light: 'hat' },
-    tamb: { X: ['tamb2'], x: ['tamb2', 'tamb1'], o: ['tamb1'], pan: -0.3, rev: 0.2, hp: 900, light: 'hat' },
-    tri: { X: ['tri1'], x: ['tri2'], o: ['tri2'], pan: 0.45, rev: 0.4, light: 'hat' },
+    shk: { X: ['shk1'], x: ['shk1'], o: ['shk2'], pan: 0.3, rev: 0.1, hp: 1500, lp: 7000, light: 'hat' },
+    tamb: { X: ['tamb2'], x: ['tamb2', 'tamb1'], o: ['tamb1'], pan: -0.3, rev: 0.2, hp: 900, lp: 5500, light: 'hat' },
+    tri: { X: ['tri1'], x: ['tri2'], o: ['tri2'], pan: 0.45, rev: 0.4, lp: 5000, light: 'hat' },
   };
   const VEL = { X: 1, x: 0.72, t: 0.72, o: 0.42 };
 

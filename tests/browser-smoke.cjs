@@ -18,7 +18,9 @@ withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, r
     assert.ok(r.rms > 0.02 && r.rms < 0.25, `${name} RMS ${r.rms}`);
     assert.ok(Math.abs(r.dc) < 0.005, name + ' DC offset');
     assert.ok(r.stereo > 0.005, name + ' stereo field');
-    renders.push(r); console.log('Audio:', name, 'peak', r.peak.toFixed(3), 'RMS', r.rms.toFixed(3), 'notes', r.allocated);
+    // the music must stay warm: too much of 2 kHz and up hurts the ears on a phone speaker
+    assert.ok(r.treble < -9.5, `${name} is too sharp: ${r.treble.toFixed(1)} dB of its loudness is above 2 kHz`);
+    renders.push(r); console.log('Audio:', name, 'treble', r.treble.toFixed(1), 'peak', r.peak.toFixed(3), 'RMS', r.rms.toFixed(3), 'notes', r.allocated);
   }
 
   // страница, где музыку слушают отдельно от игры

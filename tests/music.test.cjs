@@ -80,7 +80,9 @@ test('партитуры сходятся: такты полны, аккорды
     const c = M.compile(name);
     for (const set of c.sets) {
       assert.ok(BANK[set], `${name}: нет разметки ${set}`);
-      assert.ok(fs.statSync(path.join(ROOT, 'audio', set + '.mp3')).size > 5000, set);
+      const tape = fs.readFileSync(path.join(ROOT, 'audio', set + '.mp3'));
+      assert.ok(tape.length > 5000, set);
+      assert.equal(BANK[set].v, require('crypto').createHash('md5').update(tape).digest('hex').slice(0, 6), set + ': лента и разметка из разных версий');
     }
     for (const s in c.sec) {
       const S = c.sec[s], total = S.bars * c.bar;

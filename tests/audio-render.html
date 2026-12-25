@@ -10,6 +10,28 @@
 // Only this test page replaces timers: OfflineAudioContext schedules the complete score synchronously.
 window.setInterval = () => 0;
 AK.A = { playing: true, musicOn: true };
+// Share of the loudness (A-weighted, dB of the whole) that falls on 2 kHz and up, where the ear is most sensitive
+function treble(d, rate) {
+  const n = 4096, half = n / 2, re = new Float64Array(n), im = new Float64Array(n);
+  let all = 0, high = 0;
+  const loud = f => (12194 ** 2 * f ** 4 / ((f * f + 20.6 ** 2) * Math.sqrt((f * f + 107.7 ** 2) * (f * f + 737.9 ** 2)) * (f * f + 12194 ** 2))) ** 2;
+  for (let a = 0; a + n <= d.length; a += n) {
+    for (let i = 0, j = 0; i < n; i++) {                                   // windowed samples in bit-reversed order
+      re[j] = d[a + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / n)); im[j] = 0;
+      let bit = half; for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+    }
+    for (let len = 2; len <= n; len <<= 1) for (let k = 0; k < len / 2; k++) {
+      const c = Math.cos(2 * Math.PI * k / len), q = -Math.sin(2 * Math.PI * k / len);
+      for (let x = k; x < n; x += len) {
+        const y = x + len / 2, vr = re[y] * c - im[y] * q, vi = re[y] * q + im[y] * c;
+        re[y] = re[x] - vr; im[y] = im[x] - vi; re[x] += vr; im[x] += vi;
+      }
+    }
+    for (let k = 1; k < half; k++) { const f = k * rate / n, e = (re[k] ** 2 + im[k] ** 2) * loud(f); all += e; if (f >= 2000) high += e; }
+  }
+  return 10 * Math.log10(high / all);
+}
 // o: { sec, stage, x: игра (0…1), mad, calm: с какой секунды карточка, only: 'набор', wav }
 window.renderMusic = async function (name, o = {}) {
   const rate = 44100, sec = o.sec || 20, ctx = new OfflineAudioContext(2, rate * sec, rate);
@@ -32,7 +54,7 @@ window.renderMusic = async function (name, o = {}) {
     sum += (left[i] * left[i] + right[i] * right[i]) / 2;
     dc += (left[i] + right[i]) / 2; side += (left[i] - right[i]) ** 2;
   }
-  const result = { name, peak, rms: Math.sqrt(sum / left.length), dc: dc / left.length, stereo: Math.sqrt(side / left.length), nonfinite, allocated, remaining: O.stats().voices };
+  const result = { name, treble: treble(left, rate), peak, rms: Math.sqrt(sum / left.length), dc: dc / left.length, stereo: Math.sqrt(side / left.length), nonfinite, allocated, remaining: O.stats().voices };
   if (o.wav) {
     const bytes = new ArrayBuffer(44 + left.length * 4), d = new DataView(bytes);
     const word = (offset, value) => { for (let i = 0; i < value.length; i++) d.setUint8(offset + i, value.charCodeAt(i)); };

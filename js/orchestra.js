@@ -32,7 +32,7 @@
   async function load(name) {
     const T = tapes[name] = { st: 'load', used: ++clock };
     try {
-      const res = await fetch(base + name + '.mp3');
+      const res = await fetch(`${base}${name}.mp3?v=${BANK[name].v}`); // ленту и разметку браузер не должен взять из разных версий
       if (!res.ok) throw new Error('' + res.status);
       const b = await decode(await res.arrayBuffer());
       T.buf = b; T.shift = shiftOf(b); T.st = 'ready';
@@ -88,11 +88,11 @@
     waterGain = node('Gain', { gain: 1 }, glue);
     water = filt('lowpass', 20000, 0.5, waterGain);          // «под водой»: карточка между уровнями, потеря мяча
     dipG = node('Gain', { gain: 1 }, water);
-    const air = filt('highshelf', 6500, 0.7, dipG, 2);
+    const air = filt('highshelf', 5000, 0.7, dipG, -4);         // как в зале: воздух съедает верх, и он не режет уши
     bus = filt('highpass', 30, 0.7, air);
     room = filt('highpass', 220, 0.7);
     const conv = node('Convolver', { buffer: hall(2.3) });
-    room.connect(conv); conv.connect(filt('lowpass', 8500, 0.7, node('Gain', { gain: 0.5 }, bus)));
+    room.connect(conv); conv.connect(filt('lowpass', 4500, 0.6, node('Gain', { gain: 0.5 }, bus)));
   };
   O.gate = (on, tc = 0.012) => gate.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, tc);
   // k: 0 — чисто, 1 — глубоко под водой; за sec секунд

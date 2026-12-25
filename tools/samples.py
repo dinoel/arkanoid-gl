@@ -8,7 +8,7 @@
 синтезируются здесь же. Каждый набор — один файл audio/<набор>.mp3, где записи идут подряд, а js/music-bank.js хранит,
 где какая: [нота, начало, длина, период петли].
 """
-import fcntl, json, os, re, subprocess, sys
+import fcntl, hashlib, json, os, re, subprocess, sys
 import numpy as np
 
 RATE = 44100
@@ -303,13 +303,48 @@ def kick(dur=0.45):
     return np.tanh(1.7 * x + 0.12 * np.random.default_rng(3).normal(0, 1, len(t)) * np.exp(-t / 0.004))
 
 
+def ear(f):
+    """Во сколько раз слух ослабляет частоту f: кривая A."""
+    return (12194 ** 2 * f ** 4) / ((f ** 2 + 20.6 ** 2) * np.sqrt((f ** 2 + 107.7 ** 2) * (f ** 2 + 737.9 ** 2)) * (f ** 2 + 12194 ** 2))
+
+
 def loud(x):
     """Громкость на слух: среднеквадратичная после подъёма середины (грубая кривая A)."""
     X = np.fft.rfft(x)
-    f = np.fft.rfftfreq(len(x), 1 / RATE) + 1e-9
-    a = (12194 ** 2 * f ** 4) / ((f ** 2 + 20.6 ** 2) * np.sqrt((f ** 2 + 107.7 ** 2) * (f ** 2 + 737.9 ** 2)) * (f ** 2 + 12194 ** 2))
+    a = ear(np.fft.rfftfreq(len(x), 1 / RATE) + 1e-9)
     y = np.fft.irfft(X * np.sqrt(a), len(x))
     return float(np.sqrt(np.mean(y ** 2)))
+
+
+# Мягкость: сколько громкости ноты (дБ от всей) может приходиться на 2–6 кГц — там слух острее всего. Инструменты записаны
+# вплотную, и у скрипки или гармоники туда попадало до 80 % звука — из динамика телефона это режет уши. Из зала так
+# не слышно: воздух и расстояние съедают верх. Где предел превышен, верх ноты плавно убирается ровно настолько,
+# насколько нужно, поэтому и соседние ноты звучат ровнее. Выше 6 кГц предел ещё на 14 дБ строже.
+SOFT = {'violin': -13, 'harmonica': -13, 'harpsi': -12, 'strings': -13, 'trem': -13, 'spic': -13, 'bowed': -15, 'glock': -14, 'tubular': -15,
+        'flute': -15, 'oboe': -15, 'clarinet': -16, 'harp': -17, 'piano': -17, 'organ': -18, 'kalimba': -18, 'pizz': -17}
+
+
+def step(f, a, b):
+    k = np.clip(np.log2(f / a) / np.log2(b / a), 0, 1)
+    return k * k * (3 - 2 * k)
+
+
+def soften(x, limit, midi):
+    """Убирает верх записи, пока на 2–6 кГц не останется limit дБ громкости; возвращает запись и на сколько убрано.
+    Основной тон не в счёт: у самых высоких нот он сам там."""
+    n = len(x) + RATE // 4                               # запас, чтобы фильтр не завернулся с конца в начало
+    X = np.fft.rfft(x, n)
+    f = np.fft.rfftfreq(n, 1 / RATE) + 1e-9
+    e = np.abs(X) ** 2 * ear(f) ** 2
+    mid, top = step(f, 1300, 3400), step(f, 4200, 8400)
+    band, high = (f >= max(2000, 1.4 * hz(midi))) & (f < 6000), f >= 6000
+    share = lambda p, m: 10 * np.log10(p[m].sum() / p.sum() + 1e-12)
+    a = b = 0
+    while a < 24 and share(e * 10 ** (-a * mid / 10), band) > limit:
+        a += 0.5
+    while b < 30 and share(e * 10 ** (-(a * mid + b * top) / 10), high) > limit - 14:
+        b += 0.5
+    return np.fft.irfft(X * 10 ** (-(a * mid + b * top) / 20), n)[:len(x)], a, b
 
 
 def peak_loud(x, win=0.25):
@@ -333,7 +368,8 @@ def tape(name, takes, q):
     ff(['-y', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-c:a', 'libmp3lame', '-q:a', str(q), '-map_metadata', '-1', path], y.tobytes())
     print(f'{name:10} {len(takes):2} записей {len(y) / RATE:5.1f} с {os.path.getsize(path) // 1024:4} КБ', flush=True)
     at = [int(np.argmax((e := rms(x, 0.012)) > 0.5 * e[:int(0.5 * RATE)].max())) / RATE for _, x, p in takes if p]
-    return {'lv': round(lv, 4), 'at': round(float(np.median(at)), 3) if at else 0, 't': rows}
+    v = hashlib.md5(open(path, 'rb').read()).hexdigest()[:6]
+    return {'v': v, 'lv': round(lv, 4), 'at': round(float(np.median(at)), 3) if at else 0, 't': rows}
 
 
 def note_of(name, octave, x, sus):
@@ -357,6 +393,9 @@ def build(name, libs):
                 note = '' if odd > 0.04 and below < 0.5 else f'  октава? нечётных {odd:.2f}, ниже {below:.2f}'
                 c = tuning(x, midi, sus)
             x = stretch(x, 2 ** (-c / 1200))
+            if name in SOFT:
+                x, a, b = soften(x, SOFT[name], midi)
+                note += f'  верх −{a:g} и −{b:g} дБ' if a + b else ''
             p = 0
             if sus:
                 x, p, r = loop(x)
@@ -426,7 +465,7 @@ def main():
         bank = dict(sorted({**(json.loads(old[1]) if only and old else {}), **bank}.items()))
         body = ',\n'.join('  ' + json.dumps(k) + ': ' + json.dumps(v, separators=(',', ':')) for k, v in bank.items())
         f.truncate(0)
-        f.write("'use strict';\n// Сделано tools/samples.py: где в audio/<набор>.mp3 лежит каждая запись — [нота или имя, начало, длина, период петли], с;\n// lv — громкость набора на слух (у hits вместо периода — громкость удара), at — сколько секунд нота набирает звук\n"
+        f.write("'use strict';\n// Сделано tools/samples.py: где в audio/<набор>.mp3 лежит каждая запись — [нота или имя, начало, длина, период петли], с;\n// v — метка версии файла, lv — громкость набора на слух (у hits вместо периода — громкость удара), at — сколько секунд нота набирает звук\n"
                 + 'window.AK.MBank = {\n' + body + '\n};\n')
 
 

@@ -25,7 +25,10 @@
     // На выходе — ограничитель на случай, когда громкий звук совпал с громким местом музыки
     const out = ctx.createDynamicsCompressor();
     out.threshold.value = -3; out.knee.value = 2; out.ratio.value = 16; out.attack.value = 0.002; out.release.value = 0.1;
-    master.connect(comp); comp.connect(out); out.connect(ctx.destination);
+    // Звон и свист игры — чуть мягче: музыка тёплая, и резкий верх на её фоне колол бы уши
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'highshelf'; soft.frequency.value = 3500; soft.gain.value = -4;
+    master.connect(soft); soft.connect(comp); comp.connect(out); out.connect(ctx.destination);
     A.ctx = ctx; A.output = out; // финальный микс — для анализатора и записи в music.html
 
     reverb = ctx.createConvolver();
