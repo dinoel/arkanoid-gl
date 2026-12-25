@@ -1026,6 +1026,12 @@
         R.color(0.08, 0.15, 0.35, 0.55);
         R.disc(b.x + Math.cos(a) * b.r * 0.55, b.y + Math.sin(a) * b.r * 0.55, b.r * 0.2);
       }
+      // огненный мяч «Классики»: вокруг кружат угольки — столько кирпичей он ещё прожжёт
+      if (b.heat > 0) for (let i = 0; i < b.heat; i++) {
+        const a = t * 5.2 + (i / Math.max(b.heat, 1)) * Math.PI * 2, x = b.x + Math.cos(a) * b.r * 2.1, y = b.y + Math.sin(a) * b.r * 2.1;
+        R.color(1, 0.45, 0.1, 0.7, 1); R.soft(x, y, b.r * 1.1);
+        R.color(1, 0.9, 0.55, 1); R.disc(x, y, b.r * 0.3);
+      }
       if (b.inW) underWater(b.x, b.y, 90, 1, () => R.disc(b.x, b.y, b.r));
       if (b.stuck && !g.demo && !g.focus) {
         const p = g.paddle;

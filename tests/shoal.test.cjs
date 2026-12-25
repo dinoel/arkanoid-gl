@@ -109,9 +109,8 @@ test('bubble, squirt and blaze help now and then, and much more often after four
     if (role !== 'fire') assert.ok(strong >= calm * 2, `${role}: ${strong} against ${calm}`);
   }
   const { G } = crew(['fire', 'courier']); feed(G, 'fire');
-  let burning = 0;
-  frames(G, 10, () => { park(G); if (G.pw.fire > 0) burning += 1 / 60; });
-  assert.ok(burning > 6, 'the balls burn for ' + burning.toFixed(1));
+  frames(G, 10, () => { park(G); return G.lit(G.balls[0]); });
+  assert.ok(G.balls.every(b => b.heat === G.HEAT), 'every ball burns, for three bricks');
 });
 
 test('the puffer makes the paddle wider, and puffed up it bounces the balls back', () => {

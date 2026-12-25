@@ -133,7 +133,7 @@
     'big ball and bricks (from the next level)': 'крупные мяч и кирпичи (со следующего уровня)',
     graphics: 'графика', auto: 'авто', high: 'высокая', medium: 'средняя', low: 'низкая',
     // машины и тарелка
-    'Break the furnace, dodge the lava': 'Разбей печь и увернись от лавы',
+    'The furnace boils over: dodge the lava': 'Печь закипает и льёт лаву: увернись',
     'Hit the piston: it pushes the row': 'Попади в поршень — он толкнёт ряд',
     'It prints bricks until you break it': 'Он печатает кирпичи, пока его не разобьёшь',
     'The wind bends the ball. Hit the fan for a gust': 'Ветер сносит мяч. Попади в вентилятор — будет порыв',

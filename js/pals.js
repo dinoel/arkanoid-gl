@@ -123,7 +123,7 @@
   // Сильный приём
   const now = {
     keeper: f => { f.rest = 0; }, courier: f => { f.gifts = 2; }, bubble: f => { f.bubCd = 0.2; }, jet: f => { f.jetCd = 0.2; },
-    puffer: () => {}, fire: f => { const pw = f.G.pw; pw.fire = Math.max(pw.fire, f.left); pw.laser = 0; }, fry: f => hatch(f),
+    puffer: () => {}, fire: f => { f.G.pw.laser = 0; for (const b of f.G.balls) f.G.ignite(b, f.G.HEAT); }, fry: f => hatch(f),
   };
   function strong(f) {
     const o = AK.Shoal.ROLES[f.role];
@@ -166,11 +166,11 @@
     return { x: j.x, y: BOT, v: 700 };
   }
   // Огненная плюёт огоньком в мяч, только что отскочивший от ракетки
-  const KINDLE = 11, BURN = 1.7; // с: перерыв и сколько мяч горит
+  const KINDLE = 13, KINDLED = 2; // с: перерыв; сколько кирпичей прожжёт мяч
   function kindle(G, f, dt) {
     f.fireCd -= dt;
     if (f.fireCd > 0 || !free(f) || G.state !== 'play' || G.pw.fire > 0) return;
-    const b = G.balls.find(o => !o.stuck && !o.grip && !o.bub && !(o.burn > 0) && o.vy < 0 && o.y > 480 && !crosses(G, f.x, f.y, o.x, o.y));
+    const b = G.balls.find(o => !o.stuck && !o.grip && !o.bub && !G.lit(o) && o.vy < 0 && o.y > 480 && !crosses(G, f.x, f.y, o.x, o.y));
     if (!b) return;
     f.fireCd = KINDLE;
     f.mouth = 1; f.gill = 1; f.jolt = 0.6; f.kindled = (f.kindled || 0) + 1;
@@ -281,7 +281,7 @@
       tell('keeper', () => [AK.T('SAVED!'), AK.T(f.G.level === 1 ? 'The fish has your back' : 'Now the fish needs a rest')]);
     }
     if (f.power !== 'fire') return;
-    f.G.pw.fire = Math.max(f.G.pw.fire, FIRE_T);
+    if (f.G.sea) f.G.ignite(b, f.G.HEAT); else f.G.pw.fire = Math.max(f.G.pw.fire, FIRE_T);
     api.sparks(b.x, b.y, 22, POWER_COL.fire, 380, 0, -1, 1);
   };
   function up(G, b, n) {
@@ -467,7 +467,7 @@
         if (j.kind !== 'ember') for (let i = 0; i < 12; i++) drip(j.x, j.y, -j.vx * rand(0.02, 0.2) + rand(-110, 110), -j.vy * rand(0.02, 0.2) + rand(-60, 60));
         api.sfx('splash', 0.4, api.pan(j.x));
         if (j.kind === 'shot' && !o.dead) api.popShot(o);
-        else if (j.kind === 'ember') { if (G.balls.includes(o)) { o.burn = Math.max(o.burn || 0, BURN); api.sparks(o.x, o.y, 14, POWER_COL.fire, 240); } }
+        else if (j.kind === 'ember') { if (G.balls.includes(o)) { G.ignite(o, KINDLED, 0); api.sparks(o.x, o.y, 14, POWER_COL.fire, 240); } }
         else if (j.kind === 'stone' || j.kind === 'crust') api.soak();
         else if (j.kind === 'lamp') G.boss?.douse?.(o);
       }

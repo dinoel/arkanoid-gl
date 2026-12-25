@@ -1,8 +1,8 @@
 'use strict';
 // Машины на обычных уровнях, с пятого. Стоят в раскладке вместе с кирпичами (levelgen.js generate расчищает им место),
 // бьются и ловят мяч как кирпичи, а живут здесь; рисунок — в gear-draw.js.
-//   lava   — печь под потолком. Разбил её — вниз течёт лава: обычные кирпичи плавит, прочные обтекает, взрывные
-//            поджигает. Мяч, пролетев сквозь неё, загорается. На ракетке застывает коркой, и та еле ползёт, пока корка
+//   lava   — печь на трубе, внизу кладки. Закипает сама и переливается, снова и снова, а от удара мяча плещет сразу;
+//            разбил её — вытечет, что осталось, и всё. Лава обычные кирпичи плавит, прочные обтекает, взрывные поджигает. Мяч, пролетев сквозь неё, загорается. На ракетке застывает коркой, и та еле ползёт, пока корка
 //            не отвалится или рыбка не смоет её водой. В воде шипит и тонет камнями.
 //   press  — поршень у стены. Греется, а раскалившись (или от удара мяча) толкает свой ряд на кирпич вперёд; крайний
 //            плющит о стену, очки — игроку.
@@ -17,10 +17,12 @@
   const rand = (a, b) => a + Math.random() * (b - a);
 
   // ---------- Лава ----------
-  const POUR = 13, FLOW = 34;              // с: сколько льётся; капель в секунду
+  const BOIL = 10, WARM = 0.6;             // с: от холодной до кипящей; столько нагрето к началу уровня
+  const SPILL = 2.6, HIT = 1.3, POUR = 9;  // с: сколько льётся, закипев; от удара; из разбитой
+  const FLOW = 34;                         // капель в секунду
   const LAVA_G = 640, LAVA_DRAG = 2.35;    // скорость падения выходит на LAVA_G / LAVA_DRAG ≈ 270 px/s
   const MELT = 3;                          // капля·с: столько лавы плавит обычный кирпич
-  const BURN = 3.5;                        // с: столько горит мяч, задевший лаву
+  const BURN = 3.5, HEATED = 2;            // с: столько горит мяч, задевший лаву; в «Классике» — сколько кирпичей прожжёт
   const CRUST = 0.24, CRUST_MAX = 3.4;     // с корки от одной капли и всего
   const BRIM = 0.7;                        // с: столько капля сидит в ямке между кирпичами, а потом переливается через край
   const TICK = 1 / 60;                     // лава — вязкая, ей хватает шага вдвое длиннее обычного
@@ -70,11 +72,11 @@
   // Машина на заданном месте at — для нарисованных уровней
   Gear.place = (kind, out, rng, { q, ball, at }) => BUILD[kind](out, rng, { sz: q, q, ball, has: () => false, at });
   const BUILD = {
-    lava(out, rng, { q }) {
-      const x = CX + (rng.chance(0.5) ? 1 : -1) * rng.range(50, 190), y = T + 52 * q, w = 46 * q, h = 28 * q;
-      out.specs.push({ x, y, ang: 0, key: [700, 0], t: 0, prio: 9, kind: 'forge', hp: 3, bevel: 6 * q,
+    lava(out, rng, { q, has }) { // низко, чтобы и лава, и мяч до неё не ждали, пока разберут стену; ряд, бамперы и принтер — над ней
+      const x = CX + (rng.chance(0.5) ? 1 : -1) * rng.range(50, 190), y = has('press') || has('bumper') || has('maker') ? 400 + 45 * q : 400, w = 46 * q, h = 28 * q;
+      out.specs.push({ x, y, ang: 0, key: [700, 0], t: 0, prio: 9, kind: 'forge', hp: 4, bevel: 6 * q,
         local: P.centered([-w, -h, w, -h, w, h * 0.25, w * 0.62, h, -w * 0.62, h, -w, h * 0.25]), gear: { type: 'lava', q } });
-      out.zones.push({ x0: x - w - 6, x1: x + w + 6, y0: T, y1: y + h + 10 });
+      out.zones.push({ x0: x - w - 8, x1: x + w + 8, y0: y - h - 8, y1: y + h + 12 });
     },
     press(out, rng, { sz, q, ball, has }) {
       const h = 22 * sz, side = rng.chance(0.5) ? 1 : -1;
@@ -95,7 +97,7 @@
     },
     maker(out, rng, { sz, q, has }) {
       const r = 30 * q, bw = 56 * sz, bh = 22 * sz, dy = bh + 4, dx = bw + 4;
-      const x = CX + rng.range(-90, 90), y = has('press') ? 275 : has('lava') ? 210 + 88 * q : 300, slots = [];
+      const x = CX + rng.range(-90, 90), y = has('press') ? 275 : has('lava') ? 290 : 300, slots = [];
       for (const i of [-1, 0, 1]) {
         slots.push([i * dx, -(r + 10 + bh / 2)], [i * dx, -(r + 10 + bh / 2 + dy)], [i * dx, r + 10 + bh / 2]);
         for (const d of [-1, 1]) slots.push([d * (r + 10 + bw / 2), i * dy]);
@@ -126,7 +128,7 @@
       if (s.type === 'row') { k.slot = s.i; (rows[s.row] = rows[s.row] || []).push(k); continue; }
       if (s.type === 'ram' || s.type === 'print') continue;
       const g = Object.assign({ k, x: k.x, y: k.y, t: 0, seed: Math.random() * TAU }, s);
-      if (s.type === 'lava') Object.assign(g, { pour: 0, acc: 0, tick: 0, drops: [] });
+      if (s.type === 'lava') Object.assign(g, { pour: 0, acc: 0, tick: 0, drops: [], heat: k.pz ? 0 : WARM });
       if (s.type === 'press') Object.assign(g, { phase: 'heat', heat: k.pz ? 0 : 0.35 * s.row, ext: 0, d: 0, kick: false, chain: null, cool: 0 });
       if (s.type === 'maker') Object.assign(g, { made: [], job: null, wait: 1.2, total: 0, fall: null, aim: 0 });
       if (k.pz && s.type === 'lava') g.pour = 0;
@@ -139,7 +141,7 @@
   };
   // Подсказка под номером уровня
   const HINTS = {
-    lava: () => AK.T('Break the furnace, dodge the lava'), press: () => AK.T('Hit the piston: it pushes the row'),
+    lava: () => AK.T('The furnace boils over: dodge the lava'), press: () => AK.T('Hit the piston: it pushes the row'),
     maker: () => AK.T('It prints bricks until you break it'), cannon: () => AK.T('Land in the cannon, tap to fire'),
   };
   Gear.hint = G => (G.gears.length ? HINTS[G.gears[G.gears.length - 1].type]() : null);
@@ -165,7 +167,14 @@
   const STEAM = [0.75, 0.78, 0.82];
   function lava(G, g, dt) {
     g.t += dt;
-    const spout = g.k.pz ? g.k.y + 34 * g.q : T + 24 * g.q; // в головоломке льётся из носка целой печи
+    const alive = g.k.alive, spout = alive ? g.k.y + 34 * g.q : g.y - 6 * g.q; // из носка, а разбита печь — из трубы
+    // греется, пока мяч в игре; закипела — переливается
+    if (alive && !g.k.pz) {
+      if (g.pour > 0) g.heat = Math.max(0, g.heat - dt / SPILL);
+      else if (G.state === 'play') g.heat += dt / BOIL;
+      if (g.heat >= 1) { g.pour = SPILL; g.boils = (g.boils || 0) + 1; api.sfx('ignite', api.pan(g.x)); api.shake(2); }
+      else if (g.heat > 0.8 && Math.random() < dt * 9 * g.heat) api.puff(g.x + rand(-34, 34) * g.q, g.k.y - 30 * g.q, STEAM, rand(9, 16), rand(0.4, 0.7), 2);
+    }
     if (g.pour > 0) {
       g.pour -= dt;
       const k = Math.min(1, g.pour / 1.5); // под конец струя тоньше
@@ -214,8 +223,8 @@
       }
       for (const b of G.balls) {
         if (b.stuck || b.grip || (b.x - d.x) ** 2 + (b.y - d.y) ** 2 > (b.r + d.r + 2) ** 2) continue;
-        if (!(b.burn > 0)) { api.sfx('ignite', api.pan(b.x)); api.sparks(b.x, b.y, 14, [1, 0.6, 0.2], 320); }
-        b.burn = BURN;
+        if (!api.lit(b)) { api.sfx('ignite', api.pan(b.x)); api.sparks(b.x, b.y, 14, [1, 0.6, 0.2], 320); }
+        G.ignite(b, HEATED, BURN);
       }
       if (P.circleVsCapsule(d.x, d.y, d.r, p.x, p.y, p.hw, p.r)) { d.dead = true; crust(G, d); continue; }
       if (AK.Water.on && AK.Water.depth(d.x, d.y) > -2) { d.dead = true; quench(G, g, d); continue; }
@@ -476,7 +485,7 @@
       if (ball && g.phase === 'heat' && !g.cool && g.bricks.some(q => q.alive) && G.state === 'play') g.kick = true;
     } else if (g.type === 'cannon' && ball && !g.ball && !g.cool && (k.pz || !(ball.pierce > 0)) && G.state === 'play') {
       ball.grip = { x: g.x, y: g.y, hide: true };
-      ball.burn = ball.pierce = 0;
+      ball.burn = ball.heat = ball.pierce = 0;
       Object.assign(g, { ball, in: 0, ph: Math.asin(clamp((g.a + Math.PI / 2) / SWING, -1, 1)) });
       api.sfx('cannonIn', api.pan(g.x));
       api.sparks(ball.x, ball.y, 12, [0.6, 0.9, 1], 260);
@@ -485,7 +494,7 @@
   // Разбиваемая машина ранена
   Gear.hurt = (G, k) => {
     const g = k.gear;
-    if (g.type === 'lava') { for (let i = 0; i < 6; i++) drop(g, k.x + rand(-20, 20) * g.q, k.y + 30 * g.q, rand(-120, 120), rand(-60, 60)); api.sfx('lava', api.pan(k.x)); }
+    if (g.type === 'lava') { for (let i = 0; i < 6; i++) drop(g, k.x + rand(-20, 20) * g.q, k.y + 30 * g.q, rand(-120, 120), rand(-60, 60)); if (!k.pz) g.pour = Math.max(g.pour, HIT); api.sfx('lava', api.pan(k.x)); }
   };
   // … и разбита
   Gear.destroyed = (G, k) => {

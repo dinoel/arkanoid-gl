@@ -71,7 +71,7 @@ test('лава: разбитая печь льёт её до ракетки, к�
   const free = speed();
   const score = G.score;
   breakIt(G, g.k);
-  assert.ok(g.pour > 10);
+  assert.ok(g.pour > 8);
   assert.ok(G.score >= score + 300, 'очки за печь: ' + G.score);
   G.input.x = g.x;
   assert.ok(frames(G, 6, () => { park(); return G.paddle.crust > 2; }), 'лава дошла до ракетки');
@@ -82,13 +82,26 @@ test('лава: разбитая печь льёт её до ракетки, к�
   assert.equal(g.drops.length, 0, 'вытекла');
 });
 
+test('печь закипает сама: в первые секунды, потом снова и снова, а от удара плещет сразу', () => {
+  const { AK, G, park, g } = level(['lava']);
+  const from = [];
+  let t = 0, was = false;
+  frames(G, 36, () => { park(); G.input.x = g.x > 360 ? 40 : 680; t += 1 / 60; if (g.pour > 0 && !was) from.push(t); was = g.pour > 0; });
+  assert.ok(from[0] < 6, 'первый раз — на ' + from[0]?.toFixed(1) + ' с');
+  assert.ok(from.length >= 3, 'раз: ' + from.length);
+  assert.ok(g.k.alive);
+  frames(G, 20, () => { park(); return g.pour <= 0 && g.heat > 0.2; });
+  AK.Gear.api.hurt(g.k, 1, g.k.x, g.k.y + 20, 0, -500);
+  assert.ok(g.k.alive && g.pour > 1, 'плеснула от удара');
+});
+
 test('лава плавит обычные кирпичи, взрывает заряды, а прочные обтекает и всё равно доходит донизу', () => {
   const { AK, G, park, g } = level(['lava']);
   const spare = G.bricks.filter(k => k !== g.k);
   for (const k of spare) k.alive = false;
   const put = (x, y, kind, hp) => { const k = spare.pop(); Object.assign(k, { x, y, bx: x, by: y, ang: 0, bang: 0, kind, hp, maxHp: hp, alive: true, armor: null, food: false, ghost: false, motion: null, circle: 0, n: 4, local: AK.P.rect(64, 25), world: new Float32Array(8), worldIn: new Float32Array(8), inset: AK.P.inset(AK.P.rect(64, 25), 4), rad: 34, dirty: true, orient: 1 });
     AK.P.transform(k.local, x, y, 0, k.world); AK.P.transform(k.inset, x, y, 0, k.worldIn); return k; };
-  const soft = put(g.x, 300, 'normal', 1), hard = put(g.x, 380, 'steel', 1), bomb = put(g.x - 300, 100, 'normal', 1);
+  const soft = put(g.x, g.y + 120, 'normal', 1), hard = put(g.x, g.y + 200, 'steel', 1), bomb = put(g.x - 300, 100, 'normal', 1);
   breakIt(G, g.k);
   assert.ok(frames(G, 9, () => { park(); return !soft.alive; }), 'обычный расплавился');
   let low = 0;
@@ -98,7 +111,7 @@ test('лава плавит обычные кирпичи, взрывает за
   assert.ok(bomb.alive, 'в стороне ничего не тронула');
 });
 
-test('мяч, пролетевший сквозь лаву, загорается ненадолго и прожигает кирпичи', () => {
+test('мяч, пролетевший сквозь лаву, загорается на два кирпича', () => {
   const { G, b, park, g } = level(['lava']);
   breakIt(G, g.k);
   frames(G, 1.2, park);
@@ -109,9 +122,7 @@ test('мяч, пролетевший сквозь лаву, загорается
   assert.ok(G.lit(b), 'горит');
   assert.equal(G.pw.fire, 0, 'но бонуса нет');
   b.free = false;
-  g.pour = 0; g.drops = []; // лава кончилась
-  frames(G, 4, park);
-  assert.ok(!G.lit(b), 'прогорел');
+  assert.equal(b.heat, 2, 'на два кирпича');
 });
 
 test('в воде лава шипит и тонет камнями', () => {
@@ -358,4 +369,8 @@ test('бамперы: горят все три — джекпот, и круг �
   assert.equal(G.powerups.length, caps + 1, 'капсула');
   frames(G, 2, park);
   assert.ok(G.gears.every(g => !g.lit && !g.burst), 'погасли');
+  AK.Gear.hit(G, G.gears[0].k, b);
+  assert.ok(!G.gears[0].lit, 'сразу снова не зажечь');
+  frames(G, 7, park); AK.Gear.hit(G, G.gears[0].k, b);
+  assert.ok(G.gears[0].lit, 'отдохнули');
 });

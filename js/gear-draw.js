@@ -22,9 +22,9 @@
   const bolt = (u, v, r = 2) => { R.color(0.03, 0.03, 0.06, 0.8); disc(u + 0.5, v + 0.8, r * 1.25); R.color(0.82, 0.86, 0.95, 1); disc(u, v, r); R.color(0.35, 0.38, 0.46, 1); disc(u + 0.3, v + 0.4, r * 0.5); };
 
   // ---------- Печь ----------
-  function pipe(g, t) { // остаётся висеть и тогда, когда печь разбита
+  function pipe(g, t) { // за кирпичами, от потолка до печи; остаётся висеть и тогда, когда печь разбита
     at(g.x, T, 0, g.q);
-    const on = !g.k.alive, len = on ? 22 : 26;
+    const on = !g.k.alive, len = (g.y - T) / g.q - (on ? 10 : 8), n = Math.floor((len - 12) / 34), full = on ? clamp(g.pour / 3, 0, 1) : g.pour > 0 ? 1 : g.heat;
     metal();
     R.color(0.03, 0.03, 0.05, 1); box(-17, -2, 34, len + 1);
     R.color(0.16, 0.17, 0.22, 1); box(-15.5, 0, 31, len);
@@ -32,6 +32,16 @@
     R.color(0.1, 0.1, 0.14, 1); box(7, 0, 8.5, len);
     R.color(0.3, 0.32, 0.4, 1); box(-21, 0, 42, 7); R.color(0.62, 0.67, 0.78, 1); box(-21, 0, 42, 1.6);
     for (const u of [-16, 16]) bolt(u, 3.8, 1.8);
+    // стыки с окошками: чем горячее печь, тем больше их горит
+    for (let i = 0; i < n; i++) {
+      const y = 24 + i * 34, h = clamp(full * n - (n - 1 - i), 0, 1);
+      metal();
+      R.color(0.05, 0.05, 0.08, 1); box(-19, y - 5, 38, 11); R.color(0.3, 0.32, 0.4, 1); box(-18, y - 4, 36, 9); R.color(0.62, 0.67, 0.78, 1); box(-18, y - 4, 36, 1.5);
+      R.color(0.03, 0.02, 0.03, 1); disc(0, y + 12, 6.2);
+      R.lit(0);
+      if (h > 0.02) { R.color(1, 0.4, 0.07, 0.4 * h, 1); soft(0, y + 12, 16); }
+      R.color(0.2 + 0.85 * h, 0.05 + 0.5 * h, 0.03 + 0.1 * h, 1); disc(0, y + 12, 4.6);
+    }
     R.lit(0);
     if (!on) return;
     // рваный край трубы: из него льётся
@@ -42,9 +52,10 @@
   }
   function forge(g, k, t, s) {
     const top = k.local[1] / g.q, bot = k.local[7] / g.q, hurt = 1 - k.hp / k.maxHp, mid = (top + bot) / 2, f = 0.82 + 0.12 * Math.sin(t * 8.3 + g.seed) + 0.06 * Math.sin(t * 21);
-    at(k.x, k.y, 0, g.q * s);
-    const jx = hurt > 0.5 ? 0.7 * Math.sin(t * 47) : 0;
-    R.color(1, 0.35, 0.06, (0.2 + 0.2 * hurt) * f, 1); soft(0, mid + 6, 78);
+    const boil = k.pz ? 0 : g.pour > 0 ? 1 : clamp((g.heat - 0.6) / 0.4, 0, 1); // вот-вот перельётся: дрожит и светит ярче
+    at(k.x, k.y - 1.6 * boil * Math.abs(Math.sin(t * 17)) * g.q, 0.012 * boil * Math.sin(t * 31), g.q * s);
+    const jx = hurt > 0.5 || boil > 0.3 ? 0.7 * Math.sin(t * 47) : 0;
+    R.color(1, 0.35, 0.06, (0.2 + 0.2 * Math.max(hurt, boil)) * f, 1); soft(0, mid + 6, 78 + 22 * boil);
     metal();
     const body = d => pts([-46 - d, top - d, 46 + d, top - d, 46 + d, top + (bot - top) * 0.63 + d * 0.4, 29 + d * 0.6, bot + d, -29 - d * 0.6, bot + d, -46 - d, top + (bot - top) * 0.63 + d * 0.4].map((v, i) => (i % 2 ? v : v + jx)));
     R.color(0.02, 0.02, 0.04, 1); R.poly(body(1.6));
@@ -64,9 +75,9 @@
     for (let i = -2; i <= 2; i++) { const l = 12.6 * Math.sqrt(1 - (i * 8 / 23) ** 2); R.color(0.1, 0.09, 0.11, 1); line(i * 8, y - l, i * 8, y + l, 2.8); R.color(0.42, 0.4, 0.45, 1); line(i * 8 - 0.7, y - l, i * 8 - 0.7, y + l, 0.9); }
     { const v = oval(0, y, 23, 14); R.color(0.46, 0.46, 0.54, 1); for (let i = 0; i < v.length; i += 2) { const j = (i + 2) % v.length; R.line(v[i], v[i + 1], v[j], v[j + 1], 2.4 * sc); } }
     R.lit(0);
-    if (k.pz && g.pour > 0) { const e = clamp(g.pour / 0.4, 0, 1); R.color(1, 0.42, 0.08, 0.7 * e * f, 1); soft(0, bot + 2, 42); R.color(1, 0.72, 0.2, e); R.poly(oval(0, bot + 1, 13, 4.5, 14)); }
+    if (g.pour > 0) { const e = clamp(g.pour / 0.4, 0, 1); R.color(1, 0.42, 0.08, 0.7 * e * f, 1); soft(0, bot + 2, 42); R.color(1, 0.72, 0.2, e); R.poly(oval(0, bot + 1, 13, 4.5, 14)); }
     // из носка сочится, из трещин светит — тем ярче, чем ближе к концу
-    R.color(1, 0.45, 0.08, 0.5 + 0.5 * hurt); R.poly(oval(0, bot - 1, 17, 2.6, 12));
+    R.color(1, 0.45 + 0.2 * boil, 0.08, 0.5 + 0.5 * Math.max(hurt, boil)); R.poly(oval(0, bot - 1, 17, 2.6 + 1.6 * boil, 12));
     for (const c of k.cracks) for (let i = 0; i + 3 < c.length; i += 2) {
       const a = [k.x + c[i] * s, k.y + c[i + 1] * s, k.x + c[i + 2] * s, k.y + c[i + 3] * s];
       R.color(1, 0.3, 0.05, 0.5, 1); R.line(a[0], a[1], a[2], a[3], 6 * g.q);
@@ -434,8 +445,8 @@
     for (const g of G.gears) {
       if (g.type === 'lava') {
         const f = 0.85 + 0.15 * Math.sin(t * 8.3 + g.seed);
-        if (g.k.alive) { R.color(4.5 * f, 1.5 * f, 0.25, 1); R.disc(g.k.x, g.k.y + 5 * g.q, 13 * g.q); }
-        else if (g.pour > 0) { R.color(5 * f, 1.8 * f, 0.3, 1); R.disc(g.x, T + 20 * g.q, 9 * g.q); }
+        if (g.k.alive) { const e = f * (g.k.pz ? 1 : g.pour > 0 ? 1.5 : 0.6 + 0.7 * g.heat); R.color(4.5 * e, 1.5 * e, 0.25, 1); R.disc(g.k.x, g.k.y + 5 * g.q, 13 * g.q); }
+        else if (g.pour > 0) { R.color(5 * f, 1.8 * f, 0.3, 1); R.disc(g.x, g.y - 8 * g.q, 9 * g.q); }
         for (let i = 0; i < g.drops.length; i += 2) { const d = g.drops[i], h = Math.max(0.25, 1 - d.t * 0.14); R.color(1.7 * h, 0.5 * h, 0.07, 1); R.disc(d.x, d.y, d.r); }
       } else if (g.type === 'press') {
         if (g.heat > 0.3) { const e = 3 * (g.heat - 0.3); R.color(e, e * 0.4, e * 0.08, 1); R.disc(g.k.x, g.y, 12 * g.q); }

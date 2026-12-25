@@ -910,7 +910,7 @@
     let acc = 0;
     if (sea) for (const o of table) { if (!sea.kinds.has(o[0])) o[1] = 0; else if (sea.more[o[0]]) o[1] = Math.max(o[1], 0.045) * sea.more[o[0]]; }
     for (const [kind, p, hp] of table) { acc += p; if (h < acc) return [kind, hp]; }
-    const pStrong = Math.min((0.08 + 0.05 * d) * boost, 0.6);
+    const pStrong = Math.min((0.08 + 0.05 * d) * boost + (sea && sea.sea > 1 ? 0.12 : 0), 0.6);
     if (h < acc + pStrong * (1 - acc)) return ['strong', d >= 5 && h2 < 0.4 ? 3 : 2];
     return ['normal', 1];
   }
@@ -1255,7 +1255,7 @@
       const walls = () => finish(settle(stack(AK.Seas.rooms(sea, rng, SZ > SZ0 ? 6 : 9, SZ > SZ0 ? 8 : 12), rng, d)), seedInt + (wave ? 1 : 0), d, hue, spread, true, sea);
       if (sea?.wave && !forceGen && !plan) { gen = 'walls'; wave = walls(); bricks = walls(); }
       // Редкая раскладка кончается, не начавшись: в морях перебираем до густой, а не нашлось — берём самую густую
-      const enough = (sea && !forceGen ? 48 : 18) / (SZ / SZ0), tries = sea && !forceGen ? 9 : 6;
+      const enough = (sea && !forceGen ? 70 : 18) / (SZ / SZ0), tries = sea && !forceGen ? 14 : 6;
       let best = null;
       for (let attempt = 0; attempt < tries && !wave; attempt++) {
         gen = forceGen || (attempt < tries - 1 ? pickGen(level, rng, prevGen, plan?.gens) : 'grid');

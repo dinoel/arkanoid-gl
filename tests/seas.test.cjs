@@ -62,7 +62,46 @@ test('в игре уровни собраны только из того, что
 test('скорость растёт от моря к морю, но не бесконечно', () => {
   const { Seas } = game(1);
   for (let sea = 2; sea <= 10; sea++) assert.ok(Seas.at(sea * 4 - 3).speed > Seas.at(sea * 4 - 7).speed, 'море ' + sea);
-  assert.ok(Seas.at(400).speed <= 620);
+  assert.ok(Seas.at(400).speed <= 660);
+});
+
+test('мяч разгоняется, пока в игре, а упущенный начинает сначала; ракетка от моря к морю уже', () => {
+  const { G, b, park } = level(9), v0 = G.targetSpeed();
+  frames(G, 80, park);
+  assert.ok(G.targetSpeed() > v0 * 1.2, `${Math.round(v0)} → ${Math.round(G.targetSpeed())}`);
+  Object.assign(b, { y: 985, vy: 600 });
+  frames(G, 0.5);
+  assert.ok(G.targetSpeed() < v0 * 1.02, 'после потери: ' + Math.round(G.targetSpeed()));
+  const wide = lv => { const { G: H, park: p } = level(lv); frames(H, 1, p); return H.paddle.hw; };
+  assert.ok(wide(1) > wide(13) * 1.05 && wide(13) > wide(37) * 1.1);
+});
+
+test('огонь — заряд: один мяч из всех прожигает три кирпича, гаснет и дальше отскакивает', () => {
+  const { G, b, park } = level(9);
+  for (const k of G.bricks) k.alive = false;
+  // столбик из прочных кирпичей, и ещё один — чтобы уровень не кончился
+  const [far, ...col] = G.bricks.filter(k => k.circle && !k.gear).slice(0, 7);
+  col.forEach((k, i) => Object.assign(k, { alive: true, kind: 'strong', hp: 2, maxHp: 2, armor: null, motion: null, food: false, circle: 25, x: 300, bx: 300, y: 560 - i * 60, by: 560 - i * 60, dirty: true }));
+  Object.assign(far, { alive: true, kind: 'normal', motion: null, x: 660, bx: 660, y: 100, by: 100, dirty: true });
+  const other = Object.assign({}, b, { x: 60, y: 300, trail: [] });
+  G.balls.push(other);
+  give(G, 'fire', () => { park(); Object.assign(other, { x: 60, y: 300, vx: 0, vy: -1 }); });
+  assert.ok(G.lit(b) && !G.lit(other), 'горит только нижний');
+  assert.equal(b.heat, 3);
+  G.balls = [b]; G.gravity = false;
+  Object.assign(b, { x: 300, y: 640, vx: 0, vy: -600, w: 0 });
+  frames(G, 2, () => b.vy > 0);
+  assert.equal(col.filter(k => !k.alive).length, 3, 'прожёг три');
+  assert.ok(!G.lit(b) && b.vy > 0, 'погас и отскочил');
+});
+
+test('мультимяч делит один мяч, и больше четырёх не бывает', () => {
+  const { G, park } = level(9), hold = () => { park(); for (const q of G.balls.slice(1)) Object.assign(q, { y: 300, vx: 0, vy: -1 }); G.balls.forEach((q, i) => { if (i) q.x = 60 + i * 30; }); };
+  for (const k of G.bricks) k.ghost = true;
+  give(G, 'multi', hold);
+  assert.equal(G.balls.length, 3);
+  give(G, 'multi', hold);
+  assert.equal(G.balls.length, 4);
 });
 
 test('нарисованные уровни: в поле, не налезают друг на друга и на машины', () => {
@@ -143,22 +182,25 @@ test('босс на половине жизни злится — один раз
   assert.equal(said.filter(t => /FURIOUS/.test(t)).length, 1);
 });
 
+const give = (G, type, park) => {
+  G.powerups.push({ type, x: G.paddle.x, y: G.paddle.y - 14, vx: 0, vy: 120, a: 0, t: 0 });
+  frames(G, 0.3, park);
+};
 test('лазер и огонь не горят вместе, а жизнь из кирпичей не выпадает', () => {
-  const { G, park } = level(9), take = type => {
-    G.powerups.push({ type, x: G.paddle.x, y: G.paddle.y - 14, vx: 0, vy: 120, a: 0, t: 0 });
-    frames(G, 0.3, park);
-  };
+  const { G, b, park } = level(9), take = type => give(G, type, park);
   take('laser');
-  assert.ok(G.pw.laser > 0 && !(G.pw.fire > 0));
+  assert.ok(G.pw.laser > 0 && !G.lit(b));
   take('fire');
-  assert.ok(G.pw.fire > 0 && !(G.pw.laser > 0));
+  assert.ok(G.lit(b) && !(G.pw.laser > 0));
+  take('laser');
+  assert.ok(G.pw.laser > 0 && !G.lit(b));
   // горящий мяч летит сквозь стену из одних капсул
   const seen = new Set();
   for (const seed of [1, 2, 3, 4]) {
     const { G: H } = level(10, { seed });
     for (const k of live(H)) { k.kind = 'crystal'; k.hp = 1; k.armor = 0; }
     Object.assign(H.balls[0], { x: 200 + seed * 60, y: 600, vx: 90, vy: -600 });
-    frames(H, 4, () => { H.pw.fire = 9; for (const u of H.powerups) seen.add(u.type); });
+    frames(H, 4, () => { for (const q of H.balls) q.heat = 3; for (const u of H.powerups) seen.add(u.type); });
   }
   assert.ok(seen.size >= 3, [...seen].join());
   assert.ok(!seen.has('life'));

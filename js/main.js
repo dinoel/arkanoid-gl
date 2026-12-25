@@ -189,6 +189,8 @@
       set('combo', G.combo >= 3 ? (tall ? '×' : T('COMBO ×')) + G.combo : f ? strokes : '', v => { el.combo.innerHTML = v; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${T(POWER_LABELS[k])} ${Math.ceil(G.pw[k])}</span>`;
+      const heat = G.balls.reduce((m, b) => Math.max(m, b.heat || 0), 0); // огонь «Классики» — в кирпичах, а не в секундах
+      if (heat > 0) pw += `<span>${T('FIRE')} ×${heat}</span>`;
       for (const f of G.fishes) if (f.left > 0) pw += `<span>${AK.Pals.title(f)} ${Math.ceil(f.left)}</span>`;
       set('pw', pw, v => { el.powers.innerHTML = v; });
     },
@@ -199,7 +201,7 @@
       for (const k of G.bricks) if (!G.isFixed(k)) { total++; if (k.alive) alive++; }
       const near = G.mine ? 0.15 + 0.4 * G.mine.danger : 0.3 * (1 - alive / Math.max(1, total));
       const x = 0.2 + 0.12 * Math.min(G.balls.length - 1, 4) + Math.min(G.combo, 12) * 0.035
-        + (G.pw.fire > 0 ? 0.15 : 0) + (G.pw.laser > 0 ? 0.08 : 0) + near
+        + (G.balls.some(G.lit) ? 0.15 : 0) + (G.pw.laser > 0 ? 0.08 : 0) + near
         + (G.boss ? 0.25 + 0.2 * G.boss.dive : 0);
       AK.Music.setIntensity(x);
       if (G.boss) AK.Music.rage(G.boss.mad);

@@ -11,7 +11,7 @@
   const KICK = 1.65;          // во сколько раз быстрее обычного мяч отлетает; дальше его гасит regulate (game.js)
   const CHARGE = 3;           // больше трёх зарядов мяч не несёт
   const REACH = 190;          // px: дальше молния не достаёт
-  const JACKPOT = 500;
+  const JACKPOT = 500, STRUCK = 4, REST = 8; // очки; скольких кирпичей достаёт; с: столько после него бамперы не зажигаются
   const HUES = [[0.25, 0.85, 1], [1, 0.32, 0.72], [1, 0.8, 0.22]];
 
   const Bumper = AK.Bumper = { CHARGE, REACH, JACKPOT, HUES };
@@ -41,20 +41,21 @@
   function step(G, g, dt) {
     g.t += dt;
     g.pop = Math.max(0, g.pop - dt * 3.6);
+    g.rest = Math.max(0, g.rest - dt);
     if (g.burst > 0 && (g.burst = Math.max(0, g.burst - dt)) === 0) g.lit = false;
   }
 
   Gear.add('bumper', {
     hint: () => AK.T('Light all three bumpers. They charge the ball'),
-    build(out, rng, { q, ball, has, at }) {
-      const r = 25 * q, dx = r + 3.2 * ball, dy = 2 * r + 0.8 * ball, x = at ? at.x : CX + rng.range(-120, 120), y = at ? at.y : has('lava') ? 330 : 300, up = rng.chance(0.5) ? 1 : -1;
+    build(out, rng, { q, ball, at }) {
+      const r = 25 * q, dx = r + 3.2 * ball, dy = 2 * r + 0.8 * ball, x = at ? at.x : CX + rng.range(-120, 120), y = at ? at.y : 300, up = rng.chance(0.5) ? 1 : -1;
       [[-dx, up * dy / 2], [dx, up * dy / 2], [0, -up * dy / 2]].forEach(([u, v], i) => {
         out.specs.push({ x: x + u, y: y + v, ang: 0, key: [750, i], t: 0, prio: 9, kind: 'bumper', hp: 1, circle: r, local: P.ngon(20, r), gear: { type: 'bumper', hue: i, q } });
       });
       const zx = dx + r + 2.6 * ball, zy = dy / 2 + r + 2.6 * ball;
       out.zones.push({ x0: x - zx, x1: x + zx, y0: y - zy, y1: y + zy });
     },
-    start(G, g) { Object.assign(g, { pop: 0, lit: false, burst: 0, hue: g.hue || 0 }); },
+    start(G, g) { Object.assign(g, { pop: 0, lit: false, burst: 0, rest: 0, hue: g.hue || 0 }); },
     step,
     hit(G, g, k, ball) {
       if (!ball) return;
@@ -76,7 +77,7 @@
       const x = ball.vx / sp + nx * 0.55, y = ball.vy / sp + ny * 0.55, n = Math.hypot(x, y) || 1;
       ball.vx = x / n * v; ball.vy = y / n * v;
       const all = G.gears.filter(o => o.type === 'bumper');
-      const fresh = !g.lit && !g.burst;
+      const fresh = !g.lit && !g.burst && !g.rest;
       if (fresh) g.lit = true;
       const lit = all.filter(o => o.lit).length;
       A.sfx('bump', A.pan(g.x), fresh ? lit : ball.volt);
@@ -84,8 +85,8 @@
       if (!fresh || lit < all.length) return;
       // джекпот
       const cx = all.reduce((s, o) => s + o.x, 0) / all.length, cy = all.reduce((s, o) => s + o.y, 0) / all.length;
-      for (const o of all) { o.burst = 1.1; o.pop = 1; A.wave(o.x, o.y, 200); for (const o2 of all) if (o2 !== o) Bumper.arc(G, o.x, o.y, o2.x, o2.y, HUES[o.hue]); }
-      const near = G.bricks.filter(q => target(G, q)).map(q => ({ q, d: Math.hypot(q.x - cx, q.y - cy) })).sort((a, c) => a.d - c.d).slice(0, 6);
+      for (const o of all) { o.burst = 1.1; o.rest = REST; o.pop = 1; A.wave(o.x, o.y, 200); for (const o2 of all) if (o2 !== o) Bumper.arc(G, o.x, o.y, o2.x, o2.y, HUES[o.hue]); }
+      const near = G.bricks.filter(q => target(G, q)).map(q => ({ q, d: Math.hypot(q.x - cx, q.y - cy) })).sort((a, c) => a.d - c.d).slice(0, STRUCK);
       near.forEach(({ q }, i) => { const o = all[i % all.length]; Bumper.arc(G, o.x, o.y, q.x, q.y, HUES[o.hue]); api().hurt(q, 1, q.x, q.y, (q.x - cx) * 2, (q.y - cy) * 2); });
       A.shake(9);
       A.sfx('jackpot', A.pan(cx));

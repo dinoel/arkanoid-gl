@@ -105,6 +105,7 @@
     pace: 1, slo: { pace: 1, hold: 0, used: 0, rest: 0, on: false, last: false }, // ход времени; замедление взрывов и последнего удара (blastPace)
     gravity: true, gview: 1,
     big: false, size: NORMAL,
+    rally: 0, // с мяч в игре
     dry: 0, lure: 0, lureEach: 0, // с без попаданий; прибавка к Gm всего и на каждый бьющийся кирпич
     magnet: 0, magLock: false,    // сила магнита 0…1; кнопка, которой запустили мяч, магнит не включает
     score: 0, lives: 3, level: 1, seed: 1, combo: 0, prevGen: null,
@@ -197,8 +198,13 @@
 
   function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: G.size.hw, r: G.size.r, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE, crust: 0 }; }
   function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: G.lv.puzzle ? NORMAL.ball : G.size.ball, stuck: false, off: 0, trail: [], tt: 0, dead: false, flame: 0, burn: 0, pierce: 0 }; }
-  // Мяч горит: бонус — у всех, а задевший лаву (gear.js) — сам по себе, пока не прогорит
-  const lit = G.lit = b => G.pw.fire > 0 || b.burn > 0;
+  // Горит ли мяч. В «Классике» огонь — это заряд: b.heat кирпичей мяч прожжёт и погаснет. На кораблях и в головоломках —
+  // время: b.burn у мяча, G.pw.fire — у всех сразу
+  const HEAT = 3;
+  const lit = G.lit = b => (G.sea ? b.heat > 0 : G.pw.fire > 0) || b.burn > 0;
+  G.HEAT = HEAT;
+  // Поджечь мяч: n кирпичей в «Классике», t секунд в остальных режимах
+  G.ignite = (b, n, t) => { if (G.sea) b.heat = Math.max(b.heat || 0, n); else b.burn = Math.max(b.burn || 0, t); };
 
   // ---------- Прожекторы ----------
   // Разноцветные прожекторы на стенах светят конусом в поле: только свет и украшение, мяч их не задевает.
@@ -238,7 +244,7 @@
     G.balls = [b];
     if (G.focus) { G.focus.ready = true; G.focus.aim = null; G.focus.slow = 0; }
     G.serveT = 0;
-    G.dry = 0;
+    G.dry = G.rally = 0;
   }
 
   function resetPowers() { for (const k in G.pw) G.pw[k] = 0; }
@@ -322,11 +328,12 @@
   // что за мячом не уследить. Внутри уровня мяч за RAMP_T с разгоняется ещё на RAMP. У режима Puzzle свой разгон,
   // а у головоломки может быть и своя скорость (speed в levels.js): все они пройдены и проверены
   // (tests/focus.test.cjs) именно на этих скоростях.
-  // В «Классике» мяч прибавляет от моря к морю (seas.js at — speed).
-  const SPEED = 470, SPEED_STEP = 20, SPEED_MAX = 560, RAMP = 0.1, RAMP_PUZZLE = 0.16, RAMP_T = 100;
+  // В «Классике» мяч прибавляет от моря к морю (seas.js at — speed), а внутри уровня разгоняется сильнее, зато после
+  // упущенного мяча — с начала (G.rally — сколько с мяч в игре).
+  const SPEED = 470, SPEED_STEP = 20, SPEED_MAX = 560, RAMP = 0.1, RAMP_PUZZLE = 0.16, RAMP_SEA = 0.25, RAMP_T = 100, RALLY_T = 80;
   function targetSpeed() {
     const base = G.sea ? G.sea.speed : (G.challenge && G.lv.puzzle.speed) || Math.min(SPEED + SPEED_STEP * (G.level - 1), G.challenge ? Infinity : SPEED_MAX);
-    const ramp = 1 + Math.min(G.levelTime / RAMP_T, 1) * (G.challenge ? RAMP_PUZZLE : RAMP);
+    const ramp = 1 + (G.sea ? Math.min(G.rally / RALLY_T, 1) * RAMP_SEA : Math.min(G.levelTime / RAMP_T, 1) * (G.challenge ? RAMP_PUZZLE : RAMP));
     return base * ramp * (G.pw.slow > 0 ? 0.7 : 1);
   }
 
@@ -606,10 +613,11 @@
 
   // ---------- Бонусы ----------
   const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['life', 0.6]];
-  // «Классика» с бонусами скупее: вдвое реже, лазер с огнём — порознь и короче, а жизнь дают только за босса
-  const PU_SEA = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 1.4], ['fire', 1]];
-  const RARE = 0.5, LAST_SEA = { laser: 8, fire: 5 };
-  const MULTI_MINE = 5;
+  // «Классика» с бонусами скупее: вдвое реже, лазер короче, жизнь дают только за босса, «огонь» зажигает один мяч, и не
+  // дольше чем на HEAT кирпичей, а «мультимяч» делит один мяч и больше MULTI_SEA не бывает: кирпичи бьёт игрок, а не они
+  const PU_SEA = [['expand', 3], ['multi', 2], ['slow', 2], ['laser', 1], ['fire', 1]];
+  const RARE = 0.38, LASER_SEA = 6;
+  const MULTI_MINE = 5, MULTI_SEA = 4;
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],
     laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85],
@@ -628,7 +636,13 @@
   }
   function applyPower(type) {
     G.score += 100;
-    if (G.sea && LAST_SEA[type]) { G.pw.laser = G.pw.fire = 0; G.pw[type] = LAST_SEA[type]; return; }
+    if (G.sea && type === 'laser') { G.pw.laser = LASER_SEA; for (const b of G.balls) b.heat = 0; return; }
+    if (G.sea && type === 'fire') {
+      const b = lowest();
+      G.pw.laser = 0;
+      if (b) { G.ignite(b, HEAT); sfx('ignite', pan(b.x)); sparks(b.x, b.y, 14, HOT, 320); }
+      return;
+    }
     switch (type) {
       case 'expand': G.pw.expand = 16; break;
       case 'slow': G.pw.slow = 12; break;
@@ -637,10 +651,10 @@
       case 'life': G.lives = Math.min(G.lives + 1, 6); break;
       case 'multi': {
         // в шахте мячи не сбрасываются концом уровня и копились бы без конца — там их меньше
-        const add = [], cap = G.mine ? MULTI_MINE : 12;
+        const add = [], cap = G.mine ? MULTI_MINE : G.sea ? MULTI_SEA : 12, one = G.sea ? lowest() : null;
         for (const b of G.balls) {
           if (b.stuck) { launch(b); }
-          if (b.grip) continue; // в пушке — один
+          if (b.grip || (one && b !== one)) continue; // в пушке — один
           for (const s of [-0.38, 0.38]) {
             if (G.balls.length + add.length >= cap) break;
             const c = Math.cos(s), sn = Math.sin(s);
@@ -652,6 +666,14 @@
         break;
       }
     }
+  }
+
+  // Мяч, что ниже всех: ему в «Классике» достаются «огонь» и «мультимяч». Тот, что в пушке, в пузыре или уже упущен, — в последнюю очередь
+  function lowest() {
+    let best = null;
+    const y = b => (b.grip || b.bub || b.y > G.paddle.y ? -1e4 : 0) + b.y;
+    for (const b of G.balls) if (!best || y(b) > y(best)) best = b;
+    return best;
   }
 
   // ---------- Взрывы ----------
@@ -717,7 +739,7 @@
   // ---------- Шаг симуляции ----------
   function updatePaddle(dt) {
     const p = G.paddle, inp = G.input;
-    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G);
+    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G) * (G.sea ? G.sea.slim : 1);
     p.hw += (hwT - p.hw) * (1 - Math.exp(-dt * 10));
     const minX = L + p.hw + p.r, maxX = RX - p.hw - p.r;
     const target = clamp(G.demo ? demoTarget() : inp.x, minX, maxX);
@@ -754,7 +776,7 @@
     if (fire && AK.Gear.fire(G)) G.magLock = true; // выстрел из пушки (gear.js)
     else if (fire && stuck.length) { stuck.forEach(launch); G.magLock = true; }
     else if ((fire || inp.held) && G.pw.laser > 0 && p.cool <= 0 && !G.demo && !(p.stone > 0)) {
-      p.cool = 0.22;
+      p.cool = G.sea ? 0.32 : 0.22;
       G.lasers.push({ x: p.x - p.hw, y: p.y - p.r - 4 }, { x: p.x + p.hw, y: p.y - p.r - 4 });
       sfx('laser', pan(p.x));
     }
@@ -861,7 +883,7 @@
     }
 
     // кирпичи
-    const fireOn = lit(b);
+    let fireOn = lit(b);
     for (const k of G.bricks) {
       if (!k.alive || k.ghost || (b.pass && k.m?.hand === b.pass.hand)) continue; // брошенный мяч не задевает бросившую руку
       const rr = k.rad + b.r;
@@ -888,6 +910,7 @@
       if (!hard && !heart && (fireOn || shell || k.kind === 'glass')) {
         if (shell) { b.pierce--; G.shake = Math.min(G.shake + 2.5, 18); }
         damageBrick(k, 99, px, py, b.vx, b.vy, fireOn || shell ? 700 : Math.hypot(b.vx, b.vy), nx, ny, b);
+        if (fireOn && !shell && k.kind !== 'glass') fireOn = cool(b);
         continue;
       }
       b.pierce = 0;
@@ -907,12 +930,19 @@
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); if (k.gear) AK.Gear.hit(G, k, b); }
         else {
           damageBrick(k, (b.precise || (heart && fireOn) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0), px, py, b.vx, b.vy, j, nx, ny, b);
+          if (heart && fireOn) fireOn = cool(b);
           if (b.volt > 0 && !G.puzzle) AK.Bumper.zap(G, b, k); // заряд от бампера: молния по соседям
         }
         if (G.puzzle) b.volt = 0; // в головоломке заряд живёт до первого же удара
         if (b.precise) b.precise = false;
       }
     }
+  }
+
+  // Огненный мяч «Классики» прожёг кирпич: заряда стало меньше. Горит ли ещё
+  function cool(b) {
+    if (b.heat > 0 && --b.heat === 0) { puff(b.x, b.y, [0.5, 0.5, 0.55], 14, 0.5, 2); sfx('steam', pan(b.x)); }
+    return lit(b);
   }
 
   // Бой с боссом: обычно мяч летит, как послали. Но если под конец в сердце долго не попасть (boss.js help), мяч уходит
@@ -1874,7 +1904,7 @@
     }
     const goal = G.goal = G.puzzle ? AK.Puzzle.remaining(G) : rem + AK.Seas.coming(G); // на уровне с сердцами — бить надо только их
     // приманка растёт со временем без попаданий и быстро спадает после попадания
-    if (G.state === 'play' && G.balls.some(b => !b.stuck)) G.dry += dt;
+    if (G.state === 'play' && G.balls.some(b => !b.stuck)) { G.dry += dt; G.rally += dt; }
     // последние LURE_FEW кирпичей «Классики» тянут мяч раньше и сильнее: гоняться за ними долго — скучно
     const few = G.sea && !G.boss && goal <= LURE_FEW, lx = Math.max(0, G.dry - (few ? LURE_T1 : LURE_T0)) / (few ? LURE_RAMP / 2 : LURE_RAMP);
     const lt = LURE_GM * Math.min(lx * lx, LURE_MAX);

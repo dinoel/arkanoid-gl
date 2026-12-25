@@ -75,7 +75,7 @@ test('a silver fish swims to where the ball will land', () => {
   const b = G.balls[0];
   Object.assign(b, { free: true, x: 420, y: 560, vx: -170, vy: 460, w: 0, rise: false });
   let hint = null;
-  assert.ok(frames(G, 2, () => { hint = G.fishes.find(o => o.scoutX !== null) || hint; return b.y > 890; }));
+  assert.ok(frames(G, 2, () => { hint = G.fishes.find(o => o.scoutX !== null) || hint; return b.y > 880; })); // until it touches the water: the splash scares the fish
   assert.ok(hint && hint.mode === 'scout', 'one of them takes off');
   assert.ok(Math.abs(hint.x - b.x) < 60, `and is there first: fish ${hint.x.toFixed(0)}, ball ${b.x.toFixed(0)}`);
 });
@@ -89,7 +89,7 @@ test('powers at work: burning balls, water jets, a wide puffer, slow bubbles, ba
     f.add(20); f.power = 'fire'; G.input.x = 660; frames(G, 1, () => { park(G); });
     const b = drop(G, f);
     assert.ok(frames(G, 3, () => f.saves > 0), 'saved');
-    assert.ok(G.pw.fire > 3 && b.vy < 0, 'and on fire');
+    assert.ok(G.lit(b) && b.vy < 0, 'and on fire');
   }
   { // laser: bricks go one by one
     const { G } = play(2, 5, 'classic', null, null); clearFood(G);
