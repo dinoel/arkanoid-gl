@@ -37,7 +37,7 @@ test('a silver fish picks a missed capsule off the bottom and tosses it back to 
 
 test('a golden fish eats the capsule and gets its power; an extra life it brings to the player', () => {
   for (const type of ['fire', 'laser', 'expand', 'slow', 'multi']) {
-    const { AK, G } = play(); clearFood(G);
+    const { AK, G } = play(2, 5, 'classic', null, null); clearFood(G); // без ролей, как на кораблях
     const f = side(G); f.add(6);
     const u = pill(G, type, 360, 938);
     G.input.x = 660;
@@ -84,7 +84,7 @@ test('powers at work: burning balls, water jets, a wide puffer, slow bubbles, ba
   // fire: the saved ball burns
   const drop = (G, f, dx = 0) => { const b = G.balls[0]; Object.assign(b, { free: true, x: f.x + dx, y: f.y - 60, vx: 0, vy: 420, rise: false, bub: null }); return b; };
   for (const pick of [side, top]) {
-    const { G } = play(); clearFood(G);
+    const { G } = play(2, 5, 'classic', null, null); clearFood(G);
     const f = pick(G); G.fishes = [f];
     f.add(20); f.power = 'fire'; G.input.x = 660; frames(G, 1, () => { park(G); });
     const b = drop(G, f);
@@ -92,14 +92,14 @@ test('powers at work: burning balls, water jets, a wide puffer, slow bubbles, ba
     assert.ok(G.pw.fire > 3 && b.vy < 0, 'and on fire');
   }
   { // laser: bricks go one by one
-    const { G } = play(); clearFood(G);
+    const { G } = play(2, 5, 'classic', null, null); clearFood(G);
     top(G).add(20); top(G).power = 'laser'; G.input.x = 660;
     const n = G.bricks.filter(k => k.alive).length;
     frames(G, 8, () => { park(G); });
     assert.ok(top(G).squirts >= 4 && G.bricks.filter(k => k.alive).length < n, `${top(G).squirts} jets`);
   }
   { // expand: reaches a ball that falls well past its side
-    const { AK, G } = play(); clearFood(G);
+    const { AK, G } = play(2, 5, 'classic', null, null); clearFood(G);
     const f = side(G); G.fishes = [f];
     f.add(20); f.power = 'expand'; G.input.x = 660; frames(G, 2, () => { park(G); });
     assert.ok(f.puff > 0.95 && AK.Pals.reach(f) > 1.7);
@@ -107,7 +107,7 @@ test('powers at work: burning balls, water jets, a wide puffer, slow bubbles, ba
     assert.ok(frames(G, 2, () => f.saves > 0) && !f.hold && b.vy < 0, 'it bounces off right away');
   }
   { // slow: a ball in a bubble sinks slowly and pops out on the paddle
-    const { G } = play(); clearFood(G);
+    const { G } = play(2, 5, 'classic', null, null); clearFood(G);
     top(G).add(30); top(G).power = 'slow'; G.input.x = 660;
     assert.ok(frames(G, 6, () => { park(G); return G.bubs.some(q => q.t > 3); }), 'a bubble floats up');
     const q = G.bubs[0], b = G.balls[0];
@@ -121,7 +121,7 @@ test('powers at work: burning balls, water jets, a wide puffer, slow bubbles, ba
     assert.ok(popped && b.vy < -100 && G.balls.includes(b), 'the paddle sends it back up');
   }
   { // multi: each of the three saves one ball, after the gold is over too
-    const { G } = play(); clearFood(G);
+    const { G } = play(2, 5, 'classic', null, null); clearFood(G);
     const f = top(G); f.add(20); G.input.x = 660;
     pill(G, 'multi', f.x, f.y);
     assert.ok(frames(G, 5, () => { park(G); return G.fry.length === 3; }));

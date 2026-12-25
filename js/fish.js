@@ -85,7 +85,7 @@
   const lane = G => Math.min(G.paddle.y + DEPTH, H - 22);
   // Вода без дела: от кромки (ниже на MARGIN) до дна; когда воды нет (уровень пройден, вода ушла) — за нижний край
   // Дно (на стоящем телефоне оно глубже поля, deep.js); золотая далеко от ракетки не уходит — ей спасать мяч
-  const bot = f => Math.min(AK.Water.floor, f && f.left > 0 ? H + 60 : Infinity) - 20;
+  const bot = f => Math.min(AK.Water.floor, f && (f.left > 0 || f.role === 'keeper') ? H + 60 : Infinity) - 20;
   const surf = (G, x) => (AK.Water.on ? AK.Water.shoreAt(x) : G.paddle.y - 10);
   const dry = (G, x) => surf(G, x) > bot() - 24;
 
@@ -373,7 +373,7 @@
     f.t += dt;
     if (G.state === 'play') f.left = Math.max(0, f.left - dt);
     // золотая — вся; без времени — чуть-чуть, по тому, сколько крошек съела (f.fed от game.js)
-    f.gold += ((f.left > 0 ? 1 : (f.fed || 0) * 0.5) - f.gold) * (1 - Math.exp(-dt * 3));
+    f.gold += (AK.Pals.shine(f) - f.gold) * (1 - Math.exp(-dt * 3));
     f.flare = Math.max(0, f.flare - dt * 1.4);
     f.scare = Math.max(0, f.scare - dt);
     f.mouth = Math.max(0, f.mouth - dt * 3);
@@ -381,7 +381,7 @@
     f.spitT = Math.max(0, f.spitT - dt);
     f.jolt = Math.max(0, f.jolt - dt * 3);
     // осколок плюхнулся рядом: занятая мячом рыбка только вздрагивает, остальное — в idle
-    const hit = splash(f), guard = f.left > 0 && !snack(f);
+    const hit = splash(f), guard = AK.Pals.guards(f) && !snack(f);
     if (hit && (f.hold || guard)) flinch(f, 3.5);
     f.full += ((f.hold ? 1 : 0) - f.full) * (1 - Math.exp(-dt * 12));
     if (f.suck && (f.suck.t += dt) > 0.1) f.suck = null;
@@ -967,8 +967,8 @@
   proto.draw = function (under) {
     const f = this, Wt = AK.Water;
     gold = f.gold; now = f.t;
-    palette(gold);
-    AK.Pals.tint(f, PAL);
+    palette(AK.Pals.sun(f));
+    AK.Pals.tint(f, PAL); AK.Shoal.coat(f, PAL);
     prep(f);
     const r = Math.min(Math.abs(f.sp) / V, 1);
     // время на исходе — вспыхивает
@@ -985,7 +985,8 @@
     R.lit(0);
     frameAt(0.4);
     const hx = cx, hy = cy;
-    R.color(lerp(0.5, 1, gold), lerp(0.7, 0.6, gold), lerp(1, 0.18, gold), lerp(0.05, 0.16 + 0.1 * f.full + 0.25 * blink, gold), 1); R.soft(hx, hy, 62);
+    const sun = AK.Pals.sun(f);
+    R.color(lerp(0.5, 1, sun), lerp(0.7, 0.6, sun), lerp(1, 0.18, sun), lerp(0.05, 0.16 + 0.1 * f.full + 0.25 * blink, sun), 1); R.soft(hx, hy, 62);
     AK.Pals.aura(f, hx, hy, now);
     // превращение: золотое кольцо расходится, вспышка
     if (f.flare > 0) {
@@ -993,7 +994,8 @@
       R.color(1, 0.85, 0.4, 0.7 * f.flare, 1); R.ring(hx, hy, 18 + 70 * k, 0.12);
       R.color(1, 0.8, 0.35, 0.5 * f.flare, 1); R.soft(hx, hy, 32 + 30 * k);
     }
-    R.lit(R.gi ? lerp(0.45, 0.2, gold) : 0);
+    const seen = AK.Pals.seen(f);
+    R.lit(R.gi ? lerp(0.45, 0.2, seen) : 0);
     paired(f, -near, r);
     dorsal(f, r);
     anal(f, r);
@@ -1008,7 +1010,7 @@
     R.lit(0);
     // мяч во рту светится сквозь брюхо
     if (f.full > 0.05) { frameAt(0.36); R.color(0.6, 0.85, 1, 0.5 * f.full, 1); R.soft(cx, cy, 15); }
-    if (Wt.on) under(f.x, f.y, 160, 0.6, bodyShape);
+    if (Wt.on) under(f.x, f.y, 160, f.role ? 0.3 : 0.6, bodyShape);
     if (blink > 0.01) { R.color(1, 0.9, 0.6, 0.45 * blink, 1); bodyShape(); }
     if (f.flare > 0) { R.color(1, 0.9, 0.55, 0.6 * f.flare * f.flare, 1); bodyShape(); }
     // мяч втягивается в рот

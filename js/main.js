@@ -54,6 +54,9 @@
   const ask = (key, hi) => { const n = Number(new URLSearchParams(location.search).get(key)); return Number.isInteger(n) && n > 0 && n <= hi ? n : 0; };
   const sea = ask('sea', AK.Seas.LIST.length), jump = ask('level', 999) || (sea && AK.Seas.first(sea));
   const duel = jump ? { seed: randomSeed(), level: jump, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
+  // ?fish=jet,puffer — эти две рыбки (shoal.js ROLES), без карточки перед уровнем
+  const crew = (new URLSearchParams(location.search).get('fish') || '').split(',').filter(r => AK.Shoal.ROLES[r]).slice(0, AK.Shoal.PAIR);
+  if (crew.length) AK.Shoal.only = crew;
   if (foe) AK.Boss.only = foe;
   if (gear) { AK.Ufo.soon = gear === 'ufo'; AK.Gear.only = AK.Ufo.soon ? [] : [gear]; }
   // Уровень «Классики», с которого продолжать: { seed, level, score, lives, wrecks — сбитые тарелки на дне, loot — добыча тарелки }. Записывается в начале каждого уровня.
@@ -62,14 +65,22 @@
     const r = load('run'), ok = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
     return r && ok(r.seed, 1, 99999) && ok(r.level, 1, 9999) && ok(r.score, 0, 1e9) && ok(r.lives, 1, 9) ? r : null;
   }
-  function saveRun(score = G.score, lives = G.lives) {
+  function saveRun(score = G.score, lives = G.lives, level = G.level) {
     if (duel) return;
-    if (mode === 'classic') save('run', { seed: G.seed, level: G.level, score, lives, wrecks: AK.Ufo.saved(G), loot: AK.Crew.saved(G) });
+    if (mode === 'classic') save('run', { seed: G.seed, level, score, lives, wrecks: AK.Ufo.saved(G), loot: AK.Crew.saved(G) });
   }
+  // Рыбки: кто спасён и какие две выбраны (shoal.js). Кто дошёл до уровня раньше, чем рыбок стали спасать, получает
+  // пленниц всех боссов, что уже позади
+  const saveFish = () => { if (!duel) save('shoal', AK.Shoal.data()); };
+  function reach(level) { if (AK.Shoal.reach(level).length) saveFish(); }
+  AK.Shoal.load(load('shoal'));
+  reach(loadRun()?.level || 1);
+  AK.Chart.changed = saveFish;
   function showBests() {
     const mine = AK.Mine.loadBest(), run = loadRun(), far = run && run.level > 1;
     $('bestClassic').textContent = far ? T('Level {0}', run.level) : '';
     $('newGame').hidden = !far;
+    $('fishes').textContent = `${T('Fish')} ${AK.Shoal.have.length}/${AK.Shoal.ORDER.length}`;
     $('bestMine').textContent = mine ? T('{0} m', mine) : '';
     $('bestStars').textContent = $('pickerStars').textContent = `★ ${Object.values(records).reduce((s, r) => s + r.stars, 0)}/${3 * AK.Levels.length}`;
   }
@@ -111,9 +122,17 @@
     },
     // Уровень «Классики» пройден: следующий — после перерыва
     levelDone() {
-      if (busy) return; // в кадре несколько шагов игры, а уровень кончается один раз
+      if (busy || AK.Chart.open) return; // в кадре несколько шагов игры, а уровень кончается один раз
       report('complete');
-      interlude(() => { A.playing = true; G.nextLevel(); saveRun(); report('start'); });
+      saveRun(G.score, G.lives, G.level + 1); // пройденное не пропадёт, даже если карточку закрыть
+      reach(G.level + 1);
+      const next = () => interlude(() => { A.playing = true; G.nextLevel(); saveRun(); report('start'); });
+      if (AK.Chart.needed()) AK.Chart.show(G.level + 1, () => { A.init(); next(); }, quit); else next();
+    },
+    // Босс побеждён — его пленница в стае
+    rescued(role) {
+      AK.Chart.meet(role);
+      saveFish();
     },
     gameOver(score, level, record) {
       const m = G.mine, result = G.challenge && G.focus?.result;
@@ -140,6 +159,7 @@
       afterWin = next;
       // Вторая попытка за рекламу — раз за игру и только если реклама вообще бывает
       $('revive').hidden = revived || G.challenge || !AK.Poki.ready;
+      $('overFish').hidden = mode !== 'classic' || !AK.Chart.needed();
       if (!$('revive').hidden) AK.Poki.measure('rewarded', 'revive', 'visible');
       $('reviveText').textContent = T('+{0} lives', REVIVE);
       showOverlay('over');
@@ -426,16 +446,19 @@
     report('start');
   }
   // Начать по кнопке. Звук будим сразу: iPhone разрешает это только в ответ на нажатие
-  function start(m, run = m === 'classic' ? duel || loadRun() : null) {
+  // card — сперва карточка с рыбками, если выбирать есть из чего
+  function start(m, run = m === 'classic' ? duel || loadRun() : null, card = m === 'classic') {
     if (overlay.contains(document.activeElement)) document.activeElement.blur();
     showSettings(false);
     A.init();
-    interlude(() => { begin(m, run); A.start(); });
+    const go = () => interlude(() => { begin(m, run); A.start(); });
+    if (m === 'classic') reach(run?.level || 1);
+    if (card && AK.Chart.needed()) AK.Chart.show(run?.level || 1, () => { A.init(); go(); }, () => {}); else go();
   }
   // Главная кнопка после конца игры: тот же уровень, та же головоломка или следующая
   function again() {
     if (afterWin) puzzleIndex++;
-    start(mode);
+    start(mode, undefined, false); // ещё раз — сразу, без карточки: рыбок меняют кнопкой рядом
   }
   function revive() {
     AK.Poki.measure('rewarded', 'revive', 'interact');
@@ -451,7 +474,7 @@
     }, AK.Poki.reward);
   }
   function setPaused(p) {
-    if (!playing || busy || p === G.paused) return;
+    if (!playing || busy || p === G.paused || AK.Chart.open) return;
     if (p) {
       cancelAim(); clearTimeout(bannerTimer); banner.style.opacity = 0;
       G.paused = true;
@@ -666,6 +689,8 @@
   $('again').addEventListener('click', () => { if (!tooSoon()) again(); });
   $('revive').addEventListener('click', () => { if (!tooSoon()) revive(); });
   $('overMenu').addEventListener('click', () => showOverlay('menu'));
+  $('overFish').addEventListener('click', () => { if (!tooSoon()) start(mode); });
+  $('fishes').addEventListener('click', () => AK.Chart.album());
   let pickerPause = false;
   function choosePuzzle(index) {
     puzzleIndex = index;
@@ -732,7 +757,11 @@
       }
       return;
     }
-    if (help.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
+    if (AK.Chart.open) { // пробел и ввод — «Играть», где бы ни был фокус, кроме самих кнопок
+      if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button')) { e.preventDefault(); AK.Chart.play(); }
+      return;
+    }
+    if (help.open || $('album').open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
     keys[e.code] = true;
     // Удержание повторяет клавишу раз тридцать в секунду, а нужно оно только пробелу

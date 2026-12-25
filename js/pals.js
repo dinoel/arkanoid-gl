@@ -53,17 +53,18 @@
   }
 
   // Как зовётся рыбка с этой силой — для верхней строки
-  Pals.title = f => (TITLES[f.power] && f.power !== 'multi' ? TITLES[f.power]()[0] : AK.T('FISH'));
+  Pals.title = f => (f.role ? AK.T(AK.Shoal.ROLES[f.role].name) : TITLES[f.power] && f.power !== 'multi' ? TITLES[f.power]()[0] : AK.T('FISH'));
 
   Pals.init = a => { api = a; };
   Pals.on = G => !G.puzzle && AK.Water.on;
-  Pals.adopt = f => Object.assign(f, { power: null, puff: 0, job: null, air: null, jetCd: 1.5, bubCd: 1, scoutX: null });
+  Pals.adopt = f => Object.assign(f, { role: null, rest: 0, power: null, puff: 0, job: null, air: null, jetCd: 1.5, bubCd: 1, scoutX: null });
   // Новая игра — без мальков; новый уровень — без пузырей и начатых дел
   Pals.reset = (G, fresh) => {
     if (fresh || !G.fry) G.fry = [];
     G.jets = []; G.bubs = [];
     G.trickCd = 4; G.cheered = false;
     for (const f of G.fishes) { f.job = null; f.air = null; f.scoutX = null; }
+    AK.Shoal.start(G);
   };
 
   // Брызги в воздухе: капля летит и падает
@@ -101,6 +102,82 @@
   const calm = G => G.balls.every(b => b.stuck || b.vy < 0 || b.bub || b.y < H * 0.5);
   const free = f => !f.job && !f.air && !f.hold;
 
+  // ---------- Рыбки с ролью (shoal.js) ----------
+  // Ловит ли рыбка мяч прямо сейчас. Золотая — любой; с ролью — вратарь и раздутая фугу во время приёма. Отдохнувший
+  // вратарь бросается и просто так, но только за последним мячом и только если тот летит мимо ракетки
+  Pals.guards = f => {
+    if (!f.role || f.left > 0) return f.left > 0 && (!f.role || f.role === 'keeper' || f.role === 'puffer');
+    if (f.role !== 'keeper' || f.rest > 0) return false;
+    const G = f.G, b = G.balls[0], p = G.paddle;
+    if (G.state !== 'play' || G.balls.length !== 1 || b.stuck || b.grip || b.bub || b.rise || b.vy <= 0) return false;
+    const t = (lane(G) - b.y) / b.vy;
+    return t < 1.6 && (b.y > p.y - p.r || Math.abs(landing(b, (p.y - b.y) / b.vy) - p.x) > p.hw + p.r * 0.6);
+  };
+  // Насколько рыбка горит золотом: отдохнувший вратарь — почти золотой, уставший — серебристый
+  Pals.shine = f => (f.left > 0 ? 1 : f.role === 'keeper' ? 0.62 * clamp(1 - f.rest / AK.Shoal.REST, 0, 1) : (f.fed || 0) * (f.role ? 0.35 : 0.5));
+  Pals.sun = f => (f.role && f.role !== 'keeper' ? 0 : f.gold);
+  // Помощниц должно быть видно и у самого дна: светлее серебристых
+  Pals.seen = f => (f.role ? 0.8 + 0.2 * f.gold : f.gold);
+  // Ракетка с фугу шире
+  Pals.wide = G => (G.fishes.some(f => f.role === 'puffer') ? 1.18 : 1);
+  // Сильный приём
+  const now = {
+    keeper: f => { f.rest = 0; }, courier: f => { f.gifts = 2; }, bubble: f => { f.bubCd = 0.2; }, jet: f => { f.jetCd = 0.2; },
+    puffer: () => {}, fire: f => { const pw = f.G.pw; pw.fire = Math.max(pw.fire, f.left); pw.laser = 0; }, fry: f => hatch(f),
+  };
+  function strong(f) {
+    const o = AK.Shoal.ROLES[f.role];
+    f.food = f.fed = 0; f.flare = 1; f.mode = null; f.jolt = 1;
+    f.left = o.time; f.power = o.power || null;
+    now[f.role](f);
+    f.feats = (f.feats || 0) + 1;
+    f.G.score += 100;
+    api.sparks(f.x, f.y, 26, o.glow, 260);
+    api.sfx('power', api.pan(f.x));
+    if (!f.G.demo) AK.UI.banner(AK.T(o.name), AK.T(o.strong), 1.8);
+  }
+  // Сыта — приём, как только он к месту: мяч в игре, а мальков меньше трёх
+  const ready = (G, f) => f.food >= G.FEED && f.left <= 0 && G.state === 'play' && !f.hold && !f.air && (f.role !== 'fry' || G.fry.filter(q => !q.out).length < 3);
+  function roles(G, dt) {
+    for (const f of G.fishes) {
+      if (!f.role) continue;
+      if (G.state === 'play') f.rest = Math.max(0, f.rest - dt);
+      if (ready(G, f)) strong(f);
+      if (f.gifts > 0 && !f.job && !f.air) dig(G, f);
+      if (f.role === 'fry' && !f.laid && G.state === 'play' && G.levelTime > 1.5) { f.laid = true; if (!G.fry.some(q => !q.out)) hatch(f, 1); }
+      if (f.role === 'fire') kindle(G, f, dt);
+    }
+  }
+  // Посыльная выкапывает бонус и несёт его к ракетке, как упущенный
+  function dig(G, f) {
+    if (dry(G, f.x)) { f.gifts = 0; return; }
+    if (f.y < BOT - 26 && !f.dug) { f.job = { type: 'dive', t: 0, x: clamp(f.x + (f.x < 360 ? 70 : -70), L + 40, RX - 40) }; return; }
+    f.dug = false; f.gifts--;
+    const u = { type: api.bonus(), x: f.x, y: f.y, vx: 0, vy: 0, a: 0, t: 0, inW: true, wet: 0, fish: f, held: true };
+    G.powerups.push(u);
+    f.job = { type: 'pill', u, eat: false, t: 0, aim: null };
+    f.mouth = 1; f.flare = 0.7;
+    api.sparks(f.x, f.y, 12, G.PU_COLORS[u.type], 160);
+    api.sfx('gulp', api.pan(f.x));
+  }
+  function diveJob(f, j, dt) {
+    j.t += dt;
+    if (f.y > BOT - 24 || j.t > 1.4) { f.job = null; f.dug = true; return null; }
+    return { x: j.x, y: BOT, v: 700 };
+  }
+  // Огненная плюёт огоньком в мяч, только что отскочивший от ракетки
+  const KINDLE = 11, BURN = 1.7; // с: перерыв и сколько мяч горит
+  function kindle(G, f, dt) {
+    f.fireCd -= dt;
+    if (f.fireCd > 0 || !free(f) || G.state !== 'play' || G.pw.fire > 0) return;
+    const b = G.balls.find(o => !o.stuck && !o.grip && !o.bub && !(o.burn > 0) && o.vy < 0 && o.y > 480 && !crosses(G, f.x, f.y, o.x, o.y));
+    if (!b) return;
+    f.fireCd = KINDLE;
+    f.mouth = 1; f.gill = 1; f.jolt = 0.6; f.kindled = (f.kindled || 0) + 1;
+    G.jets.push({ x: f.x + nx(f) * 4, y: f.y + ny(f) * 4, vx: 0, vy: -JET_V, t: 0, kind: 'ember', o: b, path: [] });
+    api.sfx('spit', api.pan(f.x));
+  }
+
   // ---------- Капсулы ----------
   function pills(G, dt, quiet) {
     for (const u of G.powerups) {
@@ -109,13 +186,15 @@
       if (u.fish || u.y < surf(G, u.x) + 8) continue;
       const near = (a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y);
       const golden = G.fishes.filter(gold), idle = G.fishes.filter(f => free(f) && f.scare <= 0).sort(near);
-      let who = null, eat = u.type !== 'life';
+      const roles = !!G.fishes[0]?.role; // с ролями бонусы никто не ест, а приносит только посыльная
+      let who = null, eat = u.type !== 'life' && !roles;
       if (eat) {
         who = quiet ? idle.find(f => gold(f) && !f.power) : null;
         // золотая без силы вот-вот освободится — подождать её
         if (!who && !u.tossed && u.wet < WAIT && golden.some(f => !f.power)) continue;
       }
-      if (!who && !u.tossed) { who = idle.find(f => !gold(f)) || (u.type === 'life' && quiet ? idle[0] : null); if (who) eat = false; }
+      if (roles) who = u.tossed ? null : idle.find(f => f.role === 'courier') || null;
+      else if (!who && !u.tossed) { who = idle.find(f => !gold(f)) || (u.type === 'life' && quiet ? idle[0] : null); if (who) eat = false; }
       if (!who && eat && quiet && u.wet > WAIT) who = idle.find(gold); // сила сменится
       if (!who) continue;
       u.fish = who;
@@ -129,7 +208,7 @@
     const G = f.G, u = j.u, p = G.paddle;
     j.t += dt;
     if (u.dead || !G.powerups.includes(u)) { f.job = null; return null; }
-    if (gold(f) && !calm(G)) return letGo(f, u); // сначала мяч
+    if (gold(f) && !f.role && !calm(G)) return letGo(f, u); // сначала мяч
     if (!u.held) {
       if (j.t > 4) return letGo(f, u);
       const d = Math.hypot(u.x - f.x, u.y - f.y);
@@ -197,6 +276,10 @@
   };
   // Рыбка (или малёк) отбила мяч
   Pals.saved = (f, b) => {
+    if (f.role === 'keeper' && f.left <= 0) { // на первом уровне не устаёт: проиграть его нельзя
+      f.rest = f.G.level === 1 ? 0 : AK.Shoal.REST;
+      tell('keeper', () => [AK.T('SAVED!'), AK.T(f.G.level === 1 ? 'The fish has your back' : 'Now the fish needs a rest')]);
+    }
     if (f.power !== 'fire') return;
     f.G.pw.fire = Math.max(f.G.pw.fire, FIRE_T);
     api.sparks(b.x, b.y, 22, POWER_COL.fire, 380, 0, -1, 1);
@@ -226,10 +309,10 @@
   };
 
   // ---------- Мальки ----------
-  function hatch(f) {
+  function hatch(f, n = 3) {
     const G = f.G;
-    for (let i = 0; i < 3; i++) {
-      const a = -Math.PI / 2 + (i - 1) * 0.9;
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (n > 1 ? i - 1 : 0) * 0.9;
       const q = { x: f.x, y: f.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, a, ph: rand(0, TAU), n: i, t: 0, b: null, out: 0 };
       if (G.fry.filter(o => !o.out).length < 3) G.fry.push(q);
     }
@@ -237,7 +320,7 @@
   function fry(G, dt) {
     if (!G.fry.length) return;
     // каждый падающий мяч берёт ближайший малёк — если нет золотой рыбки: она справится сама
-    const guard = G.fishes.some(f => gold(f) && !f.air && f.job?.type !== 'leap');
+    const guard = G.fishes.some(f => gold(f) && Pals.guards(f) && !f.air && f.job?.type !== 'leap');
     for (const q of G.fry) q.b = null;
     for (const b of G.balls) {
       if (b.stuck || b.vy <= 0 || b.rise || b.bub || b.y < 480 || (guard && b.y < lane(G) + 6)) continue;
@@ -278,8 +361,9 @@
     const p = G.paddle;
     for (const f of G.fishes) {
       f.bubCd -= dt;
-      if (f.power !== 'slow' || f.bubCd > 0 || !free(f) || !quiet || G.state !== 'play' || G.bubs.length >= 2 || Math.abs(f.x - p.x) < p.hw + 50) continue;
-      f.bubCd = BUB_CD; f.mouth = 1; f.gill = 1;
+      const all = f.power === 'slow';
+      if (!(all || f.role === 'bubble') || f.bubCd > 0 || !free(f) || !quiet || G.state !== 'play' || G.bubs.length >= (all && f.role ? 3 : all ? 2 : 1) || Math.abs(f.x - p.x) < p.hw + 50) continue;
+      f.bubCd = !f.role ? BUB_CD : all ? 2.6 : 10; f.mouth = 1; f.gill = 1;
       G.bubs.push({ x: f.x, y: Math.min(f.y, surf(G, f.x) + 6), t: 0, r: 4, ph: rand(0, TAU), top: p.y - rand(130, 220), ball: null, hold: 0, pop: 0 });
       api.sfx('blow', api.pan(f.x));
     }
@@ -333,7 +417,7 @@
     const p = G.paddle, bs = G.boss;
     if (p.stone > 0.5) return { kind: 'stone', o: p };
     if (p.crust > CRUSTY) return { kind: 'crust', o: p };
-    if (!gold(f)) return null;
+    if (!gold(f) && f.role !== 'jet') return null;
     let best = null, bt = Infinity;
     for (const s of G.shots) {
       if (s.dead || s.jet || s.vy <= 0 || s.y < 400) continue;
@@ -342,7 +426,7 @@
     }
     if (best) return { kind: 'shot', o: best };
     if (bs && bs.gaze && bs.gaze()) return { kind: 'lamp', o: bs.gaze() };
-    if (f.power !== 'laser' || G.state !== 'play') return null;
+    if ((f.power !== 'laser' && f.role !== 'jet') || G.state !== 'play') return null;
     let bd = Infinity;
     for (const k of G.bricks) {
       if (!k.alive || k.ghost || G.isFixed(k) || k.boss === 'core' || k.y > f.y - 90) continue;
@@ -352,11 +436,12 @@
     }
     return best && { kind: 'brick', o: best };
   }
+  const JET_LAZY = 7.5; // с: Струйка без приёма
   function jets(G, dt) {
     const [eta] = falling(G);
     for (const f of G.fishes) {
       f.jetCd = Math.max(0, f.jetCd - dt);
-      if (!(gold(f) || G.paddle.crust > CRUSTY) || !free(f) || f.jetCd > 0 || eta < 0.5 || G.state !== 'play') continue;
+      if (!(gold(f) || f.role === 'jet' || G.paddle.crust > CRUSTY) || !free(f) || f.jetCd > 0 || eta < 0.5 || G.state !== 'play') continue;
       const tg = jetTarget(G, f);
       if (!tg) continue;
       // нужная другой рыбке цель уже занята
@@ -364,6 +449,7 @@
       if (tg.kind === 'shot') tg.o.jet = true;
       f.job = { type: 'jet', t: 0, ...tg };
       f.jetCd = JET_CD[tg.o.boss && tg.kind === 'brick' ? 'boss' : tg.kind] * (f.power === 'laser' && tg.kind === 'shot' ? 0.4 : 1);
+      if (f.role === 'jet' && f.left <= 0 && tg.kind === 'brick') f.jetCd = JET_LAZY;
     }
     for (const j of G.jets) {
       j.t += dt;
@@ -374,13 +460,14 @@
       }
       j.path.push(j.x, j.y);
       j.x += j.vx * dt; j.y += j.vy * dt;
-      if (Math.random() < dt * 50) drip(j.x, j.y, j.vx * 0.25, j.vy * 0.25);
+      if (Math.random() < dt * 50) { if (j.kind === 'ember') api.sparks(j.x, j.y, 1, POWER_COL.fire, 60); else drip(j.x, j.y, j.vx * 0.25, j.vy * 0.25); }
       const hit = j.kind === 'brick' ? api.jetHit(j) : Math.hypot(o.x - j.x, o.y - j.y) < 14;
       if (hit) {
         j.dead = true;
-        for (let i = 0; i < 12; i++) drip(j.x, j.y, -j.vx * rand(0.02, 0.2) + rand(-110, 110), -j.vy * rand(0.02, 0.2) + rand(-60, 60));
+        if (j.kind !== 'ember') for (let i = 0; i < 12; i++) drip(j.x, j.y, -j.vx * rand(0.02, 0.2) + rand(-110, 110), -j.vy * rand(0.02, 0.2) + rand(-60, 60));
         api.sfx('splash', 0.4, api.pan(j.x));
         if (j.kind === 'shot' && !o.dead) api.popShot(o);
+        else if (j.kind === 'ember') { if (G.balls.includes(o)) { o.burn = Math.max(o.burn || 0, BURN); api.sparks(o.x, o.y, 14, POWER_COL.fire, 240); } }
         else if (j.kind === 'stone' || j.kind === 'crust') api.soak();
         else if (j.kind === 'lamp') G.boss?.douse?.(o);
       }
@@ -554,7 +641,7 @@
   }
 
   // ---------- Шаг ----------
-  const JOBS = { pill: pillJob, jet: jetJob, leap: leapJob, hide: hideJob };
+  const JOBS = { dive: diveJob, pill: pillJob, jet: jetJob, leap: leapJob, hide: hideJob };
   // Куда плыть рыбке по делу: { x, y, v — не быстрее, head — повернуть нос туда на месте, near }, или null — дела нет
   Pals.drive = (f, dt) => {
     if (!f.job) return null;
@@ -569,6 +656,7 @@
     }
     if (!Pals.on(G)) return;
     const quiet = calm(G);
+    roles(G, dt);
     pills(G, dt, quiet);
     leaps(G, quiet);
     hide(G);
@@ -597,41 +685,43 @@
   const { R } = AK;
   // Рыбка с силой: плавники — цвета бонуса, тело чуть подкрашено
   const FINS = ['fin0', 'fin1', 'tail0', 'tail1', 'dors0', 'dors1', 'edgeHi', 'rim', 'ray'], BODY = ['flank', 'back', 'belly', 'edge'];
+  const light = f => (f.role ? AK.Shoal.ROLES[f.role].glow : POWER_COL[f.power]);
   Pals.tint = (f, PAL) => {
     const c = POWER_COL[f.power];
-    if (!c) return;
+    if (!c || f.role) return;
     const g = f.gold;
     for (const k of FINS) if (PAL[k]) for (let i = 0; i < 3; i++) PAL[k][i] = lerp(PAL[k][i], c[i] * (k === 'ray' ? 0.6 : 1), 0.85 * g);
     for (const k of BODY) if (PAL[k]) for (let i = 0; i < 3; i++) PAL[k][i] = lerp(PAL[k][i], c[i] * (k === 'back' || k === 'edge' ? 0.55 : 1), 0.12 * g);
   };
   Pals.aura = (f, x, y, t) => {
-    const c = POWER_COL[f.power];
+    const c = light(f), k = f.role ? Math.max(f.left > 0 ? f.gold : 0, 0.42) : f.gold;
     if (!c) return;
-    R.color(c[0], c[1], c[2], f.gold * (0.3 + 0.08 * Math.sin(t * 5)), 1); R.soft(x, y, 54 * Pals.reach(f));
+    R.color(c[0], c[1], c[2], k * (0.3 + 0.08 * Math.sin(t * 5)), 1); R.soft(x, y, 54 * Pals.reach(f));
   };
   Pals.glow = f => {
-    const c = POWER_COL[f.power];
+    const c = light(f);
     return c ? [lerp(0.9, c[0], 0.7), lerp(0.45, c[1], 0.7), lerp(0.08, c[2], 0.7)] : [0.9, 0.45, 0.08];
   };
-  function drawFry(q) {
-    const a = q.out ? clamp(1.1 - q.out, 0, 1) : 1, c = Math.cos(q.a), s = Math.sin(q.a), w = Math.sin(q.ph) * 3.2;
-    const P = (u, v) => [q.x + c * u - s * v, q.y + s * u + c * v];
+  // Рыбка в несколько штрихов: малёк или пленница босса (shoal.js). z — во сколько раз крупнее малька, col — край, бок, плавники
+  Pals.mini = (q, z, [dark, body0, fin], a) => {
+    const c = Math.cos(q.a), s = Math.sin(q.a), w = Math.sin(q.ph) * 3.2;
+    const P = (u, v) => [q.x + (c * u - s * v) * z, q.y + (s * u + c * v) * z];
     const [tx, ty] = P(-7, 0), [ax, ay] = P(-14, -5 + w), [bx, by] = P(-14, 5 + w);
-    R.color(1, 0.55, 0.15, 0.1 * a, 1); R.soft(q.x, q.y, 24);
-    R.color(1, 0.5, 0.14, 0.75 * a); R.tri(tx, ty, ax, ay, bx, by);
+    R.color(fin[0], fin[1], fin[2], 0.1 * a, 1); R.soft(q.x, q.y, 24 * z);
+    R.color(fin[0], fin[1], fin[2], 0.75 * a); R.tri(tx, ty, ax, ay, bx, by);
     const [f0, f1] = P(0, 4), [f2, f3] = P(-4, 4), [f4, f5] = P(-4.5, 8 + w * 0.4); R.tri(f0, f1, f2, f3, f4, f5);
     const [g0, g1] = P(1, -4), [g2, g3] = P(-4, -4), [g4, g5] = P(-4.5, -8 + w * 0.4); R.tri(g0, g1, g2, g3, g4, g5);
     const body = [];
     for (let i = 0; i < 12; i++) { const h = (i / 12) * TAU; body.push(...P(Math.cos(h) * 8.5, Math.sin(h) * 4.6 + w * 0.25 * (1 - Math.cos(h)) * 0.5)); }
-    R.color(0.8, 0.3, 0.03, a); R.poly(body);
+    R.color(dark[0], dark[1], dark[2], a); R.poly(body);
     for (let i = 0; i < body.length; i += 2) { body[i] = lerp(body[i], q.x - c, 0.24); body[i + 1] = lerp(body[i + 1], q.y - s, 0.24); }
-    R.color(0.98, 0.5, 0.09, a); R.poly(body);
-    for (const u of [2.6, -2.6]) { const [m0, m1] = P(u, -3), [m2, m3] = P(u - 0.8, 3); R.color(1, 0.86, 0.6, 0.75 * a); R.line(m0, m1, m2, m3, 1.3); }
+    R.color(body0[0], body0[1], body0[2], a); R.poly(body);
+    for (const u of [2.6, -2.6]) { const [m0, m1] = P(u, -3), [m2, m3] = P(u - 0.8, 3); R.color(1, 0.9, 0.75, 0.75 * a); R.line(m0, m1, m2, m3, 1.3 * z); }
     const [ex, ey] = P(5, c < 0 ? 1.2 : -1.2);
-    R.color(1, 1, 1, a); R.disc(ex, ey, 1.9); R.color(0.03, 0.03, 0.06, a); R.disc(ex + c * 0.5, ey + s * 0.5, 1.1);
-  }
-  function drawBubble(q, t) {
-    const k = q.pop ? q.pop / 0.25 : 0, a = 1 - k, w = 0.06 * Math.sin(t * 5 + q.ph) + 0.12 * (q.wob || 0) * Math.sin(t * 26);
+    R.color(1, 1, 1, a); R.disc(ex, ey, 1.9 * z); R.color(0.03, 0.03, 0.06, a); R.disc(ex + c * 0.5 * z, ey + s * 0.5 * z, 1.1 * z);
+  };
+  Pals.bubble = (q, t, alpha = 1) => {
+    const k = q.pop ? q.pop / 0.25 : 0, a = (1 - k) * alpha, w = 0.06 * Math.sin(t * 5 + q.ph) + 0.12 * (q.wob || 0) * Math.sin(t * 26);
     const r = q.r * (1 + 0.5 * k), n = 26, FILM = [0, 0, 0], fade = q.t > BUB_LIFE - 1.5 ? 0.6 + 0.4 * Math.sin(t * 22) : 1;
     R.color(0.35, 0.75, 1, 0.1 * a, 1); R.soft(q.x, q.y, r * 1.5);
     R.color(0.5, 0.85, 1, 0.07 * a, 1); R.disc(q.x, q.y, r * 0.96);
@@ -647,12 +737,14 @@
     }
     R.color(1, 1, 1, 0.75 * a, 1); R.disc(q.x - r * 0.45, q.y - r * 0.5, r * 0.12);
     R.color(1, 1, 1, 0.3 * a, 1); R.soft(q.x - r * 0.4, q.y - r * 0.45, r * 0.34); R.disc(q.x + r * 0.5, q.y + r * 0.48, r * 0.06);
-  }
+  };
   // Струя — лента воды: у носа шире, к хвосту сходит на нет и рвётся на капли. Голубая и без белого ядра, чтобы не
   // спутать с мячом
+  const WATER = [[8, 0.1, 0.42, 0.85, 0.5, 0], [4.4, 0.42, 0.78, 1, 0.75, 0], [1.6, 0.8, 0.95, 1, 0.7, 1]], EMBER = [[10, 1, 0.2, 0.02, 0.35, 1], [5, 1, 0.45, 0.08, 0.7, 1], [2, 1, 0.85, 0.5, 0.9, 1]];
   function drawJet(j) {
     const p = j.path, n = p.length / 2;
-    for (const [w, r, g, b, al, add] of [[8, 0.1, 0.42, 0.85, 0.5, 0], [4.4, 0.42, 0.78, 1, 0.75, 0], [1.6, 0.8, 0.95, 1, 0.7, 1]]) {
+    const hot = j.kind === 'ember';
+    for (const [w, r, g, b, al, add] of hot ? EMBER : WATER) {
       let x0 = j.x, y0 = j.y;
       for (let i = n - 1; i >= 0; i--) {
         const k = (i + 1) / (n + 1), x = p[i * 2], y = p[i * 2 + 1];
@@ -660,14 +752,16 @@
         x0 = x; y0 = y;
       }
     }
-    R.color(0.42, 0.78, 1, 0.85); R.disc(j.x, j.y, 2.6);
+    if (hot) R.color(1, 0.75, 0.3, 1); else R.color(0.42, 0.78, 1, 0.85);
+    R.disc(j.x, j.y, hot ? 4 : 2.6);
   }
   Pals.draw = (G, t) => {
     R.lit(0);
-    for (const q of G.fry) drawFry(q);
+    const kids = AK.Shoal.colors(G.fishes.some(f => f.role === 'fry') ? 'fry' : 'keeper');
+    for (const q of G.fry) Pals.mini(q, 1, kids, q.out ? clamp(1.1 - q.out, 0, 1) : 1);
     for (const j of G.jets) drawJet(j);
   };
-  Pals.drawBubbles = (G, t) => { R.lit(0); for (const q of G.bubs) drawBubble(q, t); };
+  Pals.drawBubbles = (G, t) => { R.lit(0); for (const q of G.bubs) Pals.bubble(q, t); };
 
   AK.Pals = Pals;
 })(window.AK);

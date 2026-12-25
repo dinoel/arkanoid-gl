@@ -205,6 +205,85 @@
   #overlay .go.puzzle span:lang(ru):not(.note) { font-size: .86em; letter-spacing: .02em; }
   #overlay .modes { display: grid; justify-items: center; }
   .busy #wrap { pointer-events: none; }
+  /* карточка перед уровнем и коллекция рыбок (chart.js) */
+  #chart, #album {
+    font-size: clamp(13px, min(2.1vh, 4vw), 19px); padding: 1.1em 1.2em 1.2em; width: min(94vw, 27em); max-width: 100vw; max-height: 97vh;
+    box-sizing: border-box; touch-action: pan-y; color: #f0f9ff; text-align: center; overflow: hidden auto; scrollbar-color: #34688a #071831;
+    background: radial-gradient(130% 55% at 50% 0, #14507e, transparent), linear-gradient(170deg, #0c2c50, #06152f 55%, #0b1030);
+    border: 1px solid #6beafa85; box-shadow: 0 0 5em #0d7bc343; border-radius: 1em;
+  }
+  #chart::backdrop { background: #00091d9c; }
+  #album::backdrop { background: #00091de8; }
+  #chart[open] { animation: rise .32s cubic-bezier(.2,.9,.3,1.15); }
+  @keyframes rise { from { transform: translateY(2.4em) scale(.97); opacity: 0; } }
+  #chart :is(p,h2,h3,ol), #album :is(h2,ul) { margin: 0; padding: 0; list-style: none; }
+  #chart button, #album button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  #chartNo { font-size: .82em; font-weight: 700; letter-spacing: .22em; color: #8fd8f5; }
+  #chart h2 { font-size: 1.75em; font-weight: 850; font-style: italic; line-height: 1.15; letter-spacing: .02em; text-shadow: 0 0 .5em #39c6ff88; }
+  /* четыре уровня моря на волне, последний — босс */
+  #chartPath { display: flex; justify-content: space-between; align-items: center; margin: .75em auto .7em !important; width: 15em; position: relative; }
+  #chartPath::before { content: ""; position: absolute; left: 1em; right: 1em; top: 50%; border-top: .18em dotted #5d93b8; }
+  #chartPath li {
+    position: relative; width: 2.1em; height: 2.1em; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box;
+    background: #0b2a4c; border: .14em solid #47779b; color: #8fb6d2;
+  }
+  #chartPath li:nth-child(even) { transform: translateY(-.3em); } #chartPath li:nth-child(odd) { transform: translateY(.2em); }
+  #chartPath .done { background: #1c7fa8; border-color: #63dcff; color: #e9fbff; }
+  #chartPath .now { background: #ffb547; border-color: #fff1c9; color: #3a1c00; box-shadow: 0 0 1em #ffb547aa; }
+  #chartPath .boss { width: 2.7em; height: 2.7em; border-color: #c4524e; color: #ff8d7c; background: #3a1020; }
+  #chartPath .boss.now { background: #ff6a4d; border-color: #ffd9c9; color: #2c0505; box-shadow: 0 0 1.2em #ff6a4dbb; }
+  #chartPath .boss svg { width: 1.75em; }
+  #chartAhead { display: flex; flex-wrap: wrap; justify-content: center; gap: .4em; min-height: 2em; }
+  #chartAhead span { display: flex; align-items: center; gap: .4em; padding: .2em .75em .2em .5em; border-radius: 2em; background: #0a2444c0; border: 1px solid #4b86ab88; font-size: .92em; font-weight: 600; }
+  #chartAhead svg { width: 1.5em; height: 1.5em; color: #ffd27a; }
+  #chartAhead .foe { border-color: #ff8d7c99; } #chartAhead .foe svg { color: #ff8d7c; }
+  #chartAhead .held { border-color: #ffd27a99; padding-left: .2em; } #chartAhead .held .face { width: 2.3em; margin: -.1em 0; }
+  #chart h3.fresh { color: #ffd27a; }
+  #chart h3 { margin: .85em 0 .5em; font-size: .95em; font-weight: 700; letter-spacing: .06em; color: #bfe7fb; }
+  .face { display: block; width: 100%; aspect-ratio: 4/3; background: url(art/fish.webp) calc(var(--n) * 100% / 6) 0 / 700% 100% no-repeat; }
+  .face.dark { filter: brightness(0) drop-shadow(0 0 .12em #69b8e8) drop-shadow(0 0 .1em #69b8e8); opacity: .55; }
+  #chartPair { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
+  .tile {
+    display: flex; flex-direction: column; align-items: center; padding: .1em .55em .65em; border-radius: .8em; min-width: 0;
+    border: .11em solid var(--c); background: radial-gradient(90% 60% at 50% 28%, color-mix(in srgb, var(--c) 32%, transparent), transparent), #0a2141;
+    box-shadow: 0 0 1em color-mix(in srgb, var(--c) 35%, transparent);
+  }
+  .tile .face { width: 82%; margin: -.1em 0 -.35em; }
+  :is(.tile,#albumList) b { font-size: 1.12em; } :is(.tile,#albumList) span { font-size: .87em; line-height: 1.3; color: #d5ecfa; text-wrap: balance; }
+  :is(.tile,#albumList) em { font-style: normal; font-size: .82em; line-height: 1.3; color: #ffd98c; text-wrap: balance; margin-top: .3em; }
+  :is(.tile,#albumList) em i { font-style: normal; letter-spacing: .08em; color: #ffc34d; }
+  #chartSwap { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3em; margin-top: .6em; }
+  #chartSwap button {
+    position: relative; padding: .1em .1em .35em; min-width: 0; border-radius: .6em; background: #0a2141; border: 1px solid #47779b88; font-size: .7em; font-weight: 600;
+  }
+  #chartSwap button b { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; letter-spacing: -.035em; }
+  #chartSwap button:disabled { cursor: default; color: #7296b3; }
+  #chartSwap button:not(:disabled):is(:hover,:focus-visible) { border-color: var(--c); outline: none; background: #12335c; }
+  #chartSwap .fresh { border-color: var(--c); animation: fresh 1.1s ease-in-out infinite alternate; }
+  @keyframes fresh { to { box-shadow: 0 0 1.1em var(--c); transform: translateY(-.15em); } }
+  #chartSwap u { position: absolute; top: -.55em; right: -.2em; text-decoration: none; font-size: .85em; font-weight: 800; padding: .1em .5em; border-radius: 1em; background: #ffb547; color: #3a1c00; }
+  #chart #chartGo {
+    display: flex; align-items: center; justify-content: center; gap: .7em; width: 100%; height: 2.7em; margin-top: .8em; border-radius: .6em;
+    font-size: 1.3em; font-weight: 850; letter-spacing: .14em; background: linear-gradient(110deg, #18a8dc, #0a6bb0); border: .1em solid #8ff3ff; box-shadow: 0 0 1.2em #1ba9e077;
+  }
+  #chartGo svg { width: 1em; fill: currentColor; } #chart #chartGo:is(:hover,:focus-visible) { filter: brightness(1.14); outline: none; }
+  #chart #chartMenu { margin-top: .3em; min-height: 36px; padding: .4em 1.4em; font-size: .9em; font-weight: 600; color: #9cc9e4; }
+  @media (max-width: 345px) { #chart { width: 98vw; padding-inline: .6em; } }
+  #album h2 { font-size: 1.35em; font-style: italic; letter-spacing: .08em; text-align: left; margin-bottom: .6em; } #albumCount { color: #ffd473; margin-left: .4em; }
+  #album #albumClose { float: right; font-size: 1.55em; width: 1.55em; line-height: 1; }
+  #albumList { display: grid; gap: .5em; }
+  #albumList li { display: flex; align-items: center; gap: .7em; text-align: left; padding: .25em .8em .25em .4em; border-radius: .7em; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: linear-gradient(100deg, color-mix(in srgb, var(--c) 20%, transparent), transparent 60%), #0a2141; }
+  #albumList .far { border-color: #47779b66; background: #081a35; }
+  #albumList .face { flex: none; width: 6em; } #albumList div { display: flex; flex-direction: column; }
+  @media (orientation: landscape) and (max-height: 560px) { /* телефон лежит: слева море, справа рыбки */
+    #chart, #album { width: 96vw; font-size: clamp(11px, 4vh, 17px); padding: .7em 1.1em; }
+    #chartSwap button { font-size: .72em; }
+    #chart[open] { display: grid; grid-template: "no pick" "sea pair" "path pair" "ahead pair" "go swap" "menu swap" / 1fr 1.35fr; gap: 0 1.4em; align-items: center; }
+    #chartNo { grid-area: no; } #chart h2 { grid-area: sea; } #chartPath { grid-area: path; } #chartAhead { grid-area: ahead; } #chart h3 { grid-area: pick; margin: 0 0 .3em; }
+    #chartPair { grid-area: pair; } #chartSwap { grid-area: swap; } #chart #chartGo { grid-area: go; margin: .4em 0 0; } #chart #chartMenu { grid-area: menu; margin: 0; }
+    .tile .face { width: 55%; } #albumList { grid-template-columns: 1fr 1fr; }
+  }
+  @media (min-width: 700px) and (min-height: 561px) { #album { width: min(96vw, 46em); } #albumList { grid-template-columns: 1fr 1fr; } }
   #help {
     color: #e2f5ff; background: #041429fa; border: 1px solid #60d9ee77; width: min(32em,80vw);
     padding: 1.6em; font-size: clamp(14px,1.8vh,19px); line-height: 1.55; max-height: 74vh;
@@ -464,7 +543,7 @@
     </button>
     </div>
     <div class="tools menu">
-      <button id="newGame" hidden>New game</button><button id="guide">How to play</button><button id="options">Settings</button>
+      <button id="newGame" hidden>New game</button><button id="fishes">Fish</button><button id="guide">How to play</button><button id="options">Settings</button>
     </div>
     <h2 class="end" id="overTitle" data-live></h2>
     <div class="end" id="overScore" data-live></div>
@@ -478,7 +557,7 @@
       <span aria-hidden="true">🎬</span> <span id="reviveText" data-live></span>
     </button>
     </div>
-    <div class="tools end"><button id="overMenu">Menu</button></div>
+    <div class="tools end"><button id="overFish" hidden>Choose fish</button><button id="overMenu">Menu</button></div>
   </div>
   <dialog id="puzzlePicker" aria-labelledby="puzzleHeading">
     <button id="closeLevels" aria-label="Close">×</button>
@@ -550,6 +629,14 @@
       <symbol id="icon-tailwind" viewBox="0 0 48 48">
         <path d="M3 18h27a6.5 6.5 0 1 0-6-9M3 26h35a6.5 6.5 0 1 1-6 9M3 34h18a5 5 0 1 1-5 7" stroke-linecap="round"/>
       </symbol>
+      <symbol id="icon-glass" viewBox="0 0 48 48"><rect x="4" y="12" width="40" height="24" rx="3"/><path d="M12 30 24 16m-2 16 12-14" opacity=".6"/></symbol>
+      <symbol id="icon-armor" viewBox="0 0 48 48"><path d="M24 4 42 10v13c0 11-8 18-18 21C14 41 6 34 6 23V10z"/><path d="M24 13v22M15 20h18" opacity=".6"/></symbol>
+      <symbol id="icon-ghost" viewBox="0 0 48 48"><rect x="4" y="12" width="40" height="24" rx="3" stroke-dasharray="7 5"/><path d="M14 24h20" opacity=".5"/></symbol>
+      <symbol id="icon-heart" viewBox="0 0 48 48"><path d="M24 42C2 26 8 8 17 8c5 0 7 4 7 6 0-2 2-6 7-6 9 0 15 18-7 34z"/></symbol>
+      <symbol id="icon-saucer" viewBox="0 0 48 48"><ellipse cx="24" cy="26" rx="21" ry="8"/><path d="M14 20c0-14 20-14 20 0M16 38l-3 6m11-6v6m8-6 3 6"/><circle cx="24" cy="27" r="2" fill="currentColor"/></symbol>
+      <symbol id="icon-bomb" viewBox="0 0 48 48"><circle cx="24" cy="26" r="13" fill="currentColor" fill-opacity=".3"/><path d="M24 13V5m0 42v-8M11 26H3m42 0h-8M15 17l-6-6m24 24 6 6m-6-24 6-6M15 35l-6 6"/></symbol>
+      <symbol id="icon-waves" viewBox="0 0 48 48"><path d="M5 6h16v8H5zm20 0h18v8H25zM5 34h10v8H5zm14 0h24v8H19z"/><path d="m16 21 8 7 8-7" stroke-width="3.6"/></symbol>
+      <symbol id="icon-boss" viewBox="0 0 48 48"><path d="M4 24c10-14 30-14 40 0-10 14-30 14-40 0z"/><path d="M24 15c5 6 5 12 0 18-5-6-5-12 0-18z" fill="currentColor"/><path d="M9 12 6 4m33 8 3-8M24 9V3"/></symbol>
       <symbol id="icon-pinball" viewBox="0 0 48 48">
         <circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="14" opacity=".5"/>
         <path d="m27 11-10 15h7l-3 11 10-15h-7z" fill="currentColor" stroke="none"/>
@@ -557,6 +644,22 @@
     </svg>
     <div id="puzzleList" data-live></div>
     <p>Hold and aim. A gold outline shows what blocks the way, a blue one shows where it will move.</p>
+  </dialog>
+  <dialog id="chart" aria-labelledby="chartSea">
+    <p id="chartNo" data-live></p>
+    <h2 id="chartSea" data-live></h2>
+    <ol id="chartPath" data-live></ol>
+    <div id="chartAhead" data-live></div>
+    <h3 id="chartAsk" data-live></h3>
+    <div id="chartPair" data-live></div>
+    <div id="chartSwap" data-live></div>
+    <button id="chartGo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3v26l21-13z"/></svg><span>PLAY</span></button>
+    <button id="chartMenu">Menu</button>
+  </dialog>
+  <dialog id="album" aria-labelledby="albumName">
+    <button id="albumClose" aria-label="Close">×</button>
+    <h2 id="albumName"><span>YOUR FISH</span><span id="albumCount" data-live></span></h2>
+    <ul id="albumList" data-live></ul>
   </dialog>
   <dialog id="help">
     <form method="dialog"><button aria-label="Close">×</button></form>
@@ -567,8 +670,8 @@
       <dt>Launch, laser</dt><dd>Click, let go or Space</dd>
       <dt>Magnet</dt><dd>Hold the button or a 2nd finger</dd>
       <dt>Bricks</dt><dd>Each ring is one more hit. The first hit on a steel plate knocks it off</dd>
-      <dt>Gold</dt><dd>Points. A fish that eats four turns golden and saves your ball</dd>
-      <dt>Fish</dt><dd>Silver ones bring back the bonuses you miss. A golden one eats a bonus and gets its power</dd>
+      <dt>Fish</dt><dd>Two go with you, each helps in its own way. Beat a boss to free one more</dd>
+      <dt>Gold</dt><dd>Points. A fish that eats four nuggets does its best trick</dd>
       <dt>Shards</dt><dd>Catch them: points and less water</dd>
       <dt>Boss</dt><dd>Every fourth level. Hit the eye</dd>
       <dt>Machines</dt><dd>A furnace pours lava, a piston pushes its row, a printer adds bricks, a cannon fires your ball, a fan bends its path, bumpers charge it</dd>
@@ -580,7 +683,7 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=721f1630"></script>
-<script src="js/i18n.js?v=80d0763b"></script>
+<script src="js/i18n.js?v=5aebe46f"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=5db27f47"></script>
 <script src="js/shards.js?v=b12b9cb1"></script>
@@ -601,26 +704,28 @@
 <script src="js/focus.js?v=5a26bb4a"></script>
 <script src="js/levels.js?v=b91a6f38"></script>
 <script src="js/mine.js?v=617d7a53"></script>
-<script src="js/boss.js?v=0992f46c"></script>
+<script src="js/boss.js?v=018f1801"></script>
 <script src="js/boss-sea.js?v=aa754cc8"></script>
 <script src="js/boss-sky.js?v=936495eb"></script>
 <script src="js/gear.js?v=7a30fcf6"></script>
 <script src="js/fan.js?v=402cb2fc"></script>
 <script src="js/bumper.js?v=9a8fdb71"></script>
 <script src="js/gear-draw.js?v=864c320a"></script>
-<script src="js/seas.js?v=e8f374f4"></script>
+<script src="js/seas.js?v=e348b9dd"></script>
 <script src="js/ufo.js?v=b8ee7b5c"></script>
 <script src="js/crew.js?v=359b7fb6"></script>
 <script src="js/water.js?v=1c5a5d3f"></script>
 <script src="js/seabed.js?v=720031f1"></script>
 <script src="js/deep.js?v=bfe1c18a"></script>
-<script src="js/pals.js?v=7db10a41"></script>
-<script src="js/fish.js?v=76b17a89"></script>
-<script src="js/fish-top.js?v=a7614572"></script>
-<script src="js/game.js?v=adeeff48"></script>
+<script src="js/shoal.js?v=dfa7de5f"></script>
+<script src="js/pals.js?v=4d72fd12"></script>
+<script src="js/fish.js?v=beeca53e"></script>
+<script src="js/fish-top.js?v=47ab5712"></script>
+<script src="js/game.js?v=329f4404"></script>
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=ef4c6a77"></script>
-<script src="js/draw.js?v=42253e7c"></script>
-<script src="js/main.js?v=9b7e5bd9"></script>
+<script src="js/draw.js?v=829e126d"></script>
+<script src="js/chart.js?v=d0a7a95b"></script>
+<script src="js/main.js?v=82dc2acc"></script>
 </body>
 </html>

@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 
-function game(seed = 1, { water = false } = {}) {
+// R — what to draw with, for those who want pictures without a video card (tools/fish.cjs)
+function game(seed = 1, { water = false, R = undefined } = {}) {
   let s = seed >>> 0;
   const math = Object.create(null);
   for (const k of Object.getOwnPropertyNames(Math)) math[k] = Math[k];
@@ -21,9 +22,10 @@ function game(seed = 1, { water = false } = {}) {
   const load = file => vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', file), 'utf8'), sandbox, { filename: file });
   load('util.js'); load('i18n.js'); load('physics.js'); load('shards.js'); load('blast.js'); load('charge.js');
   const AK = sandbox.window.AK;
+  if (R) AK.R = R;
   AK.A = { newSong() {}, magnet() {}, playing: false };
   AK.UI = { banner() {}, gameOver() {} };
-  for (const file of ['levelgen.js', 'puzzle.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'boss-sea.js', 'boss-sky.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'pals.js', 'fish.js', 'fish-top.js', 'game.js']) load(file);
+  for (const file of ['levelgen.js', 'puzzle.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'boss-sea.js', 'boss-sky.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'pals.js', 'fish.js', 'fish-top.js', 'game.js']) load(file);
   AK.Water.on = water; // the water sim is most of the cost; off unless the test needs it
   return AK;
 }
@@ -38,9 +40,10 @@ function frames(G, secs, each) {
 }
 
 // a level in play: the ball hangs high up and stays there until the test takes it
-function play(level = 2, seed = 5, mode = 'classic', kind = null) {
+// (crew — the pair of fish that comes along, null — fish without roles, as on the ships)
+function play(level = 2, seed = 5, mode = 'classic', kind = null, crew = undefined) {
   const AK = game(seed, { water: true }), G = AK.G;
-  AK.Boss.only = kind;
+  AK.Boss.only = kind; AK.Shoal.only = crew;
   G.newGame(seed, false, level, mode);
   frames(G, G.boss ? 5 : 2);
   G.input.fire = true; frames(G, 1 / 60); G.input.fire = false;

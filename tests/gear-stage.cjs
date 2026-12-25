@@ -46,6 +46,6 @@ module.exports = async function gearStage({ tab, evaluate, ready, sleep }, sound
     console.log(graphics, Math.round((Date.now() - t0) / 1000) + ' s');
   }
   await evaluate(settings('low')); // дальше картинку не проверяют, а на низком всё идёт быстрее
-  // Нажать «играть» в меню и дождаться игры
-  return async () => { await evaluate("document.getElementById('goClassic').click()"); for (let i = 0; i < 100 && (await evaluate('AK.G.demo')); i++) await sleep(50); };
+  // Нажать «играть» в меню и в карточке с рыбками, если она есть, и дождаться игры
+  return async () => { await evaluate("document.getElementById('goClassic').click(); AK.Chart.play()"); for (let i = 0; i < 100 && (await evaluate('AK.G.demo')); i++) await sleep(50); };
 };

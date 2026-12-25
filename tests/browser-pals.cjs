@@ -18,6 +18,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
   // Игра стоит, шаги — по команде
   await evaluate(`(() => {
     const G = AK.G, draw = AK.Draw.frame, update = G.update, gl = document.getElementById('gl').getContext('webgl2');
+    AK.Shoal.only = null; // рыбки без ролей, как на кораблях; с ролями — browser-shoal.cjs и shoal.test.cjs
     AK.play('classic', { seed: 7, level: 2, score: 0, lives: 3 });
     G.update = () => {}; AK.Draw.frame = () => {};
     window.run = n => { for (let i = 0; i < n; i++) update.call(G, 1 / 60); };

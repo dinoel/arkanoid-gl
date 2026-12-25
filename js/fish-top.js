@@ -78,7 +78,7 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const lane = G => Math.min(G.paddle.y + DEPTH, H - 22);
   // Вода без дела: от кромки (ниже на MARGIN) до дна; когда воды нет (уровень пройден, вода ушла) — за нижний край
-  const bot = f => Math.min(AK.Water.floor, f && f.left > 0 ? H + 60 : Infinity) - 16; // как в fish.js
+  const bot = f => Math.min(AK.Water.floor, f && (f.left > 0 || f.role === 'keeper') ? H + 60 : Infinity) - 16; // как в fish.js
   const surf = (G, x) => (AK.Water.on ? AK.Water.shoreAt(x) : G.paddle.y - 10);
   const dry = (G, x) => surf(G, x) > bot() - 24;
 
@@ -275,7 +275,7 @@
     f.t += dt;
     if (G.state === 'play') f.left = Math.max(0, f.left - dt);
     // золотая — вся; без времени — чуть-чуть, по тому, сколько крошек съела (f.fed от game.js)
-    f.gold += ((f.left > 0 ? 1 : (f.fed || 0) * 0.5) - f.gold) * (1 - Math.exp(-dt * 3));
+    f.gold += (AK.Pals.shine(f) - f.gold) * (1 - Math.exp(-dt * 3));
     f.flare = Math.max(0, f.flare - dt * 1.4);
     f.scare = Math.max(0, f.scare - dt);
     f.mouth = Math.max(0, f.mouth - dt * 3);
@@ -284,7 +284,7 @@
     f.slap = Math.max(0, f.slap - dt / SLAP);
     f.jolt = Math.max(0, f.jolt - dt * 3);
     // осколок плюхнулся рядом: золотая рыбка только вздрагивает, остальное — в idle
-    const hit = splash(f), guard = f.left > 0 && !snack(f);
+    const hit = splash(f), guard = AK.Pals.guards(f) && !snack(f);
     if (hit && guard) flinch(f, 3.5);
     let tx = f.x, ty = y0 + Math.sin(f.t * 0.9) * 3, head = null;
     const nav = f.air ? null : AK.Pals.drive(f, dt); // дело: капсула, струя, прыжок (pals.js)
@@ -739,8 +739,9 @@
   proto.draw = function (under) {
     const f = this, Wt = AK.Water, g = f.gold;
     prep(f);
-    palette(g);
-    AK.Pals.tint(f, PAL);
+    const sun = AK.Pals.sun(f);
+    palette(sun);
+    AK.Pals.tint(f, PAL); AK.Shoal.coat(f, PAL);
     const r = Math.min(Math.abs(f.sp) / V, 1);
     // время на исходе — вспыхивает
     const blink = f.left > 0 && f.left < 3 ? Math.pow(0.5 + 0.5 * Math.cos(f.left * TAU * 2.5), 2) : 0;
@@ -752,7 +753,7 @@
     // ореол — золотая рыбка светится сама, серебристую лишь чуть подсвечивает вода
     R.lit(0);
     at(0.35, 0);
-    R.color(lerp(0.5, 1, g), lerp(0.7, 0.6, g), lerp(1, 0.18, g), lerp(0.05, 0.16 + 0.25 * blink, g), 1); R.soft(fx, fy, 58);
+    R.color(lerp(0.5, 1, sun), lerp(0.7, 0.6, sun), lerp(1, 0.18, sun), lerp(0.05, 0.16 + 0.25 * blink, sun), 1); R.soft(fx, fy, 58);
     AK.Pals.aura(f, fx, fy, f.t);
     // превращение: золотое кольцо расходится, вспышка
     if (f.flare > 0) {
@@ -760,7 +761,7 @@
       R.color(1, 0.85, 0.4, 0.7 * f.flare, 1); R.ring(fx, fy, 16 + 70 * k, 0.12);
       R.color(1, 0.8, 0.35, 0.5 * f.flare, 1); R.soft(fx, fy, 30 + 30 * k);
     }
-    R.lit(R.gi ? lerp(0.45, 0.2, g) : 0);
+    R.lit(R.gi ? lerp(0.45, 0.2, AK.Pals.seen(f)) : 0);
     fins(f, r);
     tail(f, r);
     body(f);
@@ -769,7 +770,7 @@
     head(f);
     dorsal(f);
     R.lit(0);
-    if (Wt.on) under(f.x, f.y, 160, 0.6, bodyShape);
+    if (Wt.on) under(f.x, f.y, 160, f.role ? 0.3 : 0.6, bodyShape);
     if (blink > 0.01) { R.color(1, 0.9, 0.6, 0.45 * blink, 1); bodyShape(); }
     if (f.flare > 0) { R.color(1, 0.9, 0.55, 0.6 * f.flare * f.flare, 1); bodyShape(); }
     // там, где хвост ударил по мячу, расходится кольцо волны и вспыхивает

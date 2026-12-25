@@ -1252,8 +1252,13 @@
     [list[0], list[f]] = [list[f], list[0]];
     return list;
   }
+  // Имена — для карточки перед уровнем и коллекции рыбок (chart.js)
+  const NAMES = {
+    serpent: 'EMBER SERPENT', galleon: 'GHOST GALLEON', jelly: 'MOON JELLYFISH', manta: 'NIGHT STINGRAY', phoenix: 'AURORA PHOENIX',
+    colossus: 'TIDE COLOSSUS', nautilus: 'GOLDEN NAUTILUS', gorgon: 'CYBER GORGON', angler: 'ABYSS ANGLER', sun: 'CLOCKWORK SUN',
+  };
   AK.Boss = {
-    EVERY, KINDS, order,
+    EVERY, KINDS, NAMES, order,
     only: null, // имя босса (serpent, jelly…): все бои — с ним; для тестов и ссылки ?boss= (main.js)
     isLevel: level => level % EVERY === 0,
     // Босс уровня level в игре seed: по кругу, и каждые четыре боя они крепче и злее

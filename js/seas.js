@@ -10,18 +10,18 @@
   const CX = 360, T = 72, STAGES = 4;
 
   // ---------- Расписание ----------
-  // add — какие кирпичи открываются, mobs — кто прилетает в тарелке, icon — что нарисовать на карте (main.js)
+  // add — какие кирпичи открываются, mobs — кто прилетает в тарелке
   const LIST = [
-    { name: 'Ember Shallows', boss: 'serpent', add: ['explosive', 'crystal', 'glass', 'armor'], icons: ['bomb', 'glass'] },
-    { name: 'Ghost Harbour', boss: 'galleon', add: [], icons: ['bumper'] },
-    { name: 'Moonlit Lagoon', boss: 'jelly', add: [], mobs: ['jelly'], icons: ['ufo'] },
-    { name: 'Windy Strait', boss: 'manta', add: ['phase'], icons: ['fan'] },
-    { name: 'Lava Coast', boss: 'phoenix', add: [], icons: ['lava'] },
-    { name: 'Iron Reef', boss: 'colossus', add: [], mobs: ['urchin'], icons: ['press'] },
-    { name: 'Clockwork Deep', boss: 'nautilus', add: ['regen'], icons: ['maker'] },
-    { name: 'Cannon Sound', boss: 'gorgon', add: ['steel'], icons: ['cannon'] },
-    { name: 'Drowned City', boss: 'angler', add: [], mobs: ['trilo'], icons: ['trilo'] },
-    { name: 'Night Ocean', boss: 'sun', add: [], icons: ['night'] },
+    { name: 'Ember Shallows', boss: 'serpent', add: ['explosive', 'crystal', 'glass', 'armor'] },
+    { name: 'Ghost Harbour', boss: 'galleon', add: [] },
+    { name: 'Moonlit Lagoon', boss: 'jelly', add: [], mobs: ['jelly'] },
+    { name: 'Windy Strait', boss: 'manta', add: ['phase'] },
+    { name: 'Lava Coast', boss: 'phoenix', add: [] },
+    { name: 'Iron Reef', boss: 'colossus', add: [], mobs: ['urchin'] },
+    { name: 'Clockwork Deep', boss: 'nautilus', add: ['regen'] },
+    { name: 'Cannon Sound', boss: 'gorgon', add: ['steel'] },
+    { name: 'Drowned City', boss: 'angler', add: [], mobs: ['trilo'] },
+    { name: 'Night Ocean', boss: 'sun', add: [] },
   ];
   // Машины уровня: сначала новая одна, потом вместе со старой. Вторые уровни морей — без машин: там две стены
   const GEARS = {
@@ -49,6 +49,16 @@
     if (o.wave) o.gears = [];
     memo.set(level, o);
     return o;
+  };
+  // Что игрок встретит на уровне, новое вперёд: для карточки перед ним (chart.js), больше трёх там не разглядеть
+  Seas.ahead = level => {
+    const o = Seas.at(level), sea = LIST[o.sea - 1], hand = o.hand?.({ q: 1, ball: 8, big: false, B: AK.LevelGen.bounds });
+    if (o.stage === STAGES) return [];
+    const drawn = hand && new Set([...hand.make(), ...(hand.wave?.() || [])].map(s => s.kind));
+    return [...new Set([
+      ...(o.wave || hand?.wave ? ['waves'] : []), ...(o.gears || []), ...(o.lap ? [] : [...(o.saucer ? sea.mobs || [] : []), ...sea.add.filter(k => k !== 'crystal' && (!drawn || drawn.has(k)))]),
+      ...(o.night ? ['night'] : []), ...(o.saucer ? ['saucer'] : []),
+    ])].slice(0, 3);
   };
   // Уровень, с которого начинается море
   Seas.first = sea => (sea - 1) * STAGES + 1;

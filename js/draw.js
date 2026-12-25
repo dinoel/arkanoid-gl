@@ -1426,6 +1426,7 @@
       debris(g, t);
       if (g.boss) g.boss.over(t);
       AK.Ufo.draw(t);
+      AK.Shoal.draw(g, t);
       powerups(g, t);
       crumbs(g, t);
       g.fishes.forEach((f, i) => fishAt(f, i, t));

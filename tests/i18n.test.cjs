@@ -19,6 +19,8 @@ function shown() {
   for (const s of AK.Seas.LIST) all.add(s.name);
   for (const make of Object.values(AK.Seas.HAND)) { const h = make({ q: 1, ball: 8, big: false, B: AK.LevelGen.bounds }); all.add(h.title); if (h.hint) all.add(h.hint); }
   all.add('Two Walls');
+  for (const o of Object.values(AK.Shoal.ROLES)) all.add(o.name).add(o.own).add(o.strong);
+  for (const m of read('js/chart.js').matchAll(/\['[a-z]+', '([^']+)'\]/g)) all.add(m[1]); // подписи «что впереди»
   for (const f of fs.readdirSync(path.join(ROOT, 'js'))) {
     if (f === 'i18n.js') continue;
     const code = strip(read('js/' + f));

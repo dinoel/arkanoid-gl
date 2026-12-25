@@ -707,7 +707,7 @@
   // ---------- Шаг симуляции ----------
   function updatePaddle(dt) {
     const p = G.paddle, inp = G.input;
-    const hwT = G.pw.expand > 0 ? G.size.wide : G.size.hw;
+    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G);
     p.hw += (hwT - p.hw) * (1 - Math.exp(-dt * 10));
     const minX = L + p.hw + p.r, maxX = RX - p.hw - p.r;
     const target = clamp(G.demo ? demoTarget() : inp.x, minX, maxX);
@@ -1260,8 +1260,17 @@
     if (k.armor && armored(k, nx, ny)) armorHit(k, px, py, power, nx, ny);
     else damageBrick(k, dmg, px, py, vx, vy, power, nx, ny);
   }
+  // Пленница босса (shoal.js): босс повержен — она спасена, хотя пузырь ещё падает
+  AK.Shoal.init({
+    rescued(role) { if (AK.UI.rescued && !G.demo) AK.UI.rescued(role); },
+    freed(role, x, y) {
+      Wt.splash(x, y, 1, 24); sfx('pop', pan(x)); sfx('chime', pan(x));
+      sparks(x, y, 34, AK.Shoal.ROLES[role].glow, 420, 0, -1, 1.2);
+      if (!G.demo) AK.UI.banner(AK.T('{0} IS FREE!', AK.T(AK.Shoal.ROLES[role].name)), AK.T(AK.Shoal.ROLES[role].own), 2.6);
+    },
+  });
   AK.Pals.init({
-    sfx, pan, sparks, targetSpeed,
+    sfx, pan, sparks, targetSpeed, bonus: () => weighted(PU_SEA),
     popShot: s => popShot(s, true),
     slow: t => { if (G.slo.on || !G.slo.rest) G.slo.hold = Math.max(G.slo.hold, t); },
     // струя долетела до кирпича?
@@ -1394,7 +1403,7 @@
     return x;
   }
   function nearestFood(f) {
-    if (f.hold) return null;
+    if (f.hold || (f.role && f.food >= FEED)) return null; // сытая оставляет золото подруге
     let best = null, bd = Infinity;
     for (const c of G.food) {
       if (c.dead || c.pick || c.wet > FOOD_LIFE) continue;
@@ -1409,6 +1418,10 @@
     f.mouth = 1; f.ate = (f.ate || 0) + 1;
     if (c.bit) { sparks(c.x, c.y, 5, c.color, 110); sfx('gulp', pan(f.x)); return; }
     sparks(c.x, c.y, 8, GOLDEN, 140);
+    if (f.role) { // сытая с ролью сама применит приём, когда он к месту (pals.js)
+      f.food = Math.min((f.food || 0) + 1, FEED); f.fed = f.food / FEED; sfx('gulp', pan(f.x));
+      return;
+    }
     if (f.left > 0) { f.add(FOOD_T); sfx('gulp', pan(f.x)); return; }
     f.food = (f.food || 0) + 1;
     if (f.food < FEED) { f.fed = f.food / FEED; sfx('gulp', pan(f.x)); return; }
@@ -1473,14 +1486,14 @@
       let who = null, wd = FOOD_EAT + c.r; // достаётся той, что ближе
       for (const f of G.fishes) {
         const d = Math.hypot(f.x - c.x, f.y - c.y);
-        if (!f.hold && d <= wd) { who = f; wd = d; }
+        if (!f.hold && d <= wd && !(f.role && f.food >= FEED && !c.bit)) { who = f; wd = d; }
       }
       if (who) eat(who, c);
     }
     G.food = G.food.filter(c => !c.dead);
   }
   function updateFish(dt) {
-    AK.Pals.step(G, dt);
+    AK.Pals.step(G, dt); AK.Shoal.step(G, dt);
     for (const f of G.fishes) f.update(dt);
     AK.Pals.carry(G);
     AK.Seabed.update(dt, G);

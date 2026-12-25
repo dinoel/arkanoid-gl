@@ -17,7 +17,8 @@ test('сборка для Poki: состав, адреса, имя, размер
   assert.doesNotMatch(html + code, /arkanoid/i);
   assert.doesNotMatch(html, /[А-Яа-яЁё]/, 'страница на английском');
   // всё, на что ссылается страница и чем играет музыка, лежит в сборке
-  for (const m of html.matchAll(/(?:src|href)="([^"#:]+)"/g)) assert.ok(names.includes(m[1]), m[1]);
+  for (const m of html.matchAll(/(?:(?:src|href)="|url\()([^"#:)]+)[")]/g)) assert.ok(names.includes(m[1]), m[1]);
+  assert.ok(names.includes('art/fish.webp') && names.includes('art/reef.webp'), 'картины из стилей и из кода');
   assert.ok(names.filter(n => n.endsWith('.mp3')).length > 50, 'звуки на месте');
   const size = fs.statSync(ZIP).size;
   assert.ok(size < 4e6, 'архив меньше 4 МБ, а он ' + size);
