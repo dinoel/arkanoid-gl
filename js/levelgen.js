@@ -1254,14 +1254,20 @@
       // две невысокие стены: вторая приедет сверху
       const walls = () => finish(settle(stack(AK.Seas.rooms(sea, rng, SZ > SZ0 ? 6 : 9, SZ > SZ0 ? 8 : 12), rng, d)), seedInt + (wave ? 1 : 0), d, hue, spread, true, sea);
       if (sea?.wave && !forceGen && !plan) { gen = 'walls'; wave = walls(); bricks = walls(); }
-      for (let attempt = 0; attempt < 6 && !wave; attempt++) {
-        gen = forceGen || (attempt < 5 ? pickGen(level, rng, prevGen, plan?.gens) : 'grid');
+      // Редкая раскладка кончается, не начавшись: в морях перебираем до густой, а не нашлось — берём самую густую
+      const enough = (sea && !forceGen ? 48 : 18) / (SZ / SZ0), tries = sea && !forceGen ? 9 : 6;
+      let best = null;
+      for (let attempt = 0; attempt < tries && !wave; attempt++) {
+        gen = forceGen || (attempt < tries - 1 ? pickGen(level, rng, prevGen, plan?.gens) : 'grid');
         const noise = U.noise(rng);
         let raw = settle(GENS[gen](rng, d, noise));
         if (plan) raw = raw.filter(s => !plan.zones.some(z => inZone(s, z))).concat(plan.specs);
         bricks = finish(raw, seedInt, d, hue, spread, soft, sea);
-        if (bricks.filter(b => b.kind !== 'steel').length >= 18 / (SZ / SZ0)) break;
+        const n = bricks.filter(b => b.kind !== 'steel').length;
+        if (sea && !(best?.n >= n)) best = { n, gen, bricks };
+        if (n >= enough) break;
       }
+      if (best) ({ gen, bricks } = best);
       return {
         bricks, wave, gen, seedInt,
         title: wave ? 'Two Walls' : NAMES[gen],

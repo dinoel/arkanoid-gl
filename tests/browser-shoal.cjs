@@ -32,8 +32,10 @@ withBrowser('shoal', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
   // Боссы двух морей позади — их пленницы сразу в стае; карточка помещается везде, даже с самым длинным текстом
   await fresh(10);
   assert.deepEqual((await saved()).have, ['keeper', 'courier', 'bubble', 'jet']);
-  for (const lang of ['ru', 'en']) {
+  // Шрифт у каждой системы свой, поэтому смотрим и с широким
+  for (const [lang, font] of [['ru', ''], ['ru', 'Verdana, "DejaVu Sans"'], ['en', 'Verdana, "DejaVu Sans"']]) {
     await fresh(10, { have: ['keeper', 'courier', 'bubble', 'jet', 'puffer', 'fire', 'fry'], pick: ['bubble', 'puffer'] }, '/index.html', lang);
+    await evaluate(`document.getElementById('chart').style.fontFamily = ${JSON.stringify(font)}`);
     for (const [w, h] of [[390, 760], [360, 640], [320, 568], [760, 360], [667, 375], [1280, 800]]) {
       await size(w, h); await sleep(120);
       if (!await evaluate('AK.Chart.open')) await click('goClassic');
@@ -44,10 +46,10 @@ withBrowser('shoal', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
         return { inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1, scroll: d.scrollHeight - d.clientHeight, out: all.filter(e => box(e).right > r.right + 1 || box(e).left < r.left - 1).length,
           cut: [...d.querySelectorAll('#chartSwap b')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent), near: Math.min(...near), font: Math.min(...all.map(e => parseFloat(getComputedStyle(e).fontSize))),
           use: [...d.querySelectorAll('use')].filter(u => !document.querySelector(u.getAttribute('href'))).length };
-      })()`), where = `${lang} ${w}×${h} ` + JSON.stringify(card);
+      })()`), where = `${lang} ${w}×${h} ${font} ` + JSON.stringify(card);
       assert.ok(card.inside && card.scroll <= 1 && !card.out && !card.use, where);
       assert.deepEqual(card.cut, [], where);
-      assert.ok(card.near >= 30 && card.font >= 9, where);
+      assert.ok(card.near >= 30 && card.font >= (font ? 7.5 : 9), where);
     }
     await click('chartMenu');
     assert.equal(await evaluate("AK.Chart.open || document.getElementById('overlay').classList.contains('hidden')"), false, 'в меню');

@@ -598,7 +598,7 @@
   const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['life', 0.6]];
   // «Классика» с бонусами скупее: вдвое реже, лазер с огнём — порознь и короче, а жизнь дают только за босса
   const PU_SEA = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 1.4], ['fire', 1]];
-  const RARE = 0.5, LAST_SEA = { laser: 9, fire: 7 };
+  const RARE = 0.5, LAST_SEA = { laser: 8, fire: 5 };
   const MULTI_MINE = 5;
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],

@@ -49,11 +49,21 @@
       b.className = fresh.has(r) ? 'fresh' : '';
       b.innerHTML = face(r, own ? '' : 'dark') + `<b>${own ? T(Shoal.ROLES[r].name) : '?'}</b>` + (fresh.has(r) ? `<u>${T('NEW')}</u>` : '');
       b.setAttribute('aria-label', own ? T('Take {0}', T(Shoal.ROLES[r].name)) : T('Not rescued yet'));
-      b.addEventListener('click', () => { Shoal.choose(r); fresh.delete(r); Chart.changed(); draw(level); $('chartGo').focus({ preventScroll: true }); });
+      b.addEventListener('click', () => { Shoal.choose(r); fresh.delete(r); Chart.changed(); draw(level); fit(); $('chartGo').focus({ preventScroll: true }); });
       return b;
     }));
   }
   const glow = r => `rgb(${Shoal.ROLES[r].glow.map(v => Math.round(v * 255)).join()})`;
+
+  // Имя в нижнем ряду — в одну строку на любом шрифте телефона: не влезло — помельче
+  function fit() {
+    for (const b of $('chartSwap').querySelectorAll('b')) {
+      b.style.fontSize = '';
+      const k = b.clientWidth / b.scrollWidth;
+      if (k < 1) b.style.fontSize = Math.floor(k * 97) / 100 + 'em';
+    }
+  }
+  window.addEventListener('resize', () => { if (chart.open) fit(); });
 
   let go = null, back = null;
   function close() {
@@ -70,6 +80,7 @@
       go = then; back = menu;
       draw(level);
       chart.showModal();
+      fit();
       $('chartGo').focus({ preventScroll: true });
     },
     play() { const f = go; if (!chart.open) return; close(); f(); },
