@@ -351,6 +351,7 @@ test('бамперы: отбивают сильнее, заряжают мяч, 
 
 test('бамперы: горят все три — джекпот, и круг начинается заново', () => {
   const { AK, G, b, park } = level(['bumper'], { lv: 11 });
+  for (const k of G.bricks) k.reborn = true; // из кирпичей, что заденет волна, бонусов нет
   const score = G.score, caps = G.powerups.length;
   for (const g of G.gears) { Object.assign(b, { x: g.x, y: g.y + 60, vx: 0, vy: -500 }); AK.Gear.hit(G, g.k, b); }
   assert.ok(G.score >= score + AK.Bumper.JACKPOT, 'очки: ' + (G.score - score));

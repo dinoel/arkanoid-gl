@@ -22,7 +22,8 @@
   const Ufo = AK.Ufo = { soon: false, COL };
   let api = null, told = false;
   Ufo.init = a => { api = a; AK.Crew.init(a); };
-  const on = G => !G.mine && !G.boss && !G.puzzle && (G.level >= FROM || G.demo || Ufo.soon);
+  // в «Классике» — по расписанию морей (seas.js)
+  const on = G => !G.mine && !G.boss && !G.puzzle && (Ufo.soon || G.demo || (G.sea ? G.sea.saucer : G.level >= FROM));
   const size = G => (G.size.item > 1 ? 1.3 : 1);
 
   Ufo.start = G => {
@@ -31,7 +32,7 @@
     G.mobs = [];
     turn = G.level % 2 ? 0 : 3;
     AK.Crew.start(G);
-    G.ufo = on(G) ? { phase: 'wait', wait: Ufo.soon ? 1.5 : rand(...FIRST), t: 0, visits: 0, kills: 0, world: new Float32Array(HULL.length) } : null;
+    G.ufo = on(G) ? { phase: 'wait', wait: Ufo.soon ? 1.5 : rand(...(G.lv.ufo || FIRST)), t: 0, visits: 0, kills: 0, world: new Float32Array(HULL.length) } : null;
   };
 
   // ---------- Тарелка ----------
@@ -153,7 +154,7 @@
   const TYPES = ['jelly', 'urchin', 'trilo', 'jelly', 'trilo', 'urchin'];
   let turn = 0; // чья очередь
   function spawn(G, u) {
-    const type = TYPES[turn++ % 6], s = size(G) * MOB_S;
+    const crew = G.sea && !Ufo.soon ? TYPES.filter(t => G.sea.mobs.has(t)) : TYPES, type = crew[turn++ % crew.length], s = size(G) * MOB_S;
     G.mobs.push({ type, x: u.x, y: u.y + 24 * u.s, vx: 0, vy: 70, s, r: MOB_R * s, hp: HP[type], t: rand(0, 9), born: 0, tx: u.x + rand(-90, 90), ty: u.y + 95, next: 1.3, dash: 0,
       look: [0, 1], scare: 0, hurt: 0, cd: 0, beat: rand(0, 1), pulse: 0, spin: rand(0, TAU), ph: rand(0, TAU), doom: 0, tilt: 0,
       job: null, gold: 0, cap: null, sips: [], heat: 0, glow: 0 });
@@ -186,7 +187,7 @@
       if (m.type === 'trilo') { const a = Math.atan2(m.ty - m.y, m.tx - m.x), l = rand(110, 210); m.tx = m.x + Math.cos(a) * l; m.ty = m.y + Math.sin(a) * l; m.dash = 1; }
     }
     const e = dt => 1 - Math.exp(-dt);
-    const cap = leave ? 420 : job ? job.cap : m.type === 'jelly' ? 150 : m.type === 'urchin' ? 100 : 300;
+    const cap = leave ? 640 : job ? job.cap : m.type === 'jelly' ? 150 : m.type === 'urchin' ? 100 : 300;
     const near = job ? 5 : 2;
     let wx = (m.tx - m.x) * near, wy = (m.ty - m.y) * near;
     const l = Math.hypot(wx, wy) || 1, f = Math.min(1, cap / l);
@@ -199,7 +200,7 @@
       k = m.beat < 0.3 ? 5 : 0.8; bob = m.beat < 0.3 ? -30 : 16;
     } else if (m.type === 'urchin') m.spin += (0.35 + m.vx * 0.035) * dt;
     else { k = 5; bob = 0; m.beat += dt * (6 + 9 * m.dash); m.dash = Math.max(0, m.dash - dt * 1.4); }
-    if (leave) { k = 2.5; bob = 0; }
+    if (leave) { k = 4; bob = 0; } // успеть скрыться до следующего уровня
     if (job) { k = job.k; bob = 0; wx += job.vx; wy += job.vy; }
     m.vx += (wx - m.vx) * e(dt * k); m.vy += (wy + bob - m.vy) * e(dt * k);
     if (!job) for (const o of G.mobs) if (o !== m) { // не слипаются; занятому уступают место

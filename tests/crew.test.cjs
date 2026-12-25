@@ -209,8 +209,8 @@ test('работает один за раз, а пока мяч на ракет�
   frames(G, 6, () => { b.stuck = true; G.crew.rest = Math.min(G.crew.rest, 0); assert.ok(!G.mobs.some(m => m.job)); });
 });
 
-test('на втором уровне только воруют, а бомбы — с пятого', () => {
-  for (const [lv, set] of [[2, 'jelly'], [3, 'jelly,trilo'], [5, 'jelly,trilo,urchin']]) {
+test('в третьем море только воруют, бомбы — с шестого, а чинят кирпичи с девятого', () => {
+  for (const [lv, set] of [[10, 'jelly'], [22, 'jelly,urchin'], [33, 'jelly,trilo,urchin']]) {
     const { G, run, hire } = yard({ lv, soon: false });
     for (const [i, t] of ['jelly', 'urchin', 'trilo'].entries()) hire(t, 200 + i * 130, 540);
     const did = new Set();

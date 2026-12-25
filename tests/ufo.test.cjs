@@ -30,10 +30,10 @@ test('тарелка прилетает, высаживает двух-трёх 
   assert.ok(until(G, 60, park, () => u.phase === 'hover'), 'вернулась');
 });
 
-test('на первом уровне, у боссов, в головоломках и на кораблях тарелки нет', () => {
+test('тарелка прилетает с третьего моря, а у боссов, в головоломках и на кораблях её нет', () => {
   const AK = game(1), G = AK.G;
-  for (const [lv, mode] of [[1, 'classic'], [4, 'classic'], [1, 'puzzle'], [1, 'mine']]) { G.newGame(3, false, lv, mode); assert.equal(G.ufo, null, mode + lv); }
-  G.newGame(3, false, 2, 'classic'); assert.ok(G.ufo);
+  for (const [lv, mode] of [[1, 'classic'], [4, 'classic'], [7, 'classic'], [12, 'classic'], [1, 'puzzle'], [1, 'mine']]) { G.newGame(3, false, lv, mode); assert.equal(G.ufo, null, mode + lv); }
+  for (const lv of [9, 10, 11, 13, 41]) { G.newGame(3, false, lv, 'classic'); assert.ok(G.ufo, 'уровень ' + lv); }
 });
 
 test('обычный мяч отскакивает от щита, горящий — сбивает', () => {

@@ -17,7 +17,7 @@ const boom = (G, x = 360, y = 300) => G.explQ.push({ x, y, t: 0.001 });
 
 test('взрыв разгорается, гаснет и кадр не выходит за последний', () => {
   const { AK, G } = start();
-  boom(G);
+  boom(G, 360, 640); // в стороне от зарядов уровня
   let seen = 0, last = -1;
   frames(G, 5, () => {
     const b = G.blasts.find(q => !q.col);

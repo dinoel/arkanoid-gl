@@ -896,7 +896,8 @@
   // U.hash даёт полосы (ряд из одних взрывных) — здесь перемешивание сильнее.
   const fmix = h => { h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return h ^ (h >>> 16); };
   const hash3 = (a, b, c) => (fmix(fmix(fmix(a | 0) + (b | 0)) + (c | 0)) >>> 0) / 4294967296;
-  function kindOf(h, h2, d, boost) {
+  // sea — что открыто на этом уровне (seas.js at); без него всё решает d
+  function kindOf(h, h2, d, boost, sea) {
     const table = [
       ['steel', d < 3 ? 0 : Math.min(0.025 + 0.01 * d, 0.1), 1],
       ['explosive', 0.03 + Math.min(0.005 * d, 0.03), 1],
@@ -907,6 +908,7 @@
       ['phase', d < 5 ? 0 : Math.min(0.015 + 0.007 * d, 0.06), 1],
     ];
     let acc = 0;
+    if (sea) for (const o of table) { if (!sea.kinds.has(o[0])) o[1] = 0; else if (sea.more[o[0]]) o[1] = Math.max(o[1], 0.045) * sea.more[o[0]]; }
     for (const [kind, p, hp] of table) { acc += p; if (h < acc) return [kind, hp]; }
     const pStrong = Math.min((0.08 + 0.05 * d) * boost, 0.6);
     if (h < acc + pStrong * (1 - acc)) return ['strong', d >= 5 && h2 < 0.4 ? 3 : 2];
@@ -921,7 +923,7 @@
   function armorOf(s, h, walls) {
     if (s.circle) return null;
     const v = s.local, n = v.length / 2, o = Math.sign(P.signedArea(v)) || 1;
-    const rule = turns(s.motion) ? 'half' : Math.abs(s.x - CX) < 2 ? (h < 0.5 ? 'down' : 'up') : h < 0.45 ? 'down' : h < 0.9 ? 'up' : 'out';
+    const rule = s.face || (turns(s.motion) ? 'half' : Math.abs(s.x - CX) < 2 ? (h < 0.5 ? 'down' : 'up') : h < 0.45 ? 'down' : h < 0.9 ? 'up' : 'out');
     const c = Math.cos(s.ang || 0), sn = Math.sin(s.ang || 0), side = Math.sign(s.x - CX);
     const a = [];
     let cnt = 0, len = 0, per = 0;
@@ -1033,11 +1035,11 @@
   // по хэшу ключа), сталь не запирает бьющиеся (openUp), броня там, где к открытым рёбрам можно подлететь,
   // цвет, нота удара (выше — выше нота), сдвиг фазы призрака.
   // soft — без стали (на кораблях бьётся всё): стенки раскладок становятся бронированными, случайная — прочной
-  function finish(raw, seedInt, d, hue, spread, soft) {
+  function finish(raw, seedInt, d, hue, spread, soft, sea) {
     const kinds = raw.map(s => {
       if (soft && s.kind === 'steel') return s.circle ? ['strong', 2] : ['armor', 1];
       if (s.kind) return [s.kind, s.hp];
-      const k = kindOf(hash3(seedInt, s.key[0], s.key[1]), hash3(seedInt + 1, s.key[0], s.key[1]), d, s.boost || 1);
+      const k = kindOf(hash3(seedInt, s.key[0], s.key[1]), hash3(seedInt + 1, s.key[0], s.key[1]), d, s.boost || 1, sea);
       return k[0] === 'steel' && (soft || s.noSteel) ? ['strong', 2] : k;
     });
     if (!soft) openUp(raw, kinds);
@@ -1098,6 +1100,19 @@
         out.push(s);
         c += len - 1;
       }
+    });
+    return out;
+  }
+  // Стена уровня «Классики» (seas.js): отсеки друг под другом через пустой ряд
+  function stack(rooms, rng, d) {
+    const out = [], n = rooms.reduce((s, r) => s + r.rows.length + 1, -1);
+    let top = 0;
+    rooms.forEach((room, i) => {
+      for (const s of fromRows(room, rng, d)) {
+        s.y += top * MROW * (SZ / SZ0); s.t = (top + s.key[1]) / Math.max(1, n - 1); s.key = [s.key[0] + 40 * i, s.key[1]];
+        out.push(s);
+      }
+      top += room.rows.length + 1;
     });
     return out;
   }
@@ -1198,8 +1213,20 @@
     return rng.weighted(opts);
   }
 
+  // Нарисованный уровень «Классики» (seas.js HAND): кирпичи и машины стоят, где сказано, цвета свои
+  function drawn(sea, seedInt, rng) {
+    const q = SZ / SZ0, big = q > 1, h = sea.hand({ rng, q, ball: BALL_R, big, B }), out = { specs: [], zones: [] };
+    if (h.at) AK.Gear.place('bumper', out, rng, { q, ball: BALL_R, at: h.at });
+    const make = list => finish(settle(list.filter(s => s.motion?.type === 'orbit' || !out.zones.some(z => inZone(s, z)))), seedInt, sea.d, h.hue, h.spread, true, sea);
+    return {
+      bricks: make(h.make()).concat(finish(out.specs, seedInt, sea.d, h.hue, h.spread, true, sea)), wave: h.wave ? make(h.wave()) : null,
+      gen: 'hand', seedInt, title: h.title, hint: h.hint, shade: h.shade, ufo: h.ufo, name: U.levelName(rng),
+      c1: U.hsl(h.hue, 0.7, 0.5), c2: U.hsl(h.hue + h.spread * 0.5 + 0.08, 0.75, 0.55), rng,
+    };
+  }
+
   AK.LevelGen = {
-    bounds: B,
+    bounds: B, ROOMS,
     // Во сколько раз кирпичи крупнее обычных и радиус мяча. От стенки (16) раскладка отступает на полтора
     // мяча: в щели поуже он подолгу дребезжит между стенкой и сталью.
     size(brick, ball) {
@@ -1207,32 +1234,37 @@
       B.L = 16 + ball * 3; B.R = 720 - B.L;
     },
     // noHand — без ручных уровней (они нарисованы под обычный размер мяча)
-    generate(level, baseSeed, prevGen, forceGen, noHand) {
+    // sea — место уровня в море (seas.js at): что на нём бывает и чем он особенный
+    generate(level, baseSeed, prevGen, forceGen, noHand, sea) {
       const seedInt = U.seedFrom(baseSeed, level);
       const rng = U.rng(seedInt);
       if (AK.Boss && AK.Boss.isLevel(level) && !forceGen) {
-        const boss = AK.Boss.create(level, rng, baseSeed);
+        const boss = AK.Boss.create(level, rng, baseSeed, sea?.boss);
         return { bricks: boss.specs, gen: 'boss', seedInt, title: 'Boss', name: boss.name, c1: boss.c1, c2: boss.c2, rng, boss };
       }
       // ручной уровень-головоломка (puzzle.js, levels.js), если по расписанию кампании он здесь
       const hand = !forceGen && !noHand && AK.Puzzle ? AK.Puzzle.handIndex(level) : -1;
       if (hand >= 0) return AK.Puzzle.build(AK.Levels[hand], seedInt);
-      const d = level - 1;
+      if (sea?.hand && !forceGen && !AK.Gear.only) return drawn(sea, seedInt, rng);
+      const d = sea ? sea.d : level - 1, soft = !!sea && !sea.kinds.has('steel');
       const hue = rng();
       const spread = rng.range(0.15, 0.45) * (rng.chance(0.5) ? 1 : -1);
-      let gen, bricks;
-      const plan = !forceGen && AK.Gear ? AK.Gear.plan(level, seedInt, SZ, SZ / SZ0, BALL_R) : null; // машины уровня (gear.js)
-      for (let attempt = 0; attempt < 6; attempt++) {
+      let gen, bricks, wave = null;
+      const plan = !forceGen && AK.Gear ? AK.Gear.plan(level, seedInt, SZ, SZ / SZ0, BALL_R, sea?.gears) : null; // машины уровня (gear.js)
+      // две невысокие стены: вторая приедет сверху
+      const walls = () => finish(settle(stack(AK.Seas.rooms(sea, rng, SZ > SZ0 ? 6 : 9, SZ > SZ0 ? 8 : 12), rng, d)), seedInt + (wave ? 1 : 0), d, hue, spread, true, sea);
+      if (sea?.wave && !forceGen && !plan) { gen = 'walls'; wave = walls(); bricks = walls(); }
+      for (let attempt = 0; attempt < 6 && !wave; attempt++) {
         gen = forceGen || (attempt < 5 ? pickGen(level, rng, prevGen, plan?.gens) : 'grid');
         const noise = U.noise(rng);
         let raw = settle(GENS[gen](rng, d, noise));
         if (plan) raw = raw.filter(s => !plan.zones.some(z => inZone(s, z))).concat(plan.specs);
-        bricks = finish(raw, seedInt, d, hue, spread);
+        bricks = finish(raw, seedInt, d, hue, spread, soft, sea);
         if (bricks.filter(b => b.kind !== 'steel').length >= 18 / (SZ / SZ0)) break;
       }
       return {
-        bricks, gen, seedInt,
-        title: NAMES[gen],
+        bricks, wave, gen, seedInt,
+        title: wave ? 'Two Walls' : NAMES[gen],
         name: U.levelName(rng),
         c1: U.hsl(hue, 0.7, 0.5),
         c2: U.hsl(hue + spread * 0.5 + 0.08, 0.75, 0.55),

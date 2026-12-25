@@ -53,6 +53,7 @@
   // попаданий. Она делится поровну между ними, так что последний кирпич тянет так же, как двадцать вместе.
   // Попадание её снимает. Тянет и при выключенном притяжении кирпичей: это помощь, а не физика уровня.
   const LURE_T0 = 6;          // с без попаданий, после которых появляется приманка
+  const LURE_FEW = 4, LURE_T1 = 2.2;
   const LURE_RAMP = 8;        // ещё через столько секунд прибавка к Gm доходит до LURE_GM и растёт дальше как t²
   const LURE_GM = 5e7;        // ≈ сотня обычных кирпичей; в симуляции последний кирпич сбивается в среднем за ~14 с
   const LURE_MAX = 4;         // предел прибавки — в долях LURE_GM
@@ -131,7 +132,7 @@
       motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, color: s.color, note: s.note,
       flash: 0, cracks: [], alive: true, dirty: true, phase: Math.random() * TAU, boss: s.boss || null,
       armor: s.armor || null, took: 0, fixed: 0, guard: null, heal: 0, sap: s.hp > 2 ? 1 : 2, vis: 1, phOff: s.phOff || 0,
-      vital: !!s.vital, mat: s.mat || null, // важный для босса (золота в нём не бывает); материал кирпича босса
+      food: !!s.food, vital: !!s.vital, mat: s.mat || null, // важный для босса (золота в нём не бывает); материал кирпича босса
       mine: !!s.mine, t0: s.t0 || 0, // кирпич шахты (mine.js): стоит в координатах шахты, движение — с t0
       pz: s.pz ? Object.assign({}, s.pz) : null, // механизм головоломки (puzzle.js)
       gear: s.gear ? Object.assign({}, s.gear) : null, melt: 0, // машина или её кирпич (gear.js); насколько оплавлен лавой
@@ -188,6 +189,7 @@
       b.y += G.mine.scroll; b.vy += G.mine.vNow;
     } else if (b.motion) P.pose(b.motion, b.bx, b.by, b.bang, t, b);
     else if (!b.dirty) return;
+    if (b.oy != null) { if (b.motion) { b.y += b.oy; b.vy += b.ov; } else { b.y = b.by + b.oy; b.vy = b.ov; } } // едет вторая стена (seas.js)
     b.dirty = false;
     P.transform(b.local, b.x, b.y, b.ang, b.world);
     P.transform(b.inset, b.x, b.y, b.ang, b.worldIn);
@@ -260,12 +262,14 @@
     G.size = G.big ? BIG : NORMAL;
     if (G.paddle) G.paddle.r = G.size.r;
     AK.LevelGen.size(G.size.brick, G.size.ball);
-    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen, null, G.plain || (G.big && !G.challenge));
+    G.sea = G.plain && !G.demo ? AK.Seas.at(G.level) : null; // что открыто на этом уровне «Классики» (seas.js)
+    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen, null, G.plain || (G.big && !G.challenge), G.sea);
     G.lv = lv; G.prevGen = lv.gen;
     G.bricks = lv.bricks.map(makeBrick);
     G.puzzle = null;
     if (lv.puzzle) AK.Puzzle.start(G, lv);
     AK.Gear.start(G);
+    AK.Seas.start(G, lv);
     G.focus = lv.puzzle?.focus && !G.demo ? AK.Focus.create(G) : null;
     markFood();
     G.spots = makeSpots(lv.seedInt);
@@ -295,7 +299,10 @@
     else if (G.boss) AK.UI.banner(AK.T('BOSS · {0}', AK.T(G.boss.name)), bossHint(AK.T('Level {0}', G.level), G.boss), 3.2);
     else if (G.focus) AK.UI.banner(AK.T(lv.title).toUpperCase(), AK.T(lv.hint), 3.2);
     else if (lv.puzzle) AK.UI.banner(AK.T('LEVEL {0}', G.level), AK.T(lv.hint), 4.2);
-    else { const h = AK.Gear.hint(G); AK.UI.banner(AK.T('LEVEL {0}', G.level), h || AK.T(lv.title), h ? 3.4 : 2.4); }
+    else {
+      const h = lv.hint ? AK.T(lv.hint) : G.gears.length && G.sea?.hand ? null : AK.Gear.hint(G);
+      AK.UI.banner(AK.T('LEVEL {0}', G.level), h || AK.T(lv.title), h ? 3.4 : 2.4);
+    }
   };
 
   G.nextLevel = function () { G.level++; G.startLevel(); };
@@ -305,9 +312,10 @@
   // что за мячом не уследить. Внутри уровня мяч за RAMP_T с разгоняется ещё на RAMP. У режима Puzzle свой разгон,
   // а у головоломки может быть и своя скорость (speed в levels.js): все они пройдены и проверены
   // (tests/focus.test.cjs) именно на этих скоростях.
+  // В «Классике» мяч прибавляет от моря к морю (seas.js at — speed).
   const SPEED = 470, SPEED_STEP = 20, SPEED_MAX = 560, RAMP = 0.1, RAMP_PUZZLE = 0.16, RAMP_T = 100;
   function targetSpeed() {
-    const base = (G.challenge && G.lv.puzzle.speed) || Math.min(SPEED + SPEED_STEP * (G.level - 1), G.challenge ? Infinity : SPEED_MAX);
+    const base = G.sea ? G.sea.speed : (G.challenge && G.lv.puzzle.speed) || Math.min(SPEED + SPEED_STEP * (G.level - 1), G.challenge ? Infinity : SPEED_MAX);
     const ramp = 1 + Math.min(G.levelTime / RAMP_T, 1) * (G.challenge ? RAMP_PUZZLE : RAMP);
     return base * ramp * (G.pw.slow > 0 ? 0.7 : 1);
   }
@@ -588,6 +596,9 @@
 
   // ---------- Бонусы ----------
   const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['life', 0.6]];
+  // «Классика» с бонусами скупее: вдвое реже, лазер с огнём — порознь и короче, а жизнь дают только за босса
+  const PU_SEA = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 1.4], ['fire', 1]];
+  const RARE = 0.5, LAST_SEA = { laser: 9, fire: 7 };
   const MULTI_MINE = 5;
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],
@@ -596,8 +607,8 @@
   function maybeDrop(k) {
     const gem = k.kind === 'crystal';
     const chance = gem ? 1 : k.maxHp > 1 ? 0.22 : 0.12;
-    if (Math.random() > chance || (G.powerups.length > 5 && !gem)) return;
-    G.powerups.push({ type: weighted(PU), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
+    if (Math.random() > (gem || !G.sea ? chance : chance * RARE) || (G.powerups.length > 5 && !gem)) return;
+    G.powerups.push({ type: weighted(G.sea ? PU_SEA : PU), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
   }
   function weighted(items) {
     let s = 0; for (const it of items) s += it[1];
@@ -607,6 +618,7 @@
   }
   function applyPower(type) {
     G.score += 100;
+    if (G.sea && LAST_SEA[type]) { G.pw.laser = G.pw.fire = 0; G.pw[type] = LAST_SEA[type]; return; }
     switch (type) {
       case 'expand': G.pw.expand = 16; break;
       case 'slow': G.pw.slow = 12; break;
@@ -1123,7 +1135,7 @@
     // ниже кирпичей осколку не во что удариться: на уровне — ниже зоны раскладки, в шахте — ниже нижнего кирпича
     const zone = G.mine ? G.mine.floor + 12 : ZONE_B + 60;
     moving.length = 0;
-    if (G.debris.length) for (const k of G.bricks) if (k.motion && k.alive && !k.ghost) moving.push(k);
+    if (G.debris.length) for (const k of G.bricks) if ((k.motion || k.oy) && k.alive && !k.ghost) moving.push(k);
     for (const d of G.debris) {
       if (d.still >= SLEEP_T) {
         if (asleep(d)) continue;
@@ -1308,6 +1320,9 @@
   // В шахте золото раздаётся каждому куску: на кусок — по кирпичу на FOOD_MINE бьющихся, но не больше двух
   const FOOD_MINE = 24;
   function markFood(list = G.bricks) {
+    const gild = k => { const v = rand(0.85, 1.1); k.food = true; k.color = ROCK.map(c => c * v); }; // осколки и пыль от него — каменные
+    const own = list.filter(k => k.food); // на нарисованных уровнях золото на своих местах
+    if (own.length) { own.forEach(gild); return; }
     // у босса золотые — FOOD_BOSS кирпичей покрупнее, кроме сердца и глаз
     const boss = list.some(k => k.boss);
     const ok = boss ? list.filter(k => k.rad > 11 && k.boss !== 'core' && k.boss !== 'lamp' && !k.vital) : list.filter(k => !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star && k.kind !== 'forge' && k.kind !== 'maker');
@@ -1316,9 +1331,7 @@
     for (let i = 0; i < n; i++) {
       const j = i + ((Math.random() * (ok.length - i)) | 0);
       [ok[i], ok[j]] = [ok[j], ok[i]];
-      const k = ok[i], v = rand(0.85, 1.1);
-      k.food = true;
-      k.color = ROCK.map(c => c * v); // осколки и пыль от него — каменные
+      gild(ok[i]);
     }
   }
   function food(x, y, vx, vy, r) {
@@ -1621,6 +1634,13 @@
       }
     },
     shake: v => { G.shake = Math.min(G.shake + v, 18); },
+    // Босс разозлился: рёв, волна, и дальше он пышет жаром (draw.js)
+    fury(x, y) {
+      for (const [t, r] of [[0, 220], [-0.12, 330]]) G.waves.push({ x, y, t, max: 0.8, r });
+      G.shake = 16; G.flash = Math.max(G.flash, 0.22); G.aberr = Math.max(G.aberr, 1.2);
+      embers(x, y, 1.2);
+      if (!G.demo) AK.UI.banner(AK.T('IT IS FURIOUS'), AK.T('It is faster now and shoots more'), 1.9);
+    },
     sparks, puff,
     // Ракетку оглушило не снарядом: кулаком Колосса, солнечным лучом
     stun(x, col) { if (G.state === 'play' && !(G.paddle.stun > STUN * 0.8)) stunPaddle({ x, y: G.paddle.y - G.paddle.r, col }); },
@@ -1667,7 +1687,8 @@
       sfx('bossDie');
       if (G.demo) return;
       G.score += bonus;
-      AK.UI.banner(title, '+' + bonus, 2.4);
+      if (G.sea) G.lives = Math.min(G.lives + 1, 6); // жизнь — только за босса
+      AK.UI.banner(title, G.sea ? AK.T('+{0} · +1 life', bonus) : '+' + bonus, 2.4);
     },
   };
 
@@ -1694,7 +1715,7 @@
     goo(x, y, vx, vy, size, col) { const life = rand(0.4, 0.75); G.particles.push({ x, y, vx, vy, life, max: life, size, col, g: 760, drag: 0.8, type: 3 }); },
     flame(x, y, size) { const life = rand(0.25, 0.42); G.particles.push({ x, y, vx: rand(-30, 30), vy: rand(-60, 0), life, max: life, size, col: [1, 0.48, 0.13], g: -160, drag: 1, type: 1 }); },
     // бонус: type — какой именно, null — любой
-    drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(PU), x, y, vx, vy: -90, a: 0, t: 0 }); },
+    drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(G.sea ? PU_SEA : PU), x, y, vx, vy: -90, a: 0, t: 0 }); },
   };
   AK.Gear.init(gearApi); AK.Ufo.init(gearApi);
 
@@ -1736,6 +1757,7 @@
   const mineApi = {
     makeBrick,
     markFood,
+    sfx,
     crush: k => { crush(k, 400); sparks(k.x, k.y, 8, [1, 0.55, 0.25], 240); },
     surfAt,
     // Кирпич ушёл мимо ракетки в воду: крошится на куски, рыбкам на корм (из золотого — ещё и самородки).
@@ -1807,6 +1829,7 @@
     if (G.boss) G.boss.update(dt, G);
     if (G.mine && G.state !== 'over') AK.Mine.step(G, dt, mineApi);
     if (G.puzzle) AK.Puzzle.step(G, dt, pzApi);
+    AK.Seas.step(G, dt, mineApi);
     AK.Gear.step(G, dt);
     AK.Ufo.step(G, dt);
     let rem = 0;
@@ -1814,16 +1837,17 @@
       if (!k.alive) continue;
       // у механизма головоломки свои часы: остановленный мотор стоит (puzzle.js)
       if (k.pz && k.pz.mt != null) { if (AK.Puzzle.running(G, k)) pose(k, k.pz.mt); }
-      else if (k.motion || k.mine) pose(k, G.levelTime);
+      else if (k.motion || k.mine || k.dirty) pose(k, G.levelTime);
       k.flash = Math.max(0, k.flash - dt * 5);
       if (k.kind === 'phase') phaseBrick(k);
       else if (k.kind === 'regen' && k.sap > 0 && k.hp < k.maxHp && (k.heal += dt) >= REGEN_T) healBrick(k);
       if (!FIXED[k.kind]) rem++;
     }
-    const goal = G.goal = G.puzzle ? AK.Puzzle.remaining(G) : rem; // на уровне с сердцами — бить надо только их
+    const goal = G.goal = G.puzzle ? AK.Puzzle.remaining(G) : rem + AK.Seas.coming(G); // на уровне с сердцами — бить надо только их
     // приманка растёт со временем без попаданий и быстро спадает после попадания
     if (G.state === 'play' && G.balls.some(b => !b.stuck)) G.dry += dt;
-    const lx = Math.max(0, G.dry - LURE_T0) / LURE_RAMP;
+    // последние LURE_FEW кирпичей «Классики» тянут мяч раньше и сильнее: гоняться за ними долго — скучно
+    const few = G.sea && !G.boss && goal <= LURE_FEW, lx = Math.max(0, G.dry - (few ? LURE_T1 : LURE_T0)) / (few ? LURE_RAMP / 2 : LURE_RAMP);
     const lt = LURE_GM * Math.min(lx * lx, LURE_MAX);
     G.lure = lt >= G.lure ? lt : G.lure + (lt - G.lure) * (1 - Math.exp(-dt * 5));
     if (G.lure < 1) G.lure = 0;

@@ -42,6 +42,7 @@
       dive: 0, diveV: 0, diving: false, diveIn: rng.range(6, 9), diveLeft: 0, fx: 360, floor: 738,
       chargeT: CHARGE, hush: false, // hush — занят своим: не стреляет и не пикирует
       faint: 0, miss: 0, help: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
+      mad: false, fury: 0,          // разозлился (rage) — и насколько это видно, 0…1
       dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
       z: 1,                         // во сколько раз босс крупнее заданного в единицах
     };
@@ -64,6 +65,7 @@
     for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive ? Math.max(0, k.hp) : 0));
     return Math.max(0, 1 - d / bs.bar);
   }
+  const FURY = [1, 0.16, 0.05];
   const rage = bs => bs.core.alive && frac(bs) <= 0.55 && bs.help < 0.6;
   // Раны: выбитые кирпичи тела отнимают жизнь и у сердца — все вместе TOLL её доли, но последнюю единицу снимает только
   // удар в само сердце. Под конец (faint) сердце берётся в прицел, а босс злой, как был. Но гоняться за одной головой
@@ -269,6 +271,13 @@
     // общая жизнь кончилась — сердце гаснет само
     if (bs.worth && bs.born && c.alive && frac(bs) <= 0) api.destroy(c, true);
     bs.hpShow += (frac(bs) - bs.hpShow) * (1 - Math.exp(-dt * 2.5));
+    // половина жизни позади: ревёт и до конца боя пышет жаром, глаз наливается красным
+    if (!bs.mad && bs.born && !bs.dying && rage(bs)) { bs.mad = true; bs.eye0 = bs.eyeCol; api.sfx('bossRoar', pan(c.x)); api.fury(c.x, c.y); }
+    if (bs.mad) {
+      bs.fury += ((bs.dying ? 0 : 1) - bs.fury) * (1 - Math.exp(-dt * 3));
+      bs.eyeCol = bs.eye0.map((v, i) => lerp(v, FURY[i], 0.75 * bs.fury));
+      if (bs.rng() < dt * 9 * bs.fury) { const k = bs.rng.pick(bs.parts); if (k.alive && !k.ghost) api.sparks(k.x, k.y, 2, [1, 0.5, 0.15], 110); }
+    }
     // сердце разбито: тело рушится от него к краям
     if (!bs.dying && !c.alive) {
       bs.dying = true; bs.charging = false; bs.charge = 0;
@@ -429,10 +438,10 @@
     const c = bs.core, a = clamp((bs.t - ASSEMBLE + 0.6) / 0.8, 0, 1) * (bs.dying ? Math.max(0, 1 - bs.deathT) : 1);
     if (a <= 0) return;
     const x0 = 150, x1 = 570, y = 84, w = x1 - x0, f = frac(bs), n = bs.ticks || c.maxHp;
-    const hc = lighter(bs.c2, 0.3);
+    const bc = bs.fury > 0.01 ? bs.c2.map((v, i) => lerp(v, FURY[i], bs.fury)) : bs.c2, hc = lighter(bc, 0.3);
     R.lit(0);
     R.color(0, 0, 0, 0.55 * a); R.rect(x0 - 3, y - 3.5, w + 6, 7);
-    R.color(bs.c2[0], bs.c2[1], bs.c2[2], 0.2 * a, 1); R.rect(x0, y - 1.5, w, 3);
+    R.color(bc[0], bc[1], bc[2], 0.2 * a, 1); R.rect(x0, y - 1.5, w, 3);
     R.color(1, 1, 1, 0.5 * a, 1); R.rect(x0 + w * f, y - 1.5, w * Math.max(0, bs.hpShow - f), 3);
     R.color(hc[0], hc[1], hc[2], a, 1); R.rect(x0, y - 1.5, w * f, 3);
     R.color(hc[0], hc[1], hc[2], 0.35 * a, 1); R.soft(x0 + w * f, y, 14);
@@ -1248,9 +1257,10 @@
     only: null, // имя босса (serpent, jelly…): все бои — с ним; для тестов и ссылки ?boss= (main.js)
     isLevel: level => level % EVERY === 0,
     // Босс уровня level в игре seed: по кругу, и каждые четыре боя они крепче и злее
-    create(level, rng, seed) {
+    // who — кто именно: в «Классике» порядок общий, по морям (seas.js)
+    create(level, rng, seed, who) {
       const n = level / EVERY - 1, list = order(seed);
-      const kind = KINDS[AK.Boss.only] ? AK.Boss.only : list[n % list.length];
+      const kind = KINDS[AK.Boss.only] ? AK.Boss.only : who || list[n % list.length];
       const bs = KINDS[kind](level, rng, Math.min(Math.floor(n / 4), 3));
       bs.kind = kind;
       bs.bind = (bricks, api) => bind(bs, bricks, api);

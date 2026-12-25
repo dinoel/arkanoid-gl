@@ -46,8 +46,8 @@
 
   Gear.add('bumper', {
     hint: () => AK.T('Light all three bumpers. They charge the ball'),
-    build(out, rng, { q, ball, has }) {
-      const r = 25 * q, dx = r + 3.2 * ball, dy = 2 * r + 0.8 * ball, x = CX + rng.range(-120, 120), y = has('lava') ? 330 : 300, up = rng.chance(0.5) ? 1 : -1;
+    build(out, rng, { q, ball, has, at }) {
+      const r = 25 * q, dx = r + 3.2 * ball, dy = 2 * r + 0.8 * ball, x = at ? at.x : CX + rng.range(-120, 120), y = at ? at.y : has('lava') ? 330 : 300, up = rng.chance(0.5) ? 1 : -1;
       [[-dx, up * dy / 2], [dx, up * dy / 2], [0, -up * dy / 2]].forEach(([u, v], i) => {
         out.specs.push({ x: x + u, y: y + v, ang: 0, key: [750, i], t: 0, prio: 9, kind: 'bumper', hp: 1, circle: r, local: P.ngon(20, r), gear: { type: 'bumper', hue: i, q } });
       });

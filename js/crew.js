@@ -15,7 +15,7 @@
   const CALL = 2.2;                        // с: через столько за добычей прилетает тарелка
   const LIFT = 0.55;                       // с летит самородок: из кирпича в медузу, из медузы в тарелку
   const LOOT_MAX = 24, CAPS_MAX = 3;
-  const HEAT = 1, SHOTS = [[1, 1], [9, 2], [15, 3]]; // ёж: с на разогрев; с какого уровня сколько бомб подряд
+  const HEAT = 1, SHOTS = [[1, 1], [25, 2], [33, 3]]; // ёж: с на разогрев; с какого уровня сколько бомб подряд
   const KICK = 660;                        // отбитая бомба, ед/с
   const GUARD = 9, FIX_T = 2.3, FIX_MAX = 2; // панцирник: с на кирпиче; с на починку удара; больше кирпич не чинят
   const LAST = 5;                          // столько кирпичей осталось — не закрывает: конец уровня не затягиваем
@@ -69,7 +69,7 @@
     if (c.m && (c.m.dead || !c.m.job)) { c.m = null; c.rest = rand(...REST); }
     if (u && u.fetch && u.phase === 'wait' && !Crew.awaited(G)) { u.fetch = false; u.wait = Math.max(u.rest, 3); } // везти уже нечего
     if (!c.on || c.m) return;
-    const free = G.mobs.filter(m => !m.dead && m.born >= 1 && !m.doom), may = t => G.level >= FROM[t] || AK.Ufo.soon || G.demo;
+    const free = G.mobs.filter(m => !m.dead && m.born >= 1 && !m.doom), may = t => AK.Ufo.soon || G.demo || (G.sea ? G.sea.mobs.has(t) : G.level >= FROM[t]);
     const go = (m, job) => { if (!job) return false; m.job = job; job.t = 0; c.m = m; c.turn = ORDER.indexOf(m.type) + 1; return true; };
     // с добычей — сразу к тарелке; бонус мимо не упускают; остальное — по очереди и с передышкой
     for (const m of free) if (laden(m) && saucer(G) && go(m, { s: 'carry' })) return;

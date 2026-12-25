@@ -16,6 +16,9 @@ function shown() {
   for (const lv of AK.Levels) for (const s of [lv.title, lv.name, lv.hint, lv.focus.win, ...Object.values(lv.say || {}).flat()]) all.add(s);
   for (const s of AK.LevelGen.gens.map(gen => AK.LevelGen.generate(5, 7, null, gen).title)) all.add(s);
   for (const kind of Object.keys(AK.Boss.KINDS)) { AK.Boss.only = kind; const { name, boss } = AK.LevelGen.generate(4, 7, null); all.add(name); if (boss.hint) all.add(boss.hint); }
+  for (const s of AK.Seas.LIST) all.add(s.name);
+  for (const make of Object.values(AK.Seas.HAND)) { const h = make({ q: 1, ball: 8, big: false, B: AK.LevelGen.bounds }); all.add(h.title); if (h.hint) all.add(h.hint); }
+  all.add('Two Walls');
   for (const f of fs.readdirSync(path.join(ROOT, 'js'))) {
     if (f === 'i18n.js') continue;
     const code = strip(read('js/' + f));

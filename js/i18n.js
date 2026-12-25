@@ -13,7 +13,7 @@
     'Move the mouse': 'Двигай мышью', 'Click to launch': 'Щёлкни — пуск',
     // баннеры
     'LEVEL {0}': 'УРОВЕНЬ {0}', 'LEVEL CLEAR': 'УРОВЕНЬ ПРОЙДЕН', 'BOSS · {0}': 'БОСС · {0}', 'hit the eye': 'бей в глаз',
-    '{0} DEFEATED': '{0} — ПОБЕДА', 'FINISH IT!': 'ДОБИВАЙ!', 'Strike the heart': 'Бей в сердце',
+    '{0} DEFEATED': '{0} — ПОБЕДА', 'FINISH IT!': 'ДОБИВАЙ!', 'IT IS FURIOUS': 'ОН В ЯРОСТИ', 'It is faster now and shoots more': 'Теперь он быстрее и стреляет чаще', 'Strike the heart': 'Бей в сердце',
     'EMBER SERPENT': 'ЖАР-ЗМЕЙ', 'MOON JELLYFISH': 'ЛУННАЯ МЕДУЗА', 'NIGHT STINGRAY': 'НОЧНОЙ СКАТ', 'CYBER GORGON': 'ИИ-ГОРГОНА',
     'ABYSS ANGLER': 'ГЛУБИННЫЙ УДИЛЬЩИК', 'the lantern is its heart': 'его сердце — фонарь',
     'GOLDEN NAUTILUS': 'ЗОЛОТОЙ НАУТИЛУС', 'strike before it hides': 'бей в глаз, пока не спрятался',
@@ -43,6 +43,14 @@
     'Brick Wall': 'Кладка', Honeycomb: 'Соты', Prisms: 'Призмы', Rings: 'Кольца', Galaxy: 'Галактика', Mosaic: 'Мозаика',
     Fortress: 'Крепость', Wave: 'Волна', Bullseye: 'Мишень', Pixels: 'Пиксели', Parquet: 'Паркет', Clockwork: 'Механизм',
     Pendulums: 'Маятники', Conveyor: 'Конвейер', Boss: 'Босс',
+    'Two Walls': 'Две стены', 'First Spark': 'Первая искра', 'Stained Glass': 'Витраж', 'Shield Wall': 'Стена щитов', Pinball: 'Пинбол',
+    Thunderstorm: 'Гроза', 'Sliding Gates': 'Ворота', 'Little Solar System': 'Маленькая Солнечная система', 'Treasure Chest': 'Сундук с золотом', Crossfire: 'Перекрёстный огонь',
+    'The ball flies right through glass': 'Стекло мяч пролетает насквозь', 'Knock the armour off, then break the brick': 'Сбей броню — потом бей кирпич',
+    'Lightning sets off the charges': 'Молния поджигает заряды', 'Two walls: the second one comes from above': 'Стены две: вторая приедет сверху',
+    'The jellyfish is after the gold': 'Медуза прилетит за золотом', 'SECOND WALL': 'ВТОРАЯ СТЕНА',
+    // моря
+    'Ember Shallows': 'Тлеющая отмель', 'Ghost Harbour': 'Призрачная гавань', 'Moonlit Lagoon': 'Лунная лагуна', 'Windy Strait': 'Пролив ветров', 'Lava Coast': 'Лавовый берег',
+    'Iron Reef': 'Железный риф', 'Clockwork Deep': 'Заводная глубина', 'Cannon Sound': 'Пушечный залив', 'Drowned City': 'Затонувший город', 'Night Ocean': 'Ночной океан',
     // головоломки
     Lighthouse: 'Маяк', 'Keys and portals': 'Ключи и порталы', 'The lighthouse is lit': 'Маяк зажжён',
     'Hit the keys by the door and in the side shafts': 'Бей по ключам у двери и в боковых шахтах',
@@ -86,7 +94,7 @@
     'Land in the cannon and aim. A shell goes through five bricks': 'Попади в пушку и целься. Снаряд пробивает пять кирпичей',
     Tailwind: 'Попутный ветер', 'The ray bends': 'Луч гнётся', 'Fair winds': 'С попутным ветром',
     'The wind bends the ray. Let it carry the ball over the shelves': 'Ветер гнёт луч. Пусть занесёт мяч на полки',
-    Pinball: 'Пинбол', 'Charge the ball': 'Заряди мяч', Jackpot: 'Джекпот',
+    'Charge the ball': 'Заряди мяч', Jackpot: 'Джекпот',
     'Shields break after bumpers: one bolt, one bumper. Aim again in the air': 'Одна молния на щите — один бампер. Целься прямо в воздухе',
     // прицел в головоломке
     'Let go · {0} s': 'Отпусти · {0} с', 'Blocked · {0} s': 'Преграда · {0} с', 'Let go to shoot': 'Отпусти для удара',

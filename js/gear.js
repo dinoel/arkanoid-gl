@@ -48,8 +48,10 @@
   const FIRST = { 5: ['lava'], 6: ['press'], 7: ['maker'], 9: ['cannon'], 10: ['fan'], 11: ['bumper'], 13: ['lava', 'fan'], 14: ['press', 'cannon'], 15: ['cannon', 'bumper'] };
   const APART = { bumper: ['press', 'maker'], press: ['bumper'], maker: ['bumper'] }; // вместе не помещаются
   const CALM = ['grid', 'honeycomb', 'triangles', 'mosaic', 'fortress', 'pixel', 'parquet', 'wave']; // тут легко расчистить место
-  function kindsFor(level, rng) {
+  // kinds — машины по расписанию моря (seas.js)
+  function kindsFor(level, rng, kinds) {
     if (Gear.only) return Gear.only;
+    if (kinds) return kinds;
     if (level < 5) return [];
     if (FIRST[level]) return FIRST[level];
     // первая машина — по кругу, чтобы ни одна не пропадала надолго; вторая — какая выпадет
@@ -58,13 +60,15 @@
   }
   // Что поставить на уровень level: specs — кирпичи машин, zones — что расчистить под них, gens — подходящие раскладки.
   // sz — во сколько раз кирпичи крупнее исходных чисел, q — крупнее обычных, ball — радиус мяча. null — машин нет
-  Gear.plan = (level, seed, sz, q, ball) => {
-    const rng = U.rng(U.seedFrom(seed, 'gear')), kinds = kindsFor(level, rng);
+  Gear.plan = (level, seed, sz, q, ball, fixed) => {
+    const rng = U.rng(U.seedFrom(seed, 'gear')), kinds = kindsFor(level, rng, fixed);
     if (!kinds.length) return null;
     const out = { kinds, gens: CALM, specs: [], zones: [] }, has = k => kinds.includes(k);
     for (const k of kinds) BUILD[k](out, rng, { sz, q, ball, has });
     return out;
   };
+  // Машина на заданном месте at — для нарисованных уровней
+  Gear.place = (kind, out, rng, { q, ball, at }) => BUILD[kind](out, rng, { sz: q, q, ball, has: () => false, at });
   const BUILD = {
     lava(out, rng, { q }) {
       const x = CX + (rng.chance(0.5) ? 1 : -1) * rng.range(50, 190), y = T + 52 * q, w = 46 * q, h = 28 * q;

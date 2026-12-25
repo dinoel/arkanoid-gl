@@ -50,7 +50,10 @@
   const foe = Object.keys(AK.Boss.KINDS).find(k => k === new URLSearchParams(location.search).get('boss'));
   // ?gear=lava — сразу уровень с этой машиной: lava, press, maker, cannon (gear.js), fan (fan.js), bumper (bumper.js); ufo — с летающей тарелкой (ufo.js)
   const gear = ['lava', 'press', 'maker', 'cannon', 'fan', 'bumper', 'ufo'].find(k => k === new URLSearchParams(location.search).get('gear'));
-  const duel = foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
+  // ?sea=3 — сразу море с этим номером, с первого его уровня (seas.js); ?level=7 — сразу этот уровень
+  const ask = (key, hi) => { const n = Number(new URLSearchParams(location.search).get(key)); return Number.isInteger(n) && n > 0 && n <= hi ? n : 0; };
+  const sea = ask('sea', AK.Seas.LIST.length), jump = ask('level', 999) || (sea && AK.Seas.first(sea));
+  const duel = jump ? { seed: randomSeed(), level: jump, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   if (foe) AK.Boss.only = foe;
   if (gear) { AK.Ufo.soon = gear === 'ufo'; AK.Gear.only = AK.Ufo.soon ? [] : [gear]; }
   // Уровень «Классики», с которого продолжать: { seed, level, score, lives, wrecks — сбитые тарелки на дне, loot — добыча тарелки }. Записывается в начале каждого уровня.

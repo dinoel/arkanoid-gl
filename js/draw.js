@@ -575,6 +575,15 @@
     AK.Charge.ring(R, e, a, g.BLAST_R);
   }
 
+  // Разозлившийся босс светится изнутри красным
+  function furyGlow(bs, t) {
+    const a = bs.fury * (0.8 + 0.2 * Math.sin(t * 7));
+    R.lit(0);
+    // не прибавлением света: у корабля, повернувшегося носом, все кирпичи в одной точке — вышло бы белое пятно
+    for (const k of bs.parts) if (k.alive && k.show > 0.9) { R.color(1, 0.1, 0.02, 0.3 * a); R.soft(k.x, k.y, k.rad * 2.6); }
+    R.color(1, 0.3, 0.08, 0.3 * a, 1); R.soft(bs.core.x, bs.core.y, 110);
+  }
+
   // ---------- Оснастка подвижных кирпичей ----------
   // Нити маятников с точками подвеса, рельсы конвейеров и оси роторов и колец — то, на чём держатся кирпичи.
   // Рисуется под кирпичами; оси, рельсы и подвесы остаются и тогда, когда всё, что на них было, разбито.
@@ -1381,7 +1390,8 @@
       lead = R.giLag * dt; prevT = t;
       padX = lead ? clamp(p.x + clamp(p.vx * lead, -24, 24), Math.min(p.x, g.L + p.hw + p.r), Math.max(p.x, g.R - p.hw - p.r)) : p.x;
       // темнота Удильщика: прожекторы и рассеянный свет слабеют, поле освещают его фонарь и мячи
-      gloom = g.boss ? g.boss.dark : 0;
+      // В последнем море ночь: то же самое, пока там нет босса
+      gloom = g.boss ? g.boss.dark : g.sea?.night ? 0.85 * clamp((g.levelTime - 0.8) / 2.5, 0, 1) : 0;
       for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom);
       const spots = R.gi ? spotLights(g) : [];
       if (updateGI) { giScene(g, t, spots); R.endGI(SKY); }
@@ -1401,11 +1411,13 @@
       if (!R.gi && gloom > 0) { R.color(0, 0.01, 0.03, 0.62 * gloom); R.rect(g.L, g.T, g.R - g.L, g.H - g.T); }
       lureRings(g, t);
       rigging(g);
+      if (g.sea?.night && gloom > 0) { R.color(0, 0.004, 0.014, 0.6 * gloom); R.rect(-200, -400, 1120, 2160); }
+      AK.Seas.under(g, t);
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
       AK.Deep.draw(g, t, false);
       AK.Gear.under(g, t); AK.Ufo.under(t);
       R.play(weedTape, due(weedTape, t, 1, Wt.floor + Wt.on), () => AK.Seabed.draw(false));
-      if (g.boss) g.boss.under(t);
+      if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
       for (const k of g.bricks) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
       for (const e of g.explQ) if (e.k) armed(g, e, t);
       AK.Gear.over(g, t);
