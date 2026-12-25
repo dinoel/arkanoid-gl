@@ -69,7 +69,10 @@ withBrowser('blast', '/index.html', async ({ tab, evaluate, ready, sleep, out })
       gl.readPixels(Math.round((k.x - r) * q), Math.round(gl.drawingBufferHeight - (k.y + r) * q), s, s, gl.RGBA, gl.UNSIGNED_BYTE, b);
       return b.reduce((a, v, i) => a + (i % 4 < 3 ? v : 0), 0) / (s * s);
     };
-    const idle = light(12);
+    // спокойная капсула пульсирует, и в случайный миг могла попасться на пике: берём среднее за пульсацию
+    const N = 8, step = Math.round(AK.Charge.LOOP * 60 / N);
+    let idle = 0;
+    for (let i = 0; i < N; i++) { run(step); idle += light(12) / N; }
     G.destroyBrick(k, 0, -200, 400, false, 3, { x: k.x, y: k.y + 8 });
     const got = [];
     for (let i = 0; i < 90 && G.explQ.length; i++) { run(1); if (G.explQ.length && i % 6 === 0) got.push(light(12)); }
