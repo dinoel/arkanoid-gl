@@ -23,7 +23,8 @@
   uniform vec4 u_view;
   out vec4 v_col; out vec3 v_uv; out vec4 v_lit; out vec3 v_edge;
   void main() {
-    v_col = a_col; v_uv = a_uv; v_lit = a_lit; v_edge = a_edge;
+    v_col = a_col; v_uv = a_uv; v_edge = a_edge;
+    v_lit = vec4(a_lit.x / 255.0, (a_lit.yz - 128.0) / 16.0, a_lit.w / 255.0); // R.lit
     gl_Position = vec4(a_pos * u_view.xy + u_view.zw, 0.0, 1.0);
   }`;
 
@@ -606,12 +607,14 @@
   let sceneBufs, lightBufs, bufs, fullVao; // bufs — тот круг буферов, из которого рисуется сейчас
   let T = null; // render targets
   let hdr = false;
-  const FL = 16, MAXV = 3 * 40000;
-  const data = new Float32Array(MAXV * FL), idx = new Uint32Array(MAXV * 3);
+  // Вершина — 13 чисел: место (2), цвет (4), узор (3), свет (R.lit, четыре байта в одном числе), края кирпича (3)
+  const FL = 13, MAXV = 3 * 40000;
+  const data = new Float32Array(MAXV * FL), bits = new Uint32Array(data.buffer), idx = new Uint32Array(MAXV * 4);
   let nv = 0, ni = 0; // вершин и номеров вершин (по три на треугольник) накоплено к отрисовке
   let cr = 1, cg = 1, cb = 1, ca = 1;
   let dr = 1, dg = 1, db = 1, da = 1;
-  let cl = 0, clx = 0, cly = 0, clt = 0; // освещение текущих примитивов (см. R.lit)
+  const DARK = 128 << 8 | 128 << 16;
+  let cl = DARK; // освещение текущих примитивов (см. R.lit)
   let uView, pStone;
 
   function compile(type, src) {
@@ -627,8 +630,8 @@
     for (let i = 0; i < n; i++) {
       const b = { vao: gl.createVertexArray(), vbo: gl.createBuffer(), size: 0 };
       gl.bindVertexArray(b.vao); gl.bindBuffer(gl.ARRAY_BUFFER, b.vbo);
-      for (const [k, size, at] of [[0, 2, 0], [1, 4, 8], [2, 3, 24], [3, 4, 36], [4, 3, 52]]) {
-        gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, size, gl.FLOAT, false, st, at);
+      for (const [k, size, at, type] of [[0, 2, 0, gl.FLOAT], [1, 4, 8, gl.FLOAT], [2, 3, 24, gl.FLOAT], [3, 4, 36, gl.UNSIGNED_BYTE], [4, 3, 40, gl.FLOAT]]) {
+        gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, size, type, false, st, at);
       }
       b.ibo = gl.createBuffer(); b.isize = 0;
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ibo);
@@ -1024,7 +1027,7 @@
     view.set([2 / W, -k, -1 + (2 * shx) / W, 1 + k * (top - shy)]);
     gl.uniform4fv(uView, view);
     bufs = whole ? sceneBufs : lightBufs;
-    nv = ni = 0; cl = clx = cly = clt = 0;
+    nv = ni = 0; cl = DARK;
   }
 
   // Сцена освещения: rgb — излучение, альфа — заслонка. Рисуется теми же примитивами в низком разрешении.
@@ -1256,8 +1259,7 @@
     const i = nv * FL;
     data[i] = x; data[i + 1] = y; data[i + 2] = r; data[i + 3] = g; data[i + 4] = b; data[i + 5] = a;
     data[i + 6] = u; data[i + 7] = v; data[i + 8] = m;
-    data[i + 9] = cl; data[i + 10] = clx; data[i + 11] = cly; data[i + 12] = clt;
-    data[i + 13] = ce0; data[i + 14] = ce1; data[i + 15] = ce2;
+    bits[i + 9] = cl; data[i + 10] = ce0; data[i + 11] = ce1; data[i + 12] = ce2;
     nv++;
   }
   // Вершина без узора, цвета color
@@ -1265,8 +1267,7 @@
     const i = nv * FL;
     data[i] = x; data[i + 1] = y; data[i + 2] = cr; data[i + 3] = cg; data[i + 4] = cb; data[i + 5] = ca;
     data[i + 6] = data[i + 7] = data[i + 8] = 0;
-    data[i + 9] = cl; data[i + 10] = clx; data[i + 11] = cly; data[i + 12] = clt;
-    data[i + 13] = data[i + 14] = data[i + 15] = 0;
+    bits[i + 9] = cl; data[i + 10] = data[i + 11] = data[i + 12] = 0;
     nv++;
   }
   // Треугольник из трёх последних вершин и четырёхугольник из четырёх
@@ -1309,8 +1310,10 @@
 
   // Освещение следующих примитивов: k — доля освещения (0 — светится сам, 1 — только отражает свет),
   // ox, oy — смещение в px, откуда брать свет (для граней, обращённых наружу); top — это верх кирпича,
-  // и на него светят прожекторы (см. R.topLights).
-  R.lit = (k = 0, ox = 0, oy = 0, top = 0) => { cl = k; clx = ox; cly = oy; clt = top; };
+  // и на него светят прожекторы (см. R.topLights). Всё — в четырёх байтах: доли по 1/255, смещения до ±7,9 px по 1/16.
+  R.lit = (k = 0, ox = 0, oy = 0, top = 0) => {
+    cl = k || top ? (Math.round(k * 255) | Math.round(ox * 16 + 128) << 8 | Math.round(oy * 16 + 128) << 16 | Math.round(top * 255) << 24) >>> 0 : DARK;
+  };
 
   // add: 0 — обычное смешивание, 1 — аддитивное (свечение). R.fade(f) делает всё, что рисуется дальше, в f раз
   // прозрачнее (стекло, призрачные кирпичи); R.fade(1) — обратно.
@@ -1331,19 +1334,55 @@
     vert(x2, y2, dr, dg, db, da, 0, 0, 0); vert(x3, y3, dr, dg, db, da, 0, 0, 0);
     face4();
   };
+  // Продолжение ленты: четырёхугольник, приставленный ко второму краю прошлого quadG (или moreG). Прошлый край уже
+  // записан, поэтому вершин всего две; сразу перед этим нельзя рисовать ничего другого.
+  R.moreG = (x2, y2, x3, y3) => {
+    if (nv + 2 > MAXV) { const edge = data.slice((nv - 2) * FL, nv * FL); flush(); data.set(edge); nv = 2; }
+    vert(x2, y2, dr, dg, db, da, 0, 0, 0); vert(x3, y3, dr, dg, db, da, 0, 0, 0);
+    const a = nv - 4;
+    idx[ni] = idx[ni + 3] = a + 1; idx[ni + 1] = a; idx[ni + 2] = idx[ni + 4] = a + 2; idx[ni + 5] = a + 3;
+    ni += 6;
+  };
+  // Нить через точки (x, y) с номерами from, from + step… — n штук; w — толщина, a — непрозрачность в каждой точке
+  // (цвет — от color). Соседние отрезки сходятся в одних вершинах, поэтому изгибы должны быть плавными.
+  R.thread = (x, y, a, from, step, n, w) => {
+    ensure(n * 2);
+    for (let k = 0, i = from; k < n; k++, i += step) {
+      const p = k ? i - step : i, q = k < n - 1 ? i + step : i;
+      let dx = x[q] - x[p], dy = y[q] - y[p];
+      const l = (w * 0.5) / (Math.sqrt(dx * dx + dy * dy) || 1), s = a[i];
+      dx *= l; dy *= l;
+      vert(x[i] - dy, y[i] + dx, cr * s, cg * s, cb * s, ca * s, 0, 0, 0);
+      vert(x[i] + dy, y[i] - dx, cr * s, cg * s, cb * s, ca * s, 0, 0, 0);
+      if (k) {
+        idx[ni] = nv - 4; idx[ni + 1] = idx[ni + 3] = nv - 3; idx[ni + 2] = idx[ni + 5] = nv - 2; idx[ni + 4] = nv - 1;
+        ni += 6;
+      }
+    }
+  };
   // Прямоугольник с градиентом по вертикали: color сверху, color2 снизу.
   R.rectV = (x, y, w, h) => R.quadG(x, y, x + w, y, x + w, y + h, x, y + h);
 
-  // Четырёхугольник сетки: вершины i0…i3 из xy (x, y), у каждой свой цвет из rgba (r, g, b, a) — плавная
-  // светотень по объёмному телу
-  function mv(xy, c, i) {
-    const a = c[i * 4 + 3] * fade;
-    vert(xy[i * 2], xy[i * 2 + 1], c[i * 4] * a, c[i * 4 + 1] * a, c[i * 4 + 2] * a, a, 0, 0, 0);
-  }
-  R.quadM = (xy, rgba, i0, i1, i2, i3) => {
-    ensure(4);
-    mv(xy, rgba, i0); mv(xy, rgba, i1); mv(xy, rgba, i2); mv(xy, rgba, i3);
-    face4();
+  // Сетка: точки xy (x, y), у каждой свой цвет из rgba (r, g, b, a) — плавная светотень по объёмному телу; без rgba —
+  // силуэт цвета color. quads — n номеров точек, по четыре на четырёхугольник, по порядку рисования.
+  let place = new Int32Array(1024);
+  R.mesh = (xy, rgba, quads, n) => {
+    const points = xy.length / 2;
+    ensure(points);
+    if (place.length < points) place = new Int32Array(points);
+    place.fill(-1, 0, points);
+    for (let k = 0; k < n; k += 4) {
+      for (let j = k; j < k + 4; j++) {
+        const i = quads[j];
+        if (place[i] >= 0) continue;
+        place[i] = nv;
+        if (rgba) { const a = rgba[i * 4 + 3] * fade; vert(xy[i * 2], xy[i * 2 + 1], rgba[i * 4] * a, rgba[i * 4 + 1] * a, rgba[i * 4 + 2] * a, a, 0, 0, 0); }
+        else dot(xy[i * 2], xy[i * 2 + 1]);
+      }
+      const a = place[quads[k]], c = place[quads[k + 2]];
+      idx[ni] = idx[ni + 3] = a; idx[ni + 1] = place[quads[k + 1]]; idx[ni + 2] = idx[ni + 4] = c; idx[ni + 5] = place[quads[k + 3]];
+      ni += 6;
+    }
   };
 
   // ---- Кирпич с материалом (FS_MAIN material) ----
@@ -1403,21 +1442,24 @@
     ce0 = ce1 = ce2 = 0;
   };
 
-  // Деталь осколка (shards.js S.mesh): вершины v по 8 чисел; центр осколка в (x, y), поворот — (c, s). Цвет идёт
+  // Деталь осколка q (shards.js S.mesh): вершины q.v по 10 чисел, треугольники q.ix; центр осколка в (x, y), поворот — (c, s). Цвет идёт
   // от color2 в центре кирпича к color у края грани, и край, обращённый к свету (lx, ly), светлее на k, — так же,
   // как в R.faceM; у фаски и скола цвет один. Узор и края — те же, что были у целого кирпича. sc — масштаб.
-  R.shard = (v, x, y, c, s, sc, lx, ly, k, ou, ov, mat) => {
-    const n = v.length;
-    ensure(n / 8);
-    for (let i = 0; i < n; i += 8) {
-      const px = v[i] * sc, py = v[i + 1] * sc, u = v[i + 2], w = v[i + 3], t = v[i + 7], e = 1 - t;
-      let f = t;
-      if (k) f *= 1 + (k * ((u * c - w * s) * lx + (u * s + w * c) * ly)) / (Math.hypot(u, w) || 1);
-      ce0 = v[i + 4]; ce1 = v[i + 5]; ce2 = v[i + 6];
-      vert(x + px * c - py * s, y + px * s + py * c, cr * f + dr * e, cg * f + dg * e, cb * f + db * e, ca, u + ou, w + ov, mat);
-      idx[ni++] = nv - 1;
+  R.shard = (q, x, y, c, s, sc, lx, ly, k, ou, ov, mat) => {
+    const v = q.v, n = v.length, ix = q.ix, m = ix.length, cs = c * sc, ss = s * sc;
+    const kx = k * (c * lx + s * ly), ky = k * (c * ly - s * lx); // свет — в координатах кирпича
+    ensure(n / 10);
+    for (let j = 0; j < m; j++) idx[ni + j] = ix[j] + nv;
+    ni += m;
+    let o = nv * FL;
+    for (let i = 0; i < n; i += 10, o += FL) {
+      const px = v[i], py = v[i + 1], t = v[i + 7], e = 1 - t, f = t * (1 + v[i + 8] * kx + v[i + 9] * ky);
+      data[o] = x + px * cs - py * ss; data[o + 1] = y + px * ss + py * cs;
+      data[o + 2] = cr * f + dr * e; data[o + 3] = cg * f + dg * e; data[o + 4] = cb * f + db * e; data[o + 5] = ca;
+      data[o + 6] = v[i + 2] + ou; data[o + 7] = v[i + 3] + ov; data[o + 8] = mat;
+      bits[o + 9] = cl; data[o + 10] = v[i + 4]; data[o + 11] = v[i + 5]; data[o + 12] = v[i + 6];
     }
-    ce0 = ce1 = ce2 = 0;
+    nv += n / 10;
   };
   // Капсула взрывного кирпича (FS_MAIN cell): w, h — половины сторон, (c, s) — поворот с масштабом, seed — сдвиг цикла,
   // arm — запуск, 0…1
@@ -1490,6 +1532,14 @@
   R.soft = (x, y, r) => sprite(x, y, r, 1);
   R.disc = (x, y, r) => sprite(x, y, r, 2);
   R.sphere = (x, y, r) => sprite(x, y, r, 3);
+  // Эллипс с полуосями-векторами (ax, ay) и (bx, by); чуть шире, потому что край у disc тает внутрь
+  R.oval = (x, y, ax, ay, bx, by) => {
+    ensure(4);
+    ax *= 1.1; ay *= 1.1; bx *= 1.1; by *= 1.1;
+    vert(x - ax - bx, y - ay - by, cr, cg, cb, ca, -1, -1, 2); vert(x + ax - bx, y + ay - by, cr, cg, cb, ca, 1, -1, 2);
+    vert(x + ax + bx, y + ay + by, cr, cg, cb, ca, 1, 1, 2); vert(x - ax + bx, y - ay + by, cr, cg, cb, ca, -1, 1, 2);
+    face4();
+  };
   // Кольцо; thick — относительная толщина (0..1)
   R.ring = (x, y, r, thick) => sprite(x, y, r, 4 + U_clamp(thick, 0.01, 0.99));
   const U_clamp = (x, a, b) => (x < a ? a : x > b ? b : x);

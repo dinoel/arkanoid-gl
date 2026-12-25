@@ -15,6 +15,7 @@ test('сборка для Poki: состав, адреса, имя, размер
   const outside = [...(html + code).matchAll(/https?:\/\/[^"'`\s)]+/g)].map(m => m[0]).filter(u => !u.startsWith('http://www.w3.org/'));
   assert.deepEqual(outside, ['https://game-cdn.poki.com/scripts/v2/poki-sdk.js'], 'наружу — только SDK');
   assert.doesNotMatch(html + code, /arkanoid/i);
+  assert.doesNotMatch(html + code, /recorder|Запись игры/i, 'запись игры — только на нашем сайте');
   assert.doesNotMatch(html, /[А-Яа-яЁё]/, 'страница на английском');
   // всё, на что ссылается страница и чем играет музыка, лежит в сборке
   for (const m of html.matchAll(/(?:(?:src|href)="|url\()([^"#:)]+)[")]/g)) assert.ok(names.includes(m[1]), m[1]);

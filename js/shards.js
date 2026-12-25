@@ -239,6 +239,25 @@
     return (k.cutter = { out, inn, bevels });
   }
   const depth = (p, x, y) => p.c - p.nx * x - p.ny * y;
+  // Треугольники подряд (по 8 чисел на вершину) — в вершины без повторов v и номера ix: соседние треугольники сходятся в
+  // одних и тех же точках, а осколков в кадре сотни. К вершине дописано направление на неё из середины кирпича (для R.shard)
+  const seen = new Map();
+  function weld(list) {
+    const v = [], ix = [];
+    seen.clear();
+    for (let i = 0; i < list.length; i += 8) {
+      const key = Math.round(list[i] * 500) * 1e6 + Math.round(list[i + 1] * 500); // в пределах детали остальное следует из места
+      let n = seen.get(key);
+      if (n === undefined) {
+        seen.set(key, n = v.length / 10);
+        const l = Math.hypot(list[i + 2], list[i + 3]) || 1;
+        for (let j = 0; j < 8; j++) v.push(list[i + j]);
+        v.push(list[i + 2] / l, list[i + 3] / l);
+      }
+      ix.push(n);
+    }
+    return { v: new Float32Array(v), ix: new Uint16Array(ix) };
+  }
   S.mesh = function (k, q) {
     const f = frame(k), n = f.out.length, parts = [], v = q.v, m = v.length;
     const face = [], bevel = Array.from({ length: n }, () => []);
@@ -267,8 +286,8 @@
         fan(src, (x, y) => onEdge(bevel[e], e, x, y));
       }
     }
-    if (face.length) parts.push({ part: 'face', i: -1, nx: 0, ny: 0, v: new Float32Array(face) });
-    bevel.forEach((b, i) => { if (b.length) parts.push({ part: 'bevel', i, nx: f.out[i].nx, ny: f.out[i].ny, v: new Float32Array(b) }); });
+    if (face.length) parts.push({ part: 'face', i: -1, nx: 0, ny: 0, ...weld(face) });
+    bevel.forEach((b, i) => { if (b.length) parts.push({ part: 'bevel', i, nx: f.out[i].nx, ny: f.out[i].ny, ...weld(b) }); });
     // скол: полоска вдоль излома, неровной ширины
     const w = CLEAR[k.kind] ? 1.1 : RIM, in2 = v.map((p, i) => {
       const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1, s = Math.min(w * (1 + 0.3 * Math.sin(i * 12.99 + q.x * 7.3)), l * 0.45) / l;
@@ -282,7 +301,7 @@
       const e = nearest(f.out, (a.x + b.x) / 2, (a.y + b.y) / 2).i, rim = [];
       const A = in2[i], B = in2[j];
       for (const [x, y] of [[a.x, a.y], [b.x, b.y], B, [a.x, a.y], B, A]) onEdge(rim, e, x, y);
-      parts.push({ part: 'rim', i: e, nx, ny, v: new Float32Array(rim) });
+      parts.push({ part: 'rim', i: e, nx, ny, ...weld(rim) });
     }
     return parts;
   };

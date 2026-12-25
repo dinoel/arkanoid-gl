@@ -19,14 +19,14 @@ jobs:
         with: { node-version: 22 }
       - run: node --test tests/*.test.cjs
       - name: необъявленные имена
-        run: npx --yes eslint@9.39.1 -c tools/eslint.config.cjs js
+        run: npx --yes eslint@9.39.1 -c tools/eslint.config.cjs js debug
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, phone, poki, sky, puzzle, blast, pals, shoal, boss, gear, crew]
+        test: [smoke, phone, poki, sky, puzzle, blast, pals, shoal, boss, gear, crew, record]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

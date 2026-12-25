@@ -704,18 +704,20 @@
   }
   // Грани тела, обращённые к нам; рыло к нам — сначала хвост, иначе сначала рыло. mesh — со светотенью,
   // иначе силуэт текущим цветом (для свечения и плёнки воды)
+  const QUADS = new Int32Array(M * J * 4);
   function faces(mesh) {
     const back = F[2] > 0;
+    let n = 0;
     for (let kk = 0; kk < M - 1; kk++) {
       const k = back ? M - 2 - kk : kk;
       for (let j = 0; j < J; j++) {
         const i00 = k * J + j;
         if (!VIS[i00]) continue;
         const j1 = (j + 1) % J, i01 = k * J + j1, i11 = (k + 1) * J + j1, i10 = (k + 1) * J + j;
-        if (mesh) R.quadM(VS, VC, i00, i01, i11, i10);
-        else R.quad(VS[i00 * 2], VS[i00 * 2 + 1], VS[i01 * 2], VS[i01 * 2 + 1], VS[i11 * 2], VS[i11 * 2 + 1], VS[i10 * 2], VS[i10 * 2 + 1]);
+        QUADS[n++] = i00; QUADS[n++] = i01; QUADS[n++] = i11; QUADS[n++] = i10;
       }
     }
+    R.mesh(VS, mesh ? VC : null, QUADS, n);
   }
   const bodyShape = () => faces(false);
 
@@ -763,9 +765,9 @@
       const ru = SU * BL * 0.7, rv = clamp((SV * (sc.v >= 0 ? pt : pb) * 0.75) / Math.max(Math.sqrt(1 - sc.v * sc.v), 0.35), 0.6, 3.2);
       const Ax = tx * ru, Ay = ty * ru, Bx = bx * rv, By = by * rv;
       shade(sc.v, nx, ny, nz);
-      R.color(lr * rk, lg * rk, lb * rk, a); ell(px, py, Ax, Ay, Bx, By);
+      R.color(lr * rk, lg * rk, lb * rk, a); R.oval(px, py, Ax, Ay, Bx, By);
       const k = jt[1];
-      R.color(lr * k, lg * k, lb * k, a); ell(px + Ax * 0.3, py + Ay * 0.3, Ax * 0.78, Ay * 0.78, Bx * 0.78, By * 0.78);
+      R.color(lr * k, lg * k, lb * k, a); R.oval(px + Ax * 0.3, py + Ay * 0.3, Ax * 0.78, Ay * 0.78, Bx * 0.78, By * 0.78);
       const mx = nx + tx * jt[0] + bx * jt[3], my = ny + ty * jt[0] + by * jt[3], mz = nz + tz * jt[0] + bz * jt[3];
       const hm = Math.max(0, (mx * HX + my * HY + mz * HZ) / Math.sqrt(mx * mx + my * my + mz * mz));
       const gl = Math.pow(hm, 4) * lerp(1.1, 0.5, gold) * (0.35 + 0.9 * U.caustic(px, py, now)) * a;
@@ -773,13 +775,13 @@
         U.film(jt[2] + 2.4 * (1 - hm) + 0.5 * sc.v + 0.8 * sc.u, FILM);
         const S = PAL.spec, w = lerp(0.12, 0.5, gold); // радуга, разбавленная светом блика (у золотой — тёплым)
         R.color(lerp(FILM[0], S[0], w), lerp(FILM[1], S[1], w), lerp(FILM[2], S[2], w), Math.min(gl, 1), 1);
-        ell(px + Ax * 0.25, py + Ay * 0.25, Ax * 0.7, Ay * 0.7, Bx * 0.7, By * 0.7);
+        R.oval(px + Ax * 0.25, py + Ay * 0.25, Ax * 0.7, Ay * 0.7, Bx * 0.7, By * 0.7);
       }
       const sp = Math.pow(hm, 30);
       if (sp > 0.02) {
         const S = PAL.spec, pk = (1 - gold) * 0.6; // у серебристой — перламутр
         R.color(lerp(S[0], PEARL[0], pk), lerp(S[1], PEARL[1], pk), lerp(S[2], PEARL[2], pk), Math.min(sp, 1) * 0.5 * a, 1);
-        ell(px + Ax * 0.35, py + Ay * 0.35, Ax * 0.45, Ay * 0.45, Bx * 0.45, By * 0.45);
+        R.oval(px + Ax * 0.35, py + Ay * 0.35, Ax * 0.45, Ay * 0.45, Bx * 0.45, By * 0.45);
       }
     }
   }

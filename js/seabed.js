@@ -233,8 +233,9 @@
       const lx = x + snx * w, ly = y + sny * w, rx = x - snx * w, ry = y - sny * w;
       const c = tint(ribCol(M1, u), fr.tone * (0.7 + 0.4 * tw), x, y);
       if (j) {
-        R.color(c0[0], c0[1], c0[2], 0.92); R.color2(c[0], c[1], c[2], 0.92);
-        R.quadG(lx0, ly0, rx0, ry0, rx, ry, lx, ly);
+        R.color2(c[0], c[1], c[2], 0.92);
+        if (j > 1) R.moreG(rx, ry, lx, ly);
+        else { R.color(c0[0], c0[1], c0[2], 0.92); R.quadG(lx0, ly0, rx0, ry0, rx, ry, lx, ly); }
       }
       lx0 = lx; ly0 = ly; rx0 = rx; ry0 = ry; c0 = mix3(C1, c, c, 0);
     }
@@ -291,17 +292,14 @@
         const c = Math.cos(a), s = Math.sin(a), dx = tx * c - ty * s, dy = tx * s + ty * c; // повёрнутая касательная
         const k = 0.85 + 0.3 * Math.max(0, dx * LX + dy * LY);
         // овал из четырёх долек вдоль листа; цвет — от основания к кончику
-        let ax = x, ay = y, bx = x, by = y;
         for (let q = 1; q <= 4; q++) {
           const t = q / 4, w = hw * Math.pow(Math.sin(Math.PI * Math.min(t, 0.999)), 0.8);
           const cx = x + dx * ll * t, cy = y + dy * ll * t;
-          const c0 = tint(mix3(M1, P.leaf0, P.leaf1, (0.4 + 0.6 * u) * (t - 0.25)), fr.tone * k, cx, cy);
-          mix3(C1, c0, c0, 0);
-          const c1 = tint(mix3(M2, P.leaf0, P.leaf1, (0.4 + 0.6 * u) * t), fr.tone * k, cx, cy);
-          R.color(C1[0], C1[1], C1[2], 0.92); R.color2(c1[0], c1[1], c1[2], 0.92);
           const lx = cx - dy * w, ly = cy + dx * w, rx = cx + dy * w, ry = cy - dx * w;
-          R.quadG(ax, ay, bx, by, rx, ry, lx, ly);
-          ax = lx; ay = ly; bx = rx; by = ry;
+          if (q === 1) { const c0 = tint(P.leaf0, fr.tone * k, x, y); R.color(c0[0], c0[1], c0[2], 0.92); }
+          const c1 = tint(mix3(M2, P.leaf0, P.leaf1, (0.4 + 0.6 * u) * t), fr.tone * k, cx, cy);
+          R.color2(c1[0], c1[1], c1[2], 0.92);
+          if (q === 1) R.quadG(x, y, x, y, rx, ry, lx, ly); else R.moreG(rx, ry, lx, ly);
         }
       }
     }

@@ -83,20 +83,10 @@
         gi[i] = k * ga[i];
       }
     }
-    const c = [0.26, 0.72, 1];
-    for (let r = 0, i = 0; r < rows; r++) {
-      for (let cc = 0; cc < cols; cc++, i++) {
-        if (cc + 1 < cols) {
-          R.color(c[0], c[1], c[2], (0.018 * k + 0.064 * (gi[i] + gi[i + 1])) * Math.min(gw[i], gw[i + 1]), 1);
-          R.line(gx[i], gy[i], gx[i + 1], gy[i + 1], 1);
-        }
-        if (r + 1 < rows) {
-          const j = i + cols;
-          R.color(c[0], c[1], c[2], (0.018 * k + 0.064 * (gi[i] + gi[j])) * Math.min(gw[i], gw[j]), 1);
-          R.line(gx[i], gy[i], gx[j], gy[j], 1);
-        }
-      }
-    }
+    for (let i = 0; i < gi.length; i++) gi[i] = (0.018 * k + 0.128 * gi[i]) * gw[i];
+    R.color(0.26, 0.72, 1, 1, 1);
+    for (let r = 0; r < rows; r++) R.thread(gx, gy, gi, r * cols, 1, cols, 1);
+    for (let c = 0; c < cols; c++) R.thread(gx, gy, gi, c, cols, rows, 1);
   }
 
   // ---------- Приманка ----------
@@ -645,24 +635,24 @@
   // ---------- Обломки ----------
   // Осколок d — вырезанный кусок кирпича d.k (shards.js): та же грань с тем же узором и те же фаски, что рисует
   // brick, только повёрнутые вместе с ним; вдоль излома — скол, где видно некрашеный камень. Место (x, y),
-  // угол ang, масштаб sc, непрозрачность a.
-  function shard(d, x, y, ang, sc, a, t) {
+  // угол ang, масштаб sc, непрозрачность a; wet — густота плёнки воды над ним, film — её цвет.
+  function shard(d, x, y, ang, sc, a, t, wet = 0, film = FILM) {
     const k = d.k, gi = R.gi, lit = LIT_BRICK, c = Math.cos(ang), s = Math.sin(ang);
     const mesh = d.mesh || (d.mesh = AK.Shards.mesh(k, d.piece));
     let [r, gg, b] = tint(k, t);
     if (!gi) { r *= FLAT; gg *= FLAT; b *= FLAT; }
     const glass = k.kind === 'glass', clear = glass || k.kind === 'crystal', mat = matOf(k), ou = k.phase * 83, ov = k.phase * 137;
     const fade = a * (glass ? 0.6 : k.kind === 'phase' ? 0.1 + 0.9 * k.vis : 1);
-    const raw = AK.Shards.raw([r, gg, b]);
+    const raw = AK.Shards.raw([r, gg, b]), dry = 1 - wet, fr = film[0] * wet, fg = film[1] * wet, fb = film[2] * wet;
     for (const q of mesh) {
       const nx = q.nx * c - q.ny * s, ny = q.nx * s + q.ny * c, l = nx * LX + ny * LY;
       if (q.part === 'face') {
         R.fade(glass ? fade * 0.55 : fade);
         R.lit(gi ? lit : 0, 0, 0, 1);
         const e = gi ? 0.8 : 0.9, m = gi ? 0.95 : 0.99; // край и середина — как у грани кирпича
-        R.color(r * e, gg * e, b * e, 1);
-        R.color2(r * m, gg * m, b * m, 1);
-        R.shard(q.v, x, y, c, s, sc, LX, LY, gi ? 0.15 : 0.2, ou, ov, mat);
+        R.color(r * e * dry + fr, gg * e * dry + fg, b * e * dry + fb, 1);
+        R.color2(r * m * dry + fr, gg * m * dry + fg, b * m * dry + fb, 1);
+        R.shard(q, x, y, c, s, sc, LX, LY, gi ? 0.15 : 0.2, ou, ov, mat);
         continue;
       }
       R.fade(fade);
@@ -670,18 +660,18 @@
         const plate = k.armor && k.armor[q.i], er = plate ? 0.6 : r, eg = plate ? 0.64 : gg, eb = plate ? 0.72 : b;
         const sh = mat ? (gi ? 0.8 : 0.9) : gi ? 0.72 + 0.4 * l : 0.6 + 0.55 * l, out = mat ? 2 : 4;
         R.lit(gi ? lit : 0, nx * out, ny * out, 1);
-        R.color(er * sh, eg * sh, eb * sh, 1);
-        R.shard(q.v, x, y, c, s, sc, 0, 0, 0, ou, ov, plate && mat ? R.MAT_METAL : mat);
+        R.color(er * sh * dry + fr, eg * sh * dry + fg, eb * sh * dry + fb, 1);
+        R.shard(q, x, y, c, s, sc, 0, 0, 0, ou, ov, plate && mat ? R.MAT_METAL : mat);
       } else if (clear) {
         // кромка стекла ловит свет
         R.lit(0);
-        R.color(0.75 + 0.25 * r, 0.75 + 0.25 * gg, 0.75 + 0.25 * b, 0.35 + 0.5 * Math.max(0, l), 1);
-        R.shard(q.v, x, y, c, s, sc, 0, 0, 0, ou, ov, 0);
+        R.color(0.75 + 0.25 * r, 0.75 + 0.25 * gg, 0.75 + 0.25 * b, (0.35 + 0.5 * Math.max(0, l)) * dry, 1);
+        R.shard(q, x, y, c, s, sc, 0, 0, 0, ou, ov, 0);
       } else {
         const sh = (gi ? 0.72 : 0.66) + 0.46 * l;
         R.lit(gi ? lit : 0, nx * 3, ny * 3, 1);
-        R.color(raw[0] * sh, raw[1] * sh, raw[2] * sh, 1);
-        R.shard(q.v, x, y, c, s, sc, 0, 0, 0, ou, ov, mat);
+        R.color(raw[0] * sh * dry + fr, raw[1] * sh * dry + fg, raw[2] * sh * dry + fb, 1);
+        R.shard(q, x, y, c, s, sc, 0, 0, 0, ou, ov, mat);
       }
     }
     R.fade(1);
@@ -689,14 +679,11 @@
   }
   function debris(g, t) {
     for (const d of g.debris) {
-      shard(d, d.x, d.y, d.a, 1, 1, t);
-      if (!d.inW && !(d.hot > 0)) continue;
-      const own = () => R.fan(P.transform(d.local, d.x, d.y, d.a, d.world), d.x, d.y);
+      shard(d, d.x, d.y, d.a, 1, 1, t, d.inW ? filmOver(d.x, d.y, 70) : 0);
       if (d.hot > 0) { // раскалён взрывом: от жёлтого до тёмно-красного
         const q = Math.min(1, d.hot);
-        R.color(1, 0.45 * q, 0.08 * q * q, 0.4 * q, 1); own();
+        R.color(1, 0.45 * q, 0.08 * q * q, 0.4 * q, 1); R.fan(P.transform(d.local, d.x, d.y, d.a, d.world), d.x, d.y);
       }
-      if (d.inW) underWater(d.x, d.y, 70, 1, own);
     }
   }
 
@@ -712,8 +699,9 @@
   // Предмет в воде виден сквозь неё: сверху ложится плёнка цвета толщи, тем гуще, чем глубже.
   // span — на какой глубине (px ниже кромки) плёнка густеет до предела, shape — рисует очертание.
   const FILM = [0.03, 0.13, 0.16];
+  const filmOver = (x, y, span) => clamp(Wt.depth(x, y) / span, 0, 0.7);
   function underWater(x, y, span, a, shape) {
-    const k = clamp(Wt.depth(x, y) / span, 0, 0.7) * a;
+    const k = filmOver(x, y, span) * a;
     if (k <= 0) return;
     R.lit(R.gi ? 0.6 : 0);
     R.color(FILM[0], FILM[1], FILM[2], k);

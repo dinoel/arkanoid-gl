@@ -186,8 +186,7 @@
   function drawSunk(q, t) {
     const a = q.lie ? clamp((REST - q.lie) / 2, 0, 1) : 1, z = 1 - 0.3 * clamp((q.lie ? q.at : 0) / SAND[1], 0, 1);
     if (q.lie) { R.color(0, 0.01, 0.02, 0.4 * a); R.soft(q.x + 3, q.y + 4, q.r * 2); }
-    AK.Draw.shard(q, q.x, q.y, q.a, z, a, t);
-    if (!q.lie) { R.color(FILM[0], FILM[1], FILM[2], 0.38); R.fan(AK.P.transform(q.local, q.x, q.y, q.a, q.world), q.x, q.y); } // в толще — под плёнкой воды
+    AK.Draw.shard(q, q.x, q.y, q.a, z, a, t, q.lie ? 0 : 0.38, FILM); // в толще — под плёнкой воды
   }
 
   // Малёк: каплевидное тельце с полосой, хвост виляет; dir — куда смотрит (при развороте сплющивается)
