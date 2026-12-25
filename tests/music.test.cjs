@@ -1,269 +1,302 @@
 'use strict';
-// node --test tests/music.test.cjs — composer and light-show contracts, no browser dependencies.
+// node --test tests/music.test.cjs — партитуры, дирижёр и контракт цветомузыки, без браузера и звука.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const ROOT = path.resolve(__dirname, '..');
-const tonal = ['bass', 'pad', 'stab', 'pluck', 'lead'];
-const drums = ['kick', 'snare', 'hat', 'perc', 'crash', 'impact', 'tom', 'shaker'];
+const { game } = require('./headless.cjs');
+const ROOT = path.resolve(__dirname, '..'), GAME = game();
 
-function rig(style = 'synthwave', seed = 1234, intensity = 0.5) {
-  const calls = [], other = [], timers = new Set(), c = { currentTime: 0 };
+// Дирижёр с настоящими партитурами и оркестром, который не звучит, а записывает
+function rig(piece = 'sea1', o = {}, intensity = 0.4) {
+  const calls = [], log = [], timers = new Set(), c = { currentTime: 0 };
   const sandbox = { window: {}, console, document: { hidden: false },
     setInterval: fn => { timers.add(fn); return fn; }, clearInterval: fn => timers.delete(fn) };
   vm.createContext(sandbox);
   const load = file => vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', file), 'utf8'), sandbox, { filename: file });
-  load('util.js'); load('music-gen.js');
-  const AK = sandbox.window.AK;
-  // Every synth method exists; instrument calls are recorded as the score, the rest by name.
-  const synth = {};
-  AK.MSynth = new Proxy(synth, { get: (t, name) => t[name] || ((...args) => {
-    if (tonal.includes(name) || drums.includes(name)) calls.push({ name, args }); else other.push({ name, args });
-  }) });
+  for (const f of ['util.js', 'music-bank.js', 'score.js']) load(f);
+  const AK = sandbox.window.AK, O = AK.Orchestra = { ready: true, wanted: new Set() };
+  let stages = 0;
+  Object.assign(O, {
+    init() {}, gate: on => log.push(['gate', on]), water: k => log.push(['water', k]), dip: () => log.push(['dip']),
+    want: names => names.forEach(n => O.wanted.add(n)), settled: () => O.ready,
+    stage() {
+      const id = ++stages, parts = new Set();
+      return {
+        part(key) { assert.ok(!parts.has(key), 'партия заведена один раз: ' + key); parts.add(key); },
+        note(key, set, t, m, d, v) { assert.ok(parts.has(key)); calls.push({ stage: id, key, set, t, m, d, v, at: c.currentTime }); },
+        hit(key, set, name, t, v) { assert.ok(parts.has(key)); calls.push({ stage: id, key, set, name, t, v, at: c.currentTime }); },
+        leave: sec => log.push(['leave', id, sec, c.currentTime]),
+      };
+    },
+  });
   AK.A = { playing: true, musicOn: true };
   load('music.js');
   const M = AK.Music;
-  M.set('style', style); M.setIntensity(intensity); M.newSong(seed); M.init(c);
+  M.setIntensity(intensity); M.scene(piece, o); M.init(c);
   const tick = () => { for (const f of timers) f(); };
-  const render = (until, onCue = () => {}) => {
-    while (c.currentTime < until) {
-      c.currentTime = Math.min(until, c.currentTime + 0.025);
-      tick(); M.lights(c.currentTime, onCue);
-    }
+  const run = (sec, each = () => {}) => {
+    const to = c.currentTime + sec;
+    while (c.currentTime < to - 1e-9) { c.currentTime = Math.min(to, c.currentTime + 0.025); tick(); each(c.currentTime); }
   };
-  return { AK, M, calls, other, synth, c, render, tick, timers, load };
+  return { AK, M, O, calls, log, c, run, tick, timers };
 }
+const SCORE = rig().AK.Score, BANK = rig().AK.MBank, NAMES = Object.keys(SCORE);
+const spanOf = (M, name) => { const p = SCORE[name], c = M.compile(name); return (c.bar / c.spb) * 60 / p.bpm; }; // длина такта, с
 
-test('seed reproduces composition and actual note timestamps for every style', () => {
-  for (const style of rig().M.styles) {
-    const a = rig(style, 808), b = rig(style, 808);
-    for (const q of [a, b]) { q.render(6); q.M.queue('drop'); q.render(40); }
-    assert.equal(JSON.stringify(a.calls), JSON.stringify(b.calls), style);
-    assert.ok(a.calls.some(e => e.name === 'lead'), `${style}: theme enters`);
-    assert.ok(a.calls.some(e => e.name === 'bass'), `${style}: bass enters`);
-    assert.ok(a.calls.some(e => e.name === 'kick'), `${style}: drums enter`);
-  }
-});
-
-test('every scheduled instrument has exactly one matching light cue at its audible time', () => {
-  const q = rig('dnb', 42, 0.85), cues = [];
-  q.M.queue('drop');
-  q.render(22, (name, v, m, d) => {
-    if (name !== 'chord') cues.push({ name, v, m: m && Array.isArray(m) ? Array.from(m) : m, d });
+test('у каждого моря, босса и режима своя пьеса, и называется она как место в игре', () => {
+  const { M } = rig();
+  GAME.Seas.LIST.forEach((sea, i) => {
+    assert.equal(SCORE['sea' + (i + 1)].t, sea.name);
+    assert.equal(GAME.Seas.of(sea.boss), i + 1);
+    assert.ok(SCORE['boss' + (i + 1)].boss, 'бой ' + sea.boss);
+    assert.ok(SCORE['boss' + (i + 1)].bpm >= SCORE['sea' + (i + 1)].bpm, 'бой не медленнее моря: ' + sea.name);
   });
-  const expected = q.calls.filter(e => e.args[0] <= q.c.currentTime).sort((a, b) => a.args[0] - b.args[0]).map(({ name, args: a }) => ({
-    name: name === 'tom' ? 'perc' : name === 'shaker' ? 'hat' : name,
-    v: tonal.includes(name) ? a[3] : a[1],
-    m: tonal.includes(name) ? (Array.isArray(a[1]) ? Array.from(a[1]) : a[1]) : undefined,
-    d: tonal.includes(name) ? a[2] : undefined,
-  }));
-  // Cues within a frame can arrive in scheduling order (e.g. a swung hat and a chord).
-  const stable = a => a.map(x => JSON.stringify(x)).sort();
-  assert.deepEqual(stable(cues), stable(expected));
-  const future = rig('chip'); future.tick();
-  const early = []; future.M.lights(0, (...e) => early.push(e));
-  assert.equal(early.length, 0, 'lookahead must not flash early');
+  for (const n of ['menu', 'puzzle', 'ships', 'win', 'over']) assert.ok(SCORE[n], n);
+  // мелодии у всех свои — только в последнем море возвращается главная тема; первые голоса соседних морей разные
+  const tunes = NAMES.filter(n => n !== 'menu').map(n => SCORE[n].A.m);
+  assert.equal(new Set(tunes).size, NAMES.length - 1);
+  assert.equal(SCORE.sea10.A.m, SCORE.menu.A.m);
+  for (let i = 1; i < 10; i++) assert.notEqual(M.compile('sea' + i).lead[0][0].set, M.compile('sea' + (i + 1)).lead[0][0].set);
 });
 
-test('all sections, modes and seeds produce finite notes, legal durations and a continuous clock', () => {
-  for (const [i, style] of rig().M.styles.entries()) for (let seed = 1; seed <= 5; seed++) {
-    const q = rig(style, seed, seed / 5);
-    q.M.set('mode', q.M.modes[(i + seed) % q.M.modes.length]);
-    q.M.newSong(seed);
-    let beat = -1;
-    for (const section of q.M.sections) {
-      q.M.queue(section);
-      q.render(q.c.currentTime + 12, (name, v, m, d) => {
-        assert.ok(Number.isFinite(v) && v >= 0, name);
-        if (m !== undefined) for (const n of Array.isArray(m) ? m : [m]) assert.ok(Number.isFinite(n) && n >= 20 && n <= 108, `${style} ${name}: ${n}`);
-        if (d !== undefined) assert.ok(Number.isFinite(d) && d > 0 && d < 20, `${name}: ${d}`);
-      });
-      const clock = q.M.clock(q.c.currentTime);
-      assert.ok(clock && clock.beat > beat, `${style} ${section}`); beat = clock.beat;
+test('игра просит музыку по месту: море и уровень, босс, головоломка, корабли', () => {
+  const seen = [];
+  GAME.A.scene = (name, o = {}) => seen.push([name, o.stage, o.up, o.next]);
+  const G = GAME.G, S = GAME.Seas;
+  for (const level of [1, 2, 3, 4, 5, 18, 40, 41, 44]) { G.newGame(7, false, level, 'classic'); }
+  assert.deepEqual(seen, [['sea1', 1, 0, null], ['sea1', 2, 0, null], ['sea1', 3, 0, 'boss1'], ['boss1', undefined, 0, 'sea2'], ['sea2', 1, 0, null],
+    ['sea5', 2, 0, null], ['boss10', undefined, 0, 'sea1'], ['sea1', 1, 2, null], ['boss1', undefined, 2, 'sea2']]);
+  seen.length = 0;
+  G.newGame(7, false, 1, 'mine'); G.newGame(7, false, GAME.Puzzle.levelOf(0), 'puzzle'); G.newGame(7, true);
+  assert.deepEqual(seen.map(x => x[0]), ['ships', 'puzzle'], 'игра за заставкой меню музыку не просит');
+  assert.equal(S.of('нет такого'), 0);
+});
+
+test('партитуры сходятся: такты полны, аккорды читаются, ленты на месте, ноты — в диапазоне записей', () => {
+  const { M } = rig();
+  for (const name of NAMES) {
+    const c = M.compile(name);
+    for (const set of c.sets) {
+      assert.ok(BANK[set], `${name}: нет разметки ${set}`);
+      assert.ok(fs.statSync(path.join(ROOT, 'audio', set + '.mp3')).size > 5000, set);
     }
-  }
-});
-
-test('mute/pause/new song discard stale cues and preserve bounded scheduling on resume', () => {
-  const q = rig(); q.render(1);
-  q.AK.A.musicOn = false; q.tick();
-  assert.equal(q.M.clock(q.c.currentTime), null);
-  const stale = []; q.M.lights(100, (...a) => stale.push(a)); assert.equal(stale.length, 0);
-  const n = q.calls.length; q.render(10); assert.equal(q.calls.length, n);
-  q.AK.A.musicOn = true; q.render(10.3);
-  assert.ok(q.calls.length > n && q.calls.slice(n).every(e => e.args[0] >= 10));
-  q.M.newSong(2); const old = []; q.M.lights(10.3, (...a) => old.push(a)); assert.equal(old.length, 0);
-  q.AK.A.playing = false; q.tick(); assert.equal(q.M.clock(10.3), null);
-  q.AK.A.playing = true; q.render(11); assert.ok(q.M.clock(11));
-  q.c.currentTime = 100; const before = q.calls.length; q.tick();
-  assert.ok(q.calls.slice(before).every(e => e.args[0] >= 100), 'no burst of late notes after a stall');
-});
-
-test('a short stall of the main thread keeps the beat grid: late steps stay silent, the music re-enters in time', () => {
-  const q = rig('techno', 9, 0.5); q.M.set('swing', 0); q.M.newSong(9); q.render(8);
-  const step = 60 / q.M.state().bpm / 4, kicks = () => q.calls.filter(e => e.name === 'kick').map(e => e.args[0]);
-  const t0 = kicks()[0];
-  q.c.currentTime += 0.7; const before = q.calls.length; q.tick();   // 0.7 s without a single timer tick
-  assert.ok(q.calls.slice(before).every(e => e.args[0] >= q.c.currentTime), 'nothing is scheduled in the past');
-  q.render(q.c.currentTime + 4);
-  for (const t of kicks()) {
-    const k = (t - t0) / step;
-    assert.ok(Math.abs(k - Math.round(k)) < 1e-6, `kick at ${t} is off the grid`);
-  }
-});
-
-test('intensity changes arrangement within one bar; a lost ball breaks on an even bar; a clear only crashes', () => {
-  const q = rig('synthwave', 19, 0.1);
-  q.M.queue('drop'); q.render(4);
-  const quiet = q.M.state().intensity;
-  q.M.setIntensity(1); q.render(7);
-  assert.ok(q.M.state().intensity > quiet + 0.35);
-  q.M.event('lose');
-  assert.ok(q.other.some(e => e.name === 'dip'), 'the music steps back for a moment');
-  const st = q.M.state(), bar = 240 / st.bpm;
-  assert.equal(st.next, 'break');
-  assert.equal(st.len % 2, 0, 'the section ends on an even bar line');
-  q.render(q.c.currentTime + bar * 2.6); assert.equal(q.M.state().section, 'break');
-  const before = q.calls.length, next = q.M.state().next;
-  q.M.event('clear');
-  assert.ok(q.calls.slice(before).some(e => e.name === 'crash'));
-  assert.equal(q.M.state().next, next, 'the game starts a new song next, so no build is started to be cut off');
-});
-
-test('a ball lost during a build still lands a short drop before the break', () => {
-  const q = rig('dnb', 5, 0.5);
-  q.M.queue('build'); q.render(3);
-  assert.equal(q.M.state().section, 'build');
-  q.M.event('lose');
-  assert.equal(q.M.state().next, 'drop');
-  const seen = [], end = q.c.currentTime + 40;
-  for (let t = q.c.currentTime; t < end; t += 0.25) {
-    q.render(t); const s = q.M.state(), x = s.section + ':' + s.len;
-    if (seen[seen.length - 1] !== x) seen.push(x);
-  }
-  const i = seen.indexOf('drop:4');
-  assert.ok(i > 0 && seen[i - 1].startsWith('build') && seen[i + 1].startsWith('break'), seen.join(' '));
-});
-
-test('a new song fades the previous one out; pause still stops at once', () => {
-  const q = rig(), stops = [];
-  q.synth.stop = (...a) => stops.push(a);
-  q.render(5); q.M.newSong(3);
-  assert.equal(stops.length, 1); assert.ok(stops[0][0] >= 0.05, 'fade time constant');
-  q.AK.A.playing = false; q.tick();
-  assert.equal(stops.length, 2); assert.ok(!(stops[1][0] > 0.01));
-});
-
-test('the game never closes a filter over the whole mix: section sweeps stay above the melody range', () => {
-  for (const style of rig().M.styles) {
-    const q = rig(style, 3, 0.2);
-    for (const section of q.M.sections) { q.M.queue(section); q.render(q.c.currentTime + 10); }
-    q.M.event('lose'); q.render(q.c.currentTime + 6);
-    for (const e of q.other) {
-      if (e.name === 'sweep') assert.ok(e.args[1] >= 1000, `${style}: sweep from ${e.args[1]}`);
-      if (e.name === 'lpPath') for (const p of e.args[1]) assert.ok(p[0] >= 1000, `${style}: filter path down to ${p[0]}`);
-      if (e.name === 'setLp') assert.ok(e.args[1] >= 10000, `${style}: filter left at ${e.args[1]}`);
-    }
-  }
-});
-
-test('themes: the motif returns, strong notes belong to the chord, phrases breathe and end on a long note', () => {
-  const { AK } = rig(), G = AK.MGen;
-  let motif = 0, total = 0;
-  for (const mode of Object.keys(G.MODES)) for (let seed = 0; seed < 40; seed++) {
-    const r = AK.U.rng(seed * 7 + 1), prof = G.MEL[['hook', 'anthem', 'verse', 'busy', 'riff', 'lazy'][seed % 6]];
-    const harm = G.slots(G.progression(r, mode, seed % 2 ? 'A' : 'B', [['triad', 1], ['seven', 1], ['nine', 1]]), 8);
-    const th = G.theme(r, harm, prof), where = `${mode} #${seed} ${th.form}`;
-    assert.equal(th.length, 8, where);
-    const notes = th.flat();
-    assert.ok(notes.length >= 6, where + ': a tune, not three notes');
-    let rests = 0;
-    th.forEach((bar, bi) => {
+    for (const s in c.sec) {
+      const S = c.sec[s], total = S.bars * c.bar;
+      assert.equal(S.chords.reduce((a, x) => a + x.d, 0), total, `${name} ${s}: аккорды`);
       let end = 0;
-      for (const n of bar) {
-        assert.ok(Number.isFinite(n.deg) && n.deg >= prof.lo - 3 && n.deg <= prof.hi + 3, `${where}: degree ${n.deg}`);
-        assert.ok(n.s >= 0 && n.s < 16 && n.len > 0 && n.len <= 16 && n.vel > 0, where);
-        assert.ok(n.ch && n.ch.scale.length === 7, where + ': every note knows its chord');
-        if (n.s % 8 === 0) assert.ok(G.isChordDeg(n.ch, n.deg), `${where}: bar ${bi + 1} step ${n.s} is not a chord tone`);
-        end = Math.max(end, n.s + n.len);
-      }
-      if (end <= 12) rests++;
-    });
-    assert.ok(rests >= 1, where + ': no bar leaves room to breathe');
-    const last = notes[notes.length - 1];
-    assert.ok(last.len >= 2, where + ': ends on a held note');
-    // the opening bar's rhythm comes back later in the theme
-    const sig = b => th[b].map(n => n.s).join();
-    total++;
-    if ([2, 4, 6].some(b => sig(b) === sig(0) && th[0].length >= 2)) motif++;
-  }
-  assert.ok(motif >= total * 0.85, `the motif returns in ${motif}/${total} themes`);
-});
-
-test('a song has a verse and a chorus with different harmony and tunes; the drop plays the chorus theme', () => {
-  for (const style of rig().M.styles) {
-    const q = rig(style, 77, 0.5), th = q.M.theme();
-    assert.notEqual(th.harm.src.A, th.harm.src.B, style);
-    assert.notEqual(JSON.stringify(th.hook.map(b => b.map(n => [n.s, n.deg]))), JSON.stringify(th.verse.map(b => b.map(n => [n.s, n.deg]))), style);
-    q.render(4); q.M.queue('drop'); q.render(q.c.currentTime + 240 / q.M.state().bpm);
-    const from = q.calls.length, bar = 240 / q.M.state().bpm, t0 = q.c.currentTime;
-    q.render(t0 + bar * 5);
-    assert.equal(q.M.state().section, 'drop', style);
-    const played = q.calls.slice(from).filter(e => e.name === 'lead').length;
-    const written = th.hook.slice(0, 4).reduce((n, b) => n + b.length, 0);
-    assert.ok(played >= written * 0.6, `${style}: ${played} lead notes for ${written} written`);
-  }
-});
-
-test('high game intensity audibly adds rhythmic activity and brings the build forward', () => {
-  const low = rig('synthwave', 77, 0.1), high = rig('synthwave', 77, 1);
-  for (const q of [low, high]) { q.M.set('evolve', 0); q.M.set('modulate', 0); q.M.queue('groove'); q.render(8); }
-  const activity = q => q.calls.filter(e => ['hat', 'perc', 'shaker', 'pluck', 'snare', 'kick'].includes(e.name)).length;
-  assert.ok(activity(high) > activity(low), `${activity(high)} > ${activity(low)}`);
-  high.render(12); low.render(12);
-  assert.ok(['build', 'drop'].includes(high.M.state().section) || high.M.state().next === 'build');
-  assert.equal(low.M.state().section, 'groove');
-});
-
-test('manual harmonic changes publish their new colour before the next bar', () => {
-  const q = rig(); q.render(0.7); q.M.set('key', 9);
-  const notes = []; q.render(1.2, (name, v, m) => { if (name === 'chord') notes.push(m); });
-  assert.ok(notes.length > 0, 'new chord colour must accompany the changed notes');
-  const r = rig('lofi', 4); r.render(3); r.M.set('mode', 'lydian');
-  assert.equal(r.M.state().mode, 'lydian');
-  r.render(12); assert.ok(r.M.clock(r.c.currentTime), 'a new mode recomposes the song without stopping it');
-});
-
-test('every library progression parses in its mode; chord scales have seven rising degrees; voicings stay in range', () => {
-  const { AK } = rig(), G = AK.MGen;
-  for (const mode of Object.keys(G.MODES)) for (const role of ['A', 'B', 'C']) for (let seed = 0; seed < 60; seed++) {
-    const r = AK.U.rng(seed);
-    let prev = null;
-    for (const e of G.progression(r, mode, role, [['triad', 1], ['seven', 1], ['nine', 1], ['add9', 1], ['sus2', 1], ['sus4', 1], ['six', 1]])) {
-      for (const ch of Array.isArray(e) ? e : [e]) {
-        assert.equal(ch.scale.length, 7, ch.sym);
-        for (let i = 1; i < 7; i++) assert.ok(ch.scale[i] > ch.scale[i - 1] && ch.scale[i] < 12, `${mode} ${ch.sym}: ${ch.scale}`);
-        for (const t of ch.tones) assert.equal(ch.scale[t.l], (ch.root + t.semi) % 12, `${mode} ${ch.sym}: a chord tone is in its scale`);
-        prev = G.voice(G.chordMidis(60, ch), prev, 53, 77, seed % 2 === 0);
-        assert.ok(prev.length >= 3 && prev.length <= 4 && prev.every(n => n >= 53 && n <= 77), `${mode} ${ch.sym}: ${prev}`);
+      for (const n of S.mel) { assert.ok(n.s >= end && n.d > 0, `${name} ${s}: ноты не накладываются`); end = n.s + n.d; }
+      assert.ok(S.mel.length >= S.bars, `${name} ${s}: есть что напеть`);
+      const voices = S.lead ? [S.lead] : c.lead;
+      for (const v of voices.flat()) {
+        const have = BANK[v.set].t.map(r => r[0]), lo = Math.min(...have) - 7, hi = Math.max(...have) + 6;
+        for (const n of S.mel) assert.ok(n.m + v.up + c.up >= lo && n.m + v.up + c.up <= hi, `${name} ${s}: ${v.set} не берёт ${n.m + v.up + c.up} (${lo}…${hi})`);
       }
     }
   }
-  // a major dominant in a minor key raises the seventh degree for the melody
-  assert.deepEqual(Array.from(G.chord('V', 'aeolian').scale), [0, 2, 3, 5, 7, 8, 11]);
-  assert.deepEqual(Array.from(G.chord('IV', 'aeolian').scale), [0, 2, 3, 5, 7, 9, 10]);
-  assert.equal(G.chordName(G.chord('bVI', 'aeolian'), 9), 'F');
-  assert.equal(G.chordName(G.color(G.chord('ii', 'ionian'), 'seven'), 0), 'Dm7');
+  // лишних лент нет: каждая нужна хотя бы одной пьесе
+  const used = new Set(NAMES.flatMap(n => M.compile(n).sets)), files = fs.readdirSync(path.join(ROOT, 'audio')).filter(f => f.endsWith('.mp3')).map(f => f.slice(0, -4));
+  assert.deepEqual(files.filter(f => !BANK[f]), []);
+  assert.deepEqual(files.filter(f => !used.has(f)), [], 'ленты, которые никто не играет');
 });
 
-test('invalid controls cannot stop the scheduler; reinitialization has one timer', () => {
-  const q = rig();
-  q.M.set('bpm', -1); assert.equal(q.M.state().bpm, 60);
-  q.M.set('bpm', Infinity); q.M.setIntensity(NaN); q.M.set('mode', 'invalid');
-  q.M.init(q.c); assert.equal(q.timers.size, 1);
-  q.render(3); assert.ok(q.calls.length > 0);
-  for (const part of ['chords', 'drums', 'bass', 'arp', 'pad', 'melody']) q.M.regen(part);
-  q.render(9); assert.ok(q.M.clock(q.c.currentTime), 'regenerating material keeps the song going');
+test('мелодии ложатся на гармонию: сильные доли — на звуках аккорда, прыжки — напевные', () => {
+  const { M } = rig();
+  for (const name of NAMES) {
+    const c = M.compile(name);
+    for (const s in c.sec) {
+      const S = c.sec[s];
+      let strong = 0, fit = 0, wild = 0;
+      S.mel.forEach((n, i) => {
+        const ch = S.chords.find(x => n.s >= x.s && n.s < x.s + x.d).ch;
+        if (n.s % (c.bar / 2) === 0) { strong++; if (ch.pcs.includes(((n.m % 12) + 12) % 12)) fit++; }
+        if (i && Math.abs(n.m - S.mel[i - 1].m) > 12) wild++;
+      });
+      assert.ok(fit / strong >= 0.75, `${name} ${s}: ${fit} из ${strong}`);
+      assert.ok(wild <= S.mel.length * 0.05, `${name} ${s}: прыжков больше октавы — ${wild}`);
+    }
+  }
+});
+
+test('каждая пьеса играется целиком, с яростью и без: ноты конечны, запас невелик, часы идут без скачков', () => {
+  for (const name of NAMES) for (const mad of SCORE[name].boss ? [false, true] : [false]) {
+    const q = rig(name, { stage: 3 }, 0.8);
+    q.run(1); if (mad) q.M.rage(true);
+    let last = null, starved = 0;
+    q.run(50, now => {
+      const k = q.M.clock(now);
+      if (!k) { starved++; return; }
+      if (last !== null) assert.ok(k.beat >= last - 1e-6 && k.beat - last < 1, `${name}: доля ${last} → ${k.beat}`);
+      last = k.beat;
+      assert.ok(k.e >= 0 && k.e <= 1 && k.bpm > 40 && k.bpm < 200);
+    });
+    if (!SCORE[name].once) assert.equal(starved, 0, name + ': музыка не прерывается');
+    assert.ok(q.calls.length > 60, name);
+    for (const e of q.calls) {
+      assert.ok(Number.isFinite(e.t) && Number.isFinite(e.v) && e.v > 0 && e.v < 2, name + ' ' + e.key);
+      assert.ok(e.t - e.at < 0.3 + 3.8 && e.t > e.at - 0.4, `${name} ${e.key}: ${e.t} при ${e.at}`);
+      if (e.m !== undefined) assert.ok(Number.isInteger(e.m) && e.m > 20 && e.m < 110 && e.d > 0 && e.d < 20, `${name} ${e.key} ${e.m} ${e.d}`);
+    }
+  }
+});
+
+test('цветомузыка: каждая нота мелодии и каждый удар — вспышка в свой момент', () => {
+  const q = rig('sea8', { stage: 3 }, 0.9), cues = [];
+  q.run(24, now => q.M.lights(now, (name, v, m, d) => cues.push({ name, v, m, d, t: now })));
+  const near = (t, name) => cues.some(e => e.name === name && e.t >= t - 0.02 && e.t < t + 0.05);
+  const lead = q.calls.filter(e => e.key[0] === 'm' && e.t < 23.9), taiko = q.calls.filter(e => /^taiko/.test(e.name || '') && e.t < 23.9);
+  assert.ok(lead.length > 20 && taiko.length > 10);
+  for (const e of lead) assert.ok(near(e.t, 'lead'), 'нота в ' + e.t);
+  for (const e of taiko) assert.ok(near(e.t, 'kick'), 'удар в ' + e.t);
+  for (const e of cues) assert.ok(e.v > 0 && e.v <= 1.5 && (e.m === undefined || Number.isInteger(e.m)), JSON.stringify(e));
+  for (const n of ['chord', 'pad', 'bass', 'lead', 'kick']) assert.ok(cues.some(e => e.name === n), n);
+});
+
+test('море не начинается заново: на карточке музыка под водой, с новым уровнем выныривает и крепнет', () => {
+  const q = rig('sea1', { stage: 1 }, 0.35);
+  q.run(20);
+  const sets = () => new Set(q.calls.filter(e => e.t > q.c.currentTime - 8).map(e => e.set === 'hits' ? e.key : e.set)).size, few = sets();
+  q.M.event('clear');
+  assert.equal(q.M.state().calm, true);
+  assert.equal(q.log.at(-1)[0], 'water');
+  assert.ok(q.log.at(-1)[1] > 0.3);
+  const n0 = q.calls.length;
+  q.run(6);
+  assert.ok(q.calls.length > n0, 'на карточке тихо, но не пусто');
+  assert.ok(!q.calls.slice(n0).some(e => e.at > q.c.currentTime - 3 && e.set === 'hits' && !/^fx/.test(e.key)), 'без ударных');
+  const beat = q.M.clock(q.c.currentTime).beat, stage = q.calls.at(-1).stage;
+  q.M.scene('sea1', { stage: 2 });
+  assert.deepEqual(q.log.at(-1), ['water', 0]);
+  q.run(0.5); assert.ok(q.M.clock(q.c.currentTime).beat - beat < 3, 'такты идут дальше');
+  q.M.scene('sea1', { stage: 3 }); q.run(20);
+  assert.equal(q.calls.at(-1).stage, stage, 'та же пьеса');
+  assert.ok(sets() > few, `оркестр полнее: ${few} → ${sets()}`);
+});
+
+test('другое море и босс — новая пьеса: старая гаснет, новая вступает меньше чем через секунду', () => {
+  const q = rig('sea1', { stage: 2 });
+  q.run(5); q.M.scene('sea1', { stage: 3, next: 'boss1' }); q.run(1);
+  for (const s of q.M.compile('boss1').core) assert.ok(q.O.wanted.has(s), 'ленты босса — заранее: ' + s);
+  for (const s of q.M.compile('over').core) assert.ok(q.O.wanted.has(s), 'и конца игры: ' + s);
+  const from = q.c.currentTime, old = q.calls.at(-1).stage;
+  q.M.scene('boss1'); q.run(3);
+  assert.ok(q.log.some(x => x[0] === 'leave' && x[1] === old));
+  const first = q.calls.find(e => e.stage > old);
+  assert.ok(first.t - from < 1, 'вступление через ' + (first.t - from));
+  assert.ok(!q.calls.some(e => e.stage === old && e.at > from), 'старая больше не расписывается');
+  assert.equal(q.M.state().piece, 'boss1');
+  // ленты ещё едут — музыка ждёт, а не играет дырявой
+  q.O.ready = false; q.M.scene('sea2'); const n = q.calls.length; q.run(2);
+  assert.equal(q.calls.length, n);
+  q.O.ready = true; q.run(1); assert.equal(q.M.state().piece, 'sea2');
+});
+
+test('ярость босса: темп сразу быстрее, а тон выше — с начала куска', () => {
+  const q = rig('boss1', {}, 0.4), bpm = SCORE.boss1.bpm;
+  q.run(3); assert.equal(q.M.state().bpm, bpm);
+  const root = q.M.majorRoot();
+  q.M.rage(true); q.run(0.6);
+  assert.ok(q.M.state().bpm > bpm * 1.04);
+  q.run(45); assert.equal((q.M.majorRoot() - root + 12) % 12, 1);
+  q.M.scene('sea2'); q.run(2); q.M.rage(true); q.run(1); assert.equal(q.M.state().mad, false, 'море не злится');
+});
+
+test('босс повержен: обрыв, победная пьеса, потом тихо главная тема — пока не начнётся следующее море', () => {
+  const q = rig('boss2');
+  q.run(6); q.M.event('bossdie'); q.run(1.5);
+  const n = q.calls.length; q.run(1); assert.equal(q.calls.length, n, 'тишина');
+  q.M.event('clear'); q.run(1); assert.equal(q.M.state().piece, 'win');
+  q.run(14); assert.equal(q.M.state().piece, 'menu');
+  q.M.scene('sea3', { stage: 1 }); q.run(2); assert.equal(q.M.state().piece, 'sea3');
+  // конец игры доигрывает, хотя игра уже стоит
+  q.M.event('over'); q.AK.A.playing = false; q.run(3);
+  assert.equal(q.M.state().piece, 'over'); assert.ok(q.M.clock(q.c.currentTime));
+  q.AK.A.menuMusic = true; q.run(20); assert.equal(q.M.state().piece, 'menu');
+});
+
+test('корабли: у рубки — тема её босса, потом фанфары до конца и снова матросская песня', () => {
+  const q = rig('boss2', { next: 'ships' });
+  q.run(5); q.M.event('bossdie'); q.run(1.5); q.M.event('clear'); q.M.scene('ships', { stage: 2, after: true }); q.run(1);
+  assert.equal(q.M.state().piece, 'win', 'фанфары не обрываются');
+  q.run(12); assert.equal(q.M.state().piece, 'ships'); assert.equal(q.M.state().stage, 2);
+  q.M.event('over'); q.run(1); q.M.scene('ships', { stage: 2, after: true }); q.run(1);
+  assert.equal(q.M.state().piece, 'ships', 'вторая попытка — сразу');
+});
+
+test('потеря мяча — музыка ныряет, но идёт дальше', () => {
+  const q = rig('sea4', { stage: 2 });
+  q.run(8); const b = q.M.clock(q.c.currentTime).beat;
+  q.M.event('lose'); assert.equal(q.log.at(-1)[0], 'dip');
+  q.run(0.5); assert.ok(q.M.clock(q.c.currentTime).beat > b);
+});
+
+test('накал игры добавляет инструменты, и меняются они только на границе двух тактов', () => {
+  const q = rig('sea6', { stage: 1 }, 0.2), bar = spanOf(q.M, 'sea6'), seen = [];
+  const watch = () => { const s = q.M.state(); if (!s || s.waiting) return; const k = s.band.join(); if (seen.at(-1)?.k !== k) seen.push({ k, n: s.band.length, bar: s.bar }); };
+  q.run(bar * 6, watch); const quiet = seen.at(-1).n;
+  q.M.setIntensity(1); q.run(bar * 6, watch); const loud = seen.at(-1).n;
+  assert.ok(loud >= quiet + 2, `${quiet} → ${loud}`);
+  for (const s of seen) assert.equal(s.bar % 2, 0, JSON.stringify(s));
+});
+
+test('заминка главного потока: сетка тактов на месте, пропущенные шаги молчат', () => {
+  const q = rig('sea1', { stage: 2 });
+  q.run(8);
+  const sd = 60 / SCORE.sea1.bpm / 4, phase = t => { const x = (t / sd) % 1; return Math.min(x, 1 - x) * sd; };
+  const t0 = q.calls.filter(e => e.key.includes('harp'))[0].t % sd, n = q.calls.length;
+  q.c.currentTime += 1.2; q.tick();
+  const late = q.calls.slice(n);
+  assert.ok(late.length && late.every(e => e.t > q.c.currentTime - 0.3), 'ничего не звучит задним числом');
+  q.run(4);
+  for (const e of q.calls.slice(n).filter(e => e.key.includes('harp'))) assert.ok(phase(e.t - t0) < 0.016, 'мимо сетки: ' + e.t);
+});
+
+test('пауза и выключенная музыка: ни нот, ни вспышек, ни часов; потом — с того же места', () => {
+  const q = rig('sea2', { stage: 2 });
+  q.run(9); const bar = q.M.state().bar, sec = q.M.state().section;
+  q.AK.A.playing = false; q.run(0.1);
+  assert.deepEqual(q.log.at(-1), ['gate', false]);
+  const n = q.calls.length, cues = []; q.run(5, now => q.M.lights(now, (...a) => cues.push(a)));
+  assert.equal(q.calls.length, n); assert.equal(cues.length, 0); assert.equal(q.M.clock(q.c.currentTime), null);
+  q.AK.A.playing = true; q.run(0.6);
+  assert.ok(q.calls.length > n); assert.equal(q.M.state().section, sec); assert.ok(Math.abs(q.M.state().bar - bar) <= 1);
+  q.AK.A.musicOn = false; q.run(0.1); const m = q.calls.length; q.run(1); assert.equal(q.calls.length, m);
+});
+
+test('звук кирпича — в тон музыке: из звуков аккорда и гаммы, чем дальше, тем выше', () => {
+  for (const name of ['sea1', 'sea5', 'sea9', 'boss6']) {
+    const q = rig(name, { stage: 2 });
+    q.run(4);
+    for (let k = 0; k < 12; k++) {
+      q.run(0.8);
+      const ch = q.M.chord(q.M.state().chord), up = q.M.compile(name).up, notes = Array.from({ length: 12 }, (_, i) => q.M.brickNote(i));
+      for (let i = 1; i < 12; i++) assert.ok(notes[i] > notes[i - 1]);
+      for (const m of notes) for (const pc of ch.pcs) {
+        const d = (((m - up - pc) % 12) + 12) % 12;
+        assert.ok(d === 0 || ch.pcs.includes((((m - up) % 12) + 12) % 12) || (d !== 1 && d !== 11), `${name} ${ch.name}: ${m}`);
+      }
+    }
+  }
+});
+
+test('любое событие в любой миг: до первых нот, пока едут ленты, во время смены пьес и на паузе', () => {
+  const EVENTS = ['lose', 'clear', 'bossdie', 'over', 'solved'];
+  for (const name of ['sea1', 'boss1', 'puzzle', 'ships']) for (const ev of EVENTS) for (const when of [0, 0.03, 0.2, 2]) {
+    const q = rig(name);
+    if (when === 0) q.O.ready = false;
+    q.run(when || 1); q.M.event(ev); q.M.calm(true); q.M.brickNote(3); q.M.majorRoot(); q.M.state(); q.M.rage(true);
+    q.O.ready = true; q.M.event(ev); q.run(0.1); q.M.event(ev); q.run(0.5);
+    q.AK.A.playing = false; q.run(0.1); q.M.event(ev); q.AK.A.playing = true;
+    q.M.scene('sea7', { stage: 1 }); q.M.event(ev); q.M.scene('sea8', { stage: 1 }); q.run(4);
+    assert.equal(q.M.state().piece, 'sea8', `${name} ${ev} ${when}`);
+    assert.ok(q.M.clock(q.c.currentTime), `${name} ${ev} ${when}: музыка идёт`);
+  }
+});
+
+test('кривые значения не ломают музыку, а новый запуск звука — один таймер', () => {
+  const q = rig('sea1');
+  q.run(2); q.M.setIntensity(NaN); q.M.setIntensity(Infinity); q.M.scene('нет такой'); q.M.event('чего-то'); q.run(2);
+  assert.equal(q.M.state().piece, 'menu');
+  q.M.init(q.c); assert.equal(q.timers.size, 1); q.run(2); assert.ok(q.M.clock(q.c.currentTime));
 });

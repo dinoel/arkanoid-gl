@@ -3,7 +3,8 @@
 // ноты кирпичей из текущего аккорда музыки, реверберация. Музыку пишет AK.Music (music.js).
 (function (AK) {
   const { clamp } = AK.U;
-  const A = { ready: false, musicOn: true, playing: false };
+  // playing — идёт игра; menuMusic — открыто меню, и ему тоже нужна музыка
+  const A = { ready: false, musicOn: true, playing: false, menuMusic: false };
   let ctx, master, sfx, reverb, noiseBuf, musicOut;
   const vol = { music: 1, sfx: 1 }; // громкость из настроек, 0…1
   const SFX_GAIN = 0.85;
@@ -41,7 +42,7 @@
 
     musicOut = ctx.createGain(); musicOut.gain.value = vol.music ** 2; musicOut.connect(out);
     A.ready = true;
-    AK.Music.init(ctx, musicOut, reverb, noiseBuf);
+    AK.Music.init(ctx, musicOut);
   };
   // Громкость музыки и звуков игры, 0…1; квадрат — чтобы ползунок шёл ровно на слух
   A.setVolume = function (music, sfxVol) {
@@ -75,7 +76,7 @@
     return g;
   }
   // Когда источник src отзвучит, отключить узлы звука от графа. Сами они висели бы в нём до сборки мусора,
-  // и звуковой поток обсчитывал бы их тишину (так же в music-synth.js).
+  // и звуковой поток обсчитывал бы их тишину.
   function free(src, nodes) { src.onended = () => { for (const n of nodes) if (n) n.disconnect(); }; }
   function env(param, t, a, peak, d) {
     peak = Math.max(peak, 0.0002);
@@ -763,6 +764,7 @@
   // Босс повержен: взрыв, долгий гаснущий рёв и рассыпающиеся колокольчики
   A.bossDie = () => {
     if (!A.ready) return;
+    AK.Music.event('bossdie');
     const t = ctx.currentTime;
     noise({ t, ft: 'lowpass', f: 3000, f2: 60, q: 0.6, a: 0.005, d: 1.6, vol: 0.9 });
     tone({ t, f: 120, f2: 30, glide: 1.6, d: 1.8, vol: 0.45, type: 'sawtooth', lp: 1200, lp2: 120 });
@@ -795,8 +797,8 @@
   // Что слышно прямо сейчас: часы звука за вычетом задержки вывода (по ним цветомузыка попадает в такт)
   A.now = () => (ctx ? ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) : 0);
 
-  // Новая песня (новый стиль, темп, тональность) — на каждом уровне
-  A.newSong = () => AK.Music.newSong();
+  // Сменилась сцена игры: меню, море, босс, головоломка… (music.js)
+  A.scene = (name, o) => AK.Music.scene(name, o);
 
   A.toggleMusic = () => { A.musicOn = !A.musicOn; return A.musicOn; };
 

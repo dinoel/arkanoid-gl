@@ -206,9 +206,12 @@ test('no boss in a bridge has a part that cannot be broken', () => {
 test('the boss beaten, the ship falls apart, sinks, and a longer one comes down; the ship is worth a bonus and a life', () => {
   const { AK, G, frames } = mine(1, false);
   const m = G.mine;
+  const music = [];
+  AK.A.scene = (name, o) => music.push(name + (o.stage ? ' ' + o.stage : ''));
   G.input.fire = true;
   toBridge(AK, G, frames);
-  const lives = G.lives, len0 = m.bow - m.hullTop;
+  G.tune(); // на пути к рубке была демо-игра, а она музыку не просит
+  const lives = G.lives, len0 = m.bow - m.hullTop, foe = 'boss' + AK.Seas.of(G.boss.kind);
   G.destroyBrick(G.boss.core, 0, 0, 1, false);
   assert.ok(frames(15, () => m.phase === 'sink'), 'the ship falls apart and goes down');
   assert.equal(G.boss, null, 'the boss is gone');
@@ -219,4 +222,5 @@ test('the boss beaten, the ship falls apart, sinks, and a longer one comes down;
   assert.ok(frames(15, () => m.phase === 'ship'), 'it comes down into place');
   assert.ok(G.bricks.some(k => k.alive && k.mine && k.ship === 1), 'with its own plates');
   assert.ok(!m.old || m.old.top + m.scroll > G.H, 'by then the wreck is out of sight');
+  assert.deepEqual(music, [foe, 'ships 1', 'ships 2'], 'the bridge has the music of its boss, then the shanty comes back');
 });

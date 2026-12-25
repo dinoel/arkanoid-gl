@@ -101,7 +101,7 @@
 
       // фигура и такт
       const e = clk ? clk.e : 0.5, beat = clk ? clk.beat : 0;
-      let strobe = 1, whiten = 0, follow = 12, nod = 0;
+      let follow = 12, nod = 0;
       if (clk) {
         const lastBars = clk.type === 'build' && clk.bar >= clk.len - 2;
         const per = lastBars && clk.bar === clk.len - 1 ? 1 : lastBars ? 2 : e >= 0.9 ? 4 : e >= 0.5 ? 8 : 16;
@@ -114,11 +114,6 @@
         }
         if (e < 0.4) follow = 3; // в тихих частях лучи переходят медленно
         nod = 0.07 * e * Math.exp(-(beat - Math.floor(beat)) * 9);
-        if (clk.type === 'build' && clk.bar === clk.len - 1) {
-          const st = (beat * 4) % 16;
-          if (st >= 14) strobe = 0.08; // тишина перед дропом — темнота
-          else { strobe = (beat * 2) % 1 < 0.5 ? 1.3 : 0.25; whiten = 0.5; }
-        }
       }
 
       const wash = 0.22 + 0.2 * e + 0.3 * S.pad;
@@ -145,8 +140,8 @@
         add(0.5 * S.stab, S.chord);
         add(1.3 * S.flash, WHITE);
         let em = Math.max(r, gg, b, 1e-3);
-        const col = mix([r / em, gg / em, b / em], WHITE, whiten);
-        em = Math.min(em * strobe, 2.2);
+        const col = [r / em, gg / em, b / em];
+        em = Math.min(em, 2.2);
         q.e = 1 + (em - 1) * D;
         q.c = mix(q.col, col, D);
       }

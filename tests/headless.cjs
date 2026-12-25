@@ -23,7 +23,7 @@ function game(seed = 1, { water = false, R = undefined } = {}) {
   load('util.js'); load('i18n.js'); load('physics.js'); load('shards.js'); load('blast.js'); load('charge.js');
   const AK = sandbox.window.AK;
   if (R) AK.R = R;
-  AK.A = { newSong() {}, magnet() {}, playing: false };
+  AK.A = { scene() {}, magnet() {}, playing: false };
   AK.UI = { banner() {}, gameOver() {} };
   for (const file of ['levelgen.js', 'puzzle.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'boss-sea.js', 'boss-sky.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'pals.js', 'fish.js', 'fish-top.js', 'game.js']) load(file);
   AK.Water.on = water; // the water sim is most of the cost; off unless the test needs it

@@ -293,8 +293,8 @@
     AK.Pals.reset(G);
     G.state = 'serve';
     if (G.mine) AK.Mine.start(G, mineApi);
-    A.newSong(lv.rng);
     if (G.demo) return;
+    G.tune();
     if (G.mine) AK.UI.banner(AK.T('FALLING SHIPS'), AK.T('Break through to the bridge · {0} m', Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)), 3.4);
     else if (G.boss) AK.UI.banner(AK.T('BOSS · {0}', AK.T(G.boss.name)), bossHint(AK.T('Level {0}', G.level), G.boss), 3.2);
     else if (G.focus) AK.UI.banner(AK.T(lv.title).toUpperCase(), AK.T(lv.hint), 3.2);
@@ -306,6 +306,16 @@
   };
 
   G.nextLevel = function () { G.level++; G.startLevel(); };
+
+  // Музыка этого уровня (score.js): своя у каждого моря и босса, у головоломок и кораблей. Внутри моря она не
+  // начинается заново, а крепнет от уровня к уровню; на втором круге морей звучит на тон выше
+  G.tune = function () {
+    const s = G.sea, up = s?.lap ? 2 : 0;
+    if (G.boss) { const n = AK.Seas.of(G.boss.kind); A.scene('boss' + n, { up, next: G.mine ? 'ships' : 'sea' + (n % 10 + 1) }); }
+    else if (G.mine) A.scene('ships', { stage: 1 + Math.min(G.mine.ship, 2), after: true });
+    else if (s) A.scene('sea' + s.sea, { stage: s.stage, up, next: s.stage === AK.Seas.STAGES - 1 ? 'boss' + s.sea : null });
+    else A.scene('puzzle');
+  };
 
   // ---------- Скорость мяча ----------
   // Растёт первые пять с половиной уровней, дальше постоянна: сложность — в раскладках и механике, а не в том,
@@ -1746,6 +1756,7 @@
     G.demo = false; G.lives = lives;
     serve();
     G.state = 'serve';
+    G.tune();
   };
   function loseLife() {
     if (G.demo) { serve(); return; }
@@ -1800,6 +1811,7 @@
       G.bricks.push(...parts);
       bs.bind(parts, bossApi);
       G.boss = bs;
+      if (!G.demo) G.tune();
       sfx('bossRoar', 0);
       if (!G.demo) AK.UI.banner(AK.T('BRIDGE · {0}', AK.T(bs.name)), bossHint(AK.T('Ship {0}', n + 1), bs), 3);
     },
@@ -1817,13 +1829,16 @@
       embers(W / 2, T + 140, 1.5);
       sfx('clear');
       if (G.demo) return;
+      G.tune();
       G.score += bonus;
       G.lives = Math.min(G.lives + 1, 6);
       AK.UI.banner(AK.T('SHIP {0} DESTROYED', n + 1), AK.T('+{0} · +1 life', bonus), 2.6);
     },
     // Следующий корабль опустился на место
     shipIn(n, len) {
-      if (!G.demo) AK.UI.banner(AK.T('SHIP {0}', n + 1), AK.T('{0} m to the bridge', len), 2.4);
+      if (G.demo) return;
+      G.tune();
+      AK.UI.banner(AK.T('SHIP {0}', n + 1), AK.T('{0} m to the bridge', len), 2.4);
     },
     // Кирпич задел ракетку: кирпичи вокруг неё уже рассыпались (mine.js), теперь — жизнь, как за упущенный мяч
     paddleHit(k) {

@@ -163,6 +163,7 @@
       if (!$('revive').hidden) AK.Poki.measure('rewarded', 'revive', 'visible');
       $('reviveText').textContent = T('+{0} lives', REVIVE);
       showOverlay('over');
+      AK.Music.event(result ? 'solved' : 'over');
       banner.style.opacity = 0;
       sync();
     },
@@ -201,6 +202,7 @@
         + (G.pw.fire > 0 ? 0.15 : 0) + (G.pw.laser > 0 ? 0.08 : 0) + near
         + (G.boss ? 0.25 + 0.2 * G.boss.dive : 0);
       AK.Music.setIntensity(x);
+      if (G.boss) AK.Music.rage(G.boss.mad);
     },
   };
 
@@ -406,7 +408,11 @@
   let revived = false;   // вторую попытку за рекламу в этой игре уже брали
   let afterWin = false;  // после решённой головоломки главная кнопка ведёт к следующей
   // Идёт ли игра на самом деле. Зовётся после каждой перемены и каждый кадр; повторы отсеет AK.Poki.
-  const sync = () => AK.Poki.play(playing && touched && !busy && !G.paused && (G.state === 'serve' || G.state === 'play'));
+  const sync = () => {
+    // музыка меню; в настройках посреди игры — тоже музыка: иначе не понять, как стоит ползунок
+    A.menuMusic = !busy && (!playing || !!AK.Settings.open);
+    AK.Poki.play(playing && touched && !busy && !G.paused && (G.state === 'serve' || G.state === 'play'));
+  };
 
   // Перерыв, после которого игрок возвращается в игру: Poki может показать рекламу (чаще всего её нет, и перерыва
   // не видно). На это время звук молчит, а нажатия не доходят до игры (см. «Ввод»).
@@ -426,9 +432,15 @@
       sync();
     });
   }
+  // Тема меню; музыка уровня, на котором игрока ждёт «Продолжить», загружается заодно
+  function menuTune() {
+    const s = AK.Seas.at((duel || loadRun())?.level || 1);
+    A.scene('menu', { next: (s.stage === AK.Seas.STAGES ? 'boss' : 'sea') + s.sea });
+  }
   function showOverlay(screen) {
     overlay.dataset.screen = screen; // 'menu' — меню, 'over' — конец игры, 'load' — загрузка
     overlay.classList.remove('hidden');
+    if (screen === 'menu') menuTune();
     showBests();
   }
   // Сама игра. m — режим: 'classic', 'mine' или 'puzzle'; run — уровень «Классики», с которого продолжить
@@ -557,7 +569,7 @@
     if (type === 'click') return;
     if (type !== 'pointerup') touched = true;
     // iPhone разрешает включить звук только отпущенному пальцу
-    if (playing && !G.paused && !document.hidden) A.init();
+    if (!(playing && G.paused) && !document.hidden) A.init();
     sync();
   }, true);
   // Страница Poki длиннее игры: стрелки, пробел и колесо не должны её прокручивать
