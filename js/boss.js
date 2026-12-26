@@ -44,6 +44,7 @@
       faint: 0, miss: 0, help: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
       mad: false, fury: 0,          // разозлился (rage) — и насколько это видно, 0…1
       dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
+      daze: 0, calm: 1, tone: null, // оглушён (escort.js): сколько ещё с; ход его времени; { col, f, mat } — инеем или камнем покрыт
       z: 1,                         // во сколько раз босс крупнее заданного в единицах
     };
   }
@@ -57,15 +58,18 @@
   }
   // Доля жизни на шкале. Обычно это здоровье сердца; если у босса задана цена кирпичей bs.worth(k) — урон,
   // нанесённый всему телу (каждая выбитая единица прочности стоит worth), против запаса bs.bar
+  // Звено, над которым цепь уже разбита, ещё цело, но сейчас упадёт (cut)
+  const loose = k => { if (k.chain) for (const c of k.chain) { if (c === k) break; if (!c.alive) return true; } return false; };
   function frac(bs) {
     const c = bs.core;
     if (!c.alive) return 0;
     if (!bs.worth) return c.hp / c.maxHp;
     let d = 0;
-    for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive ? Math.max(0, k.hp) : 0));
+    for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive && !loose(k) ? Math.max(0, k.hp) : 0));
     return Math.max(0, 1 - d / bs.bar);
   }
   const FURY = [1, 0.16, 0.05];
+  const DAZED = 0.12; // ход времени оглушённого босса
   const rage = bs => bs.core.alive && frac(bs) <= 0.55 && bs.help < 0.6;
   // Раны: выбитые кирпичи тела отнимают жизнь и у сердца — все вместе TOLL её доли, но последнюю единицу снимает только
   // удар в само сердце. Под конец (faint) сердце берётся в прицел, а босс злой, как был. Но гоняться за одной головой
@@ -236,7 +240,7 @@
     if (bs.diving) {
       bs.diveLeft -= dt;
       if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (bs.faint > 0.5 ? 0.55 : rage(bs) ? 0.7 : 1); }
-    } else if (on && !bs.hush && (bs.diveIn -= dt) <= 0) {
+    } else if (on && !bs.hush && !bs.daze && (bs.diveIn -= dt) <= 0) {
       bs.diving = true; bs.diveLeft = bs.rng.range(3.5, 5);
       bs.api.sfx('bossDive', pan(bs.core.x));
     }
@@ -247,6 +251,8 @@
   function update(bs, dt, g) {
     const api = bs.api, c = bs.core;
     bs.t += dt;
+    if (bs.daze > 0 && g.state === 'play') bs.daze = Math.max(0, bs.daze - dt);
+    bs.calm += ((bs.daze > 0 ? DAZED : 1) - bs.calm) * (1 - Math.exp(-dt * 7));
     diveStep(bs, dt, g);
     bs.hurt = Math.max(0, bs.hurt - dt * 2.5);
     bs.recoil *= Math.exp(-dt * 7);
@@ -256,7 +262,7 @@
     const d = Math.hypot(tx - c.x, ty - c.y) || 1, kl = 1 - Math.exp(-dt * 8);
     bs.look[0] += ((tx - c.x) / d - bs.look[0]) * kl; bs.look[1] += ((ty - c.y) / d - bs.look[1]) * kl;
     wounds(bs, dt, g);
-    bs.pose(dt * (1 - 0.45 * bs.help), g);
+    bs.pose(dt * (1 - 0.45 * bs.help) * bs.calm, g);
     commit(bs, dt);
     if (!bs.born && bs.t >= ASSEMBLE) {
       bs.born = true;
@@ -298,7 +304,7 @@
       return;
     }
     // стрельба: только когда мяч в игре, после сборки
-    if (!bs.born || bs.hush || g.state !== 'play') { bs.charging = false; bs.charge = 0; return; }
+    if (!bs.born || bs.hush || bs.daze > 0 || g.state !== 'play') { bs.charging = false; bs.charge = 0; return; }
     if (!bs.charging) {
       bs.cool -= dt;
       if (bs.cool <= 0) { bs.charging = true; bs.charge = 0; api.sfx('bossCharge', pan(c.x), bs.chargeT); }
@@ -404,7 +410,7 @@
   }
   // Босс слабеет: сердце бьётся, вокруг него сходятся четыре скобы — сюда и целить
   function target(bs) {
-    const c = bs.core, a = clamp(bs.faint * 2 - 0.4, 0, 1) * (c.ghost ? 0.3 : 1);
+    const c = bs.core, a = clamp(Math.max(bs.faint * 2 - 0.4, bs.daze * 2), 0, 1) * (c.ghost ? 0.3 : 1);
     if (a <= 0 || bs.dying || !c.alive) return;
     const beat = Math.max(0, Math.sin(bs.t * 7)) ** 6, r = c.rad * 1.15 + 12 + 5 * (1 - beat), w0 = bs.t * 0.9;
     R.lit(0);
@@ -632,8 +638,9 @@
     const t = bs.mt;
     // в пике жемчужина ныряет к ракетке, и голова за ней
     const low = bs.floor - 25; // ниже голова не опускается
-    const gx = lerp(360 + 205 * Math.sin(0.31 * t + bs.p1), clamp(bs.fx, 140, 580), 0.6 * bs.dive);
-    const gy = lerp(290 + 110 * Math.sin(0.53 * t + bs.p2), low - 70, bs.dive);
+    const prey = bs.bait; // кирпич, который он сейчас проглотит (escort.js)
+    const gx = prey ? prey.x : lerp(360 + 205 * Math.sin(0.31 * t + bs.p1), clamp(bs.fx, 140, 580), 0.6 * bs.dive);
+    const gy = prey ? prey.y : lerp(290 + 110 * Math.sin(0.53 * t + bs.p2), low - 70, bs.dive);
     bs.gx = gx; bs.gy = gy;
     let dx = gx - bs.hx, dy = gy - bs.hy;
     const dl = Math.hypot(dx, dy) || 1;
@@ -641,8 +648,8 @@
     // у стен — разворот: если точка в 80 px впереди головы уже за краем, голова сворачивает к середине поля,
     // и тем круче, чем дальше за край та точка
     const fx = bs.hx + Math.cos(bs.hd) * 80, fy = bs.hy + Math.sin(bs.hd) * 80;
-    const w = clamp((Math.max(120 - fx, fx - 600, 0) + Math.max(170 - fy, fy - lerp(480, low - 40, bs.dive), 0)) / 50, 0, 1);
-    let om = OM;
+    const w = prey ? 0 : clamp((Math.max(120 - fx, fx - 600, 0) + Math.max(170 - fy, fy - lerp(480, low - 40, bs.dive), 0)) / 50, 0, 1);
+    let om = prey ? OM * 1.9 : OM;
     if (w > 0) {
       const mx = 360 - bs.hx, my = 300 - bs.hy, ml = Math.hypot(mx, my) || 1;
       dx += (mx / ml) * 3 * w; dy += (my / ml) * 3 * w; om = OM * (1 + 2.5 * w);
@@ -1072,6 +1079,7 @@
       if (!live && bs.core.alive && !(bs.core.out > 0)) srcs.push(bs.core);
       return srcs;
     }
+    bs.eyes = () => sources().slice();
     const beamAng = k => Math.atan2(bs.aimY - k.y, bs.aimX - k.x);
     // Глаз, который сейчас разгорается, — в него рыбка бьёт струёй; залитый водой гаснет на WET_EYE с, и взгляд сорван
     bs.gaze = () => (bs.born && !bs.dying && bs.charging && bs.charge > 0.15 ? sources()[0] || null : null);
@@ -1128,6 +1136,7 @@
         bs.open = Math.min(1, bs.open + dt / 0.15);
         let hit = false;
         for (const k of sources()) {
+          if (bs.block && bs.block(k)) continue; // взгляд упёрся в зеркало (escort.js)
           const d = Math.hypot(bs.aimX - k.x, bs.aimY - k.y), w = d * Math.tan(GAZE_HALF * bs.open) * 0.85;
           if (Math.abs(p.x - bs.aimX) < w + p.hw + p.r * 0.5) hit = true;
         }
@@ -1216,7 +1225,7 @@
       // конусы взгляда и пятно на ракетке
       if (bs.open > 0 && c.alive) {
         for (const k of sources()) {
-          const a = beamAng(k), len = Math.hypot(bs.aimX - k.x, bs.aimY - k.y) + 60, h = GAZE_HALF * bs.open;
+          const m = bs.block && bs.block(k), a = beamAng(k), len = m ? Math.hypot(m.x - k.x, m.y - k.y) : Math.hypot(bs.aimX - k.x, bs.aimY - k.y) + 60, h = GAZE_HALF * bs.open;
           R.color(GREEN[0], GREEN[1], GREEN[2], 0.34 * bs.open, 1); R.color2(GREEN[0], GREEN[1], GREEN[2], 0.1 * bs.open, 1);
           R.beam(k.x, k.y, a, h, len, 12);
           R.color(0.8, 1, 0.85, 0.55 * bs.open, 1); R.color2(0.8, 1, 0.85, 0.08 * bs.open, 1);

@@ -20,9 +20,9 @@ test('when a boss dives, a golden fish leaps and hits it from below: bricks fly 
     let hits = 0, up = false, hp = null, n = 0;
     frames(G, 24, () => {
       park(G); G.paddle.stun = G.paddle.stone = 0;
+      if (!hits && sum(G, 'leaps')) hits = 1; // before the next line: it would order a new dive in the very frame of the blow
       if (!hits) { for (const f of G.fishes) f.left = 9; bs.diveIn = Math.min(bs.diveIn, 0.5); }
       if (G.fishes.some(f => f.air) && hp === null) { hp = bs.core.hp; n = G.bricks.filter(k => k.alive).length; }
-      if (!hits && sum(G, 'leaps')) hits = 1;
       if (hits && bs.dive < 0.05) up = true;
       return up;
     });

@@ -84,7 +84,7 @@
   // не стреляет и не тянет магнитом, а в воде сидит на STONE_DRAFT px глубже. Каменеет она не сразу: взгляд
   // должен продержаться на ней STARE с (вне луча набранное спадает вдвое быстрее), так что рывок сквозь луч
   // проходит безнаказанно. Оттаяв, ракетка осыпается крошкой и ещё STONE_IMM с не каменеет снова.
-  const STONE = 2, STONE_IMM = 1, STONE_DRAFT = 5, STARE = 0.3;
+  const STONE = 1.7, STONE_IMM = 1, STONE_DRAFT = 5, STARE = 0.4;
   const SHOT_R = { fire: 9, spore: 7, dart: 6, fry: 8, feather: 8, ball: 8, ink: 9, rock: 10, bomb: 13 };
   const SHOT_G = { ball: 420, ink: 260, rock: 380, bomb: 230 }; // летят по дуге: ядра Галеона, чернила Наутилуса, камни Колосса; бомбы ежа (crew.js)
   // Покачиваются на лету: рыбёшки Удильщика виляют, перья Феникса планируют; [размах px, частота рад/с]
@@ -137,6 +137,7 @@
       mine: !!s.mine, t0: s.t0 || 0, // кирпич шахты (mine.js): стоит в координатах шахты, движение — с t0
       pz: s.pz ? Object.assign({}, s.pz) : null, // механизм головоломки (puzzle.js)
       gear: s.gear ? Object.assign({}, s.gear) : null, melt: 0, // машина или её кирпич (gear.js); насколько оплавлен лавой
+      esc: null, // кирпич из свиты босса (escort.js)
     };
     const area = s.circle ? Math.PI * s.circle * s.circle : Math.abs(P.signedArea(local));
     b.mass = b.mass0 = area * (s.density || (TOUGH[s.kind] ? 0.8 + 0.5 * s.hp : DENSITY[s.kind]));
@@ -285,6 +286,7 @@
     G.boss = lv.boss || null;
     AK.Ufo.start(G);
     if (G.boss) G.boss.bind(G.bricks, bossApi);
+    AK.Escort.start(G);
     G.streak = { n: 0, t: -9 };
     G.lure = G.lureEach = 0;
     G.magnet = 0;
@@ -501,6 +503,7 @@
   function damageBrick(k, dmg, px, py, ivx, ivy, power, nx, ny, ball) {
     if (k.guard && AK.Crew.cover(G, k, dmg, px, py, ivx, ivy)) return; // закрыт панцирником
     k.flash = 1;
+    if (k.esc && AK.Escort.hit(G, k, ivx, ivy)) { unlure(ball); G.combo++; return; } // глыба Колосса: улетела, а не разбилась
     k.heal = 0;
     if (ball && ball.wet > 0) Wt.spray(px, py, nx, ny, ball.wet);
     if (k.kind === 'steel') {
@@ -534,6 +537,7 @@
     if (!k.alive) return;
     k.alive = false;
     G.fell = k;
+    if (k.esc) AK.Escort.fell(G, k);
     unlure();
     const base = k.reborn ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
     G.score += Math.round((base * (1 + G.combo * 0.15)) / 10) * 10;
@@ -555,7 +559,7 @@
     if (!k.reborn && k.gear?.type !== 'print') maybeDrop(k); // из напечатанных бонусов нет: их можно печатать без конца
     if (k.food) dropFood(k);
   }
-  G.destroyBrick = destroyBrick; // для тестов
+  G.destroyBrick = destroyBrick; G.damageBrick = damageBrick; G.explode = (x, y) => explode(x, y); // для тестов
   G.isFixed = k => !!FIXED[k.kind]; // неразбиваемый: сталь или механизм головоломки
 
   // Живой кирпич зарастает трещиной
@@ -721,6 +725,7 @@
       if (!k.alive || k.ghost || FIXED[k.kind]) continue;
       const d = Math.hypot(k.x - x, k.y - y) - k.rad * 0.5;
       if (d >= RAD) continue;
+      if (k.boss && ((k.boss === 'core' && k.hp <= 2) || !G.boss.spare(k, 2))) { k.flash = 1; continue; } // добивает босса только удар
       // взрыв наносит 2 единицы урона: обычные и двухударные рушатся, трёхударные трескаются
       if (k.hp <= 2) destroyBrick(k, (k.x - x) * 3, (k.y - y) * 3, 600, true, undefined, { x, y });
       else { k.hp -= 2; k.flash = 1; addCrack(k, (k.x + x) / 2, (k.y + y) / 2); }
@@ -968,8 +973,10 @@
   // него, — иначе мог бы закружить вокруг. То же, только слабее, — после двух пустых полётов подряд (flow.js chase).
   // dt = 0 — удар о ракетку.
   function seek(b, dt) {
-    const bs = G.boss, c = bs?.core;
-    const f = c ? Math.max(bs.help, AK.Flow.chase(G, b)) : 0;
+    const bs = G.boss;
+    let c = bs?.core, f = c ? Math.max(bs.help, AK.Flow.chase(G, b), bs.daze > 0 ? DAZED : 0) : 0;
+    const last = f < DAZED && AK.Escort.last(G, b); // остатки свиты босса (escort.js)
+    if (last) { c = last; f = DAZED; }
     if (f < 0.02 || !bs.born || bs.dying || !c.alive || c.ghost || b.precise || b.pass) return;
     const sp = Math.hypot(b.vx, b.vy) || 1, t = Math.hypot(c.x - b.x, c.y - b.y) / sp;
     const a = Math.atan2(b.vy, b.vx);
@@ -983,6 +990,7 @@
   }
 
   const SEEK_W = 2.4; // рад/с
+  const DAZED = 0.4;  // насколько мяч подкручивает к сердцу оглушённого босса (escort.js)
   const ga = [0, 0];
   function updateBall(b, dt) {
     const p = G.paddle;
@@ -1794,7 +1802,7 @@
     // бонус: type — какой именно, null — любой
     drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(G.sea ? PU_SEA : PU), x, y, vx, vy: -90, a: 0, t: 0 }); },
   };
-  AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi);
+  AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 
   function gameOver() {
     G.state = 'over';
@@ -1910,6 +1918,7 @@
     G.levelTime += dt;
     for (const k in G.pw) G.pw[k] = Math.max(0, G.pw[k] - dt);
     if (G.boss) G.boss.update(dt, G);
+    AK.Escort.step(G, dt);
     if (G.mine && G.state !== 'over') AK.Mine.step(G, dt, mineApi);
     if (G.puzzle) AK.Puzzle.step(G, dt, pzApi);
     AK.Seas.step(G, dt, mineApi);

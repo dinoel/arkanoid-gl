@@ -34,6 +34,8 @@ withBrowser('boss', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
       G.state = 'play';
       const quick = () => { away(); bs.cool = Math.min(bs.cool, 0.4); };
       run(7, quick);                                       // целый
+      const guards = G.escort.wave;                        // свита (escort.js) пришла; разбиваем её по одному кирпичу
+      for (let i = 0; i < 30 && G.escort.list.length; i++) { const k = G.escort.list.find(k => k.alive && !k.ghost && !k.esc.fly); if (k) G.damageBrick(k, 1, k.x, k.y, 0, -500, 0.2, 0, 1, null); run(0.25, quick, 3); }
       for (const k of [...bs.parts]) if (k.alive && k.vital) G.destroyBrick(k, 0, 0, 300);
       run(5, quick);                                       // без рук
       for (const k of [...bs.parts]) if (k.alive && k !== c && k.kind !== 'steel' && bs.spare(k, 99)) G.destroyBrick(k, 0, 0, 300);
@@ -41,13 +43,14 @@ withBrowser('boss', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
       run(6, quick);                                       // одно сердце
       if (c.alive) bs.api.destroy(c, true);
       run(3);                                              // рассыпается
-      return { shots: [...shots], dying: bs.dying, over: G.state };
+      return { shots: [...shots], dying: bs.dying, over: G.state, guards };
     };
   })()`);
   const seen = {};
   for (const kind of await evaluate('AK.Boss.order(1)')) {
     seen[kind] = await evaluate(`duel('${kind}')`);
     assert.ok(seen[kind].dying, kind + ' повержен');
+    assert.ok(seen[kind].guards > 0, kind + ' привёл свиту');
     assert.ok(seen[kind].shots.length > 0 || kind === 'gorgon', kind + ' стрелял');
   }
   assert.equal(Object.keys(seen).length, 10, Object.keys(seen).join(' '));

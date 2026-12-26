@@ -24,7 +24,7 @@
     return n * 2 === out.length ? out : out.subarray(0, n * 2);
   }
   function appear(g, k) {
-    if (k.boss) return k.show; // босс собирается сам (boss.js)
+    if (k.boss || k.esc) return k.show; // босс и его свита собираются сами (boss.js, escort.js)
     if (k.raft != null) return U.smooth(clamp(k.raft / 0.25, 0, 1)); // всплывает из воды (seas.js)
     if (g.focus) return 1; // прицел доступен с первого кадра — все препятствия сразу видны
     const t0 = ((k.y - 100) / 460) * 0.55 + Math.abs(k.x - 360) / 360 * 0.15;
@@ -156,7 +156,7 @@
       if (!k.alive || k.kind === 'glass' || k.kind === 'gate' || k.ghost) continue;
       const s = appear(g, k);
       if (s <= 0) continue;
-      const wo = s < 1 ? scaled(k.world, k.n, k.x, k.y, s, tmpO) : k.world;
+      const wo = s !== 1 ? scaled(k.world, k.n, k.x, k.y, s, tmpO) : k.world;
       const [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color, f = k.kind === 'bumper' ? 0 : k.flash * E_HIT; // бампер вспыхивает своим цветом (gear-draw.js)
       if (k.kind === 'explosive') {
         const q = AK.Charge.light(k, t, 0) * s;
@@ -172,7 +172,7 @@
       R.poly(wo);
     }
     for (const e of g.explQ) if (e.k) { const q = AK.Charge.light(e.k, t + g.lag, armOf(e)); R.color(q, q * 0.45, q * 0.13, 1); R.poly(e.k.world); } // запущенные
-    AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t);
+    AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t); AK.Escort.gi(g, t);
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -329,12 +329,14 @@
     const f = TOUGH[k.kind] ? 0.7 + 0.3 * (Math.max(0, k.hp) / k.maxHp)
       : k.kind === 'steel' ? 0.62 + 0.38 * (k.mass / k.mass0) : 1; // сталь тускнеет, теряя массу
     tinted[0] = r * f; tinted[1] = gg * f; tinted[2] = b * f;
+    const c = k.boss && AK.G.boss && AK.G.boss.tone; // заиндевел или окаменел (escort.js)
+    if (c && c.f > 0) { const v = (0.35 + 0.8 * Math.max(r, gg, b)) * c.f; for (let i = 0; i < 3; i++) tinted[i] = tinted[i] * (1 - c.f) + c.col[i] * v; }
     return tinted;
   }
   // Материал (FS_MAIN material): камень со сколами, сталь — шлифованный металл; стекло, призрак, кристалл
   // и босс — без него
   const isMetal = k => k.kind === 'steel' || k.kind === 'explosive' || k.kind === 'door' || k.kind === 'switch';
-  const matOf = k => (k.boss ? (k.mat === 'stone' ? R.MAT_STONE : k.mat === 'metal' ? R.MAT_METAL : 0) : k.kind === 'glass' || k.kind === 'gate' || k.kind === 'phase' || k.kind === 'crystal' ? 0 : isMetal(k) ? R.MAT_METAL : R.MAT_STONE);
+  const matOf = k => (k.boss ? (k.mat === 'stone' || (AK.G.boss?.tone?.mat && AK.G.boss.tone.f > 0.4) ? R.MAT_STONE : k.mat === 'metal' ? R.MAT_METAL : 0) : k.kind === 'glass' || k.kind === 'gate' || k.kind === 'phase' || k.kind === 'crystal' ? 0 : isMetal(k) ? R.MAT_METAL : R.MAT_STONE);
   // Броня: толстые стальные накладки поверх рёбер, с тёмной оправой, бликом и заклёпками — видно издалека, с какой
   // стороны кирпич закрыт. На стыке двух закрытых рёбер накладки сходятся в угол
   const PLATE_OUT = 2.5, PLATE_IN = 7.5, PQ = new Float32Array(8), PM = [0, 0];
@@ -400,8 +402,8 @@
     const s = appear(g, k);
     if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s))) return; // машину рисует gear-draw.js
     const n = k.n;
-    const wo = s < 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
-    const wi = s < 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;
+    const wo = s !== 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
+    const wi = s !== 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;
     let [r, gg, b] = tint(k, t);
     const steel = k.kind === 'steel', hardy = steel || TOUGH[k.kind] || k.kind === 'door' || k.kind === 'switch';
     const field = k.kind === 'gate';
@@ -1419,6 +1421,7 @@
       AK.Deep.draw(g, t, false);
       AK.Gear.under(g, t); AK.Ufo.under(t);
       R.play(weedTape, due(weedTape, t, 1, Wt.floor + Wt.on), () => AK.Seabed.draw(false));
+      AK.Escort.under(g, t);
       if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
       for (const k of g.bricks) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
       for (const e of g.explQ) if (e.k) armed(g, e, t);
@@ -1427,7 +1430,9 @@
       if (g.focus) AK.Focus.markers(g, t);
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
       debris(g, t);
+      AK.Escort.over(g, t);
       if (g.boss) g.boss.over(t);
+      AK.Escort.top(g, t);
       AK.Ufo.draw(t);
       AK.Shoal.draw(g, t);
       powerups(g, t);

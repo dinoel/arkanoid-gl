@@ -49,7 +49,7 @@ test('в боях с боссами из событий — только пуз�
     let times = 0, was = null;
     assert.ok(G.boss, 'босс');
     run(G, 90, () => {
-      G.lives = 5;
+      G.lives = 5; G.balls[0].y = 800; // у стенки повыше на мяч наползает змей: там кирпичи его свиты (escort.js)
       if (G.event && G.event !== was) { times++; assert.equal(G.event.kind, 'gifts'); }
       was = G.event;
       if (G.event) for (const o of G.event.list) all.add(o.what);

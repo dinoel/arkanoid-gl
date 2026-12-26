@@ -75,6 +75,7 @@
     let yaw = rng() < 0.5 ? 0 : Math.PI, dir = yaw ? -1 : 1, nose = 0.12, jaw = 0.2, snap = 0, lx = null, ly = 0, lvx = 0, lvy = 0, cx = null, cy = 0;
     let prey = null, chew = 0, full = 0, way = [0, 1], teeth = 9, blink = 0, tw = 0;
     bs.mouth = () => jaw;
+    bs.glare = 0; // с: сколько ещё светит разбитый фонарик (escort.js)
     const jawAt = (x, y, out) => { // точка нижней челюсти — с её поворотом
       const a = jaw * JAW_OPEN, c = Math.cos(a), s = Math.sin(a), dx = x - HINGE[0], dy = y - HINGE[1];
       return q.at(HINGE[0] + dx * c - dy * s, HINGE[1] + dx * s + dy * c, out);
@@ -148,7 +149,7 @@
           }
         }
       }
-      bs.dark += ((bs.born && !bs.dying ? 0.72 + 0.23 * ch : 0) - bs.dark) * ease(dt, 1.6);
+      bs.dark += ((bs.born && !bs.dying ? (bs.glare > 0 ? 0.12 : 0.72 + 0.23 * ch) : 0) - bs.dark) * ease(dt / bs.calm, bs.glare > 0 ? 6 : 1.6);
     };
     bs.fire = g => {
       const n = rage(bs) ? 5 : 3;
@@ -339,6 +340,7 @@
     bs.eased = () => { hpWas = bs.core.hp; }; // от раны тела не прячется, только от удара в глаз
     let hid = 0, roll = 0, spin = 0, rolling = 0, hideIn = rng.range(8, 11), hpWas = 0, puffT = 0, arm = 1;
     const blots = bs.blots = [], ghosts = [];
+    bs.roll = [0, 0]; bs.hid = () => hid; bs.rolls = () => hid >= 1 && rolling > 0; // катится: свита — кегли (escort.js)
     const eyeAt = out => q.at(EYE_AT[0] * Z, EYE_AT[1] * Z, out);
     // точка (x, y) раковины (от центра спирали) — на поле
     const shellAt = (x, y, out) => q.at((CENTRE[0] + x) * Z, (CENTRE[1] + y) * Z, out);
@@ -358,12 +360,13 @@
         if (hideIn <= 0 && bs.dive < 0.15) {
           rolling = bs.rng.range(2.4, 3.1) + 0.45; hideIn = bs.rng.range(8, 11);
           const s = bs.rng() < 0.5 ? -1 : 1;
-          vx = s * (300 + 40 * tier); vy = (bs.rng() < 0.5 ? -1 : 1) * 190;
+          vx = s * (300 + 40 * tier); vy = (bs.aimRoll && bs.aimRoll(cx, cy, vx)) ?? (bs.rng() < 0.5 ? -1 : 1) * 190;
           bs.api.sfx('shellHide', pan(cx));
         }
       }
       hpWas = c.hp;
       if (bs.dying) rolling = 0;
+      bs.roll[0] = vx; bs.roll[1] = vy;
       bs.hush = rolling > 0;
       if (rolling > 0) {
         rolling -= dt; bs.diving = false;
@@ -371,7 +374,7 @@
         if (hid >= 1) { // катится: отскоки от стен и воздуха над водой
           cx += vx * dt; cy += vy * dt;
           const lo = 72 + ROLL_R * Z * SZ, hi = Math.min(610, bs.floor), wl = 16 + ROLL_R * Z * SZ, wr = 720 - wl;
-          if ((cx < wl && vx < 0) || (cx > wr && vx > 0)) { vx = -vx; bs.api.shake(5); bs.api.sfx('shellBounce', pan(cx)); bs.api.burst(cx < 360 ? 20 : 700, cy, [1, 0.8, 0.4], 1); }
+          if ((cx < wl && vx < 0) || (cx > wr && vx > 0)) { vx = -vx; vy = (bs.aimRoll && bs.aimRoll(cx, cy, vx)) ?? vy; bs.api.shake(5); bs.api.sfx('shellBounce', pan(cx)); bs.api.burst(cx < 360 ? 20 : 700, cy, [1, 0.8, 0.4], 1); }
           if ((cy < lo && vy < 0) || (cy > hi && vy > 0)) { vy = -vy; bs.api.shake(3); bs.api.sfx('shellBounce', pan(cx)); }
           cx = clamp(cx, wl, wr); cy = clamp(cy, lo - 30, hi + 30);
           spin += (vx / 78 * f - spin) * ease(dt, 5);
@@ -606,6 +609,7 @@
     const volley = []; // очередь выстрелов: { t, k — доска с портом, tx — куда }
     const smoke = [];
     const port = (k, out) => q.at(k.m.ox, k.m.oy, out);
+    bs.hang = (u, out) => q.at(u, keel(u) - 4, out); // за что привязана бочка (escort.js)
 
     bs.pose = (dt, g) => {
       bs.mt += dt; turnIn -= dt;

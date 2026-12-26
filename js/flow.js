@@ -46,7 +46,7 @@
     b.idle = n + 1; b.straight = false;
     if (!active(G) || b.pierce > 0 || (!n && G.goal > FEW) || (bs && (!bs.born || bs.dying))) return;
     const heart = bs && bs.faint > 0.5; // под конец боя цель — сердце
-    const list = G.bricks.filter(k => k.alive && (!k.ghost || (k.kind === 'phase' && G.goal <= FEW))), good = k => k && !G.isFixed(k) && !(heart && k.boss !== 'core');
+    const list = G.bricks.filter(k => k.alive && (!k.ghost || (k.kind === 'phase' && G.goal <= FEW))), good = k => k && !G.isFixed(k) && !(heart && k.boss !== 'core' && !k.esc);
     list.push(...AK.Events.targets(G));
     const a0 = Math.atan2(b.vy, b.vx), most = Math.min(SWING * (n + (G.goal > FEW ? 0 : 1)), MOST), s0 = b.vx > 0 ? -1 : 1, sp = Math.hypot(b.vx, b.vy);
     for (let d = 0; d <= most; d += FAN) for (const s of d ? [s0, -s0] : [1]) {

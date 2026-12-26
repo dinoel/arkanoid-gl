@@ -1,0 +1,219 @@
+'use strict';
+// node --test tests/escort.test.cjs — свита боссов (escort.js): кирпичи, которыми достаётся самому боссу.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { game, frames, park, BOSSES } = require('./headless.cjs');
+
+// Бой с боссом kind, первая свита уже на местах; мяч спрятан за полем зрения боя — внизу у стенки
+function duel(kind, { level = 4, seed = 5, big = true } = {}) {
+  const AK = game(seed, { water: true }), G = AK.G;
+  G.big = big; AK.Boss.only = kind; AK.Events.only = 'none';
+  G.newGame(seed, false, level, 'classic');
+  G.plan = null; G.maybeDrop = () => {};
+  const bs = G.boss, hide = () => { G.dry = 0; G.lives = 5; for (const b of G.balls) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1, idle: 0 }); };
+  const run = (secs, each) => frames(G, secs, () => { hide(); return each && each(); });
+  G.state = 'play';
+  assert.ok(run(9, () => G.escort.list.length && G.escort.list.every(k => k.esc.here)), kind + ': свита собралась');
+  return { AK, G, bs, e: G.escort, c: bs.core, run };
+}
+const smash = (G, k) => G.damageBrick(k, 1, k.x, k.y, 0, -500, 0.2, 0, 1, null);
+const solid = k => k.alive && !k.ghost;
+
+test('свита есть только у боссов «Классики»: в меню, на кораблях и на обычных уровнях её нет', () => {
+  for (const [mode, level, demo] of [['classic', 4, true], ['classic', 5, false], ['mine', 1, false], ['puzzle', 3, false]]) {
+    const G = game(3).G;
+    G.newGame(3, demo, level, mode);
+    assert.ok(!G.escort, `${mode} ${level}`);
+  }
+});
+
+test('пока свита не пришла, бой идёт как обычно: пике, выстрелы, взгляд, качение, удары в сердце', () => {
+  for (const kind of BOSSES) {
+    const AK = game(5, { water: true }), G = AK.G;
+    AK.Boss.only = kind; AK.Events.only = 'none';
+    G.newGame(5, false, 4, 'classic'); G.plan = null; G.state = 'play';
+    const bs = G.boss, c = bs.core;
+    let n = 0;
+    frames(G, 25, () => {
+      G.escort.wait = 99; G.dry = 0; G.lives = 5; bs.cool = Math.min(bs.cool, 0.5);
+      for (const b of G.balls) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1 });
+      if (++n % 300 === 0 && c.hp > 2 && !c.ghost) G.damageBrick(c, 1, c.x, c.y, 0, -500, 0.2, 0, 1, null);
+      assert.ok(Number.isFinite(c.x + c.y), kind);
+    });
+    assert.equal(G.escort.wave, 0, kind);
+  }
+});
+
+test('у каждого босса своя свита: на поле, не в боссе, в счёт уровня входит, части босса — отдельно', () => {
+  for (const kind of BOSSES) for (const big of [true, false]) {
+    const { G, bs, e, run } = duel(kind, { big });
+    assert.ok(e.list.length >= 4 && e.list.length <= 12, `${kind}: ${e.list.length}`);
+    assert.ok(e.list.every(k => G.bricks.includes(k) && !bs.parts.includes(k) && k.maxHp === 1), kind + ': с одного удара и не из тела босса');
+    let n = 0, over = 0;
+    run(12, () => {
+      for (const k of e.list) {
+        if (!solid(k)) continue;
+        assert.ok(Number.isFinite(k.x + k.y + k.ang), kind);
+        assert.ok(k.x > 0 && k.x < 720 && k.y > 60 && k.y < 930, `${kind}: ${k.x.toFixed(0)}, ${k.y.toFixed(0)}`);
+        n++;
+        if (bs.bait !== k && bs.parts.some(q => solid(q) && Math.hypot(q.x - k.x, q.y - k.y) < (q.rad + k.rad) * 0.5)) over++;
+      }
+    });
+    assert.ok(over < n * 0.05, `${kind}: в боссе ${over} из ${n}`);
+  }
+});
+
+test('уровень не кончается, пока жив босс, а с ним рассыпается и свита', () => {
+  for (const kind of BOSSES) {
+    const { G, bs, e, c, run } = duel(kind);
+    if (kind === 'phoenix') bs.cheat = () => false; // без яйца
+    G.destroyBrick(c, 0, 0, 300);
+    run(6, () => G.state === 'clear');
+    assert.ok(bs.dying && !G.bricks.some(k => k.alive && k.esc), kind + ': кирпичей свиты не осталось');
+    assert.equal(e.list.length, 0, kind);
+    assert.equal(G.state, 'clear', kind + ': уровень пройден');
+  }
+});
+
+test('вся свита разбита — босс оглушён: почти не движется, не стреляет и ранен; потом приходит новая', () => {
+  for (const kind of ['serpent', 'galleon', 'jelly', 'manta', 'colossus', 'nautilus', 'gorgon', 'angler', 'sun']) {
+    const { G, bs, e, run } = duel(kind), before = e.wave, life = () => (bs.worth ? bs.parts.reduce((s, k) => s + (k.alive ? k.hp : 0), 0) : bs.core.hp);
+    const was = life();
+    for (const k of [...e.list]) if (k.alive) { k.kind = 'normal'; G.destroyBrick(k, 0, 0, 300); }
+    assert.ok(run(4, () => bs.daze > 1.2), kind + ': оглушён');
+    assert.ok(life() < was, kind + ': ранен');
+    run(0.5);
+    const { x, y } = bs.core, n = G.shots.length;
+    run(0.6);
+    assert.ok(Math.hypot(bs.core.x - x, bs.core.y - y) < 45, `${kind}: ушёл на ${Math.hypot(bs.core.x - x, bs.core.y - y).toFixed(0)}`);
+    assert.ok(G.shots.length <= n, kind + ': не стреляет');
+    assert.ok(run(20, () => e.wave > before), kind + ': пришла новая');
+  }
+});
+
+test('оглушённый в пике всплывает наверх, а не висит над ракеткой', () => {
+  const { G, bs, e, run } = duel('manta');
+  bs.diveIn = 0;
+  assert.ok(run(3, () => bs.dive > 0.8), 'внизу');
+  for (const k of [...e.list]) if (k.alive) G.destroyBrick(k, 0, 0, 300);
+  assert.ok(run(2.5, () => bs.dive < 0.1) && bs.daze > 0, 'поднялся, ещё оглушён');
+});
+
+test('приёмы свиты сами босса не добивают: последняя единица — только ударом в сердце', () => {
+  for (const kind of BOSSES) {
+    const { AK, G, bs, c, run } = duel(kind);
+    for (let i = 0; i < 60; i++) { AK.Escort.wound(G, 3, c.x, c.y); run(0.05); }
+    assert.ok(c.alive && !bs.dying && c.hp >= 1, kind);
+    G.explode(c.x, c.y); G.explode(c.x + 10, c.y); G.explode(c.x, c.y - 10); run(0.1);
+    assert.ok(c.alive && !bs.dying, kind + ': и взрывы тоже');
+  }
+});
+
+test('змей глотает кирпич и отращивает звено, а от взрывного ему худо', () => {
+  const { G, bs, e, c, run } = duel('serpent');
+  G.destroyBrick(bs.segs[3], 0, 0, 300);
+  const n = bs.segs.filter(k => k.alive).length, hp = c.hp;
+  for (const k of e.list) if (k.kind === 'explosive') k.kind = 'normal';
+  assert.ok(run(20, () => bs.segs.filter(k => k.alive).length > n), 'отрастил');
+  assert.equal(c.hp, hp);
+  for (const k of e.list) k.kind = 'explosive';
+  assert.ok(run(25, () => bs.daze > 2), 'проглотил взрывной и оглушён');
+  assert.ok(c.hp <= hp - 3 && c.alive, `${hp} → ${c.hp}`);
+});
+
+test('бочки галеона висят под бортом и рвутся рядом с ним', () => {
+  const { G, bs, e, run } = duel('galleon');
+  run(2, () => { for (const k of e.list) assert.ok(k.y > bs.core.y && Math.hypot(k.x - k.esc.at[0], k.y - k.esc.at[1]) < 160, 'на верёвке'); });
+  const body = () => bs.parts.reduce((s, k) => s + (k.alive ? k.hp : 0), 0), was = body();
+  for (const k of e.list.slice(1, 5)) if (k.alive) smash(G, k);
+  run(2.5);
+  assert.ok(body() < was, `${was} → ${body()}`);
+});
+
+test('жемчужина бьёт молнией в медузу и в соседнюю', () => {
+  const { G, bs, e, run } = duel('jelly'), body = () => bs.parts.reduce((s, k) => s + (k.alive ? k.hp : 0), 0), was = body();
+  smash(G, e.list.find(k => k.esc.i === 2));
+  assert.ok(body() < was, 'медузе досталось');
+  assert.ok(G.arcs.length >= 1, 'видна молния');
+  run(1);
+  assert.equal(e.list.length, 8, 'и соседняя лопнула, а дальше не пошло');
+});
+
+test('скатик пикирует на ракетку: не увернулся — оглушена, сбил его — золото', () => {
+  const { G, e, run } = duel('manta');
+  let k = null;
+  assert.ok(run(8, () => (k = e.list.find(q => q.esc.swoop === 2))), 'пикирует');
+  assert.ok(run(4, () => { G.input.x = k.x; return G.paddle.stun > 0; }), 'задел');
+  assert.ok(run(12, () => (k = e.list.find(q => q.esc.swoop === 1 && q.alive))));
+  const pay = G.food.length; smash(G, k);
+  assert.ok(G.food.length > pay, 'золото');
+});
+
+test('три льдины — и феникс замёрз; тает сам', () => {
+  const { G, bs, e, run } = duel('phoenix');
+  const ice = () => e.list.find(solid);
+  smash(G, ice()); smash(G, ice()); run(1);
+  assert.equal(bs.daze, 0, 'двух мало');
+  smash(G, ice()); run(0.8);
+  assert.ok(bs.daze > 2 && e.iced, 'замёрз');
+  run(1); assert.ok(bs.tone.f > 0.7, 'в инее');
+  run(5); assert.ok(bs.tone.f < 0.2 && !e.iced, 'оттаял');
+});
+
+test('глыба от мяча не бьётся, а летит в колосса', () => {
+  const { G, bs, e, run } = duel('colossus'), k = e.list.find(q => q.esc.i === 2), body = () => bs.parts.reduce((s, q) => s + (q.alive ? q.hp : 0), 0), was = body();
+  smash(G, k);
+  assert.ok(k.alive && k.esc.fly && k.uy < 0, 'летит вверх');
+  assert.ok(run(3, () => !k.alive), 'долетела');
+  assert.ok(body() < was, `${was} → ${body()}`);
+});
+
+test('наутилус, задетый в глаз, катится по кеглям', () => {
+  const { G, bs, e, c, run } = duel('nautilus'), n = e.list.length;
+  smash(G, c);
+  assert.ok(run(3, () => bs.rolls()), 'покатился');
+  run(6);
+  assert.ok(e.list.length < n, `${n} → ${e.list.length}`);
+  assert.ok(e.list.length === 0 || e.list.every(k => k.alive));
+});
+
+test('взгляд Горгоны, упёршись в зеркало, каменит её саму, а ракетку за ним — нет', () => {
+  const { G, bs, e, run } = duel('gorgon');
+  let stone = false, hid = false;
+  run(40, () => {
+    // встать в тень зеркала: на луч из глаза через него — у того, за которым ближе к середине поля
+    const s = bs.eyes()[0] || bs.core, to = e.list.filter(solid).map(k => s.x + ((k.x - s.x) * (G.paddle.y - s.y)) / (k.y - s.y)).sort((a, b) => Math.abs(a - 360) - Math.abs(b - 360));
+    if (to.length) G.input.x = to[0];
+    if (bs.gazeT > 0 && bs.block({ x: bs.core.x, y: bs.core.y })) hid = true;
+    stone = stone || !!e.stone;
+    return stone;
+  });
+  assert.ok(stone, 'окаменела сама' + (hid ? '' : ' (зеркало ни разу не закрыло)'));
+  assert.ok(bs.daze > 3);
+});
+
+test('разбитый фонарик разгоняет темноту и сбивает удильщику прицел', () => {
+  const { G, bs, e, run } = duel('angler');
+  run(3); assert.ok(bs.dark > 0.6, 'темно: ' + bs.dark.toFixed(2));
+  smash(G, e.list.find(solid)); run(1.2);
+  assert.ok(bs.dark < 0.25, 'светло: ' + bs.dark.toFixed(2));
+  run(8); assert.ok(bs.dark > 0.6, 'снова темно');
+});
+
+test('зажжённое созвездие бьёт по солнцу', () => {
+  const { G, e, c, run } = duel('sun'), hp = c.hp;
+  assert.ok(e.stars.length >= 6 && e.links.every(([a, b]) => e.stars[a] && e.stars[b]));
+  while (e.list.some(k => k.alive)) smash(G, e.list.find(k => k.alive));
+  run(0.5); assert.equal(c.hp, hp, 'сперва разгорается');
+  run(1); assert.ok(c.hp <= hp - 3, `${hp} → ${c.hp}`);
+});
+
+test('«Добивай!» — босс открыт, и каждый кирпич свиты снова сбивает его с толку', () => {
+  const { G, bs, e, c, run } = duel('jelly');
+  c.hp = bs.coreHp = 2;
+  assert.ok(run(4, () => bs.called));
+  run(0.1); assert.ok(bs.daze > 2, 'открыт');
+  assert.ok(run(6, () => !bs.daze));
+  smash(G, e.list.find(solid)); run(0.05);
+  assert.ok(bs.daze > 1);
+});
