@@ -861,10 +861,10 @@
     AK.Sky.whenReady(R.warmSky);
   }
   G.newGame(randomSeed(), true);
-  // Кто здесь впервые, попадает сразу на первый уровень; остальных ждёт меню с их уровнем. SDK готовится дольше
+  // Кто здесь впервые, попадает сразу на первый уровень; остальных — и по ссылке на уровень — ждёт меню. SDK готовится дольше
   // игры, и ждать его незачем.
   AK.Poki.init().then(() => { layout(); if (!AK.S.lang && AK.I18n.detect() !== AK.I18n.lang) useLang(); });
-  if (load('coached') || loadRun()?.level > 1) showOverlay('menu');
+  if (load('coached') || loadRun()?.level > 1 || duel) showOverlay('menu');
   else begin('classic');
   AK.Poki.loaded();
 

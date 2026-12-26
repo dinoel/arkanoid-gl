@@ -6,9 +6,9 @@ const withBrowser = require('./browser-launch.cjs');
 const gearStage = require('./gear-stage.cjs');
 
 withBrowser('events', '/index.html', async page => {
-  const { tab, evaluate } = page;
+  const { base, tab, evaluate, ready, sleep } = page;
   const sounds = ['pop', 'gulp', 'crackle', 'thunder', 'chain', 'tide', 'whale', 'spout', 'wash', 'edge', 'jackpot'];
-  await gearStage(page, sounds, async () => {
+  const go = await gearStage(page, sounds, async () => {
     await evaluate(`(() => { window.sea = (kind, level = 14) => {
       AK.Gear.only = null; AK.Events.only = kind; AK.play('classic', { seed: 7, level, score: 0, lives: 6 });
       run(1.2); AK.G.state = 'play'; away(); return AK.G; }; })()`);
@@ -27,6 +27,14 @@ withBrowser('events', '/index.html', async page => {
       return [n > 5, !G.more.fly.length, keen]; })()`);
     assert.deepEqual(more, [true, true, true], 'кирпичи из воды, удар краем');
   });
+
+  // Ссылка на событие ведёт на его уровень и там, где в игру ещё не играли
+  await evaluate('localStorage.clear()');
+  await tab.send('Page.navigate', { url: base + '/index.html?event=whale' }); await sleep(200); await ready('/index.html');
+  assert.equal(await evaluate("document.getElementById('overlay').classList.contains('hidden')"), false, 'сперва меню');
+  await go();
+  assert.deepEqual(await evaluate('[AK.G.level, AK.Events.only]'), [14, 'whale'], 'ссылка ?event=whale');
+  await evaluate("localStorage.clear()");
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events).slice(0, 900));
   console.log('PASS: sea events, bricks from the sea and the edge shot drawn and heard on low and high');
 });

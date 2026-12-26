@@ -48,7 +48,7 @@
     const n = level - 1, lap = Math.floor(n / LEVELS), i = Math.floor((n % LEVELS) / STAGES), stage = (n % STAGES) + 1, sea = LIST[i];
     const past = lap ? LIST : LIST.slice(0, i + 1), o = {
       sea: i + 1, stage, lap, name: sea.name, boss: sea.boss,
-      kinds: new Set(past.flatMap(s => s.add)), more: lap ? {} : Object.fromEntries(sea.add.map(k => [k, 2.2])),
+      kinds: new Set(past.flatMap(s => s.add)), more: lap ? {} : Object.fromEntries(sea.add.filter(k => k !== 'steel').map(k => [k, 2.2])), // лишняя сталь только отбивает мяч
       gears: lap ? null : GEARS[level] || [], mobs: new Set(past.flatMap(s => s.mobs || [])),
       saucer: (lap > 0 || i >= 2) && stage < STAGES, wave: stage === 2 && (lap > 0 || i >= 3), night: i === 9,
       events: stage === STAGES ? [] : lap ? again(n) : EVENTS[level] || [],
@@ -214,7 +214,8 @@
     G.wave = lv.wave ? { next: lv.wave, n: 0, need: 0, t: 0, d: 0, run: false, ball: G.size.ball } : null;
     if (G.wave) G.wave.need = Math.floor(G.bricks.filter(k => !G.isFixed(k)).length * LEFT);
     const own = G.sea?.back && !G.wave && !G.boss ? G.bricks.map((k, i) => ({ k, s: lv.bricks[i] })).filter(({ k }) => !G.isFixed(k) && !k.gear) : [];
-    const n = Math.min(Math.round(own.length * (G.sea?.back || 0)), PLENTY - own.length);
+    const hits = G.bricks.reduce((s, k) => s + (k.kind === 'steel' ? 2 : G.isFixed(k) ? 0 : k.hp), 0);
+    const n = Math.min(Math.round(own.length * (G.sea?.back || 0)), PLENTY - own.length, TOUGH - hits);
     G.more = own.length > 11 && n > 7 ? { own, n, rest: AK.Flow.skill >= TWICE ? Math.round(n * 0.7) : 0, need: Math.floor(own.length * BACK), fly: null } : null;
     G.shade = lv.shade ? { kind: lv.shade, t: 0, on: false } : null;
   };
@@ -265,9 +266,10 @@
   // ---------- Море приносит кирпичи ----------
   // Где второй стены нет: осталось меньше BACK — и из воды всплывают новые, каждый в своём пузыре, на места разбитых, через
   // один. Пока летят, мяч их не задевает; долетел — пузырь лопается, и кирпич как кирпич. В каждом третьем — золото. Всего с
-  // ними не больше PLENTY: где кирпичей и так много, море ничего не добавит, а то уровень затянется
+  // ними не больше PLENTY, а ударов — не больше TOUGH (сталь не разбить, но мячу она мешает — считается за два): где
+  // кирпичей и так много или они крепкие, море добавит меньше или ничего, а то уровень затянется
   // Хорошему игроку (flow.js skill от TWICE) — ещё раз, поменьше: иначе он проходит уровень слишком быстро
-  const BACK = 0.38, PLENTY = 112, TWICE = 0.45, FLY = 1.5, EACH = 0.07;
+  const BACK = 0.38, PLENTY = 112, TOUGH = 130, TWICE = 0.45, FLY = 1.5, EACH = 0.07;
   const box = k => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < k.world.length; i += 2) { b[0] = Math.min(b[0], k.world[i]); b[1] = Math.max(b[1], k.world[i]); b[2] = Math.min(b[2], k.world[i + 1]); b[3] = Math.max(b[3], k.world[i + 1]); } return b; };
   const meet = (a, b) => a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2];
   function more(G, m, dt, api) {
