@@ -179,6 +179,29 @@ test('хорошему игроку море приносит кирпичи д�
   }
 });
 
+test('на поле что-то одно: ни тарелки, ни монстров, ни новых кирпичей, пока идёт событие, и наоборот', () => {
+  for (const level of [25, 33, 34]) {
+    const { AK, G } = at(null, { level }), was = { event: 0, saucer: 0 };
+    run(G, 110, () => {
+      const crew = AK.Ufo.about(G);
+      if (G.event) was.event++;
+      if (crew) was.saucer++;
+      assert.ok(!(G.event && crew), `уровень ${level}: ${G.event?.kind} и тарелка`);
+      assert.ok(!(G.event && G.wave?.run), 'событие и вторая стена');
+    });
+    assert.ok(was.event > 300 && was.saucer > 600, `уровень ${level}: ${JSON.stringify(was)}`);
+  }
+});
+
+test('монстры задержались — море их прогоняет, и событие всё-таки приходит', () => {
+  const { AK, G } = at(null, { level: 25 });
+  G.ufo.wait = 1e9; G.plan.wait = 1;
+  const m = AK.Ufo.spawn(G, 'urchin', 400, 500);
+  assert.ok(!run(G, 7, () => G.event || m.shoo), 'сначала им дают время');
+  assert.ok(run(G, 9, () => G.event), 'пришло');
+  assert.equal(G.mobs.length, 0);
+});
+
 test('последний кирпич, в который никак не попасть, добивает молния', () => {
   const { G } = at(null, { level: 14, water: false });
   G.wave = G.more = null;

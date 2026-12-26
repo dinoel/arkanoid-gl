@@ -16,7 +16,7 @@ withBrowser('crew', '/index.html', async page => {
       run(3, () => { if (b.vy > -300 || b.y < m.y) Object.assign(b, { stuck: false, x: m.x, y: m.y + 60, vx: 0, vy: -500 }); return m.dead; }); run(0.3, away);
       G.mobs = []; // при толпе тарелка не прилетает
       run(40, () => { away(); if (u.phase === 'wait') u.wait = Math.min(u.wait, 0.5); return u.phase === 'hover'; });
-      G.powerups = []; G.pw.fire = 0; // пойманный «огонь» сбил бы её и обычным мячом
+      G.powerups = []; G.pw.fire = b.heat = b.burn = 0; // пойманный «огонь» сбил бы её и обычным мячом
       Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500 }); run(0.3); const shield = u.phase === 'hover';
       Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: 3 }); run(0.3); const down = u.phase === 'fall';
       run(14, away); return { mobs, shield, down, wrecks: G.wrecks.length }; })()`);

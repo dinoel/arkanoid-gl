@@ -118,7 +118,9 @@
   const report = action => AK.Poki.measure(...stage(), action);
 
   AK.UI = {
+    // Пока мяч летает, сообщение — мелко и под ракеткой: в середине поля оно закрывало бы мяч
     banner(title, sub, dur) {
+      banner.classList.toggle('low', !G.focus && G.state === 'play' && G.balls.some(b => !b.stuck));
       $('bannerTitle').textContent = title;
       $('bannerSub').textContent = sub || '';
       banner.style.opacity = 1;

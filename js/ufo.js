@@ -1,6 +1,6 @@
 'use strict';
-// Летающая тарелка и её зверинец. На обычных уровнях, со второго, она время от времени прилетает, высаживает лучом двух-
-// трёх монстров и улетает. Монстры летают, глазеют на мяч и мешаются, а чем каждый занят — в crew.js. Мяч от них
+// Летающая тарелка и её зверинец. На обычных уровнях, со второго, она время от времени прилетает, высаживает лучом пару
+// монстров и улетает. Монстры летают, глазеют на мяч и мешаются, а чем каждый занят — в crew.js. Мяч от них
 // отскакивает; сбитый монстр даёт очки, иногда и бонус (первый за уровень — всегда огонь). Обычный мяч отскакивает от щита
 // тарелки, а горящий (или её же бомба, отбитая вверх) её сбивает: она падает в воду и до конца игры лежит на дне (G.wrecks).
 (function (AK) {
@@ -10,7 +10,8 @@
   const FROM = 2;                          // с какого уровня
   const FIRST = [9, 14], NEXT = [32, 46];  // с до первого прилёта и до следующего
   const IN = 1.7, GAP = 1.6, STAY = 5.5;   // с: влетает; между монстрами; сколько ещё висит, всех высадив
-  const CROWD = 5;                         // больше монстров сразу не бывает
+  const CROWD = 3;                         // больше монстров сразу не бывает
+  const AFTER = 4;                         // с: пауза между событием моря и тарелкой
   const PTS = { jelly: 200, urchin: 200, trilo: 300 }, DOWN = 2500; // медуза, морской ёж, панцирник
   const HP = { jelly: 1, urchin: 1, trilo: 2 };
   const COL = { jelly: [0.86, 0.38, 1], urchin: [1, 0.55, 0.15], trilo: [0.2, 0.95, 0.88] };
@@ -39,8 +40,8 @@
   function arrive(G, u) {
     const side = Math.random() < 0.5 ? -1 : 1, s = size(G);
     const y = G.gears.some(g => g.type === 'cannon') ? 520 : 585; // у пушки — повыше, чтобы не висела перед стволом
-    Object.assign(u, { phase: 'in', t: 0, side, s, cx: W / 2 + side * rand(0, 90), y0: y, x: W / 2 + side * (W / 2 + 120), y: y - 90, vx: 0, vy: 0, ang: 0, w: 0,
-      left: u.fetch ? 0 : Math.min(u.visits || G.level >= 5 ? 3 : 2, CROWD - G.mobs.length), out: 0, next: 0.7, beam: 0, shield: 0, hx: 0, hy: 0, look: [0, 0], hum: 0 });
+    Object.assign(u, { phase: 'in', t: 0, shoo: false, side, s, cx: W / 2 + side * rand(0, 90), y0: y, x: W / 2 + side * (W / 2 + 120), y: y - 90, vx: 0, vy: 0, ang: 0, w: 0,
+      left: u.fetch ? 0 : Math.min(2, CROWD - G.mobs.length), out: 0, next: 0.7, beam: 0, shield: 0, hx: 0, hy: 0, look: [0, 0], hum: 0 });
     u.visits++;
     if (!told && !G.demo) { told = true; AK.UI.banner(AK.T('FLYING SAUCER'), AK.T('A burning ball or its own bomb brings it down'), 2.6); }
   }
@@ -59,7 +60,7 @@
         u.left--;
       }
       // за добычей прилетает ненадолго, но медузу с золотом дождётся
-      if (G.state === 'clear' || (u.left <= 0 && u.t > (u.fetch ? 1.2 : (u.out || 0) + STAY) && !(AK.Crew.awaited(G) && u.t < 20))) { u.phase = 'out'; u.t = 0; u.vx = 0; u.vy = 0; api.sfx('ufoGo', api.pan(u.x)); }
+      if (G.state === 'clear' || (u.left <= 0 && u.t > (u.fetch ? 1.2 : (u.out || 0) + STAY) && !(AK.Crew.awaited(G) && u.t < 20)) || (u.shoo && u.t > 1)) { u.phase = 'out'; u.t = 0; u.vx = 0; u.vy = 0; api.sfx('ufoGo', api.pan(u.x)); }
     } else { // улетает: качнулась назад — и рванула
       u.vx += -u.side * (u.t < 0.35 ? -260 : 1500) * dt; u.vy -= (u.t < 0.35 ? 0 : 420) * dt;
       u.x += u.vx * dt; u.y += u.vy * dt;
@@ -175,7 +176,7 @@
     m.t += dt; m.born = Math.min(1, m.born + dt / 0.9);
     m.hurt = Math.max(0, m.hurt - dt * 4); m.cd = Math.max(0, m.cd - dt);
     if (m.doom > 0 && (m.doom -= dt) <= 0) { kill(G, m, 0, -60); return; }
-    const d = gaze(G, m, dt), leave = G.state === 'clear' && !m.doom;
+    const d = gaze(G, m, dt), leave = (G.state === 'clear' || m.shoo) && !m.doom;
     m.scare += ((d < 150 ? 1 - d / 190 : 0) - m.scare) * (1 - Math.exp(-dt * 9));
     const job = leave ? AK.Crew.quit(m) : AK.Crew.work(G, m, dt);
     const low = Math.min(690, (AK.Water.on ? AK.Water.shoreAt(m.x) : 900) - 110);
@@ -273,6 +274,9 @@
     api.sfx('ufoShield', api.pan(z.x));
     return true;
   };
+  // Море готовит событие (events.js): тарелка и монстры уходят, чтобы на поле не было каши
+  Ufo.about = G => flying(G.ufo) || (!!G.ufo && (G.ufo.phase === 'fall' || G.ufo.phase === 'sink')) || !!G.mobs?.length;
+  Ufo.shoo = G => { if (G.ufo) G.ufo.shoo = true; for (const m of G.mobs) m.shoo = true; };
   const flying = Ufo.flying = u => !!u && (u.phase === 'in' || u.phase === 'hover' || u.phase === 'out');
 
   Ufo.step = (G, dt) => {
@@ -285,6 +289,7 @@
     else if (u.phase === 'sink') sink(G, u, dt);
     else if (u.phase !== 'wait') flight(G, u, dt);
     else if (G.state === 'play' && (u.wait -= dt) <= 0) {
+      if (!Ufo.soon && (AK.Events.near(G) || G.wave?.run || G.more?.fly?.length)) { u.wait = AFTER; return; }
       if (!u.fetch && (G.mobs.length >= CROWD - 1 || G.goal < 6)) u.wait = 4; else { arrive(G, u); api.sfx('ufoCome', api.pan(u.x)); } // к концу уровня не прилетает
     }
   };

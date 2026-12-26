@@ -30,8 +30,10 @@
 
   // ---------- Когда ----------
   // Первое — через FIRST с игры, второе (в поздних морях) — через NEXT после первого. Под конец уровня, когда бить осталось
-  // меньше ENOUGH, уже не начинаем; пока висит тарелка — ждём
-  const FIRST = [8, 12], NEXT = [9, 14], ENOUGH = 7;
+  // меньше ENOUGH, уже не начинаем. На поле всегда что-то одно крупное: событие, тарелка со своими монстрами или новые
+  // кирпичи; кто опоздал, ждёт, а монстров через PATIENT с событие прогоняет
+  const FIRST = [8, 12], NEXT = [9, 14], ENOUGH = 7, PATIENT = 9, SOON = 4;
+  Events.near = G => !!G.event || !!(G.plan && !G.plan.boss && G.plan.list.length && G.plan.wait < SOON && G.goal >= ENOUGH);
   const GIFTS = 5, GIFT_FIRST = 7, GIFT_NEXT = [9, 13]; // сколько раз за бой приплывают подарки и когда
   Events.start = G => {
     Wt.lift = 0; G.mop = null;
@@ -56,8 +58,12 @@
       return;
     }
     const p = G.plan;
-    if (!p || !p.list.length || !play || (p.boss ? !G.boss.born || G.boss.dying || G.boss.faint > 0.5 : G.goal < ENOUGH) || G.wave?.run || (G.ufo && !['wait', undefined].includes(G.ufo.phase) && (p.held = (p.held || 0) + dt) < 25)) return;
-    if ((p.wait -= dt) > 0) return;
+    if (!p || !p.list.length || !play || (p.boss ? !G.boss.born || G.boss.dying || G.boss.faint > 0.5 : G.goal < ENOUGH)) return;
+    p.wait -= dt;
+    // Очередь: пока едет стена, море несёт кирпичи или хозяйничают тарелка и монстры, событие ждёт. Монстров поторопит
+    if (G.wave?.run || G.more?.fly?.length) return;
+    if (AK.Ufo.about(G)) { if (p.wait <= 0 && (p.held = (p.held || 0) + dt) > PATIENT) AK.Ufo.shoo(G); return; }
+    if (p.wait > 0) return;
     p.held = 0;
     begin(G, p.list.shift());
   };

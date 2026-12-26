@@ -57,6 +57,15 @@
   #banner h2 { margin: 0; font-size: 2.2em; letter-spacing: .17em; font-weight: 750; font-style: italic;
     text-shadow: 0 0 .5em rgba(120,200,255,.9); }
   #banner p { margin: .4em 0 0; color: #c1eaff; letter-spacing: .08em; font-size: 1em; }
+  /* Мяч летает: сообщение мелко и мимо поля — под ракеткой справа, в колонке сбоку или, стоя, под полем */
+  #banner.low { top: auto; bottom: .3%; padding: 0 2%; text-align: right; transition-duration: .25s; }
+  #banner.low h2, .phone #banner.low h2 { font-size: max(1.05em, 15px); letter-spacing: .08em; line-height: 1.15; }
+  #banner.low p, .phone #banner.low p { font-size: max(.95em, 15px); margin: .05em 0 0; padding: 0; line-height: 1.15; letter-spacing: 0; }
+  .wide #banner.low { left: 100%; right: auto; width: calc(var(--side) - 28px); padding: 0; margin-left: 14px; bottom: auto; top: 34%; text-align: left; }
+  .wide #banner.low :is(h2, p) { line-height: 1.25; }
+  .tall #banner.low { bottom: auto; top: 100%; margin-top: .5em; text-align: center; }
+  .roomy #banner.low { margin-top: 2.9em; }
+  .tall #banner.low h2 { font-size: 1.2em; }
   #focusBar { display: none; }
   .lighthouse #focusBar {
     position: absolute; inset: auto 0 0; height: 4.1%; display: flex; padding: 0 3.5%;
@@ -715,17 +724,17 @@
 <script src="js/fan.js?v=402cb2fc"></script>
 <script src="js/bumper.js?v=bf4cb762"></script>
 <script src="js/gear-draw.js?v=a53952a1"></script>
-<script src="js/seas.js?v=dfa17946"></script>
+<script src="js/seas.js?v=f6d89a16"></script>
 <script src="js/flow.js?v=4ab0ded7"></script>
-<script src="js/ufo.js?v=b8ee7b5c"></script>
+<script src="js/ufo.js?v=87e6341d"></script>
 <script src="js/crew.js?v=359b7fb6"></script>
 <script src="js/water.js?v=2f24a045"></script>
 <script src="js/seabed.js?v=59dd9377"></script>
 <script src="js/deep.js?v=adca0ae2"></script>
 <script src="js/shoal.js?v=4ef2a313"></script>
-<script src="js/pals.js?v=f70d5c20"></script>
-<script src="js/events.js?v=003dad71"></script>
-<script src="js/events-draw.js?v=96e48d93"></script>
+<script src="js/pals.js?v=eacb27d3"></script>
+<script src="js/events.js?v=f0c0f5bb"></script>
+<script src="js/events-draw.js?v=780fb054"></script>
 <script src="js/escort.js?v=0725af3f"></script>
 <script src="js/escort-draw.js?v=2b4865da"></script>
 <script src="js/fish.js?v=06ae9b30"></script>
@@ -733,9 +742,9 @@
 <script src="js/game.js?v=6e763027"></script>
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=29f84650"></script>
-<script src="js/draw.js?v=5403b0d1"></script>
+<script src="js/draw.js?v=01538707"></script>
 <script src="js/chart.js?v=6c3eef83"></script>
-<script src="js/main.js?v=72631161"></script>
+<script src="js/main.js?v=87047a03"></script>
 <script src="debug/recorder.js?v=f8a7c443"></script>
 </body>
 </html>

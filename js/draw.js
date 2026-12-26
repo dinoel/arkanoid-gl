@@ -112,7 +112,7 @@
   // Рисуется до основной, в низком разрешении: rgb — излучение, альфа — заслонка. Всё рисуется непрозрачным:
   // луч останавливается на первой поверхности и забирает её свет, поэтому светить должен контур предмета.
   // На плоскости свет от точки спадает как 1/r, поэтому маленький мяч должен быть очень ярким.
-  const E_BALL = 26, E_FIRE = 30, E_PADDLE = 1.6, E_CAP = 3, E_LASER = 6, E_SPARK = 3, E_EDGE = 0.6, E_HIT = 2;
+  const E_BALL = 26, E_FIRE = 30, E_PADDLE = 1.6, E_CAP = 3, E_LASER = 6, E_SPARK = 3, E_EDGE = 0.6, E_HIT = 0.3;
   const E_SPOT = 60; // прожекторы на стенах
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
@@ -550,7 +550,8 @@
         R.line(U.lerp(ax, bx, 0.2), U.lerp(ay, by, 0.2), U.lerp(ax, bx, 0.8), U.lerp(ay, by, 0.8), 1.4);
       }
     }
-    if (k.flash > 0) { R.color(1, 1, 1, k.flash * 0.65 * fade, 1); R.poly(wo); }
+    // удар: кирпич вспыхивает своим цветом, а не белым, — рядом мяч, и он белый
+    if (k.flash > 0) { const c = k.color, f = k.flash; R.color(0.3 + 0.7 * c[0], 0.3 + 0.7 * c[1], 0.3 + 0.7 * c[2], f * 0.24 * fade, 1); R.poly(wo); }
   }
 
   // Запущенный заряд (game.js arm) дрожит и раздувается, вокруг сжимается кольцо. Дрожь — по часам экрана: в замедлении
@@ -793,13 +794,16 @@
   // Надпись всплывает над ракеткой (или над сбитым монстром) и держится, пока идут поимки; с серией цифры крупнее
   function popups(g) {
     const y0 = g.paddle.y - g.paddle.r - 20 * g.size.item;
-    for (const q of g.popups) {
+    // новые — в конце списка: прежняя цифра над ракеткой уступает им место, а не просвечивает сквозь них
+    let low = Infinity;
+    for (let i = g.popups.length - 1; i >= 0; i--) {
+      const q = g.popups[i];
       const a = q.t < 0.7 ? 1 : Math.max(0, 1 - (q.t - 0.7) / 0.4);
-      const y = (q.y ?? y0) - 48 * (1 - Math.exp(-q.age * 3));
       const h = (17 + Math.min(q.n, 12) * 0.6) * g.size.item * (1 + 0.3 * Math.exp(-q.t * 14));
+      let y = (q.y ?? y0) - 48 * (1 - Math.exp(-q.age * 3));
+      if (q.y === undefined) { y = Math.min(y, low - h * 1.35); low = y; }
       const c = q.color, x = clamp(q.x, g.L + 50, g.R - 50);
-      R.color(c[0], c[1], c[2], 0.14 * a, 1); R.soft(x, y, h * 2.4);
-      segText('+' + q.v, x, y, h, c, a);
+      segText('+' + q.v, x, y, h * 0.9, c, a * 0.5); // вполсилы: ярче всех на поле — мяч
     }
   }
 
@@ -1005,8 +1009,18 @@
   }
 
   // ---------- Мячи ----------
+  // Мяч должно быть видно всегда: он поверх огня, искр и очков, а под ним и под хвостом — тёмная подложка. На тёмном
+  // её не заметно, на светлом (фонтан, вспышка, молния) белый мяч сидит в тёмном кольце.
+  const INK = [0, 0.012, 0.05];
   function balls(g, t) {
-    const S = AK.S, kt = 0.34 * S.ballTrail, kh = 0.47 * S.ballHalo, kb = S.ballBright; // см. settings.js
+    for (const b of g.balls) {
+      if (b.grip?.hide) continue;
+      const tr = b.trail, m = tr.length / 2;
+      for (let i = m % 2; i < m; i += 2) { const k = (i + 1) / m; R.color(...INK, 0.34 * k * k); R.soft(tr[i * 2], tr[i * 2 + 1], b.r * (0.9 + 1.7 * k)); }
+      R.color(...INK, 0.8); R.soft(b.x, b.y, b.r * 3.1);
+      R.color(...INK, 0.92); R.disc(b.x, b.y, b.r + 3.6);
+    }
+    const S = AK.S, kt = 0.5 * S.ballTrail, kh = 0.47 * S.ballHalo, kb = S.ballBright; // см. settings.js
     for (const b of g.balls) {
       if (b.grip?.hide) continue; // в стволе пушки
       const fire = g.lit(b), keen = b.keen > 0, col = fire ? [1, 0.55, 0.2] : keen ? [1, 0.88, 0.5] : [0.16, 0.82, 1]; // заострённый (flow.js) — бело-золотой
@@ -1020,7 +1034,7 @@
       }
       if (e > 0) { R.color(col[0], col[1], col[2], kt * e, 1); R.soft(b.x, b.y, b.r * 1.6); }
       if (kh > 0) { R.color(col[0], col[1], col[2], kh, 1); R.soft(b.x, b.y, b.r * 3.4); }
-      if (fire) R.color(kb, 0.72 * kb, 0.4 * kb, 1); else R.color(0.9 * kb, 0.94 * kb, kb, 1);
+      if (fire) { R.color(1, 0.36, 0.06, 0.6, 1); R.soft(b.x, b.y, b.r * 3.2); R.color(kb, 0.88 * kb, 0.62 * kb, 1); } else R.color(0.9 * kb, 0.94 * kb, kb, 1);
       R.sphere(b.x, b.y, b.r);
       R.color(col[0] * kb, col[1] * kb, col[2] * kb, 0.95, 1);
       R.ring(b.x, b.y, b.r + 1.5, 0.17);
@@ -1445,14 +1459,14 @@
       magnetFx(g, t);
       paddle(g, t);
       if (Wt.on) paddleWater(g);
-      balls(g, t);
-      AK.Pals.drawBubbles(g, t);
       shots(g, t);
       lasers(g);
       particles(g);
+      popups(g);
+      balls(g, t);
+      AK.Pals.drawBubbles(g, t);
       if (g.boss && g.boss.top) g.boss.top(t); // чернила Наутилуса — поверх всего
       if (Wt.on) droplets();
-      popups(g);
       if (g.focus) AK.Focus.sight(g, t);
       if (g.mine) mineWarn(g, t);
       frame(g, t);

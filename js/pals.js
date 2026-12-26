@@ -126,6 +126,7 @@
     keeper: f => { f.rest = 0; }, courier: f => { f.gifts = 2; }, bubble: f => { f.bubCd = 0.2; }, jet: f => { f.jetCd = 0.2; },
     puffer: () => {}, fire: f => { f.G.pw.laser = 0; for (const b of f.G.balls) f.G.ignite(b, f.G.HEAT); }, fry: f => hatch(f),
   };
+  const shown = new Set(); // чей приём уже объяснили
   function strong(f) {
     const o = AK.Shoal.ROLES[f.role];
     f.food = f.fed = 0; f.flare = 1; f.mode = null; f.jolt = 1;
@@ -135,7 +136,7 @@
     f.G.score += 100;
     api.sparks(f.x, f.y, 26, o.glow, 260);
     api.sfx('power', api.pan(f.x));
-    if (!f.G.demo) AK.UI.banner(AK.T(o.name), AK.T(o.strong), 1.8);
+    if (!f.G.demo && !shown.has(f.role)) { shown.add(f.role); AK.UI.banner(AK.T(o.name), AK.T(o.strong), 2.2); } // дальше хватит подписи с секундами
   }
   // Сыта — приём, как только он к месту: мяч в игре, а мальков меньше трёх
   const ready = (G, f) => f.food >= G.FEED && f.left <= 0 && G.state === 'play' && !f.hold && !f.air && (f.role !== 'fry' || G.fry.filter(q => !q.out).length < 3);

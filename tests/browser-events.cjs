@@ -34,6 +34,27 @@ withBrowser('events', '/index.html', async page => {
   assert.equal(await evaluate("document.getElementById('overlay').classList.contains('hidden')"), false, 'сперва меню');
   await go();
   assert.deepEqual(await evaluate('[AK.G.level, AK.Events.only]'), [14, 'whale'], 'ссылка ?event=whale');
+  // Мяч видно и в фонтане кита, и у вспыхнувшего кирпича: белый, он сидит в тёмном кольце. Перепад светлоты (L*, 0–100)
+  // между мячом и самым тёмным местом сразу за его краем — в каждом из восьми направлений, берём четвёртое с конца
+  await evaluate(`(() => { const G = AK.G, up = G.update; G.lives = 6; G.state = 'play'; for (let i = 0; i < 900 && !(G.event && G.event.h > 0.98); i++) { for (const b of G.balls) Object.assign(b, { stuck: false, x: 690, y: 700, vx: 0, vy: -1 }); G.dry = 0; up.call(G, 1 / 60); }
+    G.update = () => {}; G.balls.length = 1; G.popups.length = 0; G.balls[0].trail.length = 0; })()`);
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 2, mobile: true }); await sleep(300); // как на телефоне: вполовину мельче кольца не разглядеть
+  const contrast = async (x, y) => {
+    await evaluate(`(() => { Object.assign(AK.G.balls[0], { x: ${x}, y: ${y}, inW: false }); return new Promise(r => { let n = 5; const f = () => (--n ? requestAnimationFrame(f) : r()); f(); }); })()`);
+    const { data } = await tab.send('Page.captureScreenshot', { format: 'png' });
+    return evaluate(`(async () => {
+      const im = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob()), g = new OffscreenCanvas(im.width, im.height).getContext('2d'); g.drawImage(im, 0, 0);
+      const w = document.getElementById('wrap').getBoundingClientRect(), q = im.width / innerWidth, k = w.width / 720 * q, r = AK.G.balls[0].r * k, cx = w.left * q + ${x} * k, cy = w.top * q + ${y} * k;
+      const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      const light = (a, d) => { const p = g.getImageData(Math.round(cx + Math.cos(a) * d), Math.round(cy + Math.sin(a) * d), 1, 1).data, Y = 0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]); return Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903 * Y; };
+      const drop = []; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, far = []; for (let d = r; d < r * 2; d += 0.5) far.push(light(a, d)); drop.push(light(a, r * 0.4) - Math.min(...far)); }
+      return drop.sort((a, b) => a - b)[3];
+    })()`);
+  };
+  const [fx] = await evaluate('[AK.G.event.x0]'), calm = await contrast(360, 520), spout = await contrast(fx + 6, 620);
+  const [bx, by] = await evaluate("(() => { const k = AK.G.bricks.filter(k => k.alive).sort((a, b) => b.y - a.y)[0]; k.flash = 0.95; return [k.x, k.y + 26]; })()"), hit = await contrast(bx, by);
+  assert.ok(calm > 35 && spout > 30 && hit > 30, `мяч видно: в чистом поле ${calm.toFixed()}, в фонтане ${spout.toFixed()}, у вспышки ${hit.toFixed()}`);
+  console.log(`ball contrast: open ${calm.toFixed()}, whale spout ${spout.toFixed()}, brick flash ${hit.toFixed()}`);
   await evaluate("localStorage.clear()");
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events).slice(0, 900));
   console.log('PASS: sea events, bricks from the sea and the edge shot drawn and heard on low and high');

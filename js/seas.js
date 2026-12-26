@@ -27,7 +27,7 @@
   const GEARS = {
     5: ['bumper'], 6: ['bumper'], 7: ['bumper'], 11: ['bumper'], 13: ['fan'], 15: ['fan', 'bumper'], 17: ['lava'], 19: ['lava', 'fan'],
     21: ['press'], 23: ['press', 'lava'], 25: ['maker'], 27: ['maker', 'press'], 29: ['cannon'], 31: ['cannon', 'maker'],
-    33: ['cannon', 'press'], 35: ['bumper', 'lava'], 37: ['cannon', 'fan'], 39: ['lava', 'cannon'],
+    33: ['cannon'], 35: ['bumper', 'lava'], 37: ['cannon', 'fan'], 39: ['lava', 'cannon'],
   };
   // События посреди уровня (events.js). Машины и кирпичи к тринадцатому уровню уже не удивляют, поэтому дальше приходят они:
   // сначала каждое одно и там, где другой новинки нет, потом — по два и вместе с машинами
@@ -57,6 +57,9 @@
       slim: 1 - 0.027 * (lap ? 9 : i), // ракетка от моря к морю чуть уже
     };
     if (o.wave) o.gears = [];
+    // Не больше трёх затей на уровень: где машины и события уже набрали их, тарелки нет. На втором круге она — на уровнях с двумя
+    // стенами: там машин не бывает
+    if (lap ? !o.wave : o.gears.length + o.events.length > 2) o.saucer = false;
     o.back = stage < STAGES && level >= 5 ? 0.6 : 0; // какую долю кирпичей море потом вынесет ещё (more)
     memo.set(level, o);
     return o;
@@ -252,7 +255,7 @@
     if (G.more && G.state !== 'over') more(G, G.more, dt, api);
     const w = G.wave;
     if (!w || G.state === 'over') return;
-    if (w.next) { if (G.bricks.reduce((n, k) => n + (k.alive && !G.isFixed(k) ? 1 : 0), 0) <= w.need) arrive(G, w, api); else return; }
+    if (w.next) { if (!(G.event && (w.held = (w.held || 0) + dt) < 8) && G.bricks.reduce((n, k) => n + (k.alive && !G.isFixed(k) ? 1 : 0), 0) <= w.need) arrive(G, w, api); else return; }
     if (!w.run) return;
     w.t += dt;
     const u = Math.min(1, w.t / FALL_T), off = -w.d * (1 - Math.sin((u * Math.PI) / 2)), v = u < 1 ? (w.d * Math.PI) / 2 / FALL_T * Math.cos((u * Math.PI) / 2) : 0;
@@ -282,7 +285,7 @@
   const meet = (a, b) => a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2];
   function more(G, m, dt, api) {
     if (!m.fly) {
-      if (!m.own) return; // вторая стена ещё не приехала
+      if (!m.own || (G.event && (m.held = (m.held || 0) + dt) < 8)) return; // вторая стена ещё не приехала; идёт событие — подождём
       if (G.state !== 'play' || G.bricks.reduce((n, k) => n + (k.alive && !G.isFixed(k) ? 1 : 0), 0) > m.need) return;
       const busy = G.bricks.filter(k => k.alive).map(box), odd = s => ((s.key?.[0] || 0) + (s.key?.[1] || 0)) % 2;
       const list = m.own.filter(({ k }) => !k.alive && !busy.some(b => meet(b, box(k)))).sort((a, b) => odd(a.s) - odd(b.s) || a.s.y - b.s.y).slice(0, m.n);

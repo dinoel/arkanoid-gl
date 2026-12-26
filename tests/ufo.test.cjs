@@ -19,12 +19,12 @@ function sky({ seed = 5, lv = 5, water = false, soon = true } = {}) {
 }
 const until = (G, secs, park, f) => frames(G, secs, () => { park(); return f(); });
 
-test('тарелка прилетает, высаживает двух-трёх монстров и улетает, а потом возвращается', () => {
+test('тарелка прилетает, высаживает пару монстров и улетает, а потом возвращается', () => {
   const { G, park, u } = sky();
   let most = 0, seen = new Set();
   assert.ok(until(G, 5, park, () => u.phase === 'hover'), 'прилетела');
   assert.ok(until(G, 20, park, () => { most = Math.max(most, G.mobs.length); for (const m of G.mobs) seen.add(m.type); return u.phase === 'wait'; }), 'улетела');
-  assert.ok(most === 2 || most === 3, 'монстров: ' + most);
+  assert.equal(most, 2);
   assert.equal(seen.size, most, 'все разные');
   G.mobs = [];
   assert.ok(until(G, 60, park, () => u.phase === 'hover'), 'вернулась');
@@ -33,7 +33,7 @@ test('тарелка прилетает, высаживает двух-трёх 
 test('тарелка прилетает с третьего моря, а у боссов, в головоломках и на кораблях её нет', () => {
   const AK = game(1), G = AK.G;
   for (const [lv, mode] of [[1, 'classic'], [4, 'classic'], [7, 'classic'], [12, 'classic'], [1, 'puzzle'], [1, 'mine']]) { G.newGame(3, false, lv, mode); assert.equal(G.ufo, null, mode + lv); }
-  for (const lv of [9, 10, 11, 13, 41]) { G.newGame(3, false, lv, 'classic'); assert.ok(G.ufo, 'уровень ' + lv); }
+  for (const lv of [9, 10, 11, 13, 33, 42]) { G.newGame(3, false, lv, 'classic'); assert.ok(G.ufo, 'уровень ' + lv); }
 });
 
 test('обычный мяч отскакивает от щита, горящий — сбивает', () => {
@@ -127,11 +127,11 @@ test('монстры летают в поле, не слипаются, уров
   assert.ok(list.every(m => m.dead || m.y < 200), 'улетели');
 });
 
-test('больше пяти монстров сразу не бывает', () => {
+test('больше трёх монстров сразу не бывает', () => {
   const { G, park, u } = sky();
   let most = 0;
-  frames(G, 200, () => { park(); most = Math.max(most, G.mobs.length); if (u.phase === 'wait') u.wait = Math.min(u.wait, 2); });
-  assert.ok(most >= 3 && most <= 5, 'самое большее: ' + most);
+  frames(G, 200, () => { park(); most = Math.max(most, G.mobs.length); if (u.phase === 'wait') { u.wait = Math.min(u.wait, 2); G.mobs.splice(1); } }); // одного оставляем: к нему прилетят двое
+  assert.equal(most, 3);
 });
 
 test('без тарелки и машин игра идёт как раньше: первый уровень от них не зависит', () => {

@@ -174,7 +174,7 @@
       let px = x + o * 13, py = y0;
       for (let i = 1; i <= N; i++) {
         const u = i / N, qx = x + o * (13 + 24 * u) + (3 + 6 * u) * Math.sin(u * f1 * 2 - t * f2 + j), qy = lerp(y0, top, u), flow = 0.55 + 0.45 * Math.sin(u * 16 - t * 24 + j * 2.4);
-        if (light) R.color(0.86, 0.97, 1, 0.62 * A * flow, 0.6); else R.color(0.36, 0.74, 0.98, 0.42 * A * (0.5 + 0.5 * flow), 0.4);
+        if (light) R.color(0.62, 0.86, 1, 0.42 * A * flow, 0.2); else R.color(0.2, 0.5, 0.78, 0.36 * A * (0.5 + 0.5 * flow), 0.12);
         R.line(px, py, qx, qy, light ? 2.6 : 6);
         px = qx; py = qy;
       }
@@ -182,7 +182,7 @@
       const s = o === 0 ? 1 : Math.sign(o), far = 26 + 74 * Math.abs(o) + 16 * hash(j + 80);
       for (let i = 1; i <= 7; i++) {
         const u = i / 7, qx = x + o * 37 + s * far * u, qy = top - 30 * Math.sin(u * 2.3) + (90 + 60 * hash(j + 9)) * u * u;
-        R.color(light ? 0.9 : 0.5, light ? 0.98 : 0.83, 1, (light ? 0.7 : 0.5) * A * (1 - u), 0.5); R.line(px, py, qx, qy, (light ? 2.6 : 5) * (1 - 0.5 * u));
+        R.color(light ? 0.7 : 0.35, light ? 0.9 : 0.66, 0.95, (light ? 0.55 : 0.4) * A * (1 - u), 0.25); R.line(px, py, qx, qy, (light ? 2.6 : 5) * (1 - 0.5 * u));
         px = qx; py = qy;
       }
     }
@@ -217,6 +217,6 @@
     if (e.list) for (const q of e.list) if (q.t > 0 && q.r && !q.pop) { const m = q.what === 'mine', k = m ? 0.25 + 0.25 * Math.sin(t * 9 + q.ph) : 0.35; R.color(m ? 1.4 * k : k * 0.9, m ? 0.15 * k : k * 0.8, m ? 0.08 * k : k * 0.7, 1); R.disc(q.x, q.y, q.r * 0.5); }
     if (e.kind === 'squall' && e.bolt) { const k = clamp(e.bolt.t / 0.95, 0, 1); R.color(0.5 * k, 0.75 * k, 1.1 * k, 1); R.disc(e.bolt.x, surf(e.bolt.x) - 8, 12); }
     if (e.kind === 'chest') { const k = 0.3 + 1.6 * e.open; R.color(k, 0.68 * k, 0.22 * k, 1); R.disc(e.x, e.y - 12, 26); }
-    if (e.kind === 'whale' && e.h > 0.05) { R.color(0.16 * e.h, 0.36 * e.h, 0.5 * e.h, 1); R.disc(e.x0, lerp(surf(e.x0), 300, e.h) + 20, 20); }
+    if (e.kind === 'whale' && e.h > 0.05) { R.color(0.08 * e.h, 0.18 * e.h, 0.26 * e.h, 1); R.disc(e.x0, lerp(surf(e.x0), 300, e.h) + 20, 20); }
   };
 })(window.AK);

@@ -45,6 +45,15 @@ test('каждое море приносит новое: кирпичи и ма�
   }
 });
 
+test('не больше трёх затей на уровень, а новый монстр прилетает с первого же уровня своего моря', () => {
+  const { Seas } = game(1);
+  for (let lv = 1; lv <= 40; lv++) {
+    const o = Seas.at(lv);
+    if (o.saucer) assert.ok(o.gears.length + o.events.length <= 2, 'уровень ' + lv);
+  }
+  for (const lv of [9, 21, 33]) assert.ok(Seas.at(lv).saucer, 'уровень ' + lv);
+});
+
 test('в игре уровни собраны только из того, что уже появилось', () => {
   const AK = game(1), G = AK.G;
   for (let lv = 1; lv <= 39; lv++) {

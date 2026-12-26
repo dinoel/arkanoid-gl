@@ -212,6 +212,7 @@ test('работает один за раз, а пока мяч на ракет�
 test('в третьем море только воруют, бомбы — с шестого, а чинят кирпичи с девятого', () => {
   for (const [lv, set] of [[10, 'jelly'], [22, 'jelly,urchin'], [33, 'jelly,trilo,urchin']]) {
     const { G, run, hire } = yard({ lv, soon: false });
+    G.plan = null; // событие моря прогнало бы их раньше, чем все покажут своё
     for (const [i, t] of ['jelly', 'urchin', 'trilo'].entries()) hire(t, 200 + i * 130, 540);
     const did = new Set();
     run(60, () => { for (const m of G.mobs) if (m.job) did.add(m.type); });
