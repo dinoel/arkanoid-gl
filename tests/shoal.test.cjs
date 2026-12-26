@@ -147,6 +147,7 @@ test('the first five bosses hold a fish each; a victory frees it for good', () =
   for (let sea = 1; sea <= 6; sea++) {
     const { AK, G } = play(sea * 4, 5), who = AK.Shoal.captive(sea), saved = [], said = [];
     AK.UI.banner = t => said.push(t);
+    AK.Escort.on = false; // straight to the last blow: the shield and the three acts have tests of their own (escort.test.cjs)
     G.startLevel(); frames(G, 5); G.input.fire = true; frames(G, 1 / 60); G.input.fire = false;
     AK.UI.rescued = r => saved.push(r);
     assert.equal(G.cage?.role ?? null, who, 'sea ' + sea);

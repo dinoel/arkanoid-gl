@@ -22,6 +22,8 @@ const SKILL = [
   { name: 'новичок', late: 20, miss: 44, hand: 1000, aim: 0.15, level: -0.7 },
   { name: 'обычный', late: 14, miss: 28, hand: 1500, aim: 0.5, level: 0.4 },
   { name: 'опытный', late: 9, miss: 14, hand: 2300, aim: 0.85, level: 0.9 },
+  // мастер — только для боёв с боссами (--skills 3): не ошибается и метит прямо в сердце. По нему видно, каким бой бывает самое короткое
+  { name: 'мастер', late: 5, miss: 5, hand: 3200, aim: 1, level: 1, heart: true },
 ];
 const QUIET = 4;       // с без событий — уже пауза
 const TAIL = 0.1;      // «последние кирпичи» — такая доля целей
@@ -45,10 +47,24 @@ function reach(G, x, y, dx, dy) {
   }
   return 1500;
 }
+// Как близко к сердцу босса он пройдёт, прежде чем во что-нибудь упрётся; пока сердце под щитом, цель — ближайший кирпич свиты
+function heart(G, x, y, dx, dy) {
+  const c = G.boss.core, e = G.escort, goals = e?.shield?.on && e.list.length ? e.list.filter(k => k.alive && !k.ghost) : [c];
+  let best = 1e9;
+  for (let s = 0; s < 1500; s += 14) {
+    x += dx * 14; y += dy * 14;
+    if (x < G.L + 8 || x > G.R - 8) dx = -dx;
+    if (y < G.T + 8) dy = -dy;
+    if (y > G.paddle.y) break;
+    for (const k of goals) best = Math.min(best, Math.max(0, Math.hypot(k.x - x, k.y - y) - k.rad));
+    if (best < 8 || G.bricks.some(k => k.alive && !k.ghost && Math.hypot(k.x - x, k.y - y) < k.rad * 0.8 + 8)) break;
+  }
+  return best;
+}
 // То же для мяча, принятого в доле off полуширины от середины ракетки
-function bounce(G, vx, vy, off) {
+function bounce(G, vx, vy, off, to = reach) {
   const l = Math.hypot(off * 0.55, 1), nx = (off * 0.55) / l, ny = -1 / l, d = vx * nx + vy * ny, sp = Math.hypot(vx, vy) || 1;
-  return reach(G, G.paddle.x + off * G.paddle.hw, G.paddle.y - 20, (vx - 2 * d * nx) / sp, Math.min(-0.3, (vy - 2 * d * ny) / sp));
+  return to(G, G.paddle.x + off * G.paddle.hw, G.paddle.y - 20, (vx - 2 * d * nx) / sp, Math.min(-0.3, (vy - 2 * d * ny) / sp));
 }
 
 // Игра с одного уровня (one) или подряд, пока не кончатся минуты или жизни. Возвращает записи — по одной на уровень
@@ -119,7 +135,8 @@ function play({ skill, seed, level, secs, one, each }) {
       err = gauss() * me.miss; off = (rnd() * 2 - 1) * 0.5;
       if (rnd() < me.aim) { // целится: из семи мест на ракетке выбирает то, откуда до кирпича ближе
         let best = 1e9; const s = eyes.get(b)[0], a0 = rnd() * 0.2;
-        for (let c = -0.75; c <= 0.76; c += 0.25) { const d = bounce(G, s[2], s[3], c + a0 - 0.1) + rnd() * 60; if (d < best) { best = d; off = c; } }
+        const core = me.heart && G.boss?.born && !G.boss.dying;
+        for (let c = -0.75; c <= 0.76; c += core ? 0.1 : 0.25) { const d = bounce(G, s[2], s[3], c + a0 - 0.1, core ? heart : reach) + rnd() * (core ? 10 : 60); if (d < best) { best = d; off = c; } }
       }
     }
     target = b;

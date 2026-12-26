@@ -340,6 +340,7 @@
     bs.eased = () => { hpWas = bs.core.hp; }; // от раны тела не прячется, только от удара в глаз
     let hid = 0, roll = 0, spin = 0, rolling = 0, hideIn = rng.range(8, 11), hpWas = 0, puffT = 0, arm = 1;
     const blots = bs.blots = [], ghosts = [];
+    bs.poke = () => { hideIn = Math.min(hideIn, 0.12); }; // задели глаз, хотя он и под щитом
     bs.roll = [0, 0]; bs.hid = () => hid; bs.rolls = () => hid >= 1 && rolling > 0; // катится: свита — кегли (escort.js)
     const eyeAt = out => q.at(EYE_AT[0] * Z, EYE_AT[1] * Z, out);
     // точка (x, y) раковины (от центра спирали) — на поле
@@ -678,8 +679,8 @@
         bs.api.sfx('bossShot', 'ball', pan(c.x));
         return;
       }
-      // ядра ложатся вилкой вокруг ракетки, в ярости — два залпа подряд
-      for (let r = 0; r < (rage(bs) ? 2 : 1); r++) live.forEach((k, i) => {
+      // ядра ложатся вилкой вокруг ракетки, с каждым актом залпов подряд всё больше
+      for (let r = 0; r < Math.max(rage(bs) ? 2 : 1, 1 + bs.wild); r++) live.forEach((k, i) => {
         volley.push({ t: 0.01 + i * 0.17 + r * 0.95, k, tx: clamp(g.paddle.x + (i - (n - 1) / 2) * 105 + (r ? 50 : 0) + bs.rng.range(-18, 18), 36, 684) });
       });
     };

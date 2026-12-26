@@ -515,7 +515,11 @@
     }
     if (FIXED[k.kind]) { armorHit(k, px, py, power, nx, ny, ball); if (G.puzzle) AK.Puzzle.hit(G, k, pzApi, ball); if (k.gear) AK.Gear.hit(G, k, ball); return; }
     if (G.puzzle) G.puzzle.idle = 0;
-    k.hp -= k.boss === 'core' ? Math.min(dmg, CORE_HIT) : dmg;
+    if (k.boss === 'core') {
+      dmg = AK.Escort.ward(G, k, Math.min(dmg, CORE_HIT), px, py);
+      if (!dmg) { unlure(ball); G.combo++; return; } // щит принял удар на себя
+    }
+    k.hp -= dmg;
     if (k.hp <= 0 && k.boss === 'core' && G.boss.cheat && G.boss.cheat(k)) { finale(LAST_HOLD); return; } // Феникс: не погиб, а стал яйцом
     // из сердца босса выбивает самородок-другой
     if (k.boss === 'core' && ball && k.hp > 0) for (let i = 0; i < 2; i++) nugget(k, rand(-1, 1));
@@ -726,6 +730,7 @@
       const d = Math.hypot(k.x - x, k.y - y) - k.rad * 0.5;
       if (d >= RAD) continue;
       if (k.boss && ((k.boss === 'core' && k.hp <= 2) || !G.boss.spare(k, 2))) { k.flash = 1; continue; } // добивает босса только удар
+      if (k.boss === 'core') { k.hp -= AK.Escort.ward(G, k, 2, x, y); k.flash = 1; continue; }
       // взрыв наносит 2 единицы урона: обычные и двухударные рушатся, трёхударные трескаются
       if (k.hp <= 2) destroyBrick(k, (k.x - x) * 3, (k.y - y) * 3, 600, true, undefined, { x, y });
       else { k.hp -= 2; k.flash = 1; addCrack(k, (k.x + x) / 2, (k.y + y) / 2); }

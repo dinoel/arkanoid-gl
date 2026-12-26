@@ -456,8 +456,8 @@
     };
     // Проклюнулся: все кирпичи снова целы и слетаются из яйца на свои места
     function rise(c) {
-      egg = 0; reborn = true; bs.void = false; bs.toll = 0; bs.hush = false; bs.cool = 1.6; bs.diveIn = Math.max(bs.diveIn, 5);
-      c.maxHp = HP; c.hp = Math.ceil(HP * 0.5); bs.coreHp = c.hp; c.cracks = []; c.frac = null;
+      egg = 0; reborn = bs.reborn = true; bs.void = false; bs.toll = 0; bs.hush = false; bs.cool = 1.6; bs.diveIn = Math.max(bs.diveIn, 5);
+      c.maxHp = Math.round(HP * (bs.tough || 1)); c.hp = Math.ceil(c.maxHp * 0.5); bs.coreHp = c.hp; c.cracks = []; c.frac = null;
       flex(c, 1, 0, 0, 1); c.circle = c.rad = 17 * SZ;
       bs.tails.forEach(l => { l.r.n = 4; l.r.hung = false; });
       for (const k of bs.parts) {

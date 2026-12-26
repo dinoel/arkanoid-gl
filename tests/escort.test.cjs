@@ -18,6 +18,13 @@ function duel(kind, { level = 4, seed = 5, big = true } = {}) {
 }
 const smash = (G, k) => G.damageBrick(k, 1, k.x, k.y, 0, -500, 0.2, 0, 1, null);
 const solid = k => k.alive && !k.ghost;
+const life = bs => bs.frac();
+// Щит сбит, и оглушение прошло: сердце открыто
+function open({ G, bs, c, e, run }) {
+  e.seen = 9;
+  while (e.shield.on) G.damageBrick(c, 1, c.x, c.y, 0, -500, 0.2, 0, 1, null);
+  run(6, () => !bs.daze);
+}
 
 test('свита есть только у боссов «Классики»: в меню, на кораблях и на обычных уровнях её нет', () => {
   for (const [mode, level, demo] of [['classic', 4, true], ['classic', 5, false], ['mine', 1, false], ['puzzle', 3, false]]) {
@@ -75,13 +82,12 @@ test('уровень не кончается, пока жив босс, а с н
   }
 });
 
-test('вся свита разбита — босс оглушён: почти не движется, не стреляет и ранен; потом приходит новая', () => {
+test('вся свита разбита — щит лопнул, босс оглушён: почти не движется и не стреляет; потом приходит новая', () => {
   for (const kind of ['serpent', 'galleon', 'jelly', 'manta', 'colossus', 'nautilus', 'gorgon', 'angler', 'sun']) {
-    const { G, bs, e, run } = duel(kind), before = e.wave, life = () => (bs.worth ? bs.parts.reduce((s, k) => s + (k.alive ? k.hp : 0), 0) : bs.core.hp);
-    const was = life();
+    const { G, bs, e, run } = duel(kind), before = e.wave;
     for (const k of [...e.list]) if (k.alive) { k.kind = 'normal'; G.destroyBrick(k, 0, 0, 300); }
     assert.ok(run(4, () => bs.daze > 1.2), kind + ': оглушён');
-    assert.ok(life() < was, kind + ': ранен');
+    assert.ok(!e.shield.on, kind + ': щит лопнул');
     run(0.5);
     const { x, y } = bs.core, n = G.shots.length;
     run(0.6);
@@ -113,12 +119,17 @@ test('змей глотает кирпич и отращивает звено, �
   const { G, bs, e, c, run } = duel('serpent');
   G.destroyBrick(bs.segs[3], 0, 0, 300);
   const n = bs.segs.filter(k => k.alive).length, hp = c.hp;
+  smash(G, c); smash(G, c); const left = e.shield.hp;
   for (const k of e.list) if (k.kind === 'explosive') k.kind = 'normal';
   assert.ok(run(20, () => bs.segs.filter(k => k.alive).length > n), 'отрастил');
   assert.equal(c.hp, hp);
+  assert.ok(e.shield.hp > left, 'и щит окреп');
   for (const k of e.list) k.kind = 'explosive';
   assert.ok(run(25, () => bs.daze > 2), 'проглотил взрывной и оглушён');
-  assert.ok(c.hp <= hp - 3 && c.alive, `${hp} → ${c.hp}`);
+  assert.ok(!e.shield.on, 'щита нет');
+  for (const k of e.list) k.kind = 'explosive';
+  e.eat = 0; run(8, () => !bs.daze);
+  assert.ok(run(25, () => c.hp <= hp - 2) && c.alive, 'а без щита достаётся сердцу');
 });
 
 test('бочки галеона висят под бортом и рвутся рядом с ним', () => {
@@ -201,19 +212,93 @@ test('разбитый фонарик разгоняет темноту и сб�
 });
 
 test('зажжённое созвездие бьёт по солнцу', () => {
-  const { G, e, c, run } = duel('sun'), hp = c.hp;
+  const d = duel('sun'), { G, e, run } = d;
   assert.ok(e.stars.length >= 6 && e.links.every(([a, b]) => e.stars[a] && e.stars[b]));
   while (e.list.some(k => k.alive)) smash(G, e.list.find(k => k.alive));
-  run(0.5); assert.equal(c.hp, hp, 'сперва разгорается');
-  run(1); assert.ok(c.hp <= hp - 3, `${hp} → ${c.hp}`);
+  run(0.5); assert.ok(e.shield.on, 'сперва разгорается');
+  run(1); assert.ok(!e.shield.on, 'щит — вдребезги');
 });
 
 test('«Добивай!» — босс открыт, и каждый кирпич свиты снова сбивает его с толку', () => {
-  const { G, bs, e, c, run } = duel('jelly');
+  const d = duel('jelly'), { G, bs, e, c, run } = d;
+  for (let i = 1; i < 3; i++) { open(d); c.hp = bs.coreHp = bs.least; assert.ok(run(12, () => e.act === i + 1 && e.list.length && e.list.every(k => k.esc.here))); }
+  const hp = c.hp; c.hp = bs.coreHp = 2; run(3);
+  assert.ok(!bs.called, 'под щитом ещё рано');
+  c.hp = bs.coreHp = hp; run(3); open(d); assert.ok(!bs.called);
   c.hp = bs.coreHp = 2;
   assert.ok(run(4, () => bs.called));
-  run(0.1); assert.ok(bs.daze > 2, 'открыт');
+  run(0.1); assert.ok(bs.daze > 1, 'открыт');
   assert.ok(run(6, () => !bs.daze));
+  assert.ok(run(12, () => e.list.some(solid)));
   smash(G, e.list.find(solid)); run(0.05);
   assert.ok(bs.daze > 1);
+});
+
+// ---------- Акты и щит ----------
+test('бой — в три акта: через акт не перескочить, даже если бить в сердце без остановки', () => {
+  for (const kind of BOSSES) {
+    const d = duel(kind), { G, bs, c, e, run } = d, acts = [];
+    let n = 0, last = 0;
+    const shown = [0, 0, 0], own = [0, 0, 0]; // сколько кадров свита видна под щитом; сработал ли против босса его же приём
+    assert.ok(run(150, () => {
+      if (e.act !== last) { last = e.act; acts.push(last); assert.ok(e.shield.on, kind + ': акт начинается под щитом'); own[last] = e.tricks; }
+      if (e.shield.on && e.list.some(solid)) shown[e.act - 1]++;
+      if (e.tricks > (own[e.act] || 0)) shown[e.act - 1] = Infinity;
+      if (bs.dying) return true;
+      const was = bs.frac(), on = e.shield.on, egg = bs.void;
+      if (++n % 12 === 0 && solid(c)) {
+        G.damageBrick(c, 2, c.x, c.y, 0, -500, 0.2, 0, 1, null);
+        if (on && !egg) assert.ok(Math.abs(bs.frac() - was) < 1e-9, kind + ': под щитом жизнь не убывает');
+        if (e.act < 3 && !egg && kind !== 'phoenix') assert.ok(c.alive && bs.frac() >= bs.marks[e.act - 1] - 1e-6, `${kind}: акт ${e.act}, жизнь ${bs.frac()}`);
+      }
+    }), `${kind}: побеждён, а не застрял на акте ${e.act} (жизнь ${bs.frac().toFixed(2)})`);
+    assert.deepEqual(acts, [1, 2, 3].slice(0, acts.length), kind);
+    assert.ok(acts.length === 3 || kind === 'phoenix', `${kind}: ${acts}`); // яйцо феникса можно разбить и до третьего акта
+    for (let i = 0; i < acts.length; i++) assert.ok(shown[i] > 240, `${kind}: в акте ${i + 1} свиту под щитом видно ${(shown[i] / 60).toFixed(1)} с`);
+  }
+});
+
+test('у самых крепких боссов акты тоже сменяются: жизнь не обязана делиться на три', () => {
+  for (const kind of BOSSES) for (const level of [44, 84, 160]) {
+    const { G, bs, c, e, run } = duel(kind, { level });
+    let n = 0;
+    assert.ok(run(60, () => {
+      e.seen = 99; e.shield.hp = Math.min(e.shield.hp, 1);
+      if (++n % 4 === 0 && solid(c)) G.damageBrick(c, 2, c.x, c.y, 0, -500, 0.2, 0, 1, null);
+      return bs.dying;
+    }), `${kind} ${level}: застрял на акте ${e.act}, жизнь ${bs.frac().toFixed(2)}`);
+  }
+});
+
+test('щит убывает от свиты и от ударов в сердце, а тело под ним бьётся как обычно', () => {
+  for (const kind of BOSSES) {
+    const { G, bs, c, e, run } = duel(kind), hp = c.hp, was = life(bs), s = e.shield.hp;
+    assert.ok(e.shield.on && bs.ward, kind);
+    G.damageBrick(c, 2, c.x, c.y, 0, -500, 0.2, 0, 1, null);
+    assert.equal(e.shield.hp, s - 1, kind + ': удар в сердце');
+    assert.equal(c.hp, hp, kind + ': само сердце цело');
+    const k = bs.parts.find(q => solid(q) && q !== c && q.kind !== 'steel' && !q.vital && q.boss !== 'lamp');
+    G.destroyBrick(k, 0, 0, 300); run(0.1);
+    assert.ok(!k.alive && Math.abs(life(bs) - was) < 1e-9, `${kind}: кирпич тела выбит, жизнь ${life(bs)}`);
+  }
+});
+
+test('во втором и третьем акте босс злее: чаще бьёт, и снарядов больше', () => {
+  const { G, bs, e, run } = duel('serpent');
+  const count = () => { G.shots.length = 0; bs.dive = 0; bs.fire(G); const n = G.shots.length; G.shots.length = 0; return n; };
+  const one = count();
+  for (let i = 1; i < 3; i++) { open({ G, bs, c: bs.core, e, run }); bs.core.hp = bs.coreHp = bs.least; assert.ok(run(6, () => e.act === i + 1)); assert.ok(count() > one, 'акт ' + e.act); assert.ok(bs.pace < 1); }
+});
+
+test('от рёва старая свита рассыпается сама: бочки не рвутся, наград за неё нет', () => {
+  const d = duel('galleon'), { G, bs, c, e, run } = d;
+  open(d);
+  assert.ok(run(12, () => e.list.length && e.list.every(k => k.esc.here)));
+  const parts = bs.parts.filter(k => k.alive).length, tricks = e.tricks;
+  c.hp = bs.coreHp = bs.least;
+  assert.ok(run(3, () => e.act === 2 && !e.leave));
+  assert.ok(e.shield.on && e.shield.hp === e.shield.max, 'новый щит цел');
+  assert.equal(e.tricks, tricks);
+  assert.ok(bs.parts.filter(k => k.alive).length >= parts, 'корабль не задет');
+  assert.ok(run(5, () => e.list.length >= 4), 'пришла новая');
 });

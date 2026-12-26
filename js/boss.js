@@ -44,6 +44,9 @@
       faint: 0, miss: 0, help: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
       mad: false, fury: 0,          // разозлился (rage) — и насколько это видно, 0…1
       dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
+      ward: false, final: true, pace: 1, least: 0, // щит (escort.js): стоит ли; последний ли акт; во сколько раз чаще бьёт; ниже этого жизнь сердца в этом акте не упадёт
+      hold: null, grace: 0, low: 0,                // то же для общей жизни (frac): замерла, пока щит; сколько урона не в счёт; ниже чего не упадёт
+      wild: 0,                      // акт: 0, 1, 2 — и снарядов за раз всё больше
       daze: 0, calm: 1, tone: null, // оглушён (escort.js): сколько ещё с; ход его времени; { col, f, mat } — инеем или камнем покрыт
       z: 1,                         // во сколько раз босс крупнее заданного в единицах
     };
@@ -64,9 +67,13 @@
     const c = bs.core;
     if (!c.alive) return 0;
     if (!bs.worth) return c.hp / c.maxHp;
+    return bs.hold ?? Math.max(bs.low, 0, 1 - (torn(bs) - bs.grace) / bs.bar);
+  }
+  // Сколько всего выбито у тела с общей жизнью; bs.grace — сколько из этого не в счёт: выбито, пока стоял щит (escort.js)
+  function torn(bs) {
     let d = 0;
     for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive && !loose(k) ? Math.max(0, k.hp) : 0));
-    return Math.max(0, 1 - d / bs.bar);
+    return d;
   }
   const FURY = [1, 0.16, 0.05];
   const DAZED = 0.12; // ход времени оглушённого босса
@@ -83,17 +90,17 @@
     for (const k of bs.parts) {
       if (k === c || k.kind === 'steel') continue;
       all++;
-      if (k.alive) { left++; k.paid = false; } else if (!k.paid) { k.paid = true; if (!bs.void) bs.toll++; }
+      if (k.alive) { left++; k.paid = false; } else if (!k.paid) { k.paid = true; if (!bs.void && !bs.ward) bs.toll++; }
     }
     if (bs.worth) bs.toll = 0; // жизнь и так общая на всё тело
     const one = all / (c.maxHp * TOLL);
-    if (bs.toll > one - 1e-6 && c.hp > 1) { bs.toll -= one; c.hp--; bs.coreHp = c.hp; if (bs.eased) bs.eased(); c.flash = Math.max(c.flash, 0.6); }
+    if (bs.toll > one - 1e-6 && c.hp > Math.max(1, bs.least)) { bs.toll -= one; c.hp--; bs.coreHp = c.hp; if (bs.eased) bs.eased(); c.flash = Math.max(c.flash, 0.6); }
     const near = Math.max((0.35 - frac(bs)) / 0.15, c.hp <= 2 ? 1 : 0, (0.3 - left / (all || 1)) / 0.2);
     bs.faint += ((bs.void ? 0 : clamp(near, 0, 1)) - bs.faint) * (1 - Math.exp(-dt * 1.5));
-    if (bs.faint < 0.5) bs.miss = 0;
+    if (bs.faint < 0.5 || bs.ward) bs.miss = 0;
     else if (g.state === 'play') bs.miss += dt;
     bs.help += (clamp((bs.miss - MISS_T) / MISS_RAMP, 0, 1) - bs.help) * (1 - Math.exp(-dt * 1.5));
-    if (bs.faint > 0.6 && !bs.called) {
+    if (bs.faint > 0.6 && !bs.called && bs.final && !bs.ward) {
       bs.called = true;
       bs.api.banner(AK.T('FINISH IT!'), AK.T('Strike the heart'));
       bs.api.sfx('bossFaint', pan(c.x));
@@ -108,7 +115,7 @@
   }
   // Останется ли босс жив, если кирпич k потеряет dmg
   function spare(bs, k, dmg) {
-    if (!bs.worth) return true;
+    if (!bs.worth || bs.low > 0 || bs.hold !== null) return true;
     let d = bs.worth(k) * Math.min(dmg, k.hp);
     // выбитое звено хвоста или волос роняет и всё, что ниже (cut)
     if (k.chain && k.hp <= dmg) for (const c of k.chain.slice(k.chain.indexOf(k) + 1)) if (c.alive) d += bs.worth(c) * Math.max(0, c.hp);
@@ -239,7 +246,7 @@
     bs.fx += (p.x - bs.fx) * (1 - Math.exp(-dt * 1.2));
     if (bs.diving) {
       bs.diveLeft -= dt;
-      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (bs.faint > 0.5 ? 0.55 : rage(bs) ? 0.7 : 1); }
+      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * bs.pace * (bs.faint > 0.5 ? 0.55 : rage(bs) ? 0.7 : 1); }
     } else if (on && !bs.hush && !bs.daze && (bs.diveIn -= dt) <= 0) {
       bs.diving = true; bs.diveLeft = bs.rng.range(3.5, 5);
       bs.api.sfx('bossDive', pan(bs.core.x));
@@ -313,7 +320,7 @@
       if (bs.charge >= 1) {
         bs.charging = false; bs.charge = 0; bs.recoil = 1;
         bs.fire(g);
-        bs.cool = bs.period * (rage(bs) ? 0.62 : 1) * AK.Flow.ease(g, 0.8, 1.3) * bs.rng.range(0.85, 1.15);
+        bs.cool = bs.period * bs.pace * (rage(bs) ? 0.62 : 1) * AK.Flow.ease(g, 0.8, 1.3) * bs.rng.range(0.85, 1.15);
       }
     }
   }
@@ -444,7 +451,7 @@
     const c = bs.core, a = clamp((bs.t - ASSEMBLE + 0.6) / 0.8, 0, 1) * (bs.dying ? Math.max(0, 1 - bs.deathT) : 1);
     if (a <= 0) return;
     const x0 = 150, x1 = 570, y = 84, w = x1 - x0, f = frac(bs), n = bs.ticks || c.maxHp;
-    const bc = bs.fury > 0.01 ? bs.c2.map((v, i) => lerp(v, FURY[i], bs.fury)) : bs.c2, hc = lighter(bc, 0.3);
+    const bc = bs.fury > 0.01 ? bs.c2.map((v, i) => lerp(v, FURY[i], bs.fury)) : bs.c2, hc = bs.ward ? [0.5, 0.82, 1] : lighter(bc, 0.3); // под щитом шкала голубая
     R.lit(0);
     R.color(0, 0, 0, 0.55 * a); R.rect(x0 - 3, y - 3.5, w + 6, 7);
     R.color(bc[0], bc[1], bc[2], 0.2 * a, 1); R.rect(x0, y - 1.5, w, 3);
@@ -453,6 +460,10 @@
     R.color(hc[0], hc[1], hc[2], 0.35 * a, 1); R.soft(x0 + w * f, y, 14);
     R.color(0, 0, 0, 0.6 * a);
     for (let i = 1; i < n; i++) R.rect(x0 + (w * i) / n - 0.5, y - 1.5, 1, 3);
+    for (const v of bs.marks || []) { // где кончается акт (escort.js)
+      R.color(0, 0, 0, 0.7 * a); R.rect(x0 + w * v - 2.5, y - 4.5, 5, 9);
+      R.color(1, 1, 1, (f > v ? 0.95 : 0.35) * a); R.rect(x0 + w * v - 1, y - 4, 2, 8);
+    }
   }
   // Язык пламени от основания (bx0, by0)-(bx1, by1) через изгиб (mx, my) к острию (tx, ty): цвет col у основания
   // гаснет к острию в tip
@@ -517,7 +528,7 @@
       }
     };
     bs.fire = g => {
-      const h = bs.core, [x, y] = at(h, 34, 0, pa), n = rage(bs) ? 3 : 1;
+      const h = bs.core, [x, y] = at(h, 34, 0, pa), n = Math.max(rage(bs) ? 3 : 1, 1 + 2 * bs.wild);
       for (let i = 0; i < n; i++) {
         const [vx, vy] = aim(g, x, y, shotSpeed(bs, 270), (i - (n - 1) / 2) * 0.22);
         bs.api.shoot(x, y, vx, vy, 'fire', [1, 0.5, 0.15]);
@@ -748,7 +759,7 @@
       });
     };
     bs.fire = g => {
-      const c = bs.core, n = rage(bs) ? 7 : 5, y = c.y + 18 * SZ;
+      const c = bs.core, n = Math.max(rage(bs) ? 7 : 5, 5 + 2 * bs.wild), y = c.y + 18 * SZ;
       for (let i = 0; i < n; i++) {
         const [vx, vy] = aim(g, c.x, y, shotSpeed(bs, 150), (i - (n - 1) / 2) * 0.26);
         bs.api.shoot(c.x, y, vx, vy, 'spore', bs.sporeCol);
@@ -1281,6 +1292,8 @@
       bs.update = (dt, g) => update(bs, dt, g);
       bs.shove = () => shove(bs);
       bs.spare = (k, dmg) => spare(bs, k, dmg);
+      bs.frac = () => frac(bs);
+      bs.regrace = () => { bs.grace = torn(bs) - (1 - bs.hold) * bs.bar; };
       return bs;
     },
   };

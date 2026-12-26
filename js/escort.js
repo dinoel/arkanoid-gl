@@ -1,7 +1,7 @@
 'use strict';
 // Свита боссов: в «Классике» босс приводит с собой кирпичи, и у каждого свой приём с ними. Бить их стоит не ради счёта —
 // ими достаётся самому боссу:
-//   змей     глотает кирпичи и отращивает хвост. Осталась взрывчатка — проглотит и её;
+//   змей     глотает кирпичи: растёт хвост и крепнет щит. Осталась взрывчатка — проглотит и её;
 //   галеон   висит на нём порох: бочка рвётся прямо под бортом;
 //   медуза   жемчуг под током: из разбитой жемчужины в медузу бьёт молния, а заодно и в соседнюю;
 //   скат     стая скатиков: по одному пикируют на ракетку, сбитый на лету роняет золото;
@@ -11,8 +11,11 @@
 //   Горгона  зеркала: её взгляд от них отражается, и каменеет она сама;
 //   удильщик фонарики: разбитый вспыхивает, темнота отступает, и удильщик слепнет;
 //   солнце   созвездие: зажжены все звёзды — они бьют по солнцу.
-// Свита приходит до WAVES раз за бой. Разбил всю — босс оглушён (bs.daze в boss.js): еле движется и не стреляет.
-// Последнюю единицу жизни у босса отнимает только удар в сердце, никакой приём не добивает.
+// Бой идёт в три акта — по трети жизни, и перескочить через акт нельзя: босс успевает показать всё, что умеет. Акт
+// начинается с рёва: старая свита рассыпается, прилетает новая, и вокруг сердца встаёт щит, который она держит. Щит
+// убывает от каждого разбитого кирпича свиты и от каждого удара в сердце, а главный приём босса, обёрнутый против него
+// самого, сбивает щит целиком. Щит лопнул — босс оглушён (bs.daze в boss.js), и до конца акта сердце открыто.
+// Последнюю единицу жизни отнимает только удар в сердце, никакой приём не добивает.
 // Кирпичи свиты — обычные кирпичи поля с k.esc; место им каждый шаг задаёт приём, и они уступают боссу дорогу.
 // Как это выглядит — escort-draw.js.
 (function (AK) {
@@ -22,15 +25,19 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const turn = a => a - TAU * Math.round(a / TAU);
 
-  const WAVES = 3, FIRST = 1.6, NEXT = 8; // сколько раз приходит; с: первая — после сборки босса, новая — после разбитой
-  const IN = 0.9, DAZE = 3;                // с: летит на место; босс оглушён
-  const OPEN = 2.5, FLINCH = 1.6;          // с: оглушён в начале «Добивай!»; от каждого кирпича свиты под конец боя
-  const FEW = 2, LATE = 9;                 // столько осталось от свиты и столько с она уже здесь — мяч помогает добить остатки
-  // Свита бьёт и самого босса, поэтому с ней он живучее — во столько раз (мерили роботами, tools/fun.cjs: бой — около минуты)
-  const TOUGH = { serpent: 1.4, galleon: 3.2, jelly: 1.6, manta: 1.35, phoenix: 1.25, colossus: 1.9, nautilus: 1.75, gorgon: 1.5, angler: 1, sun: 1.2 };
+  const ACTS = 3, GATES = [2 / 3, 1 / 3, 0];   // на какой доле жизни кончается акт
+  const PACE = [0.85, 0.7, 0.8];               // во сколько раз чаще обычного босс стреляет и пикирует; в третьем он ещё и в ярости
+  const FIRST = 1, NEXT = 8;                   // с: свита приходит после рёва; новая — после того, как разбита вся
+  const IN = 0.9, DAZE = 2.4;                  // с: летит на место; босс оглушён, когда лопнул щит
+  const OPEN = 1.6, FLINCH = 1.3;              // с: оглушён в начале «Добивай!»; от каждого кирпича свиты под конец боя
+  const FEW = 2, LATE = 9;                     // столько осталось от свиты и столько с она уже здесь — мяч помогает добить остатки
+  const SHOW = 5;                              // с: столько свиту должно быть видно, прежде чем щит лопнет от одних ударов в сердце
+  const ALL = 99;                              // щит — целиком
+  // Со свитой босс живучее — во столько раз (мерили роботами, tools/fun.cjs)
+  const TOUGH = { serpent: 1.2, galleon: 3.2, jelly: 1.6, manta: 1, phoenix: 1.25, colossus: 1.3, nautilus: 1.15, gorgon: 1.35, angler: 0.8, sun: 1 };
   const PUSH = 170, FASTEST = 520;         // как сильно босс расталкивает свиту; px/s
 
-  const Escort = AK.Escort = { on: true, WAVES };
+  const Escort = AK.Escort = { on: true, ACTS };
   let api = null;
   Escort.init = a => { api = a; };
   const surf = x => (Wt.on ? Wt.shoreAt(x) : 900);
@@ -42,8 +49,61 @@
     if (!bs || !KIND[bs.kind] || !Escort.on || !G.sea || G.demo) return;
     G.bricks = G.bricks.slice(); // список частей босса — его собственный
     const c = bs.core, m = TOUGH[bs.kind];
-    if (bs.worth) bs.bar *= m; else c.hp = c.maxHp = bs.coreHp = Math.round(c.maxHp * m);
-    G.escort = { kind: bs.kind, list: [], fx: [], soon: [], wave: 0, age: 0, called: false, wait: FIRST, t: 0, s: G.big ? 1.25 : 1, told: false, lucky: false };
+    if (bs.worth) bs.bar *= Math.round(c.maxHp * m) / c.maxHp;
+    c.hp = c.maxHp = bs.coreHp = Math.round(c.maxHp * m);
+    bs.tough = m; bs.final = false;
+    G.escort = { kind: bs.kind, list: [], fx: [], soon: [], wave: 0, age: 0, called: false, wait: FIRST, t: 0, s: G.big ? 1.25 : 1, lucky: false,
+      act: 0, leave: 0, shield: { on: false, hp: 0, max: 1, f: 0, hit: 0, a: 0 }, tricks: 0 };
+    bs.marks = (KIND[bs.kind].gates || GATES).filter(v => v > 0);
+  };
+
+  // ---------- Акты и щит ----------
+  const gateOf = e => (KIND[e.kind].gates || GATES)[e.act - 1];
+  function act(G, e) {
+    const bs = G.boss, c = bs.core, s = e.shield;
+    e.act++;
+    const last = e.act >= ACTS, gate = gateOf(e);
+    bs.final = last; bs.ward = true;
+    if (bs.worth) bs.hold = bs.frac(); // пока щит стоит, жизнь на шкале не убывает, хотя тело и рушится
+    bs.low = bs.worth ? gate : 0; bs.least = bs.worth ? 0 : Math.ceil(c.maxHp * gate - 1e-6);
+    bs.pace = PACE[e.act - 1] * (KIND[e.kind].pace || 1); bs.wild = e.act - 1; bs.daze = 0; bs.bait = null;
+    e.meals = e.seen = 0;
+    s.on = true; s.hp = s.max = KIND[e.kind].shield; s.hit = 1; s.t = 0;
+    e.leave = 0.01; e.wait = FIRST; e.lucky = false; e.soon.length = 0; e.brag = false;
+    if (e.act === 1) return;
+    e.taught = true;
+    bs.cool = KIND[e.kind].rest || 1.4; if (bs.gazeT) bs.gazeT = 0; bs.charging = false; bs.charge = 0; bs.diveIn = Math.min(bs.diveIn, 4.5); bs.recoil = 1;
+    api.sfx('bossRoar', api.pan(c.x)); api.shake(10); api.wave(c.x, c.y, 300); G.flash = Math.max(G.flash, 0.12);
+    if (last) AK.UI.banner(AK.T('THE LAST SHIELD!'), AK.T('Break it and finish the boss'), 2.4);
+    else AK.UI.banner(AK.T('A NEW SHIELD!'), AK.T('Its guards hold it: break them'), 2.4);
+  }
+  // Щиту досталось n делений; true — лопнул
+  function crack(G, e, n) {
+    const bs = G.boss, c = bs.core, s = e.shield;
+    if (!s.on) return false;
+    s.hp = Math.max(0, s.hp - n); s.hit = 1;
+    if (s.hp > 0) return false;
+    s.on = false; bs.ward = false;
+    if (bs.worth) { bs.regrace(); bs.hold = null; }
+    api.sfx('glass', 700, api.pan(c.x)); api.shake(8); api.wave(c.x, c.y, 200);
+    for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU, r = c.rad + 20; api.sparks(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, 3, [0.55, 0.85, 1], 320); }
+    G.score += 200; api.popup(c.x, 200, 1, [0.6, 0.88, 1], c.y - 44);
+    daze(G, DAZE);
+    if (e.act === 1) AK.UI.banner(AK.T('THE SHIELD IS DOWN!'), AK.T('It is dazed: strike the heart'), 2.2);
+    return true;
+  }
+  // Удар по сердцу силой dmg: сколько до него дойдёт (game.js damageBrick, explode)
+  Escort.ward = (G, k, dmg, x, y) => {
+    const e = G.escort, bs = G.boss;
+    if (!e || !bs.born || bs.void || bs.dying || !e.act) return dmg;
+    if (e.shield.on) {
+      if (bs.poke) bs.poke();
+      api.sparks(x, y, 7, [0.55, 0.85, 1], 260); api.sfx('glint', api.pan(x));
+      if (!e.taught && e.t - (e.toldAt ?? e.t) > 3) { e.taught = true; AK.UI.banner(AK.T('A SHIELD!'), AK.T('Its guards hold it: break them'), 2.4); }
+      if (e.seen >= SHOW || (e.seen > 0 && e.shield.hp > 1)) crack(G, e, 1); else e.shield.hit = 1;
+      return 0;
+    }
+    return Math.max(0, Math.min(dmg, k.hp - Math.max(bs.least, gateOf(e) > 0 ? 1 : 0)));
   };
 
   // Кирпич свиты: o.x, o.y — его место, o.x0, o.y0 — откуда прилетит
@@ -56,11 +116,13 @@
     return k;
   }
 
-  // Урон боссу от приёма — у него самого он не смертелен. У кого жизнь общая на всё тело, рушатся кирпичи возле (x, y)
+  // Урон боссу от приёма — у него самого он не смертелен. Под щитом достаётся щиту. У кого жизнь общая на всё тело,
+  // рушатся кирпичи возле (x, y)
   Escort.wound = (G, n, x, y) => {
-    const bs = G.boss, c = bs.core;
+    const bs = G.boss, c = bs.core, e = G.escort;
     if (!bs.born || bs.dying || bs.void || !c.alive) return;
-    if (!bs.worth) { const to = Math.max(1, c.hp - n); if (to < c.hp) { c.hp = to; if (bs.eased) bs.eased(); } } else {
+    if (e?.shield.on) { crack(G, e, n); return; }
+    if (!bs.worth) { const to = Math.max(1, bs.least, c.hp - n); if (to < c.hp) { c.hp = to; if (bs.eased) bs.eased(); } } else {
       const near = bs.parts.filter(k => solid(k) && k !== c && k.kind !== 'steel').sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
       for (const k of near.slice(0, n)) hurt(G, k, 2, (k.x - x) * 3, (k.y - y) * 3);
       api.sfx('bossHurt', api.pan(c.x));
@@ -73,6 +135,12 @@
     if (k === bs.core) Escort.wound(G, 1, k.x, k.y);
     else if (k.kind !== 'steel' && bs.spare(k, dmg)) api.hurt(k, dmg, k.x, k.y, vx, vy);
     else k.flash = 1;
+  }
+  // Главный приём босса обернулся против него: щит — вдребезги, а если щита уже нет, достаётся сердцу
+  function trick(G, e, n, s, x, y) {
+    e.tricks++;
+    if (e.shield.on) crack(G, e, ALL); else Escort.wound(G, n, x, y);
+    daze(G, s);
   }
   const daze = (G, s) => { const bs = G.boss; if (!bs.dying) { bs.daze = Math.max(bs.daze, s); bs.diving = false; } };
   const ray = (e, x0, y0, x1, y1, col, max = 0.45, w = 5) => { e.fx.push({ ray: true, x0, y0, x1, y1, col, t: 0, max, w }); };
@@ -123,41 +191,58 @@
     e.fx = e.fx.filter(q => q.t < q.max);
     if (bs.dying) { // хозяин повержен — рассыпается и свита
       bs.daze = 0; e.soon.length = 0;
-      if ((e.end = (e.end || 0) + dt) > 0.09 && e.list.length) { e.end = 0; const k = e.list.shift(); if (k.alive) { k.esc = null; if (k.ghost) k.alive = false; else { k.kind = k.kind === 'explosive' ? 'normal' : k.kind; api.destroy(k, rand(-200, 200), rand(-200, 60), 500, e.list.length % 3 > 0); } } }
+      e.shield.on = false; e.shield.f *= Math.exp(-dt * 8);
+      crumble(e, dt);
       if (kind.fade) kind.fade(G, e, dt);
       return;
     }
     if (!bs.born) return;
+    const s = e.shield;
+    s.hit = Math.max(0, s.hit - dt * 3); s.a += dt; s.f += ((s.on ? 1 : 0) - s.f) * (1 - Math.exp(-dt * (s.on ? 5 : 14)));
+    if (play && !bs.void && !e.leave && e.act < ACTS && (!e.act || (kind.gates && e.act === 2 ? bs.reborn : bs.worth ? bs.frac() <= gateOf(e) + 1e-6 : bs.core.hp <= bs.least))) act(G, e);
+    if (e.leave) { // старая свита рассыпается от рёва
+      if (e.list.length) { crumble(e, dt); if (kind.fade) kind.fade(G, e, dt); } else e.leave = 0;
+    }
     for (const q of e.soon) if ((q.t -= dt) <= 0) q.f();
     e.soon = e.soon.filter(q => q.t > 0);
     if (bs.called && !e.called) { e.called = true; daze(G, OPEN); e.wait = Math.min(e.wait, 1); } // «Добивай!»: вот удобный случай
-    if (!e.list.length && (e.wave < WAVES || e.called) && play && !bs.void && !bs.daze && (e.wait -= dt) <= 0) {
+    if (!e.list.length && !e.leave && play && !bs.void && !bs.daze && (e.wait -= dt) <= 0) {
       e.wave++; e.lucky = false;
       kind.make(G, e);
       api.sfx('whoosh', 0, true);
-      if (!e.told) { e.told = true; AK.UI.banner(...kind.title(), 3); }
+      if (e.wave === 1) { e.toldAt = e.t; AK.UI.banner(...kind.title(), 3); }
     }
     for (const k of e.list) if (k.alive) { kind.place(G, e, k, dt); if (!k.esc.here) arrive(G, k, dt); }
+    if (e.leave) return;
     if (kind.step) kind.step(G, e, dt, play);
     const n = e.list.length;
     e.list = e.list.filter(k => k.alive);
     e.age = e.list.length ? e.age + dt : 0;
-    if (n && !e.list.length) { e.wait = e.called ? 3 : kind.next || NEXT; if (e.lucky) broken(G, e, kind); }
+    if (e.list.some(solid)) e.seen += dt;
+    if (n && !e.list.length) { e.wait = s.on ? 1.2 : e.called ? 3 : kind.next || NEXT; if (e.lucky) broken(G, e, kind); }
   };
+  // Кирпичи свиты рассыпаются один за другим
+  function crumble(e, dt) {
+    if ((e.end = (e.end || 0) + dt) < 0.06 || !e.list.length) return;
+    e.end = 0;
+    const k = e.list.shift();
+    if (!k.alive) return;
+    k.esc = null;
+    if (k.ghost) k.alive = false; else { if (k.kind === 'explosive') k.kind = 'normal'; api.destroy(k, rand(-200, 200), rand(-200, 60), 500, e.list.length % 3 > 0); }
+  }
   // Вся свита разбита игроком
   function broken(G, e, kind) {
     const c = G.boss.core;
     if (kind.last && kind.last(G, e)) return;
-    prize(G, e, 2, DAZE);
-    if (!e.bragged) { e.bragged = true; AK.UI.banner(AK.T('NO GUARDS LEFT!'), AK.T('It is dazed: strike the heart'), 2.2); }
+    prize(G);
+    if (e.shield.on) crack(G, e, ALL); else daze(G, DAZE);
     api.wave(c.x, c.y, 220);
   }
-  function prize(G, e, n, s) {
+  function prize(G) {
     const c = G.boss.core;
     G.score += 400; api.popup(c.x, 400, 1, [1, 0.85, 0.4], c.y - 40);
     api.sfx('jackpot', api.pan(c.x)); api.shake(8);
     api.gold(c.x, c.y, 3);
-    daze(G, s); Escort.wound(G, n, c.x, c.y);
   }
 
   // Кирпич свиты погиб — от чего угодно (game.js destroyBrick)
@@ -167,12 +252,13 @@
     if (!q.crash) e.lucky = true; // не сам пропал, а сбит
     const f = KIND[e.kind].fell;
     if (f) f(G, e, k, q);
+    if (!q.crash || e.kind === 'nautilus') crack(G, e, 1); // сбитые самим наутилусом кегли — тоже удача игрока
     if (e.called && !q.crash) daze(G, FLINCH); // под конец боя босса сбивает с толку каждый кирпич свиты
   };
   // Остатки свиты: мяч к ним немного доворачивает (game.js seek), чтобы бой не застревал на последнем кирпиче
   Escort.last = (G, b) => {
     const e = G.escort;
-    if (!e || e.list.length > FEW || e.age < LATE) return null;
+    if (!e || (e.list.length > FEW && !e.shield.on) || e.age < LATE) return null;
     let best = null, m = 1e9;
     for (const k of e.list) if (solid(k)) { const d = Math.hypot(k.x - b.x, k.y - b.y); if (d < m) { m = d; best = k; } }
     return best;
@@ -182,14 +268,14 @@
 
   const oct = (w, h, c) => [-w + c, -h, w - c, -h, w, 0, w - c, h, -w + c, h, -w, 0];
   const mirrored = (x, side) => (side ? 720 - x : x);
-  const sway = (e, k, ax, ay) => { const q = k.esc; k.tx = q.x + ax * Math.sin(e.t * 0.9 + q.i * 1.7); k.ty = q.y + ay * Math.sin(e.t * 1.2 + q.i * 2.3); };
+  const sway = (e, k, ax, ay) => { const q = k.esc, m = 0.6 + 0.4 * e.act; ax *= m; ay *= m; k.tx = q.x + ax * Math.sin(e.t * 0.9 + q.i * 1.7); k.ty = q.y + ay * Math.sin(e.t * 1.2 + q.i * 2.3); };
   // Кто из кирпичей босса ближе всех к точке
   const nearest = (G, x, y, ok = () => true) => { let best = null, m = 1e9; for (const k of G.boss.parts) if (solid(k) && ok(k)) { const d = Math.hypot(k.x - x, k.y - y); if (d < m) { m = d; best = k; } } return best; };
 
   // ---------- Змей ----------
-  const HUNGRY = 5.5, GULP = 12; // с: раз во сколько ест; звеньев в секунду: ком в животе
+  const HUNGRY = [4.5, 3.6, 2.8], GULP = 12; // с: раз во сколько ест — по актам; звеньев в секунду: ком в животе
   // ---------- Скатики ----------
-  const PEEL = 3.1, SWOOP = 265;
+  const PEEL = [3.1, 2.5, 1.9], SWOOP = 265; // с: раз во сколько пикирует один из них — по актам; px/s
   // ---------- Глыбы ----------
   const FLING = 720, HOVER = 2.2; // px/s; с: не долетела — вернётся на место
   // ---------- Иней ----------
@@ -200,6 +286,7 @@
 
   const KIND = Escort.KIND = {
     serpent: {
+      shield: 7,
       title: () => [AK.T('IT IS HUNGRY!'), AK.T('It eats bricks and grows. Leave it a bomb')],
       make(G, e) {
         for (const side of [0, 1]) [[54, 205], [112, 246], [54, 290], [112, 334]].forEach(([x, y], j) => {
@@ -207,7 +294,7 @@
           make(G, e, { x: mirrored(x, side), y, local: P.ngon(6, 20 * e.s), kind: bomb ? 'explosive' : 'normal', color: bomb ? [1, 0.5, 0.15] : U.hsl(0.07 + 0.02 * j, 0.75, 0.52) });
         });
         for (const i of [-1, 0, 1]) make(G, e, { x: CX + i * 118, y: 596 - 22 * Math.abs(i), x0: CX + i * 118, y0: surf(CX) + 50, local: P.ngon(6, 20 * e.s), color: U.hsl(0.1 + 0.03 * i, 0.75, 0.52) });
-        e.eat = HUNGRY * 0.8;
+        e.eat = 1; // первым делом показывает, что голоден
       },
       place(G, e, k, dt) { sway(e, k, 5, 7); if (k.esc.here) glide(G, k, dt, G.boss.bait === k); },
       step(G, e, dt, play) {
@@ -218,14 +305,15 @@
           segs.forEach((k, i) => { k.show = 1 + 0.45 * Math.exp(-((i - b.pos) ** 2)); });
           if (b.pos < end + 0.5) return;
           for (const k of bs.segs) k.show = 1;
-          e.belly = null; e.eat = HUNGRY;
+          e.belly = null; e.eat = HUNGRY[e.act - 1];
           const at = segs[Math.min(segs.length - 1, Math.round(end))] || h;
           if (b.bomb) {
             api.explode(at.x, at.y);
-            daze(G, DAZE + 0.4); Escort.wound(G, 3, at.x, at.y);
+            trick(G, e, 2, DAZE + 0.6, at.x, at.y);
             G.score += 500; api.popup(at.x, 500, 1, [1, 0.7, 0.3], at.y - 30);
             AK.UI.banner(AK.T('INDIGESTION!'), AK.T('It swallowed the bomb'), 2.2);
           } else {
+            if (e.shield.on && e.shield.hp < e.shield.max) { e.shield.hp++; e.shield.hit = 0.7; } // наелся — и щит крепче
             const lost = bs.segs.find(k => !k.alive);
             if (lost) { lost.m.d = undefined; bs.api.revive(lost); const l = segs[segs.length - 1] || h; api.sparks(l.x, l.y, 14, [1, 0.6, 0.2], 260); api.sfx('heal', api.pan(l.x)); }
           }
@@ -237,20 +325,21 @@
           if (!k.alive || !play || e.chase > 5 || bs.dive > 0.35 || bs.daze > 0) { bs.bait = null; e.eat = 2.5; return; }
           if (Math.hypot(k.x - mx, k.y - my) > k.rad + 14) return;
           k.alive = false; bs.bait = null;
-          e.belly = { pos: -1, bomb: k.kind === 'explosive' };
+          e.belly = { pos: -1, bomb: k.kind === 'explosive' }; e.meals++;
           api.sfx('chomp', api.pan(k.x)); api.sfx('gulp', api.pan(k.x));
           api.sparks(k.x, k.y, 12, k.color, 240);
           return;
         }
         if (!play || bs.daze > 0 || bs.diving || (e.eat -= dt) > 0) return;
+        // ближайший; но сперва съедает пару обычных, а взрывной — потом
         let best = null, m = 1e9;
-        for (const k of e.list) if (solid(k)) { const d = Math.hypot(k.x - h.x, k.y - h.y); if (d < m) { m = d; best = k; } }
+        for (const k of e.list) if (solid(k)) { const d = Math.hypot(k.x - h.x, k.y - h.y) + (e.meals < 2 && k.kind === 'explosive' ? 2000 : 0); if (d < m) { m = d; best = k; } }
         if (best) { bs.bait = best; e.chase = 0; bs.diveIn = Math.max(bs.diveIn, 3); }
       },
     },
 
     galleon: {
-      next: 4,
+      next: 4, shield: 5,
       title: () => [AK.T('POWDER KEGS!'), AK.T('Hit a keg: it blows up right under the ship')],
       make(G, e) {
         const s = e.s;
@@ -282,6 +371,7 @@
     },
 
     jelly: {
+      shield: 8,
       title: () => [AK.T('ELECTRIC PEARLS!'), AK.T('Break a pearl and lightning strikes the jellyfish')],
       make(G, e) {
         for (const side of [0, 1]) for (let i = 0; i < 5; i++) {
@@ -306,13 +396,14 @@
     },
 
     manta: {
+      shield: 6,
       title: () => [AK.T('HERE COMES THE FLOCK!'), AK.T('Little rays dive at the paddle. Knock them down')],
       make(G, e) {
         for (let i = 0; i < 7; i++) { // клином: вожак посередине, остальные — по сторонам и выше
           const s = i % 2 ? 1 : -1, r = Math.ceil(i / 2), x = CX + s * r * 74 * (e.s > 1 ? 1.12 : 1), y = 190 - r * 14;
           make(G, e, { x, y, x0: x, y0: 10, color: U.hsl(0.72 + 0.03 * r, 0.65, 0.6), local: [0, 17, -11, 9, -25, -3, 0, -15, 25, -3, 11, 9].map(v => v * e.s), more: { swoop: 0 } });
         }
-        e.peel = PEEL;
+        e.peel = 0.8;
       },
       place(G, e, k, dt) {
         const q = k.esc, p = G.paddle;
@@ -323,15 +414,16 @@
       step(G, e, dt, play) {
         if (!play || G.boss.daze > 0 || (e.peel -= dt) > 0) return;
         const all = e.list.filter(k => solid(k) && !k.esc.swoop), k = all[(Math.random() * all.length) | 0];
-        e.peel = PEEL * (e.list.length < 4 ? 0.75 : 1);
+        e.peel = PEEL[e.act - 1] * (e.list.length < 4 ? 0.75 : 1);
         if (!k) return;
         k.esc.swoop = 1; k.esc.side = k.x < CX ? 0 : 1; k.esc.a = Math.PI / 2; k.esc.sp = Math.hypot(k.ux, k.uy);
         api.sfx('mobOut', api.pan(k.x), 'jelly');
       },
-      fell(G, e, k, q) { if (q.swoop && !q.crash) { api.gold(k.x, k.y, 2); G.score += 100; api.popup(k.x, 100, 1, k.color, k.y); } },
+      fell(G, e, k, q) { if (q.swoop && !q.crash) { crack(G, e, 1); api.gold(k.x, k.y, 2); G.score += 100; api.popup(k.x, 100, 1, k.color, k.y); } },
     },
 
     phoenix: {
+      shield: 8, gates: [0.5, 0, 0], // первая жизнь — два акта, третий — после яйца
       title: () => [AK.T('ICE!'), AK.T('Three ice floes freeze the phoenix')],
       make(G, e) {
         for (let i = 0; i < 9; i++) {
@@ -369,6 +461,7 @@
     },
 
     colossus: {
+      shield: 6, next: 4,
       title: () => [AK.T('BOULDERS!'), AK.T('Hit a boulder and it flies at the colossus')],
       make(G, e) {
         for (let i = 0; i < 5; i++) {
@@ -388,6 +481,7 @@
     },
 
     nautilus: {
+      shield: 7,
       title: () => [AK.T('NINEPINS!'), AK.T('Hit the eye: it rolls into the pins and gets dizzy')],
       make(G, e) {
         for (const side of [0, 1]) [[44, 220], [44, 292], [44, 364], [90, 256], [90, 328]].forEach(([x, y], j) => make(G, e, { x: mirrored(x, side), y, color: j % 2 ? [0.95, 0.35, 0.3] : [0.96, 0.92, 0.84],
@@ -406,7 +500,7 @@
           if (!e.roll) e.roll = { n: 0, all: e.list.length };
           for (const k of e.list) {
             if (!solid(k) || !bs.parts.some(q => solid(q) && q.boss === 'shell' && Math.hypot(q.x - k.x, q.y - k.y) < q.rad * 0.8 + k.rad * 0.8)) continue;
-            e.roll.n++;
+            if (!e.roll.n++) e.tricks++;
             k.esc.crash = true; api.destroy(k, bs.roll[0] * 1.3, bs.roll[1] - 220, 700, false, { x: k.x - Math.sign(bs.roll[0]) * k.rad, y: k.y });
             api.sfx('bump', api.pan(k.x), 1 + (e.roll.n % 3)); api.shake(4);
             G.score += 100; api.popup(k.x, 100 * e.roll.n, e.roll.n, [1, 0.8, 0.4], k.y);
@@ -415,13 +509,14 @@
           const { n, all } = e.roll;
           e.roll = null;
           if (!n) return;
-          if (n >= Math.min(all, 5)) { AK.UI.banner(AK.T('STRIKE!'), AK.T('{0} pins at once', n), 2.2); prize(G, e, 3, DAZE + 1); }
-          else { daze(G, 1.4 + 0.4 * n); Escort.wound(G, n > 2 ? 2 : 1, bs.core.x, bs.core.y); }
+          if (n >= Math.min(all, 5)) { AK.UI.banner(AK.T('STRIKE!'), AK.T('{0} pins at once', n), 2.2); prize(G); trick(G, e, 2, DAZE + 1, bs.core.x, bs.core.y); }
+          else if (!e.shield.on) { daze(G, 1 + 0.3 * n); Escort.wound(G, 1, bs.core.x, bs.core.y); }
         }
       },
     },
 
     gorgon: {
+      shield: 4, pace: 1.35, rest: 4, // взгляд — не раньше, чем зеркала на местах и видны
       title: () => [AK.T('MIRRORS!'), AK.T('Hide behind a mirror and she turns to stone')],
       make(G, e) {
         for (let i = 0; i < 4; i++) { const x = 108 + i * 168; make(G, e, { x, y: 628, x0: x, y0: surf(x) + 50, circle: 25 * e.s, color: [0.3, 0.42, 0.56], more: { heat: 0 } }); }
@@ -446,7 +541,7 @@
           ray(e, k.x, k.y, c.x, c.y, [0.45, 1, 0.6], 0.8, 8);
           k.esc.crash = true; api.destroy(k, 0, -160, 700, false, { x: k.x, y: k.y });
           bs.gazeT = 0; e.stone = true;
-          daze(G, STONE); Escort.wound(G, 3, k.x, k.y);
+          trick(G, e, 3, STONE, k.x, k.y);
           G.score += 500; api.popup(k.x, 500, 1, [0.7, 1, 0.8], k.y - 30);
           api.sfx('petrify', api.pan(c.x)); api.shake(9); api.wave(c.x, c.y, 240);
           if (!e.proud) { e.proud = true; AK.UI.banner(AK.T('SHE TURNED TO STONE!'), AK.T('Her own gaze did it. Strike!'), 2.4); }
@@ -464,6 +559,7 @@
     },
 
     angler: {
+      shield: 5, pace: 1.35,
       title: () => [AK.T('LIGHTS!'), AK.T('Break a lamp: it lights up the dark and blinds the angler')],
       make(G, e) {
         [[56, 190], [664, 190], [70, 400], [650, 400], [210, 610], [510, 610]].forEach(([x, y]) => make(G, e, { x, y, circle: 16 * e.s, color: [1, 0.76, 0.36] }));
@@ -483,6 +579,7 @@
     },
 
     sun: {
+      shield: 9, pace: 1.15,
       title: () => [AK.T('A CONSTELLATION!'), AK.T('Light every star and it strikes the sun')],
       make(G, e) {
         const [pts, order] = SKY[(e.wave - 1) % SKY.length];
@@ -497,7 +594,7 @@
           for (const s of e.stars) ray(e, s.x, s.y, c.x, c.y, [0.5, 0.75, 1], 0.7, 4);
           e.stars = null;
           api.sfx('thunder', api.pan(c.x)); G.flash = Math.max(G.flash, 0.16);
-          prize(G, e, 3, DAZE + 0.6); api.wave(c.x, c.y, 260);
+          prize(G); trick(G, e, 2, DAZE + 0.6, c.x, c.y); api.wave(c.x, c.y, 260);
         }
       },
       fade(G, e) { e.stars = null; },
@@ -567,7 +664,7 @@
       if (!(o.circle ? P.circleVsCircle(x, y, r * 0.85, o.x, o.y, o.circle) : P.circleVsPoly(x, y, r * 0.85, o.world, o.orient))) continue;
       const near = bs.parts.filter(b => solid(b) && b !== bs.core && Math.hypot(b.x - x, b.y - y) < 74).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
       for (const b of near.slice(0, 2)) hurt(G, b, b.vital ? 1 : 2, k.ux * 0.5, k.uy * 0.5);
-      if (Math.hypot(bs.core.x - x, bs.core.y - y) < 84) Escort.wound(G, 2, x, y);
+      Escort.wound(G, Math.hypot(bs.core.x - x, bs.core.y - y) < 84 || e.shield.on ? 1 : 0, x, y);
       api.boom(x, y, 0.7); api.wave(x, y, 130); api.shake(9); api.sfx('slam', api.pan(x)); bs.recoil = 1;
       G.score += 150; api.popup(x, 150, 1, [0.7, 0.95, 1], y);
       api.destroy(k, -k.ux * 0.3, 120, 700, false);
@@ -583,7 +680,7 @@
     if (bs.dying || e.iced) return;
     if (++e.cold < COLD) return;
     e.cold = 0; e.iced = true;
-    daze(G, FROZEN); Escort.wound(G, 1, c.x, c.y);
+    e.tricks++; Escort.wound(G, e.shield.on ? 3 : 1, c.x, c.y); daze(G, FROZEN);
     api.sfx('glint', api.pan(c.x)); api.sfx('chime', api.pan(c.x)); api.shake(6); api.wave(c.x, c.y, 230);
     G.score += 300; api.popup(c.x, 300, 1, [0.7, 0.95, 1], c.y - 40);
     if (!e.proud) { e.proud = true; AK.UI.banner(AK.T('IT IS FROZEN!'), AK.T('It is dazed: strike the heart'), 2.2); }
