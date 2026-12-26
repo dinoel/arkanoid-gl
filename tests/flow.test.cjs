@@ -74,6 +74,14 @@ test('игра подстраивается под игрока и помнит 
   for (let i = 0; i < 30; i++) { F.start(G); F.cleared(G); }
   assert.equal(F.skill, 1);
   assert.ok(Math.abs(F.ease(G, 1.2, 0.8) - 1.2) < 1e-9);
+  F.skill = 0; G.level = 5; F.lost(G); const soft = F.skill;
+  F.skill = 0; G.level = 15; F.lost(G);
+  assert.ok(soft < F.skill && F.skill < 0, 'в первых морях поблажка больше');
+  F.skill = 0; G.levelTime = 90; F.start(G); F.cleared(G); const slow = F.skill;
+  F.skill = 0; G.levelTime = 40; F.start(G); F.cleared(G);
+  assert.ok(F.skill > slow && slow > 0, 'чисто и быстро — значит, легко');
+  F.skill = 0; for (let i = 0; i < 6; i++) { F.start(G); if (i % 2) F.lost(G); F.cleared(G); }
+  assert.ok(Math.abs(F.skill) < 0.5, 'мяч раз в два уровня — игра не легче и не труднее');
   F.lost(G); const s = F.skill; F.cleared(G);
   assert.equal(F.skill, s, 'уровень с потерей не считается чистым');
 });

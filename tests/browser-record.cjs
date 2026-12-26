@@ -40,6 +40,14 @@ withBrowser('record', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   for (const k of ['level', 'picture', 'pause']) assert.ok(what.has(k), 'событие ' + k);
   assert.ok(head.shots.length > 1 && head.shots[0].length === head.shot.length, 'снимки поля подписаны');
 
+  // Звук: заикание — часы звука понемногу отстают; стоят совсем — он молчал, и это не заикание
+  const gaps = (lag, state = 'play') => evaluate(`AK.Recorder.gaps(Array.from({ length: 60 }, (_, i) => { const s = Array(16).fill(0); s[0] = i * 500; s[1] = '${state}'; s[14] = 9000 - (${lag})(i); return s; }))`);
+  const quiet = await gaps('i => 0'), stutter = await gaps('i => Math.max(0, i - 20) * 60'), mute = await gaps('i => Math.min(20, Math.max(0, i - 20)) * 500');
+  assert.deepEqual([quiet.ms, quiet.mute], [0, 0]);
+  assert.ok(stutter.ms > 1500 && !stutter.mute, JSON.stringify(stutter));
+  assert.ok(!mute.ms && mute.mute === 10000 && mute.muteAt === 10000, JSON.stringify(mute));
+  assert.equal((await gaps('i => i * 500', 'serve')).mute, 0, 'до первого касания звука и не должно быть');
+
   // Видео: идёт само после закрытия окна и готово, когда окно открыли снова
   if (box.labels.some(b => b.startsWith('Снять видео'))) {
     await evaluate("[...document.querySelectorAll('#recorder button')].find(b => b.textContent.startsWith('Снять видео')).click(); document.getElementById('resume').click()");

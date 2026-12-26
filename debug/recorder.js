@@ -121,9 +121,11 @@
   let sea = null;
   setInterval(() => { if (G.event !== sea) { sea = G.event; if (sea && !G.demo) log('sea', sea.kind); } }, 250);
   setInterval(shot, 500);
+  let over = false; // уровень пройден: игра зовёт levelDone каждый кадр, пока не начнётся следующий
   const start = G.startLevel;
   G.startLevel = function (...a) {
     const v = start.apply(this, a);
+    over = false;
     level();
     return v;
   };
@@ -133,7 +135,11 @@
   if (G.lv) level(); // первый уровень мог начаться раньше нас
   for (const [obj, name, what] of [[AK.Music, 'scene', 'music'], [AK.Music, 'event', 'music event'], [UI, 'gameOver', 'game over'], [UI, 'levelDone', 'level done']]) {
     const f = obj[name];
-    obj[name] = function (...a) { log(what, typeof a[0] === 'string' ? a[0] : undefined); return f.apply(this, a); };
+    obj[name] = function (...a) {
+      if (name !== 'levelDone' || !over) log(what, typeof a[0] === 'string' ? a[0] : undefined);
+      if (name === 'levelDone') over = true;
+      return f.apply(this, a);
+    };
   }
   document.addEventListener('visibilitychange', () => log(document.hidden ? 'hidden' : 'visible'));
   addEventListener('resize', () => log('resize', innerWidth + '×' + innerHeight));
@@ -181,22 +187,28 @@
       update: avg('update'), draw: avg('draw'), rest: avg('rest'), tick: avg('tick'), gpu: avg('gpu'), ix };
   }
   // Звук отстал от часов страницы — значит, на это время он прерывался: потоку звука не хватило процессора. Сравниваем
-  // средние за две секунды подряд: внутри буфера часы звука идут неровно
-  function gaps() {
-    const q = shots.filter(s => s[14] && !/paused/.test(s[1])), mean = a => a.reduce((x, s) => x + s[14], 0) / a.length;
-    let ms = 0, at = 0;
-    for (let i = 4; i + 4 <= q.length; i += 4) {
-      const a = q.slice(i - 4, i), b = q.slice(i, i + 4), d = mean(a) - mean(b);
-      if (b[3][0] - a[0][0] < 5000 && d > 20) { ms += d; at = at || b[0][0]; }
-    }
-    return { ms: r(ms), at };
+  // средние за две секунды подряд: внутри буфера часы звука идут неровно. Если же часы звука просто стоят, он не
+  // прерывался, а молчал: ещё не включён или не проснулся после свёрнутой вкладки. Это считаем отдельно, и только в игре
+  function gaps(from = shots) {
+    const q = from.filter(s => s[14] && !/paused/.test(s[1])), mean = a => a.reduce((x, s) => x + s[14], 0) / a.length;
+    const still = q.map((s, i) => i > 0 && s[0] - q[i - 1][0] < 2000 && q[i - 1][14] - s[14] > 0.9 * (s[0] - q[i - 1][0]));
+    let ms = 0, at = 0, mute = 0, muteAt = 0, run = [];
+    q.forEach((s, i) => {
+      if (still[i] && /play/.test(s[1])) { mute += s[0] - q[i - 1][0]; muteAt = muteAt || q[i - 1][0]; }
+      if (still[i] || still[i - 1] || still[i + 1] || (i && s[0] - q[i - 1][0] > 2000)) run = [];
+      if (still[i] || run.push(s) < 8) return;
+      const d = mean(run.slice(0, 4)) - mean(run.slice(4));
+      run = run.slice(4);
+      if (d > 20) { ms += d; at = at || run[0][0]; }
+    });
+    return { ms: r(ms), at, mute: r(mute), muteAt };
   }
   const f1 = v => v.toFixed(1).replace('.', ','), mmss = t => Math.floor(t / 60000) + ':' + String(Math.floor(t / 1000) % 60).padStart(2, '0');
   const version = () => (document.querySelector('script[src*="main.js"]')?.src.split('v=')[1] || '?');
   const WORST = b => `${mmss(b.t)} — ${r(b.raw)} мс${b.more ? ` (и ещё ${b.more - 1} рядом)` : ''}, ${b.why}; ур. ${b.level}${b.boss ? ', босс ' + b.boss : ''}, мячей ${b.balls}; процессор ${r(b.cpu)} мс${b.gpu ? `, видеокарта ${r(b.gpu)} мс` : ''}`;
   function sound() {
     const c = AK.A.ctx, g = gaps();
-    return !c ? 'Звука не было' : `Звук: ${c.sampleRate} Гц, буфер ${r((c.baseLatency || 0) * 1000)} мс; ${g.ms ? `прерывался, всего на ${g.ms} мс, впервые в ${mmss(g.at)}` : 'не прерывался'}`;
+    return !c ? 'Звука не было' : `Звук: ${c.sampleRate} Гц, буфер ${r((c.baseLatency || 0) * 1000)} мс; ${g.ms ? `прерывался, всего на ${g.ms} мс, впервые в ${mmss(g.at)}` : 'не прерывался'}${g.mute > 1500 ? `; в игре молчал ${f1(g.mute / 1000)} с, впервые в ${mmss(g.muteAt)}` : ''}`;
   }
   function text(s) {
     const c = $('gl'), worst = s.bad.slice().sort((a, b) => b.raw - a.raw).slice(0, 8);
@@ -308,7 +320,7 @@
     if (!box.open) box.showModal();
     box.scrollTop = 0;
   }
-  AK.Recorder = { open, summary, file, text, log, get video() { return film ? 'on' : reel; } };
+  AK.Recorder = { open, summary, file, text, log, gaps, get video() { return film ? 'on' : reel; } };
   for (const id of ['pauseMenu', 'settings']) { const b = button('Запись игры', () => open()); b.dataset.record = ''; $(id).append(b); }
 
   // Числа поверх игры: кадры в секунду, худший кадр за секунду и из чего он

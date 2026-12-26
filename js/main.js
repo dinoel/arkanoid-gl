@@ -924,6 +924,7 @@
   function frame(now) {
     requestAnimationFrame(frame); // сразу: ошибка в одном кадре не должна остановить игру насовсем
     sync();
+    A.keep(now);
     const tick = now - lastTick;
     lastTick = now;
     // В меню видна только панорама. Скрытая сцена не расходует GPU

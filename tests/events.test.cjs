@@ -143,8 +143,9 @@ test('осталось мало — море приносит кирпичи н�
   for (const level of [5, 9, 13, 21, 25]) {
     const { G } = at(null, { level, water: false });
     assert.ok(G.more, 'уровень ' + level);
-    const { n } = G.more, goal = G.goal;
-    assert.equal(goal, alive(G) + n, 'они уже посчитаны');
+    const { n, rest } = G.more, goal = G.goal;
+    assert.equal(goal, alive(G) + n + rest, 'они уже посчитаны');
+    assert.equal(rest > 0, level > 24, 'больше одного раза — только в дальних морях');
     for (const k of G.bricks) if (!G.isFixed(k) && !k.gear && alive(G) > G.more.need) k.alive = false;
     run(G, 0.1);
     assert.ok(G.more.fly.length > 5, 'летят: ' + G.more.fly.length);
@@ -157,15 +158,15 @@ test('осталось мало — море приносит кирпичи н�
   }
 });
 
-test('хорошему игроку море приносит кирпичи дважды, остальным — один раз', () => {
-  for (const [skill, times] of [[1, 2], [0, 1], [-1, 1]]) {
+test('хорошему игроку море приносит кирпичи дважды, остальным — один раз, а в дальних морях — всем до трёх раз', () => {
+  for (const [skill, times, level] of [[1, 2, 9], [0, 1, 9], [-1, 1, 9], [0, 3, 35]]) {
     const AK = game(5, { water: false }), G = AK.G;
-    AK.Flow.skill = skill;
-    G.newGame(5, false, 9, 'classic');
+    AK.Flow.skill = skill; G.big = level > 24; // на телефоне кирпичи крупные, и их меньше
+    G.newGame(level > 24 ? 2 : 5, false, level, 'classic'); G.plan = null;
     frames(G, 1); G.state = 'play'; G.balls[0].stuck = false;
     const away = () => { G.dry = 0; Object.assign(G.balls[0], { x: 40, y: 780, vx: 0, vy: -1, w: 0 }); };
     let n = 0, was = false; // was — летят ли кирпичи; начали лететь — новая доставка
-    frames(G, 20, () => {
+    frames(G, 26, () => {
       away();
       const fly = !!G.more.fly?.length;
       if (fly && !was) n++;
@@ -180,7 +181,7 @@ test('хорошему игроку море приносит кирпичи д�
 
 test('последний кирпич, в который никак не попасть, добивает молния', () => {
   const { G } = at(null, { level: 14, water: false });
-  G.wave = null;
+  G.wave = G.more = null;
   const last = G.bricks.filter(k => k.alive && !G.isFixed(k)).slice(0, 1)[0];
   for (const k of G.bricks) if (k !== last && !G.isFixed(k)) k.alive = false;
   const b = G.balls[0];

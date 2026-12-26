@@ -58,6 +58,15 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   assert.deepEqual(await log(), ['commercial', 'commercial end', 'start']);
   await evaluate('poki.ad = 0');
 
+  // ---- Звук пропал посреди игры (звонок, свёрнутая вкладка): игра будит его сама, без касания ----
+  await evaluate('AK.A.ctx.suspend()');
+  await until("AK.A.ctx.state === 'running'", 'звук проснулся сам');
+  // телефон уверяет, что звук идёт, а часы его стоят
+  await evaluate("(() => { const c = AK.A.ctx, s = c.suspend; window.naps = 0; Object.defineProperty(c, 'currentTime', { get: () => 5, configurable: true }); c.suspend = function () { naps++; return s.call(this); }; })()");
+  await until('naps > 0', 'звук перезапущен');
+  await evaluate('delete AK.A.ctx.currentTime; delete AK.A.ctx.suspend');
+  await until("AK.A.ctx.state === 'running'", 'и снова идёт');
+
   // ---- Уровень пройден: перерыв, потом следующий ----
   await evaluate("for (const k of AK.G.bricks) k.alive = false");
   await until('AK.G.level === 2', 'следующий уровень', 15000);

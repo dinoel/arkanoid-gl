@@ -16,6 +16,8 @@
 // убывает от каждого разбитого кирпича свиты и от каждого удара в сердце, а главный приём босса, обёрнутый против него
 // самого, сбивает щит целиком. Щит лопнул — босс оглушён (bs.daze в boss.js), и до конца акта сердце открыто.
 // Последнюю единицу жизни отнимает только удар в сердце, никакой приём не добивает.
+// Кирпичей боссу хватает на весь бой: с новым актом он собирает своё тело заново (boss.js regrow). А если разбить тело
+// раньше, чем кончится акт, щит лопается, и голому сердцу хватит одного удара — гоняться за ним подолгу не приходится.
 // Кирпичи свиты — обычные кирпичи поля с k.esc; место им каждый шаг задаёт приём, и они уступают боссу дорогу.
 // Как это выглядит — escort-draw.js.
 (function (AK) {
@@ -33,8 +35,10 @@
   const FEW = 2, LATE = 9;                     // столько осталось от свиты и столько с она уже здесь — мяч помогает добить остатки
   const SHOW = 5;                              // с: столько свиту должно быть видно, прежде чем щит лопнет от одних ударов в сердце
   const ALL = 99;                              // щит — целиком
+  const BARE = 0.08;                           // осталась такая доля тела — сердце голое
+  const EASY = 8;                              // первые два босса — для тех, кто ещё учится
   // Со свитой босс живучее — во столько раз (мерили роботами, tools/fun.cjs)
-  const TOUGH = { serpent: 1.2, galleon: 3.2, jelly: 1.6, manta: 1, phoenix: 1.25, colossus: 1.3, nautilus: 1.15, gorgon: 1.35, angler: 0.8, sun: 1 };
+  const TOUGH = { serpent: 1.2, galleon: 4.6, jelly: 1.6, manta: 1.35, phoenix: 1.25, colossus: 1.9, nautilus: 1.4, gorgon: 1.8, angler: 1.1, sun: 1 };
   const PUSH = 170, FASTEST = 520;         // как сильно босс расталкивает свиту; px/s
 
   const Escort = AK.Escort = { on: true, ACTS };
@@ -68,10 +72,11 @@
     bs.low = bs.worth ? gate : 0; bs.least = bs.worth ? 0 : Math.ceil(c.maxHp * gate - 1e-6);
     bs.pace = PACE[e.act - 1] * (KIND[e.kind].pace || 1); bs.wild = e.act - 1; bs.daze = 0; bs.bait = null;
     e.meals = e.seen = 0;
-    s.on = true; s.hp = s.max = KIND[e.kind].shield; s.hit = 1; s.t = 0;
-    e.leave = 0.01; e.wait = FIRST; e.lucky = false; e.soon.length = 0; e.brag = false;
+    s.on = true; s.hp = s.max = Math.ceil(KIND[e.kind].shield * (bs.weak ? 0.5 : 1)); s.hit = 1; s.t = 0;
+    e.leave = 0.01; e.wait = FIRST; e.lucky = false; e.soon.length = 0; e.brag = false; e.bare = false;
     if (e.act === 1) return;
     e.taught = true;
+    bs.regrow(1 + (G.level <= EASY ? 0.7 : 0.3) * Math.min(0, AK.Flow.skill)); // новичку достаётся босс потоньше
     bs.cool = KIND[e.kind].rest || 1.4; if (bs.gazeT) bs.gazeT = 0; bs.charging = false; bs.charge = 0; bs.diveIn = Math.min(bs.diveIn, 4.5); bs.recoil = 1;
     api.sfx('bossRoar', api.pan(c.x)); api.shake(10); api.wave(c.x, c.y, 300); G.flash = Math.max(G.flash, 0.12);
     if (last) AK.UI.banner(AK.T('THE LAST SHIELD!'), AK.T('Break it and finish the boss'), 2.4);
@@ -92,6 +97,20 @@
     if (e.act === 1) AK.UI.banner(AK.T('THE SHIELD IS DOWN!'), AK.T('It is dazed: strike the heart'), 2.2);
     return true;
   }
+  // Сколько тела у босса ещё цело, доля
+  function body(bs) {
+    let n = 0, all = 0;
+    for (const k of bs.parts) if (k !== bs.core && k.kind !== 'steel') { all++; if (k.alive) n++; }
+    return all ? n / all : 1;
+  }
+  // Тело разбито: щита больше нет, босс оглушён, и следующий удар в сердце кончает акт, а в последнем — и бой
+  function bare(G, e) {
+    const bs = G.boss, c = bs.core;
+    e.bare = true;
+    if (e.shield.on) crack(G, e, ALL); else daze(G, DAZE);
+    api.wave(c.x, c.y, 220); api.sfx('bossHurt', api.pan(c.x));
+    if (e.act < ACTS) AK.UI.banner(AK.T('THE HEART IS BARE!'), AK.T('One strike is enough'), 2.2); // в последнем — «Добивай!» (boss.js)
+  }
   // Удар по сердцу силой dmg: сколько до него дойдёт (game.js damageBrick, explode)
   Escort.ward = (G, k, dmg, x, y) => {
     const e = G.escort, bs = G.boss;
@@ -103,8 +122,12 @@
       if (e.seen >= SHOW || (e.seen > 0 && e.shield.hp > 1)) crack(G, e, 1); else e.shield.hit = 1;
       return 0;
     }
-    return Math.max(0, Math.min(dmg, k.hp - Math.max(bs.least, gateOf(e) > 0 ? 1 : 0)));
+    const least = Math.max(bs.least, gateOf(e) > 0 ? 1 : 0);
+    if (e.bare && bs.worth && least) bs.drop(gateOf(e)); else if (e.bare) return k.hp - least;
+    return Math.max(0, Math.min(dmg, k.hp - least));
   };
+  // Добьёт ли сердце любой удар: и замедление последнего удара (game.js ahead) должно это знать
+  Escort.last1 = G => !!G.escort?.bare && G.escort.act >= ACTS && !G.escort.shield.on;
 
   // Кирпич свиты: o.x, o.y — его место, o.x0, o.y0 — откуда прилетит
   function make(G, e, o) {
@@ -200,6 +223,7 @@
     const s = e.shield;
     s.hit = Math.max(0, s.hit - dt * 3); s.a += dt; s.f += ((s.on ? 1 : 0) - s.f) * (1 - Math.exp(-dt * (s.on ? 5 : 14)));
     if (play && !bs.void && !e.leave && e.act < ACTS && (!e.act || (kind.gates && e.act === 2 ? bs.reborn : bs.worth ? bs.frac() <= gateOf(e) + 1e-6 : bs.core.hp <= bs.least))) act(G, e);
+    if (play && !bs.void && e.act && !e.bare && body(bs) <= BARE) bare(G, e);
     if (e.leave) { // старая свита рассыпается от рёва
       if (e.list.length) { crumble(e, dt); if (kind.fade) kind.fade(G, e, dt); } else e.leave = 0;
     }

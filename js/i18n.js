@@ -60,6 +60,8 @@
     'LIGHTS!': 'ФОНАРИКИ!', 'Break a lamp: it lights up the dark and blinds the angler': 'Разбей фонарик — станет светло, а удильщик ослепнет',
     'A CONSTELLATION!': 'СОЗВЕЗДИЕ!', 'Light every star and it strikes the sun': 'Зажги все звёзды — они ударят по солнцу',
     'A SHIELD!': 'ЩИТ!', 'Its guards hold it: break them': 'Его держит свита — разбей её', 'A NEW SHIELD!': 'НОВЫЙ ЩИТ!', 'THE LAST SHIELD!': 'ПОСЛЕДНИЙ ЩИТ!', 'Break it and finish the boss': 'Пробей его и добей босса',
+    'HATCHED TOO EARLY!': 'ВЫЛУПИЛСЯ РАНЬШЕ СРОКА!', 'It is weak: finish it': 'Он слаб — добивай',
+    'THE HEART IS BARE!': 'СЕРДЦЕ ОТКРЫТО!', 'One strike is enough': 'Хватит одного удара',
     'THE SHIELD IS DOWN!': 'ЩИТ ПРОБИТ!', 'It is dazed: strike the heart': 'Босс оглушён: бей в сердце',
     'BUBBLES!': 'ПУЗЫРИ!', 'Pop the gold. Let the mines float up to the bricks': 'Сбивай золото. Мины пусть плывут к кирпичам',
     'SQUALL!': 'ШКВАЛ!', 'Keep the paddle away from the lightning': 'Уводи ракетку из-под молний',

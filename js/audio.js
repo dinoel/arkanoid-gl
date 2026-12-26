@@ -21,8 +21,12 @@
     try { return new AC({ latencyHint: BUFFER, ...(/Android/.test(navigator.userAgent) ? { sampleRate: 32000 } : null) }); } catch (_) { return new AC(); }
   }
 
+  // Просим и тогда, когда звук будто бы идёт: после свёрнутой вкладки телефон узнаёт, что звук спит, с опозданием
+  let awake = false;
+  const wake = () => { if (awake) Promise.resolve(ctx.resume()).catch(() => {}); };
   A.init = function () {
-    if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; } // iOS после звонка — не suspended, а interrupted
+    awake = true;
+    if (ctx) { wake(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = context(AC);
@@ -64,7 +68,18 @@
     master.gain.setTargetAtTime(SFX_GAIN * sfxVol ** 2, ctx.currentTime, 0.03);
   };
   // Вкладку свернули: звуковой поток не должен зря тратить заряд. Будит его A.init — по касанию или клавише.
-  A.sleep = () => { if (ctx && ctx.state === 'running') ctx.suspend(); };
+  A.sleep = () => { awake = false; if (ctx && ctx.state === 'running') ctx.suspend(); };
+  // Звук нужен, а часы его стоят (так бывает после свёрнутой игры, звонка, смены наушников): будим сами, не дожидаясь
+  // следующего касания; если телефон уверяет, что звук идёт, — усыпляем и будим. Зовут каждый кадр; не помогает — всё реже
+  let heard = -1, look = 0, tries = 0;
+  A.keep = now => {
+    if (!ctx || !awake || now < look) return;
+    const t = ctx.currentTime, still = t === heard;
+    heard = t;
+    tries = still ? tries + 1 : 0;
+    look = now + 400 * 2 ** Math.min(tries, 5);
+    if (still && ctx.state === 'running' && tries > 1) Promise.resolve(ctx.suspend()).then(wake, wake); else if (still) wake();
+  };
 
   // Эхо на dur секунд; дальше keep его уже не слышно, и считать его незачем
   function impulse(dur, decay, keep) {

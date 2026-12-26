@@ -132,18 +132,25 @@ test('вторая стена: приезжает, когда от первой 
   for (const lv of [3, 7, 11, 14, 18]) for (const big of [true, false]) {
     const { AK, G, park } = level(lv, { big }), first = live(G), next = G.wave.next.length;
     assert.ok(next > 5, 'есть вторая стена');
-    assert.equal(AK.Seas.coming(G), next);
+    const rest = G.more ? G.more.n + G.more.rest : 0; // столько ещё принесёт море, когда разбита и вторая
+    assert.equal(rest > 5, lv > 12, `уровень ${lv}: сделанному вручную хватает двух стен`);
+    assert.equal(AK.Seas.coming(G), next + rest);
     frames(G, 3, park);
     assert.equal(G.wave.next.length, next, 'сама не приезжает');
     first.sort((a, b) => (a.x * 13 + a.y * 7) % 101 - (b.x * 13 + b.y * 7) % 101).slice(0, Math.ceil(first.length * 0.6)).forEach(k => { k.alive = false; });
     frames(G, 0.3, park);
-    assert.equal(AK.Seas.coming(G), 0, 'поехала');
+    assert.equal(AK.Seas.coming(G), rest, 'поехала');
     frames(G, 2.5, park);
     assert.equal(G.wave.run, false, 'встала');
     const add = live(G).filter(k => !first.includes(k)), old = live(G).filter(k => first.includes(k));
     assert.ok(add.length >= next * 0.8, `уровень ${lv}: ${add.length} из ${next}`);
     for (const k of live(G)) { const r = span(k); assert.ok(r[1] >= 60 && r[3] < 700, `уровень ${lv}: ${r.map(Math.round)}`); assert.ok(!k.oy, 'сдвиг вошёл в место'); }
     if (old.length) assert.ok(Math.min(...old.map(k => span(k)[1])) - Math.max(...add.filter(k => !k.motion).map(k => span(k)[3])) > -2, `уровень ${lv}: стены не налезают`);
+    if (!rest) continue;
+    for (const k of live(G)) k.alive = false;
+    frames(G, 0.3, park);
+    assert.ok(G.more.fly?.length > 5, `уровень ${lv}: море принесло ${G.more.fly?.length}`);
+    assert.equal(G.state, 'play');
   }
 });
 

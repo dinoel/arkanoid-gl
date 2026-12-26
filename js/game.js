@@ -543,7 +543,7 @@
     G.fell = k;
     if (k.esc) AK.Escort.fell(G, k);
     unlure();
-    const base = k.reborn ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
+    const base = k.reborn && !k.again ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
     G.score += Math.round((base * (1 + G.combo * 0.15)) / 10) * 10;
     if (k.kind === 'explosive') { arm(k, at); if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi); return; } // рассыплется, когда рванёт
     if (k.armor) strip(k, 0, 0); // разбит с открытой стороны — пластины разлетаются вместе с осколками
@@ -629,7 +629,7 @@
   // дольше чем на HEAT кирпичей, а «мультимяч» делит один мяч и больше MULTI_SEA не бывает: кирпичи бьёт игрок, а не они
   const PU_SEA = [['expand', 3], ['multi', 2], ['slow', 2], ['laser', 1], ['fire', 1]];
   const RARE = 0.38, LASER_SEA = 6;
-  const MULTI_MINE = 5, MULTI_SEA = 4;
+  const MULTI_MINE = 5, MULTI_SEA = 4, MULTI_FAR = 3, FAR = 24; // в дальних морях, за уровнем FAR, мячей не больше трёх
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],
     laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85],
@@ -663,7 +663,7 @@
       case 'life': G.lives = Math.min(G.lives + 1, 6); break;
       case 'multi': {
         // в шахте мячи не сбрасываются концом уровня и копились бы без конца — там их меньше
-        const add = [], cap = G.mine ? MULTI_MINE : G.sea ? MULTI_SEA : 12, one = G.sea ? lowest() : null;
+        const add = [], cap = G.mine ? MULTI_MINE : G.sea ? (G.level > FAR ? MULTI_FAR : MULTI_SEA) : 12, one = G.sea ? lowest() : null;
         for (const b of G.balls) {
           if (b.stuck) { launch(b); }
           if (b.grip || (one && b !== one)) continue; // в пушке — один
@@ -930,11 +930,11 @@
       if (k.pz?.shield && AK.Puzzle.shield(G, k, b, pzApi)) { b.x += nx * pen; b.y += ny * pen; P.resolve(b, b.r, nx, ny, 0, 0, 1, 0.1, 0.4); b.precise = false; b.volt = b.pierce = 0; continue; }
       const hard = armored(k, nx, ny);
       // огненный мяч прожигает всё, кроме брони и сердца босса (от него отскакивает, но бьёт вдвое); стекло мяч бьёт
-      // с налёта и летит дальше
-      const heart = k.boss === 'core';
+      // с налёта и летит дальше. Тело босса и его свиту огонь ломает с одного удара, но насквозь не косит
+      const heart = k.boss === 'core', flame = fireOn && !k.boss && !k.esc;
       const shell = b.pierce > 0; // выстрелен из пушки: прошибает ещё столько-то кирпичей
       const keen = b.keen > 0;    // отбит самым краем ракетки: пробивает насквозь два (flow.js)
-      if (!hard && !heart && (fireOn || shell || keen || k.kind === 'glass')) {
+      if (!hard && !heart && (flame || shell || keen || k.kind === 'glass')) {
         if (shell) { b.pierce--; G.shake = Math.min(G.shake + 2.5, 18); }
         damageBrick(k, 99, px, py, b.vx, b.vy, fireOn || shell || keen ? 700 : Math.hypot(b.vx, b.vy), nx, ny, b);
         if (keen && k.kind !== 'glass') b.keen--;
@@ -957,8 +957,8 @@
       if (j > 0) {
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); if (k.gear) AK.Gear.hit(G, k, b); }
         else {
-          damageBrick(k, (b.precise || (heart && (fireOn || keen)) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0), px, py, b.vx, b.vy, j, nx, ny, b);
-          if (heart && keen) b.keen = 0; else if (heart && fireOn) fireOn = cool(b);
+          damageBrick(k, fireOn && !heart ? 99 : (b.precise || (heart && (fireOn || keen)) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0), px, py, b.vx, b.vy, j, nx, ny, b);
+          if (heart && keen) b.keen = 0; else if (fireOn && !hard) fireOn = cool(b);
           if (b.volt > 0 && !G.puzzle) AK.Bumper.zap(G, b, k); // заряд от бампера: молния по соседям
         }
         if (G.puzzle) b.volt = 0; // в головоломке заряд живёт до первого же удара
@@ -2037,7 +2037,7 @@
     const bs = G.boss;
     if (!k.boss) return !bs && !G.mine && G.goal === 1 + AK.Gear.tail(k) && k.hp <= dmg && isGoal(k); // с принтером рассыплется и всё, что он напечатал
     if (!bs || !bs.born || bs.dying) return false;
-    return (k.boss === 'core' && k.hp <= dmg) || (!!bs.worth && !bs.spare(k, dmg));
+    return (k.boss === 'core' && (k.hp <= dmg || AK.Escort.last1(G))) || (!!bs.worth && !bs.spare(k, dmg));
   }
 
   // Сколько зарядов рванёт, если рванёт k
@@ -2060,7 +2060,7 @@
   // Идём по пути каждого мяча до первой преграды.
   function ahead() {
     if (G.explQ.length && lastBlast()) return 2;
-    const bs = G.boss, low = bs ? bs.born && !bs.dying && (bs.worth || bs.core.hp <= CORE_HIT) : G.goal === 1 || AK.Gear.low(G);
+    const bs = G.boss, low = bs ? bs.born && !bs.dying && (bs.worth || bs.core.hp <= CORE_HIT || AK.Escort.last1(G)) : G.goal === 1 || AK.Gear.low(G);
     let best = 0;
     for (const b of G.balls) {
       const v = b.stuck || b.bub || b.grip ? 0 : Math.hypot(b.vx, b.vy), lead = low ? LEAD_LAST : LEAD, len = v * lead;
@@ -2080,7 +2080,7 @@
             if (t <= LEAD && (G.challenge || chainOf(k) >= CHAIN)) best = 1;
             break path;
           }
-          const through = !hard && !heart && (k.kind === 'glass' || (fire && !FIXED[k.kind])) || (k.kind === 'gate' && AK.Puzzle.passes(k, b, h.nx, h.ny));
+          const through = !hard && !heart && (k.kind === 'glass' || (fire && !FIXED[k.kind] && (b.pierce > 0 || !(k.boss || k.esc)))) || (k.kind === 'gate' && AK.Puzzle.passes(k, b, h.nx, h.ny));
           if (!through) break path;
         }
       }

@@ -100,14 +100,18 @@
   };
 
   // ---------- Под игрока ----------
-  const CLEAN = 0.2, LOSS = 0.5, SAVE = 0.12; // уровень без потерь; упущенный мяч; мяч, который спасла рыбка
-  const add = v => { Flow.skill = clamp(Flow.skill + v, -1, 1); };
-  Flow.lost = G => { if (active(G)) { add(-LOSS); G.clean = false; } };
-  Flow.saved = G => { if (active(G) && G.level > 1) add(-SAVE); };
+  // Уровень без потерь; упущенный мяч и он же в бою с боссом, где терять положено; мяч, который спасла рыбка. Первое число —
+  // для двух первых морей, где игрок ещё учится, второе — дальше: там на месте держится тот, кто упускает мяч раз в два
+  // уровня. Раньше хватало раза в три, и хорошего игрока игра принимала за слабого. Прошёл чисто и быстрее FAST с — ещё проще
+  const CLEAN = [0.2, 0.3], LOSS = [0.5, 0.32], DUEL = [0.5, 0.2], SAVE = [0.12, 0.08];
+  const EARLY = 8, FAST = 60;
+  const add = (G, v, sign) => { Flow.skill = clamp(Flow.skill + sign * v[G.level <= EARLY ? 0 : 1], -1, 1); };
+  Flow.lost = G => { if (active(G)) { add(G, G.boss ? DUEL : LOSS, -1); G.clean = false; } };
+  Flow.saved = G => { if (active(G) && G.level > 1) add(G, SAVE, -1); };
   // Оценки ещё нет: кто видит игру впервые, начинает полегче, а кто уже дошёл до уровня level — на своём
   Flow.guess = level => clamp(-0.3 + (level - 1) * 0.08, -0.3, 0.5);
   Flow.start = G => { G.clean = true; };
-  Flow.cleared = G => { if (active(G) && G.clean) add(CLEAN); };
+  Flow.cleared = G => { if (active(G) && G.clean) add(G, CLEAN, G.level > EARLY && !G.boss && G.levelTime < FAST ? 1.5 : 1); };
   // Осталась одна жизнь, а игра не идёт — в следующем выпавшем бонусе будет жизнь, но не чаще раза в три уровня
   let helped = -9;
   Flow.mercy = G => {

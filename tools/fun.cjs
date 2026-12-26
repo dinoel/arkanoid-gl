@@ -3,6 +3,7 @@
 // картинки, а отсюда выходит таблица: паузы, острота, потери, новизна, разнообразие — и рядом то, каким это должно быть.
 //   node tools/fun.cjs                     уровни 1–20 и первые десять минут, около минуты
 //   node tools/fun.cjs --levels 21-40      другие уровни        --seeds 1-6    больше прогонов
+//   node tools/fun.cjs --pals fire,fry    с этими рыбками (js/shoal.js)
 //   node tools/fun.cjs --by                строка на каждый уровень
 //   node tools/fun.cjs --root папка        другая версия игры (в ней js/ и tests/headless.cjs)
 // Робот видит мяч с человеческой задержкой, промахивается и целится как человек, но радости не чувствует: таблица
@@ -68,11 +69,11 @@ function bounce(G, vx, vy, off, to = reach) {
 }
 
 // Игра с одного уровня (one) или подряд, пока не кончатся минуты или жизни. Возвращает записи — по одной на уровень
-function play({ skill, seed, level, secs, one, each }) {
+function play({ skill, seed, level, secs, one, each, pals }) {
   const { game } = require(path.join(ROOT, 'tests', 'headless.cjs'));
   const me = SKILL[skill], { rnd, gauss } = random(seed * 7919 + level * 31 + skill), AK = game(seed * 31 + level + skill * 977, { water: false }), G = AK.G;
   G.big = true; // телефон: крупный мяч, ракетка и кирпичи
-  if (AK.Shoal?.reach) { AK.Shoal.reach(level); AK.Shoal.only = AK.Shoal.pick; }
+  if (AK.Shoal?.reach) { AK.Shoal.reach(level); AK.Shoal.only = pals || AK.Shoal.pick; }
   if (!G.isFixed) G.isFixed = k => k.kind === 'steel';
   const alive = () => G.bricks.reduce((m, k) => m + (k.alive && !G.isFixed(k) ? 1 : 0), 0) + (G.wave?.next?.length || 0) + (G.more ? (G.more.fly ? 0 : G.more.n) + (G.more.rest || 0) : 0);
   const log = [];
@@ -239,10 +240,10 @@ if (require.main === module) {
 }
 
 async function main() {
-  const levels = range(arg('levels', '1-20')), seeds = range(arg('seeds', '1-4')), skills = range(arg('skills', '0-2')), ten = has('no-ten') ? [] : range(arg('ten', '1-6'));
+  const levels = range(arg('levels', '1-20')), seeds = range(arg('seeds', '1-4')), skills = range(arg('skills', '0-2')), ten = has('no-ten') ? [] : range(arg('ten', '1-6')), pals = arg('pals')?.split(',');
   const jobs = [];
-  for (const seed of ten) for (const skill of skills) jobs.push({ skill, seed: 500 + seed, level: 1, secs: 640, one: false });
-  for (const seed of seeds) for (const level of levels) for (const skill of skills) jobs.push({ skill, seed, level, secs: 420, one: true });
+  for (const seed of ten) for (const skill of skills) jobs.push({ skill, seed: 500 + seed, level: 1, secs: 640, one: false, pals });
+  for (const seed of seeds) for (const level of levels) for (const skill of skills) jobs.push({ skill, seed, level, secs: 420, one: true, pals });
   const L = [], t0 = Date.now();
   await Promise.all(Array.from({ length: +arg('cpus', 4) }, async () => {
     while (jobs.length) {

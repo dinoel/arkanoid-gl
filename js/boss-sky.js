@@ -390,8 +390,14 @@
       k.color = [lerp(a[0], b[0], warm), lerp(a[1], b[1], warm), lerp(a[2], b[2], warm)];
       k.base = k.color;
     };
-    // Сердце разбито (game.js): первый раз — не конец, а яйцо
+    // Сердце разбито (game.js): первый раз — не конец, а яйцо. Разбитое яйцо кончает бой, а если он идёт в три акта
+    // (escort.js), феникс вылупится раньше срока и слабым: последний акт увидит каждый
     bs.cheat = k => {
+      if (egg > 0 && bs.tough && !reborn) {
+        bs.weak = true; rise(k);
+        bs.api.banner(AK.T('HATCHED TOO EARLY!'), AK.T('It is weak: finish it'));
+        return true;
+      }
       if (reborn || egg > 0 || !bs.born) return false;
       egg = 1; hatch = 0; bs.void = true; k.hp = k.maxHp = EGG; k.cracks = []; k.frac = null; k.flash = 1;
       bs.coreHp = EGG; bs.hpShow = 1; bs.charging = false; bs.charge = 0; bs.diving = false; bs.hush = true;
@@ -457,7 +463,7 @@
     // Проклюнулся: все кирпичи снова целы и слетаются из яйца на свои места
     function rise(c) {
       egg = 0; reborn = bs.reborn = true; bs.void = false; bs.toll = 0; bs.hush = false; bs.cool = 1.6; bs.diveIn = Math.max(bs.diveIn, 5);
-      c.maxHp = Math.round(HP * (bs.tough || 1)); c.hp = Math.ceil(c.maxHp * 0.5); bs.coreHp = c.hp; c.cracks = []; c.frac = null;
+      c.maxHp = Math.round(HP * (bs.tough || 1)); c.hp = Math.ceil(c.maxHp * (bs.weak ? 0.3 : 0.5)); bs.coreHp = c.hp; c.cracks = []; c.frac = null;
       flex(c, 1, 0, 0, 1); c.circle = c.rad = 17 * SZ;
       bs.tails.forEach(l => { l.r.n = 4; l.r.hung = false; });
       for (const k of bs.parts) {

@@ -167,7 +167,7 @@
     return { x: j.x, y: BOT, v: 700 };
   }
   // Огненная плюёт огоньком в мяч, только что отскочивший от ракетки
-  const KINDLE = 13, KINDLED = 2; // с: перерыв; сколько кирпичей прожжёт мяч
+  const KINDLE = 18, KINDLED = 2; // с: перерыв; сколько кирпичей прожжёт мяч
   function kindle(G, f, dt) {
     f.fireCd -= dt;
     if (f.fireCd > 0 || !free(f) || G.state !== 'play' || G.pw.fire > 0) return;

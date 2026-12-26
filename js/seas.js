@@ -57,7 +57,7 @@
       slim: 1 - 0.027 * (lap ? 9 : i), // ракетка от моря к морю чуть уже
     };
     if (o.wave) o.gears = [];
-    o.back = stage < STAGES && level >= 5 && !o.wave ? 0.6 : 0; // какую долю кирпичей море потом вынесет ещё (more)
+    o.back = stage < STAGES && level >= 5 ? 0.6 : 0; // какую долю кирпичей море потом вынесет ещё (more)
     memo.set(level, o);
     return o;
   };
@@ -213,10 +213,16 @@
   Seas.start = (G, lv) => {
     G.wave = lv.wave ? { next: lv.wave, n: 0, need: 0, t: 0, d: 0, run: false, ball: G.size.ball } : null;
     if (G.wave) G.wave.need = Math.floor(G.bricks.filter(k => !G.isFixed(k)).length * LEFT);
-    const own = G.sea?.back && !G.wave && !G.boss ? G.bricks.map((k, i) => ({ k, s: lv.bricks[i] })).filter(({ k }) => !G.isFixed(k) && !k.gear) : [];
+    // Две стены подряд — море добавит на места второй, когда она приедет; сделанным вручную уровням хватает и двух стен
+    const later = G.wave && G.sea?.wave, own = !G.sea?.back || G.boss || (G.wave && !later) ? [] : later ? lv.wave.filter(s => !G.isFixed(s))
+      : G.bricks.map((k, i) => ({ k, s: lv.bricks[i] })).filter(({ k }) => !G.isFixed(k) && !k.gear);
     const hits = G.bricks.reduce((s, k) => s + (k.kind === 'steel' ? 2 : G.isFixed(k) ? 0 : k.hp), 0);
-    const n = Math.min(Math.round(own.length * (G.sea?.back || 0)), PLENTY - own.length, TOUGH - hits);
-    G.more = own.length > 11 && n > 7 ? { own, n, rest: AK.Flow.skill >= TWICE ? Math.round(n * 0.7) : 0, need: Math.floor(own.length * BACK), fly: null } : null;
+    const far = clamp((G.level - FAR) / 12, 0, 1); // чем дальше море, тем мяч быстрее и тем больше ему нужно кирпичей
+    const n = Math.min(Math.round(own.length * (G.sea?.back || 0)), PLENTY + 18 * far - own.length, TOUGH + 40 * far - hits) | 0;
+    let rest = AK.Flow.skill >= TWICE ? Math.round(n * 0.7) : 0;
+    if (G.level > FAR) rest = Math.max(rest, Math.min(2 * n, ENOUGH + 30 * far - own.length - n - (later ? G.bricks.length : 0), TOUGH + 40 * far - hits - n) | 0);
+    if (rest % n < 5) rest -= rest % n; // ради пары кирпичей море не шумит
+    G.more = own.length > 11 && n > 7 ? { own: later ? null : own, n, rest, need: Math.floor(own.length * BACK), fly: null } : null;
     G.shade = lv.shade ? { kind: lv.shade, t: 0, on: false } : null;
   };
   // Кирпичи, которые ещё приедут: уровень без них не кончен
@@ -227,7 +233,7 @@
     const add = w.next.map(api.makeBrick), old = G.bricks.filter(k => k.alive && !G.isFixed(k) && !k.gear);
     const floor = Math.max(...add.map(low)), head = old.length ? Math.min(...old.map(top)) : Infinity;
     // d — путь второй стены, gap — на столько первой уходить вниз, чтобы освободить место
-    w.next = null; w.run = true; w.t = 0;
+    w.specs = w.next; w.next = null; w.run = true; w.t = 0;
     w.d = floor - T + 60; w.floor = floor; w.push = Math.max(0, floor + GAP * w.ball - head); w.head = head;
     w.add = add; w.old = old;
     for (const k of add) { k.oy = -w.d; k.ov = 0; k.dirty = true; }
@@ -261,19 +267,22 @@
     }
     if (u < 1) return;
     for (const k of [...w.add, ...w.old]) settle(k);
+    if (G.more && !G.more.own) G.more.own = w.add.map((k, i) => ({ k, s: w.specs[i] })).filter(({ k }) => !G.isFixed(k) && !k.gear);
     w.run = false; w.add = w.old = null;
   };
   // ---------- Море приносит кирпичи ----------
-  // Где второй стены нет: осталось меньше BACK — и из воды всплывают новые, каждый в своём пузыре, на места разбитых, через
+  // Осталось меньше BACK (а если стены две — от второй) — и из воды всплывают новые, каждый в своём пузыре, на места разбитых, через
   // один. Пока летят, мяч их не задевает; долетел — пузырь лопается, и кирпич как кирпич. В каждом третьем — золото. Всего с
   // ними не больше PLENTY, а ударов — не больше TOUGH (сталь не разбить, но мячу она мешает — считается за два): где
   // кирпичей и так много или они крепкие, море добавит меньше или ничего, а то уровень затянется
   // Хорошему игроку (flow.js skill от TWICE) — ещё раз, поменьше: иначе он проходит уровень слишком быстро
-  const BACK = 0.38, PLENTY = 112, TOUGH = 130, TWICE = 0.45, FLY = 1.5, EACH = 0.07;
+  // А в дальних морях, за уровнем FAR, — всем и до трёх раз, пока кирпичей за уровень не наберётся ENOUGH
+  const BACK = 0.38, PLENTY = 112, TOUGH = 130, TWICE = 0.45, FAR = 24, ENOUGH = 84, FLY = 1.5, EACH = 0.07;
   const box = k => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < k.world.length; i += 2) { b[0] = Math.min(b[0], k.world[i]); b[1] = Math.max(b[1], k.world[i]); b[2] = Math.min(b[2], k.world[i + 1]); b[3] = Math.max(b[3], k.world[i + 1]); } return b; };
   const meet = (a, b) => a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2];
   function more(G, m, dt, api) {
     if (!m.fly) {
+      if (!m.own) return; // вторая стена ещё не приехала
       if (G.state !== 'play' || G.bricks.reduce((n, k) => n + (k.alive && !G.isFixed(k) ? 1 : 0), 0) > m.need) return;
       const busy = G.bricks.filter(k => k.alive).map(box), odd = s => ((s.key?.[0] || 0) + (s.key?.[1] || 0)) % 2;
       const list = m.own.filter(({ k }) => !k.alive && !busy.some(b => meet(b, box(k)))).sort((a, b) => odd(a.s) - odd(b.s) || a.s.y - b.s.y).slice(0, m.n);
@@ -287,7 +296,7 @@
       if (m.fly.length) AK.UI.banner(AK.T('MORE BRICKS!'), AK.T('The sea washes them up'), 1.8);
       api.sfx('wash', 0);
     }
-    if (!m.fly.length) { if (m.rest) { m.n = m.rest; m.rest = 0; m.fly = null; } return; }
+    if (!m.fly.length) { if (m.rest) { m.n = Math.min(m.n, m.rest); m.rest -= m.n; m.fly = null; } return; }
     for (const k of m.fly) {
       k.raft += dt;
       const u = clamp(k.raft / FLY, 0, 1);

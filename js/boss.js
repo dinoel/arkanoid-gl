@@ -150,7 +150,7 @@
   }
 
   // Скелет задал каждому кирпичу место (tx, ty, ta); пока босс собирается, кирпичи летят туда, вращаясь
-  function commit(bs, dt) {
+  function commit(bs, dt, g) {
     const c = bs.core;
     for (const k of bs.parts) {
       if (!k.alive) continue;
@@ -165,9 +165,25 @@
         const f = clamp((bs.t - k.delay) / FLY, 0, 1), e = 1 - (1 - f) ** 3;
         x = lerp(k.sx, x, e); y = lerp(k.sy, y, e); a += (1 - e) * k.spin;
         k.show = f > 0 ? 0.3 + 0.7 * e : 0;
-        if (f >= 1) { k.ghost = false; k.show = 1; bs.api.burst(x, y, k.base, 0); }
+        if (f >= 1 && (!k.again || spot(g, k, x, y))) { k.ghost = false; k.show = 1; bs.api.burst(x, y, k.base, 0); }
       }
       place(k, x, y, a, dt);
+    }
+  }
+
+  // Не занято ли мячом место (x, y), куда вернётся кирпич k
+  const spot = (g, k, x, y) => !g.balls.some(b => !b.stuck && Math.hypot(b.x - x, b.y - y) < b.r + k.rad);
+  // Босс собирает себя заново: разбитые кирпичи тела слетаются на свои места, трещины затягиваются (escort.js — в начале
+  // каждого акта, чтобы бой не сводился к охоте за голым глазом). share — какая доля вернётся: верёвка — вся или никак
+  function regrow(bs, share) {
+    const ropes = new Map(), back = k => { if (!k.chain) return bs.rng() < share; if (!ropes.has(k.chain)) ropes.set(k.chain, bs.rng() < share); return ropes.get(k.chain); };
+    for (const k of bs.parts) {
+      if (k === bs.core) continue;
+      if (k.alive) { if (k.hp < k.maxHp) { k.hp = k.maxHp; k.cracks = []; k.flash = 1; } continue; }
+      if (!back(k)) continue;
+      bs.api.revive(k);
+      k.again = true; k.ghost = true; k.veil = false; k.show = 0; k.sx = undefined; k.m.d = undefined;
+      k.delay = bs.t + bs.rng.range(0.1, 1.1);
     }
   }
 
@@ -270,7 +286,7 @@
     bs.look[0] += ((tx - c.x) / d - bs.look[0]) * kl; bs.look[1] += ((ty - c.y) / d - bs.look[1]) * kl;
     wounds(bs, dt, g);
     bs.pose(dt * (1 - 0.45 * bs.help) * bs.calm, g);
-    commit(bs, dt);
+    commit(bs, dt, g);
     if (!bs.born && bs.t >= ASSEMBLE) {
       bs.born = true;
       api.sfx('bossRoar', pan(c.x)); api.shake(8); api.flash(0.12);
@@ -362,7 +378,7 @@
   // и раскачивает поперёк волна амплитуды amp — щупальца медузы и хвост ската
   function rope(n, len, ax, ay) {
     len *= SZ;
-    const r = { n, len, x: [], y: [], px: [], py: [] };
+    const r = { n, full: n, len, x: [], y: [], px: [], py: [] };
     for (let j = 0; j <= n; j++) { r.x.push(ax); r.y.push(ay + j * len); r.px.push(ax); r.py.push(ay + j * len); }
     return r;
   }
@@ -389,10 +405,16 @@
       }
     }
   }
-  // Звено j верёвки ушло: всё, что ниже, отрывается и падает осколками
+  // Звено j верёвки ушло: всё, что ниже, отрывается и падает осколками. Звенья вернулись (regrow) — верёвка снова во всю
+  // длину: новое продолжает её туда, куда она и так тянется
   function cut(bs, chain, r) {
     if (!chain[0].chain) for (const k of chain) k.chain = chain;
     const j = chain.findIndex(k => !k.alive);
+    if (j < 0 && r.n < r.full && r.hung) {
+      const i = r.n, d = i ? Math.hypot(r.x[i] - r.x[i - 1], r.y[i] - r.y[i - 1]) || 1 : 1, ux = i ? (r.x[i] - r.x[i - 1]) / d : 0, uy = i ? (r.y[i] - r.y[i - 1]) / d : 1;
+      for (let q = i + 1; q <= r.full; q++) { r.x[q] = r.px[q] = r.x[i] + ux * r.len * (q - i); r.y[q] = r.py[q] = r.y[i] + uy * r.len * (q - i); }
+      r.n = r.full;
+    }
     if (j < 0 || j >= r.n) return;
     for (let i = j + 1; i < chain.length; i++) if (chain[i].alive) bs.api.destroy(chain[i], false);
     r.n = j;
@@ -1293,6 +1315,9 @@
       bs.shove = () => shove(bs);
       bs.spare = (k, dmg) => spare(bs, k, dmg);
       bs.frac = () => frac(bs);
+      bs.regrow = share => regrow(bs, share);
+      // общая жизнь на шкале — сразу до доли v
+      bs.drop = v => { bs.grace = Math.min(bs.grace, torn(bs) - (1 - v) * bs.bar); };
       bs.regrace = () => { bs.grace = torn(bs) - (1 - bs.hold) * bs.bar; };
       return bs;
     },

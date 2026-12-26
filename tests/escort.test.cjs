@@ -253,7 +253,7 @@ test('бой — в три акта: через акт не перескочит
       }
     }), `${kind}: побеждён, а не застрял на акте ${e.act} (жизнь ${bs.frac().toFixed(2)})`);
     assert.deepEqual(acts, [1, 2, 3].slice(0, acts.length), kind);
-    assert.ok(acts.length === 3 || kind === 'phoenix', `${kind}: ${acts}`); // яйцо феникса можно разбить и до третьего акта
+    assert.equal(acts.length, 3, `${kind}: ${acts}`); // и феникс: из разбитого яйца он вылупится раньше срока
     for (let i = 0; i < acts.length; i++) assert.ok(shown[i] > 240, `${kind}: в акте ${i + 1} свиту под щитом видно ${(shown[i] / 60).toFixed(1)} с`);
   }
 });

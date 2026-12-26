@@ -130,7 +130,7 @@ test('a fire ball bounces off the heart: it takes two at most, not the whole bos
   for (const kind of BOSSES) {
     const { G, bs, frames, ball } = duel(kind);
     const c = bs.core, hp = c.hp;
-    for (const k of bs.parts) if (k !== c && k.kind !== 'steel') k.ghost = true;
+    for (const k of bs.parts) if (k !== c && k.kind !== 'steel') { if (bs.worth) k.ghost = k.veil = true; else { k.alive = false; k.paid = true; } } // nothing around to throw the ball back
     G.pw.fire = 5;
     c.ghost = false;
     Object.assign(ball, { x: c.x, y: c.y + c.rad + 14, vx: 0, vy: -700 });
