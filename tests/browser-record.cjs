@@ -30,6 +30,7 @@ withBrowser('record', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   assert.match(file.name, /^brick-tide-\d{4}-\d\d-\d\d-\d{4}\.txt$/);
   const { text, head, cols } = read(file.text), n = head.frames;
   assert.match(text, /Кадров в секунду/);
+  assert.match(text, /^(Звук: \d+ Гц, буфер \d+ мс; |Звука не было)/m);
   assert.ok(n >= 60 && cols.t.length === n, 'кадры в файле: ' + n);
   for (let i = 1; i < n; i++) assert.ok(cols.t[i] > cols.t[i - 1], 'время идёт вперёд');
   for (let i = 0; i < n; i++) assert.ok(cols.water[i] <= cols.update[i] + 0.2 && cols.draw[i] > 0, 'часть не дольше целого');

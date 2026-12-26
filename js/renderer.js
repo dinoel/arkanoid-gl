@@ -911,6 +911,7 @@
   };
   let msaa = null, targetAA = null;
   R.aa = true; R.software = false; R.weakGpu = false; R.gpuName = '';
+  R.pace = 0; R.skipped = false; // main.js: сколько мс от кадра до кадра (0 — в каждом обновлении экрана) и пропущено ли это
 
   // Запекает текстуру камня (FS_STONE) в STONE_N² с мипмапами, бесшовную
   let stoneTex = null;

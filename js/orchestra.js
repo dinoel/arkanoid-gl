@@ -3,14 +3,16 @@
 // Набор — одна лента с записями нот через 3–5 полутонов: нужная нота — ближайшая запись, чуть ускоренная или
 // замедленная; у протяжных вшита бесшовная петля. Ленты грузятся, когда понадобились пьесе, и раскодируются в
 // 32 кГц — выше в них ничего нет, а памяти уходит меньше; давно не нужные выбрасываются.
-// Пьеса играет на своей «сцене» (O.stage): у каждой партии постоянная цепочка громкость → фильтр → панорама, а нота
+// Пьеса играет на своей «сцене» (O.stage): у каждой партии постоянная цепочка громкость → панорама, а нота
 // добавляет только источник и огибающую. Сцены сменяют друг друга плавным затуханием.
+// Срезы частот каждого инструмента и воздух зала запекаются в саму ленту, когда она загрузилась: на слух то же, что
+// десятки фильтров на ходу, а они съедали больше половины времени звука — на нагретом телефоне он начинал заикаться.
 (function (AK) {
   const BANK = AK.MBank, O = {}, RATE = 32000;
   // скрипт лежит в js/, а в сборке для Poki весь код — в одном файле рядом со страницей
   const src = typeof document !== 'undefined' && document.currentScript?.src || '';
   const base = src ? new URL(/\/js\/[^/]*$/.test(src) ? '../audio/' : 'audio/', src).href : 'audio/';
-  let ctx = null, master, water, waterGain, gate, dipG, room, bus, lp = 20000;
+  let ctx = null, master, water, waterGain, gate, bus, room, open = 20000, lp = open; // open — срез «воды» над водой: выше слуха или выше нельзя
 
   // ---------- Ленты ----------
   const tapes = {}; // набор → { st: 'load' | 'ready' | 'fail', buf, shift, used }
@@ -29,13 +31,35 @@
     for (let i = 0; i < n; i++) if (Math.abs(d[i]) > peak) { peak = Math.abs(d[i]); at = i; }
     return peak > 0.2 ? at / b.sampleRate - 0.03 : 0;
   }
+  // Инструмент на своём месте в зале: O.tone(набор, запись) — срезы { hp, lp } (music.js), ниже 30 Гц — пусто, а верх
+  // съедает воздух, чтобы не резал уши
+  O.tone = () => null;
+  function season(name, b, shift) {
+    const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext, oc = new OC(b.numberOfChannels, b.length, b.sampleRate), chains = {};
+    const chain = q => {
+      const key = [q?.hp, q?.lp].join();
+      if (chains[key]) return chains[key];
+      let to = oc.destination;
+      for (const [type, f, Q, gain] of [['highshelf', 5000, 0.7, -4], ['highpass', 30, 0.7], ['highpass', q?.hp, 0.6], ['lowpass', q?.lp, 0.6]]) {
+        if (!f) continue;
+        const n = oc.createBiquadFilter();
+        n.type = type; n.frequency.value = f; n.Q.value = Q; n.gain.value = gain || 0;
+        n.connect(to); to = n;
+      }
+      return (chains[key] = to);
+    };
+    const play = (q, at, len) => { const s = oc.createBufferSource(); s.buffer = b; s.connect(chain(q)); s.start(at, at, len); };
+    if (name === 'hits') for (const row of BANK.hits.t) play(O.tone(name, row[0]), Math.max(0, row[1] + shift), row[2] + 0.08); // между записями — 0.1 с тишины
+    else play(O.tone(name), 0, b.duration);
+    return new Promise((ok, no) => { oc.oncomplete = e => ok(e.renderedBuffer); const p = oc.startRendering(); if (p && p.catch) p.catch(no); });
+  }
   async function load(name) {
     const T = tapes[name] = { st: 'load', used: ++clock };
     try {
       const res = await fetch(`${base}${name}.mp3?v=${BANK[name].v}`); // ленту и разметку браузер не должен взять из разных версий
       if (!res.ok) throw new Error('' + res.status);
       const b = await decode(await res.arrayBuffer());
-      T.buf = b; T.shift = shiftOf(b); T.st = 'ready';
+      T.shift = shiftOf(b); T.buf = await season(name, b, T.shift); T.st = 'ready';
     } catch (e) {
       T.st = 'fail'; T.at = Date.now();
       if (typeof console !== 'undefined') console.warn('music tape:', name, e.message);
@@ -57,9 +81,18 @@
 
   // ---------- Сведение ----------
   const node = (type, set, to) => { const n = ctx['create' + type](); for (const k in set) (n[k] && n[k].value !== undefined ? n[k].value = set[k] : n[k] = set[k]); if (to) n.connect(to); return n; };
-  const filt = (type, f, q, to, gain) => node('BiquadFilter', { type, frequency: f, Q: q, gain: gain || 0 }, to);
-  // Импульс зала: предзадержка, редкие ранние отражения и плотный хвост, в котором низы звучат дольше верхов
-  function hall(seconds) {
+  const filt = (type, f, q, to) => node('BiquadFilter', { type, frequency: f, Q: q }, to);
+  // Тот же фильтр, что BiquadFilter (срез снизу или сверху), но по готовому звуку d
+  function cut(d, type, f, q, rate) {
+    const w = 2 * Math.PI * f / rate, c = Math.cos(w), al = Math.sin(w) / (2 * Math.pow(10, q / 20)), hp = type === 'highpass', a0 = 1 + al;
+    const b0 = (1 + (hp ? c : -c)) / 2 / a0, b1 = (hp ? -2 : 2) * b0, a1 = -2 * c / a0, a2 = (1 - al) / a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < d.length; i++) { const x = d[i], y = b0 * (x + x2) + b1 * x1 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; d[i] = y; }
+  }
+  // Импульс зала: предзадержка, редкие ранние отражения и плотный хвост, в котором низы звучат дольше верхов. Срезы зала
+  // запечены в него же, а громкость приведена, как её приводит сам Convolver (normalize), но до срезов. Конец хвоста —
+  // последние полсекунды тише −50 дБ — отброшен: его не слышно, а считать дорого
+  function hall(seconds, keep) {
     const rate = ctx.sampleRate, len = Math.ceil(rate * seconds), b = ctx.createBuffer(2, len, rate);
     const rng = AK.U.rng(0xaced), pre = Math.floor(rate * 0.018);
     const kLo = 1 - Math.exp(-2 * Math.PI * 500 / rate), kHi = 1 - Math.exp(-2 * Math.PI * 3000 / rate);
@@ -74,30 +107,33 @@
         eLo *= dLo; eMid *= dMid; eHi *= dHi;
       }
       for (let k = 0; k < 9; k++) d[pre + Math.floor(rate * (0.006 + rng() * 0.07))] += (rng() < 0.5 ? -1 : 1) * (0.9 - k * 0.07);
-      const fade = Math.floor(rate * 0.1);
-      for (let i = 0; i < fade; i++) d[len - 1 - i] *= i / fade;
     }
-    return b;
+    let power = 0;
+    for (let ch = 0; ch < 2; ch++) for (const x of b.getChannelData(ch)) power += x * x;
+    const scale = 0.00125 * 44100 / rate / Math.sqrt(power / (2 * len)), n = Math.ceil(rate * keep), short = ctx.createBuffer(2, n, rate), fade = rate * 0.2;
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch), o = short.getChannelData(ch);
+      cut(d, 'highpass', 220, 0.7, rate); cut(d, 'lowpass', 4500, 0.6, rate);
+      for (let i = 0; i < n; i++) o[i] = d[i] * scale * Math.min(1, (n - i) / fade);
+    }
+    return short;
   }
   O.init = (c, dest) => {
-    ctx = c; lp = 20000;
+    ctx = c; lp = open = Math.min(20000, c.sampleRate / 2);
     O.out = master = node('Gain', { gain: 1 }, dest);
     gate = node('Gain', { gain: 0 }, master);
     const lim = node('DynamicsCompressor', { threshold: -3, knee: 2, ratio: 14, attack: 0.003, release: 0.12 }, gate);
     const glue = node('DynamicsCompressor', { threshold: -18, knee: 12, ratio: 1.8, attack: 0.03, release: 0.25 }, lim);
     waterGain = node('Gain', { gain: 1 }, glue);
-    water = filt('lowpass', 20000, 0.5, waterGain);          // «под водой»: карточка между уровнями, потеря мяча
-    dipG = node('Gain', { gain: 1 }, water);
-    const air = filt('highshelf', 5000, 0.7, dipG, -4);         // как в зале: воздух съедает верх, и он не режет уши
-    bus = filt('highpass', 30, 0.7, air);
-    room = filt('highpass', 220, 0.7);
-    const conv = node('Convolver', { buffer: hall(2.3) });
-    room.connect(conv); conv.connect(filt('lowpass', 4500, 0.6, node('Gain', { gain: 0.5 }, bus)));
+    water = filt('lowpass', open, 0.5, waterGain);           // «под водой»: карточка между уровнями, потеря мяча
+    bus = node('Gain', { gain: 1 }, water);
+    room = node('Convolver', { normalize: false }, node('Gain', { gain: 0.5 }, bus));
+    room.buffer = hall(2.3, 1.8);
   };
   O.gate = (on, tc = 0.012) => gate.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, tc);
   // k: 0 — чисто, 1 — глубоко под водой; за sec секунд
   O.water = (k, sec) => {
-    const f = 20000 * Math.pow(620 / 20000, k), t = ctx.currentTime, p = water.frequency;
+    const f = open * Math.pow(620 / open, k), t = ctx.currentTime, p = water.frequency;
     p.cancelScheduledValues(t); p.setValueAtTime(lp, t); p.exponentialRampToValueAtTime(f, t + sec);
     waterGain.gain.cancelScheduledValues(t); waterGain.gain.setTargetAtTime(1 - 0.25 * k, t, sec / 3);
     lp = f;
@@ -107,7 +143,7 @@
     const t = ctx.currentTime, p = water.frequency;
     if (lp < 15000) return;
     p.cancelScheduledValues(t); p.setValueAtTime(12000, t); p.exponentialRampToValueAtTime(420, t + 0.18);
-    p.setValueAtTime(420, t + 0.9); p.exponentialRampToValueAtTime(20000, t + 2.4);
+    p.setValueAtTime(420, t + 0.9); p.exponentialRampToValueAtTime(open, t + 2.4);
   };
 
   // ---------- Сцена ----------
@@ -120,12 +156,11 @@
   O.stage = () => {
     const out = node('Gain', { gain: 1 }, bus), wet = node('Gain', { gain: 1 }, room), parts = new Map(), live = new Set(), turn = {};
     const St = { out };
-    // Партия: набор и её место в зале — v громкость, pan, rev посыл в зал, lp и hp срезы
+    // Партия: набор и её место в зале — v громкость, pan, rev посыл в зал, lp срез (у тех, чью ленту делят с другими)
     St.part = (key, o) => {
       const g = node('Gain', { gain: o.v });
       let n = g;
       if (o.lp) { const f = filt('lowpass', o.lp, 0.6); n.connect(f); n = f; }
-      if (o.hp) { const f = filt('highpass', o.hp, 0.6); n.connect(f); n = f; }
       if (o.pan) { const p = node('StereoPanner', { pan: o.pan }); n.connect(p); n = p; }
       n.connect(out);
       if (o.rev) n.connect(node('Gain', { gain: o.rev }, wet));

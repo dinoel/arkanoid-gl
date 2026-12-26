@@ -87,6 +87,11 @@
     tri: { X: ['tri1'], x: ['tri2'], o: ['tri2'], pan: 0.45, rev: 0.4, lp: 5000, light: 'hat' },
   };
   const VEL = { X: 1, x: 0.72, t: 0.72, o: 0.42 };
+  // Срезы оркестр запекает в сами ленты: у инструмента — по его месту, у удара — по семейству. Звукам моря (fx) — на ходу:
+  // те же записи бывают и ударными без среза
+  const TONE = {};
+  for (const f of Object.values(DRUM)) if (f.lp || f.hp) for (const k of 'Xxto') for (const name of f[k] || []) TONE[name] = f;
+  O.tone = (set, name) => (set === 'hits' ? TONE[name] : set === 'waves' ? null : SEAT[set]);
 
   // Пьеса, разобранная один раз: куски с нотами и аккордами, партии, нужные ленты
   const cache = {};
@@ -164,7 +169,10 @@
 
   function part(id, set, v, seat) {
     const s = cur;
-    if (!s.parts.has(id)) { s.stageO.part(id, Object.assign({}, seat || SEAT[set] || {}, { v })); s.parts.add(id); }
+    if (!s.parts.has(id)) {
+      const { pan, rev, lp } = seat || SEAT[set] || {};
+      s.stageO.part(id, { v, pan, rev, lp: set === 'fx' ? lp : 0 }); s.parts.add(id);
+    }
     return id;
   }
   const seatOf = (set, o) => Object.assign({}, SEAT[set], o.pan != null ? { pan: o.pan } : null);

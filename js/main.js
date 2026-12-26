@@ -293,11 +293,14 @@
   let lvl = 0, ceil = -1;
   // Живой фон в игре — первое, чем авто жертвует, раньше чёткости и света. До следующего запуска.
   let alive = true;
+  // На маленьком экране высокий свет от среднего не отличить (клетка света там и так мельче, чем видит глаз), а кадр с
+  // ним на шестую часть дороже
+  const light = q => (q.gi === 'high' && coarse.matches && Math.min(innerWidth, innerHeight) < 560 ? 'medium' : q.gi);
   // Как ступень выглядит на этом экране: разрешение выше плотности экрана ничего не добавляет, а без света
   // неважны его качество и частота. Соседние ступени, которые выглядят одинаково, проходим разом.
   function looks(i) {
     const q = LADDER[i], gi = R.giAvailable && q.gi !== 'off';
-    return [gi ? q.gi : 'off', gi ? q.rate : 1, Math.min(window.devicePixelRatio || 1, q.res), q.aa].join();
+    return [gi ? light(q) : 'off', gi ? q.rate : 1, Math.min(window.devicePixelRatio || 1, q.res), q.aa].join();
   }
   // Шаг по лестнице: dir 1 — легче, -1 — лучше. false — дальше некуда.
   function step(dir) {
@@ -325,8 +328,21 @@
   // занята меньше 40% периода, и ступень выше — ниже потолка. Так качество не скачет: снизу вверх оно
   // поднимается, пока не упрётся, и дальше стоит. Отдельные сорванные кадры перцентиль и медиана
   // не замечают, а вот долгие кадры подряд — это и есть медленная машина, их не выбрасываем.
-  // Всё это — только при графике «авто» в настройках; иначе стоит выбранное там.
+  // Всё это — только при графике «авто» в настройках; иначе стоит выбранное там, и уступить может лишь живой фон.
   //
+  // Раньше качества уступает частота. На экране в 120 Гц на кадр всего 8 мс: телефон то успевает, то нет, кадры идут
+  // через 1, 3, 1, 3 обновления экрана — это и видно как рывки, — греется и сбавляет ход. Поэтому, если кадры UNEVEN
+  // проверок подряд ложатся неровно, дальше рисуем через обновление: ровные 60 в секунду вместо рваных 90 и вдвое
+  // меньше работы. pace — сколько мс от кадра до кадра, 0 — в каждом обновлении экрана; помнится, как и автокачество.
+  // Неровность — это доля кадров заметно дольше предыдущего (JUMPS): экран, который сам переходит со 120 Гц на 60,
+  // когда палец не двигается, за неё не считается.
+  const FAST = 9.5, UNEVEN = 3, JUMPS = 0.1;
+  let pace = 0, uneven = 0;
+  function setPace(ms) { pace = R.pace = ms; uneven = 0; save('pace', ms ? { gpu: R.gpuName, ms } : null); }
+  function loadPace() { const q = load('pace'); return q && q.gpu === R.gpuName && q.ms > 5 && q.ms < 20 ? q.ms : 0; }
+  // Не рано ли рисовать: до нужного времени ближе следующее обновление экрана, а не это (tick — мс между ними)
+  const early = (since, tick) => pace > 0 && since < pace - tick / 2 - 0.5;
+
   // Бывает, что кадров мало не из-за видеокарты: телефон бережёт заряд, и браузер рисует 30 кадров в секунду, что
   // бы ни было на экране. Снижать тогда качество бесполезно. Есть замер — видно, что видеокарта свободна; нет —
   // пробуем: TRIAL ступеней подряд ничего не дали, значит, это потолок браузера (capped — его период), и качество
@@ -335,7 +351,6 @@
   let capped = 0, trial = null;
   let dts = [], gms = [], span = 0, resumed = true, roomy = 0;
   function adapt(dtMs) {
-    if (AK.S.graphics !== 'auto') return;
     if (resumed) { resumed = false; return; } // первый кадр после запуска или скрытой вкладки — не в счёт
     // Кадр в секунду и реже — это не слабая машина, а браузер придержал окно (оно закрыто другими или свёрнуто,
     // а вкладка числится видимой): такие замеры выбрасываем, иначе авто выключило бы всё и запомнило это.
@@ -344,8 +359,19 @@
     dts.push(dtMs); span += dtMs;
     if (R.gpu && R.gpu.frame > 0) gms.push(R.gpu.frame);
     if (dts.length < 90 && (span < 1500 || dts.length < 10)) return;
+    const row = dts.slice();
     dts.sort((a, b) => a - b);
     const p10 = dts[Math.floor(dts.length * 0.1)], med = dts[dts.length >> 1];
+    const rough = row.filter((d, i) => i && d > row[i - 1] + p10 * 0.4).length > row.length * JUMPS;
+    uneven = rough ? uneven + 1 : 0;
+    const fast = p10 < FAST;
+    if (uneven >= UNEVEN && fast) {
+      setPace(p10 * 2);
+      dts = []; gms = []; span = 0;
+      return;
+    }
+    if (uneven >= UNEVEN && R.weakGpu && AK.S.graphics !== 'auto') R.skyEvery = 0; // не помогло — встаёт живой фон
+    if (AK.S.graphics !== 'auto') { dts = []; gms = []; span = 0; return; }
     if (p10 < capped * 0.8) { // заряд больше не берегут; этот замер — наполовину из прежних кадров
       capped = 0; dts = []; gms = []; span = 0;
       return;
@@ -356,10 +382,11 @@
       gms.sort((a, b) => a - b);
       const g75 = gms[Math.floor(gms.length * 0.75)];
       slow = g75 > p10 * (rare ? 0.5 : 0.8);
+      if (slow && fast) { setPace(p10 * 2); slow = false; } // видеокарта занята почти всё время
       spare = !slow && g75 < p10 * 0.4;
       trial = null;
     } else {
-      slow = slow || med > p10 * 1.25 || dts.filter(d => d > p10 * 1.5).length > dts.length * 0.05;
+      slow = slow || (!fast && (med > p10 * 1.25 || dts.filter(d => d > p10 * 1.5).length > dts.length * 0.05));
       if (!rare || (trial && p10 < trial.p10 * 0.9)) trial = null;
       if (rare && !trial) trial = { p10, lvl, ceil, alive, n: 0 };
       else if (trial && ++trial.n >= TRIAL && p10 < CAP_MAX) {
@@ -378,7 +405,7 @@
     // Живой фон за полем: на слабой видеокарте реже, а где не хватает и на свет — картина стоит
     R.skyEvery = !alive || q.gi === 'off' ? 0 : R.weakGpu ? 3 : 2;
     renderCap = q.res; R.giOn = q.gi !== 'off'; R.aa = !!q.aa; R.giEvery = q.rate;
-    if (AK.GI.ready && R.giOn) AK.GI.setQuality(q.gi);
+    if (AK.GI.ready && R.giOn) AK.GI.setQuality(light(q));
   }
   // Подобранное авто хранится вместе с названием видеокарты: другая видеокарта (или браузер) — подбор заново
   // (v — версия правил подбора).
@@ -396,6 +423,7 @@
     const fixed = AK.Settings.GRAPHICS[AK.S.graphics];
     layout();
     capped = 0; trial = null; alive = true;
+    if (boot === true) pace = R.pace = loadPace(); else setPace(0);
     // На встроенной и мобильной видеокарте свет и при выбранном вручную качестве считается в два приёма, через кадр
     if (fixed) setQuality(R.weakGpu ? { ...fixed, rate: 2 } : fixed);
     else {
@@ -892,13 +920,17 @@
     if (gi !== R.giAvailable) applyQuality(true);
     return true;
   }
-  let lastT = performance.now();
+  let lastT = performance.now(), lastTick = lastT, lastRaw = 0;
   function frame(now) {
     requestAnimationFrame(frame); // сразу: ошибка в одном кадре не должна остановить игру насовсем
     sync();
+    const tick = now - lastTick;
+    lastTick = now;
     // В меню видна только панорама. Скрытая сцена не расходует GPU
     // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем, а в рекламу — незачем.
     const menu = !overlay.classList.contains('hidden');
+    R.skipped = !menu && !busy && !resumed && early(now - lastT, tick);
+    if (R.skipped) return;
     if (!busy) backdrop(now, menu);
     const ready = R.ok && settled();
     if (ready && menu && !busy && !R.software) warmUp(now);
@@ -907,7 +939,10 @@
       resumed = true;
       return;
     }
-    const raw = now - lastT, dt = Math.min(raw / 1000, 0.05);
+    // Время игры — среднее за два кадра: если кадры всё же идут неровно, 1, 3, 1, 3, на экран они ложатся поровну, и
+    // мяч должен сдвигаться поровну
+    const raw = now - lastT, long = Math.min(raw, 50), dt = (resumed ? long : (long + lastRaw) / 2) / 1000;
+    lastRaw = long;
     adapt(raw);
     lastT = now;
     const dir = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);

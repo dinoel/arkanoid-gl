@@ -48,6 +48,16 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   const small = await evaluate(`['score', 'level', 'lives', 'combo', 'powers', 'bannerSub', 'padTip'].filter(id => parseFloat(getComputedStyle(document.getElementById(id)).fontSize) < 15)`);
   assert.deepEqual(small, [], 'надписи в игре не мельче 15 px');
   assert.ok(await game('balls[0].r') > 8 && await game('paddle.r') > 11, 'мяч и ракетка на телефоне крупные');
+  // работы телефону поменьше: свет на маленьком экране — средний и при высокой графике, звук — с запасом в буфере, на
+  // Android — в 32 кГц
+  assert.deepEqual(await evaluate("(() => { AK.S.graphics = 'high'; AK.Settings.onQuality(); const q = AK.GI.quality; AK.S.graphics = 'auto'; AK.Settings.onQuality(); return [q, AK.R.giAvailable]; })()"), ['medium', true]);
+  assert.deepEqual(await evaluate(`(() => {
+    const ua = navigator.userAgent, was = window.AudioContext, asked = [];
+    window.AudioContext = function (o) { asked.push(o); throw new Error('хватит'); };
+    try { for (const s of ['Android 14; Mobile', 'iPhone OS 18_0']) { Object.defineProperty(navigator, 'userAgent', { value: s, configurable: true }); try { AK.A.init(); } catch (_) { /* звука тут не нужно */ } } }
+    finally { window.AudioContext = was; delete navigator.userAgent; }
+    return [ua === navigator.userAgent, AK.A.ctx ? 'уже играет' : asked.filter(Boolean).map(o => [o.sampleRate || 0, o.latencyHint])];
+  })()`), [true, [[32000, 0.04], [0, 0.04]]]);
   // длинный счёт, комбо и запас жизней помещаются в строку
   await evaluate('void Object.assign(AK.G, { score: 1284500, combo: 28, lives: 5 })');
   // счёт обновится со следующим кадром, а он на медленной машине может идти дольше 0,2 с

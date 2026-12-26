@@ -12,11 +12,20 @@
 
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
+  // Звук на телефоне считает один поток, и на нагретом телефоне он не успевает — слышно заикание. Поэтому там запас в
+  // буфере побольше (BUFFER, с), а частота на Android — 32 кГц, как у записей оркестра: выше 16 кГц в игре ничего нет, а
+  // считать на треть меньше. На iPhone частоту не трогаем: Safari с чужой частотой хрипит.
+  const BUFFER = 0.04;
+  function context(AC) {
+    if (typeof matchMedia !== 'function' || !matchMedia('(pointer: coarse)').matches) return new AC();
+    try { return new AC({ latencyHint: BUFFER, ...(/Android/.test(navigator.userAgent) ? { sampleRate: 32000 } : null) }); } catch (_) { return new AC(); }
+  }
+
   A.init = function () {
     if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; } // iOS после звонка — не suspended, а interrupted
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC();
+    ctx = context(AC);
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 14; comp.ratio.value = 5;
     comp.attack.value = 0.003; comp.release.value = 0.2;
@@ -32,8 +41,8 @@
     A.ctx = ctx; A.output = out; // финальный микс — для анализатора и записи в music.html
 
     reverb = ctx.createConvolver();
-    reverb.buffer = impulse(2.6, 3.2);
-    const rv = ctx.createGain(); rv.gain.value = 0.5;
+    reverb.buffer = impulse(2.6, 3.2, 1.8);
+    const rv = ctx.createGain(); rv.gain.value = 0.6;
     reverb.connect(rv); rv.connect(master);
 
     sfx = ctx.createGain(); sfx.gain.value = 0.9; sfx.connect(master);
@@ -57,12 +66,13 @@
   // Вкладку свернули: звуковой поток не должен зря тратить заряд. Будит его A.init — по касанию или клавише.
   A.sleep = () => { if (ctx && ctx.state === 'running') ctx.suspend(); };
 
-  function impulse(dur, decay) {
-    const len = Math.floor(ctx.sampleRate * dur);
-    const b = ctx.createBuffer(2, len, ctx.sampleRate);
+  // Эхо на dur секунд; дальше keep его уже не слышно, и считать его незачем
+  function impulse(dur, decay, keep) {
+    const len = Math.floor(ctx.sampleRate * dur), n = Math.floor(ctx.sampleRate * keep), fade = ctx.sampleRate * 0.1;
+    const b = ctx.createBuffer(2, n, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {
       const d = b.getChannelData(c);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay) * Math.min(1, (n - i) / fade);
     }
     return b;
   }

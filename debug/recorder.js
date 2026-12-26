@@ -60,15 +60,35 @@
   let last = 0, gap = true;
   window.requestAnimationFrame = fn => raf.call(window, stamp => {
     const t0 = now();
-    ran = false;
+    ran = R.skipped = false;
     for (const k of TIMES) if (k !== 'tick' && k !== 'touch') acc[k] = 0;
-    try { fn(stamp); } finally { if (ran) frame(stamp, t0, now()); else gap = true; last = stamp; acc.tick = acc.touch = 0; }
+    // R.skipped — игра нарочно рисует через обновление экрана (main.js): это обновление — часть того же промежутка
+    try { fn(stamp); } finally { if (!R.skipped) { if (ran) frame(stamp, t0, now()); else gap = true; last = stamp; acc.tick = acc.touch = 0; } }
   });
+  // Телефон не говорит, сколько видеокарта рисует кадр. Поэтому раз в PROBE кадров ставим в её очередь метку и смотрим,
+  // через сколько после рисования она до неё дошла: это время кадра вместе с очередью. Точность — пара мс
+  const PROBE = 16;
+  let probe = null, guess = 0;
+  function ask(t0) {
+    const gl = !R.gpu && !probe && R.ok && $('gl').getContext('webgl2'), sync = gl && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    gl.flush();
+    probe = sync;
+    let before = now();
+    const look = () => {
+      const t = now(), done = gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED;
+      if (!done && t - t0 < 200) { before = t; setTimeout(look, 1); return; }
+      gl.deleteSync(sync);
+      probe = null;
+      if (done) guess = (before + t) / 2 - t0;
+    };
+    setTimeout(look, 1);
+  }
   const put = (k, i, v) => { cols[k][i] = v > MAX ? MAX : v > 0 ? v : 0; };
   function frame(stamp, t0, t1) {
     const i = n++ % N, inp = G.input;
     acc.raw = gap ? 0 : stamp - last; acc.late = t0 - stamp; acc.rest = t1 - t0 - acc.update - acc.draw;
-    if (R.gpu) { acc.gpu = R.gpu.frame; acc.gpuLight = R.gpu.gi; }
+    if (R.gpu) { acc.gpu = R.gpu.frame; acc.gpuLight = R.gpu.gi; } else { acc.gpu = guess; if (n % PROBE === 0) ask(t1); }
     gap = false;
     cols.t[i] = stamp;
     for (const k of TIMES) put(k, i, Math.round(acc[k] * UNIT));
@@ -85,7 +105,7 @@
   let was = '', paused = true;
   function shot() {
     if (paused !== G.paused) log((paused = G.paused) ? 'pause' : 'resume'); // паузу часто ставят сразу после тормозов
-    const c = $('gl'), look = [c.width, c.height, GI.quality, R.giOn ? R.giEvery : 0, R.aa ? 1 : 0, R.skyEvery, AK.S.graphics].join(' ');
+    const c = $('gl'), look = [c.width, c.height, GI.quality, R.giOn ? R.giEvery : 0, R.aa ? 1 : 0, R.skyEvery, AK.S.graphics, R.pace ? 'pace ' + R.pace.toFixed(1) : ''].join(' ').trim();
     if (look !== was) { log('picture', look); was = look; }
     if (document.hidden || G.demo) return;
     const b = G.boss, ctx = AK.A.ctx, m = AK.Music.state();
@@ -160,17 +180,33 @@
     return { minutes: total / 60000, period, fps: (raws.length / total) * 1000, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: raws[raws.length - 1], long, bad, slow, seconds: total / 1000,
       update: avg('update'), draw: avg('draw'), rest: avg('rest'), tick: avg('tick'), gpu: avg('gpu'), ix };
   }
+  // Звук отстал от часов страницы — значит, на это время он прерывался: потоку звука не хватило процессора. Сравниваем
+  // средние за две секунды подряд: внутри буфера часы звука идут неровно
+  function gaps() {
+    const q = shots.filter(s => s[14] && !/paused/.test(s[1])), mean = a => a.reduce((x, s) => x + s[14], 0) / a.length;
+    let ms = 0, at = 0;
+    for (let i = 4; i + 4 <= q.length; i += 4) {
+      const a = q.slice(i - 4, i), b = q.slice(i, i + 4), d = mean(a) - mean(b);
+      if (b[3][0] - a[0][0] < 5000 && d > 20) { ms += d; at = at || b[0][0]; }
+    }
+    return { ms: r(ms), at };
+  }
   const f1 = v => v.toFixed(1).replace('.', ','), mmss = t => Math.floor(t / 60000) + ':' + String(Math.floor(t / 1000) % 60).padStart(2, '0');
   const version = () => (document.querySelector('script[src*="main.js"]')?.src.split('v=')[1] || '?');
   const WORST = b => `${mmss(b.t)} — ${r(b.raw)} мс${b.more ? ` (и ещё ${b.more - 1} рядом)` : ''}, ${b.why}; ур. ${b.level}${b.boss ? ', босс ' + b.boss : ''}, мячей ${b.balls}; процессор ${r(b.cpu)} мс${b.gpu ? `, видеокарта ${r(b.gpu)} мс` : ''}`;
+  function sound() {
+    const c = AK.A.ctx, g = gaps();
+    return !c ? 'Звука не было' : `Звук: ${c.sampleRate} Гц, буфер ${r((c.baseLatency || 0) * 1000)} мс; ${g.ms ? `прерывался, всего на ${g.ms} мс, впервые в ${mmss(g.at)}` : 'не прерывался'}`;
+  }
   function text(s) {
     const c = $('gl'), worst = s.bad.slice().sort((a, b) => b.raw - a.raw).slice(0, 8);
     return ['Brick Tide — запись игры', `${new Date().toLocaleString('ru')} · сборка ${version()}`,
       `Устройство: ${navigator.userAgent}`, `Видеокарта: ${R.gpuName || 'неизвестна'} · экран ${screen.width}×${screen.height} ×${devicePixelRatio} · холст ${c.width}×${c.height} · графика ${AK.S.graphics} (${was})`,
-      '', `Записано игры: ${f1(s.minutes)} мин, экран ${r(1000 / s.period)} Гц`,
+      '', `Записано игры: ${f1(s.minutes)} мин, ${R.pace ? 'ровный ход — кадр раз в ' + f1(R.pace) + ' мс' : 'экран ' + r(1000 / s.period) + ' Гц'}`,
       `Кадров в секунду: ${f1(s.fps)}; кадр: обычный ${f1(s.p50)} мс, 5% дольше ${f1(s.p95)}, 1% дольше ${f1(s.p99)}, самый долгий ${r(s.max)}`,
       `В среднем на кадр: расчёт ${f1(s.update)}, рисование ${f1(s.draw)}, прочее ${f1(s.rest)}, музыка ${f1(s.tick)}${s.gpu ? `, видеокарта ${f1(s.gpu)}` : ', видеокарту браузер не показывает'} мс`,
       `Рывков (кадр дольше ${r(s.long)} мс): ${s.bad.length}; медленных секунд: ${s.slow} из ${r(s.seconds)}`,
+      sound(),
       ...(worst.length ? ['', 'Худшие моменты (время с открытия страницы):', ...worst.map(WORST)] : [])].join('\n');
   }
 
