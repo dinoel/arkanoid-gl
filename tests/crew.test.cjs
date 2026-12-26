@@ -224,6 +224,7 @@ test('уровню кончиться не мешают: последние ки
   const m = hire('jelly');
   assert.ok(run(15, () => m.gold === 2));
   const t = hire('trilo');
+  G.more = null; // уровень и правда кончается: море новых кирпичей уже не принесёт (seas.js)
   const live = G.bricks.filter(k => k.alive && !G.isFixed(k));
   for (const k of live.slice(2)) k.alive = false;
   plain(G);

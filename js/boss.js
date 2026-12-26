@@ -307,7 +307,7 @@
       if (bs.charge >= 1) {
         bs.charging = false; bs.charge = 0; bs.recoil = 1;
         bs.fire(g);
-        bs.cool = bs.period * (rage(bs) ? 0.62 : 1) * bs.rng.range(0.85, 1.15);
+        bs.cool = bs.period * (rage(bs) ? 0.62 : 1) * AK.Flow.ease(g, 0.8, 1.3) * bs.rng.range(0.85, 1.15);
       }
     }
   }
@@ -476,7 +476,7 @@
     const bs = boss('EMBER SERPENT', level, rng, hue, tier);
     bs.period = 3.3 - 0.3 * tier;
     bs.eyeCol = [1, 0.78, 0.25];
-    part(bs, 'core', HEAD, 'strong', 10 + 4 * tier, U.hsl(hue + 0.1, 0.9, 0.58), { density: 2 });
+    part(bs, 'core', HEAD, 'strong', 12 + 4 * tier, U.hsl(hue + 0.1, 0.9, 0.58), { density: 2 });
     const n = Math.min(14 + 2 * tier, 20);
     for (let i = 0; i < n; i++) {
       const u = i / (n - 1), s = lerp(1, 0.5, u), a = 10 * s + 3, b = 15 * s + 5, strong = i % 4 === 1;
@@ -683,7 +683,7 @@
       const m = part(bs, 'inner', sc.local, 'normal', 1, U.hsl(hue + 0.1, 0.55, 0.7), { note: 7 });
       m.ox = sc.cx; m.oy = sc.cy;
     }
-    part(bs, 'core', P.ngon(20, 21), 'strong', 10 + 4 * tier, U.hsl(hue + 0.12, 0.45, 0.78), { circle: 21, density: 2 });
+    part(bs, 'core', P.ngon(20, 21), 'strong', 13 + 4 * tier, U.hsl(hue + 0.12, 0.45, 0.78), { circle: 21, density: 2 });
     bs.tents = [];
     for (let i = 0; i < 6; i++) {
       const n = i === 0 || i === 5 ? 5 : 6, chain = [];
@@ -816,7 +816,7 @@
     bs.eyeCol = [0.45, 1, 0.85];
     bs.dartCol = [0.8, 0.5, 1];
     const put = (role, local, x, y, kind, hp, col, o) => { const m = part(bs, role, local, kind, hp, col, o); m.ox = x; m.oy = y; return m; };
-    const EYE = 6 + 2 * tier;
+    const EYE = 9 + 2 * tier;
     put('core', P.ngon(20, 16), 0, 0, 'strong', EYE, U.hsl(hue + 0.45, 0.6, 0.62), { circle: 16, density: 2 });
     put('body', [-24, -7, 24, -7, 16, 9, -16, 9], 0, 27, 'normal', 1, U.hsl(hue, 0.5, 0.45));
     const fin = [-5, -9, 6, -5, 1, 13];

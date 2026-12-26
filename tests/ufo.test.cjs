@@ -120,6 +120,7 @@ test('монстры летают в поле, не слипаются, уров
     });
   });
   assert.ok(moved.every(d => d > 120), 'летают: ' + moved.map(Math.round));
+  G.more = null; // море новых кирпичей уже не принесёт (seas.js)
   for (const k of G.bricks) k.alive = false;
   assert.ok(frames(G, 1, () => { park(); return G.state === 'clear'; }), 'уровень пройден');
   frames(G, 2.4, park);

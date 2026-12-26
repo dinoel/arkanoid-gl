@@ -24,6 +24,7 @@
   const Wt = {
     floor: H,                               // y дна: на стоящем телефоне глубже нижнего края поля (deep.js)
     on: true, level: Y0, levelT: Y0, wet: Y0,
+    lift: 0,                                // прилив: на сколько море поднялось само (events.js)
     cols: COLS, rows: ROWS, x0: L, y0: GY0, cell: CELL,
     shore: new Float32Array(NS),            // y кромки в узлах — для шейдера и физики
     tex: new Float32Array(COLS * ROWS * 2), // рябь и пена для текстуры
@@ -156,6 +157,7 @@
 
   Wt.reset = () => {
     h.fill(0); hp.fill(0); foam.fill(0); s.fill(0); sv.fill(0); hull1 = -1;
+    Wt.lift = 0;
     Wt.level = Wt.levelT = Wt.wet = Y0; // уровень начинается полным: ракетка плавает с первого кадра
     Wt.drops = []; Wt.spots = [];
     shoreNodes();
@@ -234,7 +236,8 @@
     time += dt;
     if (g.state === 'clear') Wt.levelT = H + 40;
     const vmax = g.state === 'clear' ? 160 : 40; // при сходе уровня вода уходит быстро
-    Wt.level += clamp((Wt.levelT - Wt.level) * (1 - Math.exp(-dt * 2.5)), -vmax * dt, vmax * dt);
+    const to = g.state === 'clear' ? Wt.levelT : Math.max(YMAX, Wt.levelT - Wt.lift);
+    Wt.level += clamp((to - Wt.level) * (1 - Math.exp(-dt * 2.5)), -vmax * dt, vmax * dt);
     Wt.wet = Math.min(Wt.level, Wt.wet + 4 * dt); // полоса, откуда вода ушла, сохнет
     updateShore(dt);
     hull1 = -1;

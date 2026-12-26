@@ -21,7 +21,31 @@ function read(text) {
   if (at !== b.length) throw new Error(`файл не сошёлся: ${at} из ${b.length}`);
   return { text: text.slice(0, m.index).trim(), head, cols };
 }
-module.exports = { read };
+// Насколько было интересно (docs/interest.md): те же числа, что у роботов в tools/fun.cjs, но по живому игроку. Снимок поля —
+// раз в полсекунды; событие — выросли очки или стало меньше кирпичей. Считается только «Классика», пока мяч в игре
+const QUIET = 4;
+function interest(head) {
+  const out = [];
+  let o = null, was = null, last = 0;
+  const gap = () => { if (o && last > 1.5) { o.gaps.push(last); o.quiet += Math.max(0, last - QUIET); } last = 0; };
+  const list = [...head.events.filter(e => e[1] === 'level').map(e => ({ t: e[0], lv: e[2] })), ...head.shots.map(s => ({ t: s[0], s }))].sort((a, b) => a.t - b.t);
+  for (const { t, lv, s } of list) {
+    if (lv) { gap(); o = lv.mode === 'classic' ? { level: lv.level, boss: lv.boss, skill: lv.skill, time: 0, quiet: 0, gaps: [], lost: 0, bricks: 0, done: false } : null; if (o) out.push(o); was = null; continue; }
+    if (!o) continue;
+    if (s[1] === 'clear') o.done = true;
+    if (was && s[4] < was[4]) o.lost++;
+    if (was && s[1] === 'play' && was[1] === 'play') {
+      const dt = Math.min(1, (t - was[0]) / 1000);
+      o.time += dt; last += dt;
+      if (s[7] < was[7]) o.bricks += was[7] - s[7];
+      if (s[3] > was[3] || s[7] < was[7]) gap();
+    }
+    was = s;
+  }
+  gap();
+  return out.filter(v => v.time > 3).map(v => ({ ...v, quiet: v.quiet / v.time, gap: Math.max(0, ...v.gaps), rate: v.bricks / v.time * 60 }));
+}
+module.exports = { read, interest };
 
 if (require.main === module) {
   const { text, head, cols } = read(fs.readFileSync(process.argv[2], 'utf8')), n = head.frames, T = head.times;
@@ -56,6 +80,12 @@ if (require.main === module) {
     const avg = k => ix.reduce((x, j) => x + cols[k][j], 0) / ix.length;
     row(`${e[2].mode} ${e[2].level} ${e[2].boss || e[2].gears || ''}`, [(ix.filter(j => cols.raw[j]).length / ix.reduce((x, j) => x + cols.raw[j], 0)) * 1000, ix.filter(j => cols.raw[j] > 40).length, avg('update'), avg('draw'), avg('gpu')]);
   });
+  const fun = interest(head);
+  if (fun.length) {
+    console.log('\nНасколько интересно (каким должно быть — docs/interest.md)');
+    row('уровень', ['время,с', 'пауз,%', 'долгая,с', 'потери', 'в мин', 'пройден', 'оценка']);
+    for (const v of fun) row(`${v.level} ${v.boss || ''}`, [v.time, v.quiet * 100, v.gap, String(v.lost), v.rate, v.done ? 'да' : 'нет', v.skill === undefined ? '—' : v.skill.toFixed(2)]);
+  }
   console.log('\nСобытия вокруг рывков (±300 мс):');
   const bad = [...cols.raw.keys()].filter(i => cols.raw[i] > 40).sort((a, b) => cols.raw[b] - cols.raw[a]).slice(0, 15).sort((a, b) => a - b);
   for (const i of bad) {

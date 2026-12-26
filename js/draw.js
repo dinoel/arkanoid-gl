@@ -25,6 +25,7 @@
   }
   function appear(g, k) {
     if (k.boss) return k.show; // босс собирается сам (boss.js)
+    if (k.raft != null) return U.smooth(clamp(k.raft / 0.25, 0, 1)); // всплывает из воды (seas.js)
     if (g.focus) return 1; // прицел доступен с первого кадра — все препятствия сразу видны
     const t0 = ((k.y - 100) / 460) * 0.55 + Math.abs(k.x - 360) / 360 * 0.15;
     return U.smooth(clamp((g.levelTime - t0) / 0.35, 0, 1));
@@ -171,7 +172,7 @@
       R.poly(wo);
     }
     for (const e of g.explQ) if (e.k) { const q = AK.Charge.light(e.k, t + g.lag, armOf(e)); R.color(q, q * 0.45, q * 0.13, 1); R.poly(e.k.world); } // запущенные
-    AK.Gear.gi(g, t); AK.Ufo.gi(t);
+    AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t);
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -1006,7 +1007,7 @@
     const S = AK.S, kt = 0.34 * S.ballTrail, kh = 0.47 * S.ballHalo, kb = S.ballBright; // см. settings.js
     for (const b of g.balls) {
       if (b.grip?.hide) continue; // в стволе пушки
-      const fire = g.lit(b), col = fire ? [1, 0.55, 0.2] : [0.16, 0.82, 1];
+      const fire = g.lit(b), keen = b.keen > 0, col = fire ? [1, 0.55, 0.2] : keen ? [1, 0.88, 0.5] : [0.16, 0.82, 1]; // заострённый (flow.js) — бело-золотой
       // e — доля пути до следующей точки хвоста (в замедлении): старые точки за это время тускнеют, а у мяча
       // проступает новая
       const tr = b.trail, m = kt > 0 ? tr.length / 2 : 0, e = m ? Math.min(1, b.tt * 120) : 0, full = m >= 18;
@@ -1025,6 +1026,12 @@
         const a = b.ang + off;
         R.color(0.08, 0.15, 0.35, 0.55);
         R.disc(b.x + Math.cos(a) * b.r * 0.55, b.y + Math.sin(a) * b.r * 0.55, b.r * 0.2);
+      }
+      // заострённый: впереди — клин, такой он летит, пока не пробьёт свои кирпичи
+      if (keen) {
+        const v = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / v, uy = b.vy / v, r = b.r, q = 1 + 0.12 * Math.sin(t * 34);
+        R.color(1, 0.66, 0.16, 0.8, 0.5); R.tri(b.x + ux * r * 3.1 * q, b.y + uy * r * 3.1 * q, b.x - uy * r * 1.7, b.y + ux * r * 1.7, b.x + uy * r * 1.7, b.y - ux * r * 1.7);
+        R.color(1, 0.9, 0.55, 0.75, 0.5); R.tri(b.x + ux * r * 2.4 * q, b.y + uy * r * 2.4 * q, b.x - uy * r * 0.8, b.y + ux * r * 0.8, b.x + uy * r * 0.8, b.y - ux * r * 0.8);
       }
       // огненный мяч «Классики»: вокруг кружат угольки — столько кирпичей он ещё прожжёт
       if (b.heat > 0) for (let i = 0; i < b.heat; i++) {
@@ -1385,7 +1392,7 @@
       padX = lead ? clamp(p.x + clamp(p.vx * lead, -24, 24), Math.min(p.x, g.L + p.hw + p.r), Math.max(p.x, g.R - p.hw - p.r)) : p.x;
       // темнота Удильщика: прожекторы и рассеянный свет слабеют, поле освещают его фонарь и мячи
       // В последнем море ночь: то же самое, пока там нет босса
-      gloom = g.boss ? g.boss.dark : g.sea?.night ? 0.85 * clamp((g.levelTime - 0.8) / 2.5, 0, 1) : 0;
+      gloom = g.boss ? g.boss.dark : Math.max(AK.Events.gloom(g), g.sea?.night ? 0.85 * clamp((g.levelTime - 0.8) / 2.5, 0, 1) : 0);
       for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom);
       const spots = R.gi ? spotLights(g) : [];
       if (updateGI) { giScene(g, t, spots); R.endGI(SKY); }
@@ -1407,6 +1414,7 @@
       rigging(g);
       if (g.sea?.night && gloom > 0) { R.color(0, 0.004, 0.014, 0.6 * gloom); R.rect(-200, -400, 1120, 2160); }
       AK.Seas.under(g, t);
+      AK.Events.under(g, t);
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
       AK.Deep.draw(g, t, false);
       AK.Gear.under(g, t); AK.Ufo.under(t);
@@ -1415,6 +1423,7 @@
       for (const k of g.bricks) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
       for (const e of g.explQ) if (e.k) armed(g, e, t);
       AK.Gear.over(g, t);
+      AK.Events.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
       debris(g, t);

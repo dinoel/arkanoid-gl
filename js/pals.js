@@ -51,6 +51,7 @@
     told[key] = true;
     AK.UI.banner(...text(), 2.6);
   }
+  Pals.tell = tell;
 
   // Как зовётся рыбка с этой силой — для верхней строки
   Pals.title = f => (f.role ? AK.T(AK.Shoal.ROLES[f.role].name) : TITLES[f.power] && f.power !== 'multi' ? TITLES[f.power]()[0] : AK.T('FISH'));
@@ -277,7 +278,8 @@
   // Рыбка (или малёк) отбила мяч
   Pals.saved = (f, b) => {
     if (f.role === 'keeper' && f.left <= 0) { // на первом уровне не устаёт: проиграть его нельзя
-      f.rest = f.G.level === 1 ? 0 : AK.Shoal.REST;
+      f.rest = f.G.level === 1 ? 0 : AK.Shoal.REST * AK.Flow.ease(f.G, 1.6, 0.4);
+      AK.Flow.saved(f.G);
       tell('keeper', () => [AK.T('SAVED!'), AK.T(f.G.level === 1 ? 'The fish has your back' : 'Now the fish needs a rest')]);
     }
     if (f.power !== 'fire') return;

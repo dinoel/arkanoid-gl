@@ -28,7 +28,7 @@
     bs.c1 = U.hsl(0.52, 0.6, 0.42); bs.c2 = U.hsl(0.5, 0.8, 0.56);
     const rock = (i, l) => U.hsl(hue + 0.05 * U.hash(i, 1, 9), 0.16, l + 0.05 * U.hash(i, 2, 9)), coral = i => U.hsl(0.97 + 0.03 * (i % 3), 0.72, 0.58);
     const st = { mat: 'stone' };
-    part(bs, 'core', P.ngon(20, 16), 'strong', 8 + 3 * tier, U.hsl(0.5, 0.55, 0.72), { circle: 16, density: 2 });
+    part(bs, 'core', P.ngon(20, 16), 'strong', 10 + 3 * tier, U.hsl(0.5, 0.55, 0.72), { circle: 16, density: 2 });
     const face = (pts, hp, l, i, o) => { tile(bs, 'face', pts, 1, hp > 1 ? 'strong' : 'normal', hp, rock(i, l), { note: 4, ...st, ...o }); };
     const pair = (pts, hp, l, i, o) => { face(pts, hp, l, i, o); face(flip(pts), hp, l, i + 20, o); };
     pair([[0.6, -73], [30, -71], [50, -54], [51, -46], [0.6, -46]], 2, 0.5, 0);                       // лоб
@@ -324,7 +324,7 @@
     bs.period = 4.3 - 0.35 * tier; bs.chargeT = 1;
     bs.eyeCol = [1, 0.8, 0.4];
     bs.c1 = U.hsl(0.45, 0.8, 0.45); bs.c2 = U.hsl(0.86, 0.75, 0.6);
-    const HP = 4 + 2 * tier, EGG = 2 + Math.min(tier, 2);
+    const HP = 5 + 2 * tier, EGG = 2 + Math.min(tier, 2);
     const core = part(bs, 'core', P.ngon(22, 17), 'strong', HP, U.hsl(0.1, 0.7, 0.68), { circle: 17, density: 2 });
     const body = (pts, hp, i, o) => { tile(bs, 'body', pts, 0.9, hp > 1 ? 'strong' : 'normal', hp, [1, 1, 1], { note: 5, ...o }).hue = i; };
     // грудь обнимает сердце двумя дугами, ниже — каплей живот, выше — шея и голова
@@ -597,7 +597,7 @@
     bs.eyeCol = [1, 0.72, 0.25];
     bs.c1 = U.hsl(0.1, 0.8, 0.5); bs.c2 = U.hsl(0.12, 0.95, 0.58);
     const brass = (i, l) => U.hsl(0.105 + 0.02 * (i % 3), 0.62, l), copper = i => U.hsl(0.05 + 0.01 * (i % 2), 0.6, 0.52), mt = { mat: 'metal' };
-    part(bs, 'core', P.ngon(24, 21), 'strong', 6 + 2 * tier, U.hsl(0.12, 0.9, 0.6), { circle: 21, density: 2 });
+    part(bs, 'core', P.ngon(24, 21), 'strong', 9 + 2 * tier, U.hsl(0.12, 0.9, 0.6), { circle: 21, density: 2 });
     for (let i = 0; i < 8; i++) {
       const w = i % 2 ? 7 : 9, l = i % 2 ? 15 : 20;
       const m = tile(bs, 'ray', [[25, -w], [25 + l, 0], [25, w]], 0.3, 'normal', 1, i % 2 ? copper(i) : brass(i, 0.6), { note: 9, ...mt });

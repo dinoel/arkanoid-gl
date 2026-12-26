@@ -97,6 +97,9 @@
   }
   const SHOT = ['t', 'state', 'level', 'score', 'lives', 'paddle', 'balls [x y vx vy]', 'bricks', 'particles debris blasts waves powerups shots lasers popups food', 'boss [kind x y mad]', 'bonuses', 'pace %',
     'music [piece energy×10]', 'voices', 'audio clock − page clock, ms', 'heap, MB'];
+  // события моря (events.js)
+  let sea = null;
+  setInterval(() => { if (G.event !== sea) { sea = G.event; if (sea && !G.demo) log('sea', sea.kind); } }, 250);
   setInterval(shot, 500);
   const start = G.startLevel;
   G.startLevel = function (...a) {
@@ -105,7 +108,7 @@
     return v;
   };
   function level() {
-    if (!G.demo) log('level', { mode: G.mine ? 'mine' : G.challenge ? 'puzzle' : 'classic', level: G.level, seed: G.seed, title: G.lv.title, boss: G.boss ? G.boss.kind : undefined, gears: (G.gears || []).map(g => g.kind).join(' ') || undefined, fish: G.fishes.map(f => f.role).join(' ') });
+    if (!G.demo) log('level', { mode: G.mine ? 'mine' : G.challenge ? 'puzzle' : 'classic', level: G.level, seed: G.seed, title: G.lv.title, boss: G.boss ? G.boss.kind : undefined, gears: (G.gears || []).map(g => g.kind).join(' ') || undefined, fish: G.fishes.map(f => f.role).join(' '), skill: Math.round(AK.Flow.skill * 100) / 100 });
   }
   if (G.lv) level(); // первый уровень мог начаться раньше нас
   for (const [obj, name, what] of [[AK.Music, 'scene', 'music'], [AK.Music, 'event', 'music event'], [UI, 'gameOver', 'game over'], [UI, 'levelDone', 'level done']]) {

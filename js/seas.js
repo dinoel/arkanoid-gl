@@ -29,7 +29,15 @@
     21: ['press'], 23: ['press', 'lava'], 25: ['maker'], 27: ['maker', 'press'], 29: ['cannon'], 31: ['cannon', 'maker'],
     33: ['cannon', 'press'], 35: ['bumper', 'lava'], 37: ['cannon', 'fan'], 39: ['lava', 'cannon'],
   };
+  // События посреди уровня (events.js). Машины и кирпичи к тринадцатому уровню уже не удивляют, поэтому дальше приходят они:
+  // сначала каждое одно и там, где другой новинки нет, потом — по два и вместе с машинами
+  const EVENTS = {
+    14: ['bubbles'], 17: ['bubbles'], 18: ['squall'], 19: ['bubbles'], 22: ['chest'], 23: ['squall'], 25: ['chest'], 26: ['tide'], 27: ['bubbles', 'chest'],
+    29: ['tide'], 30: ['whale'], 31: ['squall', 'bubbles'], 33: ['whale'], 34: ['chest', 'tide'], 35: ['squall', 'whale'], 37: ['bubbles', 'tide'], 38: ['whale', 'chest'], 39: ['tide', 'squall'],
+  };
   const LEVELS = LIST.length * STAGES;
+  // На втором круге морей — по два на уровень, у каждого уровня свои
+  const again = n => { const k = AK.Events.KINDS, a = (n * 7 + (n >> 2)) % k.length; return [k[a], k[(a + 1 + (n % (k.length - 1))) % k.length]]; };
 
   const Seas = AK.Seas = { LIST, STAGES, LEVELS, only: null };
   const memo = new Map();
@@ -43,11 +51,13 @@
       kinds: new Set(past.flatMap(s => s.add)), more: lap ? {} : Object.fromEntries(sea.add.map(k => [k, 2.2])),
       gears: lap ? null : GEARS[level] || [], mobs: new Set(past.flatMap(s => s.mobs || [])),
       saucer: (lap > 0 || i >= 2) && stage < STAGES, wave: stage === 2 && (lap > 0 || i >= 3), night: i === 9,
+      events: stage === STAGES ? [] : lap ? again(n) : EVENTS[level] || [],
       hand: lap ? null : HAND[level] || null, d: lap ? 12 : Math.round(clamp(1.1 * i + 0.4 * (stage - 1), 0, 12)),
       speed: Math.min(660, 475 + 17 * (lap ? 10 : i) + 7 * (stage - 1)), // мяча, px/с
       slim: 1 - 0.027 * (lap ? 9 : i), // ракетка от моря к морю чуть уже
     };
     if (o.wave) o.gears = [];
+    o.back = stage < STAGES && level >= 5 && !o.wave ? 0.6 : 0; // какую долю кирпичей море потом вынесет ещё (more)
     memo.set(level, o);
     return o;
   };
@@ -55,10 +65,13 @@
   Seas.ahead = level => {
     const o = Seas.at(level), sea = LIST[o.sea - 1], hand = o.hand?.({ q: 1, ball: 8, big: false, B: AK.LevelGen.bounds });
     if (o.stage === STAGES) return [];
+    // событие, которого ещё не было, — первым: остальное на этом уровне уже знакомо
+    const news = o.lap ? [] : o.events.filter(k => !Object.keys(EVENTS).some(l => l < level && EVENTS[l].includes(k)));
     const drawn = hand && new Set([...hand.make(), ...(hand.wave?.() || [])].map(s => s.kind));
     return [...new Set([
+      ...news,
       ...(o.wave || hand?.wave ? ['waves'] : []), ...(o.gears || []), ...(o.lap ? [] : [...(o.saucer ? sea.mobs || [] : []), ...sea.add.filter(k => k !== 'crystal' && (!drawn || drawn.has(k)))]),
-      ...(o.night ? ['night'] : []), ...(o.saucer ? ['saucer'] : []),
+      ...(o.night ? ['night'] : []), ...o.events, ...(o.saucer ? ['saucer'] : []),
     ])].slice(0, 3);
   };
   // Уровень, с которого начинается море
@@ -200,10 +213,13 @@
   Seas.start = (G, lv) => {
     G.wave = lv.wave ? { next: lv.wave, n: 0, need: 0, t: 0, d: 0, run: false, ball: G.size.ball } : null;
     if (G.wave) G.wave.need = Math.floor(G.bricks.filter(k => !G.isFixed(k)).length * LEFT);
+    const own = G.sea?.back && !G.wave && !G.boss ? G.bricks.map((k, i) => ({ k, s: lv.bricks[i] })).filter(({ k }) => !G.isFixed(k) && !k.gear) : [];
+    const n = Math.min(Math.round(own.length * (G.sea?.back || 0)), PLENTY - own.length);
+    G.more = own.length > 11 && n > 7 ? { own, n, rest: AK.Flow.skill >= TWICE ? Math.round(n * 0.7) : 0, need: Math.floor(own.length * BACK), fly: null } : null;
     G.shade = lv.shade ? { kind: lv.shade, t: 0, on: false } : null;
   };
   // Кирпичи, которые ещё приедут: уровень без них не кончен
-  Seas.coming = G => (G.wave?.next ? G.wave.next.length : 0);
+  Seas.coming = G => (G.wave?.next ? G.wave.next.length : 0) + (G.more ? (G.more.fly ? 0 : G.more.n) + G.more.rest : 0);
   const top = k => (k.circle ? k.y - k.circle : k.world.reduce((m, v, i) => (i % 2 && v < m ? v : m), Infinity));
   const low = k => (k.circle ? k.y + k.circle : k.world.reduce((m, v, i) => (i % 2 && v > m ? v : m), -Infinity));
   function arrive(G, w, api) {
@@ -226,6 +242,7 @@
   Seas.step = (G, dt, api) => {
     const s = G.shade;
     if (s && G.state === 'play') { s.t += dt; if (s.t > SHADE_IN && !s.on) { s.on = true; api.sfx('hush', 0); } if (s.t > SHADE_IN + SHADE_T) G.shade = null; }
+    if (G.more && G.state !== 'over') more(G, G.more, dt, api);
     const w = G.wave;
     if (!w || G.state === 'over') return;
     if (w.next) { if (G.bricks.reduce((n, k) => n + (k.alive && !G.isFixed(k) ? 1 : 0), 0) <= w.need) arrive(G, w, api); else return; }
@@ -245,6 +262,41 @@
     for (const k of [...w.add, ...w.old]) settle(k);
     w.run = false; w.add = w.old = null;
   };
+  // ---------- Море приносит кирпичи ----------
+  // Где второй стены нет: осталось меньше BACK — и из воды всплывают новые, каждый в своём пузыре, на места разбитых, через
+  // один. Пока летят, мяч их не задевает; долетел — пузырь лопается, и кирпич как кирпич. В каждом третьем — золото. Всего с
+  // ними не больше PLENTY: где кирпичей и так много, море ничего не добавит, а то уровень затянется
+  // Хорошему игроку (flow.js skill от TWICE) — ещё раз, поменьше: иначе он проходит уровень слишком быстро
+  const BACK = 0.38, PLENTY = 112, TWICE = 0.45, FLY = 1.5, EACH = 0.07;
+  const box = k => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < k.world.length; i += 2) { b[0] = Math.min(b[0], k.world[i]); b[1] = Math.max(b[1], k.world[i]); b[2] = Math.min(b[2], k.world[i + 1]); b[3] = Math.max(b[3], k.world[i + 1]); } return b; };
+  const meet = (a, b) => a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2];
+  function more(G, m, dt, api) {
+    if (!m.fly) {
+      if (G.state !== 'play' || G.bricks.reduce((n, k) => n + (k.alive && !G.isFixed(k) ? 1 : 0), 0) > m.need) return;
+      const busy = G.bricks.filter(k => k.alive).map(box), odd = s => ((s.key?.[0] || 0) + (s.key?.[1] || 0)) % 2;
+      const list = m.own.filter(({ k }) => !k.alive && !busy.some(b => meet(b, box(k)))).sort((a, b) => odd(a.s) - odd(b.s) || a.s.y - b.s.y).slice(0, m.n);
+      m.fly = list.map(({ s }, i) => {
+        const tough = s.kind === 'strong', k = api.makeBrick(Object.assign({}, s, { kind: tough ? 'strong' : 'normal', hp: tough ? 2 : 1, armor: null, food: i % 3 === 1 }));
+        k.ghost = true; k.raft = -EACH * i; k.deep = 940 - k.by; k.oy = k.deep; k.ov = 0; k.dirty = true;
+        return k;
+      });
+      G.bricks.push(...m.fly);
+      if (m.fly.some(k => k.food)) api.markFood(m.fly);
+      if (m.fly.length) AK.UI.banner(AK.T('MORE BRICKS!'), AK.T('The sea washes them up'), 1.8);
+      api.sfx('wash', 0);
+    }
+    if (!m.fly.length) { if (m.rest) { m.n = m.rest; m.rest = 0; m.fly = null; } return; }
+    for (const k of m.fly) {
+      k.raft += dt;
+      const u = clamp(k.raft / FLY, 0, 1);
+      if (u < 1) { const w = u * u * (3 - 2 * u); k.oy = k.deep * (1 - w); k.ov = (-k.deep * 6 * u * (1 - u)) / FLY; k.dirty = true; continue; }
+      k.oy = k.ov = 0; k.dirty = true;
+      if (!k.alive || G.balls.some(b => Math.hypot(b.x - k.x, b.y - k.y) < k.rad + b.r + 3)) continue; // мяч как раз здесь — подождём
+      k.raft = null; k.ghost = false; k.flash = 0.7;
+      api.sfx('pop', api.pan(k.x));
+    }
+    m.fly = m.fly.filter(k => k.raft != null);
+  }
   // Приехала: сдвиг входит в место кирпича, и дальше он — обычный
   function settle(k) {
     const dy = k.oy, m = k.motion;

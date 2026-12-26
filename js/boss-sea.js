@@ -39,7 +39,7 @@
     bs.c1 = U.hsl(0.52, 0.8, 0.45); bs.c2 = U.hsl(0.49, 0.85, 0.55);
     const skin = (i, l) => U.hsl(hue + 0.05 * Math.sin(i * 1.7), 0.5, l);
     const band = (a0, a1, k0, k1) => [side(a0, k1), side((a0 + a1) / 2, k1), side(a1, k1), side(a1, k0), side(a0, k0)];
-    part(bs, 'core', P.ngon(20, 17), 'strong', 9 + 3 * tier, U.hsl(0.47, 0.5, 0.72), { circle: 17, density: 2 });
+    part(bs, 'core', P.ngon(20, 17), 'strong', 12 + 3 * tier, U.hsl(0.47, 0.5, 0.72), { circle: 17, density: 2 });
     // спина, хвостовая часть и брюхо — одним поясом от верхней губы вокруг тела
     const N = 11, a0 = -13 * DEG, a1 = -246 * DEG;
     for (let i = 0; i < N; i++) tile(bs, 'body', band(lerp(a0, a1, i / N), lerp(a0, a1, (i + 1) / N), 0.7, 1), 1.1, i % 3 === 1 ? 'strong' : 'normal', i % 3 === 1 ? 2 : 1, skin(i, i % 2 ? 0.36 : 0.44), { note: 5 });
@@ -572,7 +572,7 @@
     bs.eyeCol = [1, 0.36, 0.28];
     bs.c1 = U.hsl(0.45, 0.6, 0.42); bs.c2 = U.hsl(0.43, 0.75, 0.55);
     const wood = (i, l) => U.hsl(0.08 + 0.3 * U.hash(i, 5, 1) ** 2, 0.3, l), cloth = i => U.hsl(hue, 0.28, 0.7 + 0.05 * (i % 2));
-    part(bs, 'core', P.ngon(20, 18), 'strong', 5 + 2 * tier, U.hsl(0.99, 0.55, 0.62), { circle: 18, density: 2 });
+    part(bs, 'core', P.ngon(20, 18), 'strong', 7 + 2 * tier, U.hsl(0.99, 0.55, 0.62), { circle: 18, density: 2 });
     const plank = (x0, x1, y0, y1, i, o = {}) => tile(bs, 'hull', [[x0, deck(x0) + y0], [x1, deck(x1) + y0], [x1, Math.min(keel(x1), deck(x1) + y1)], [x0, Math.min(keel(x0), deck(x0) + y1)]], 0.9,
       o.strong ? 'strong' : 'normal', o.strong ? 2 : 1, wood(i, o.l || 0.38), { note: 3 });
     // борт в три пояса; посередине, за досками, — место сердца

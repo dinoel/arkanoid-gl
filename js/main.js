@@ -53,7 +53,10 @@
   // ?sea=3 — сразу море с этим номером, с первого его уровня (seas.js); ?level=7 — сразу этот уровень
   const ask = (key, hi) => { const n = Number(new URLSearchParams(location.search).get(key)); return Number.isInteger(n) && n > 0 && n <= hi ? n : 0; };
   const sea = ask('sea', AK.Seas.LIST.length), jump = ask('level', 999) || (sea && AK.Seas.first(sea));
-  const duel = jump ? { seed: randomSeed(), level: jump, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
+  // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
+  const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
+  if (event) AK.Events.only = event;
+  const duel = jump || event ? { seed: randomSeed(), level: jump || 14, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   // ?fish=jet,puffer — эти две рыбки (shoal.js ROLES), без карточки перед уровнем
   const crew = (new URLSearchParams(location.search).get('fish') || '').split(',').filter(r => AK.Shoal.ROLES[r]).slice(0, AK.Shoal.PAIR);
   if (crew.length) AK.Shoal.only = crew;
@@ -67,8 +70,10 @@
   }
   function saveRun(score = G.score, lives = G.lives, level = G.level) {
     if (duel) return;
-    if (mode === 'classic') save('run', { seed: G.seed, level, score, lives, wrecks: AK.Ufo.saved(G), loot: AK.Crew.saved(G) });
+    if (mode === 'classic') { save('run', { seed: G.seed, level, score, lives, wrecks: AK.Ufo.saved(G), loot: AK.Crew.saved(G) }); save('skill', AK.Flow.skill); }
   }
+  // Насколько игрок силён (flow.js)
+  if (!duel) { const s = load('skill'); AK.Flow.skill = typeof s === 'number' && Math.abs(s) <= 1 ? s : AK.Flow.guess(loadRun()?.level || 1); }
   // Рыбки: кто спасён и какие две выбраны (shoal.js). Кто дошёл до уровня раньше, чем рыбок стали спасать, получает
   // пленниц всех боссов, что уже позади
   const saveFish = () => { if (!duel) save('shoal', AK.Shoal.data()); };

@@ -218,6 +218,7 @@ test('принтер ждёт, пока мяч уйдёт из-под кирпи
 
 test('последний удар по принтеру — в замедлении, и уровень кончается вместе с напечатанным', () => {
   const { G, b, park, g } = level(['maker'], { lv: 7 });
+  G.more = null; // море новых кирпичей уже не принесёт (seas.js)
   for (const k of G.bricks) if (k !== g.k && !G.isFixed(k)) k.alive = false;
   frames(G, 7, park);
   assert.ok(g.made.some(k => k.alive));

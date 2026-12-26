@@ -151,9 +151,9 @@
   }
 
   // Металл: набор негармонических обертонов
-  function metal(f, vol, pan, dur) {
+  function metal(f, vol, pan, dur, t) {
     const parts = [[1, 1], [2.76, 0.6], [5.4, 0.4], [8.93, 0.25], [13.34, 0.12]];
-    for (const [r, a] of parts) tone({ f: f * r, d: dur / Math.sqrt(r), vol: vol * a, pan, type: 'sine' });
+    for (const [r, a] of parts) tone({ t, f: f * r, d: dur / Math.sqrt(r), vol: vol * a, pan, type: 'sine' });
   }
 
   // Нота кирпича — тон аккорда, который сейчас играет музыка
@@ -677,6 +677,64 @@
     const t = ctx.currentTime;
     for (let i = 0; i < 12; i++) bell(A.note(5 + [0, 2, 4, 7][i % 4] + 2 * (i >> 2)), 0.12, pan, 0.45, 2.0, 1.5, t + i * 0.055);
     tone({ f: 110, f2: 55, d: 0.5, vol: 0.4, pan });
+  };
+  // Удар краем ракетки (flow.js): короткий чистый звон на ноте музыки и свист заострённого мяча
+  A.edge = pan => {
+    if (!A.ready || !gate('edge', 0.05)) return;
+    const t = ctx.currentTime;
+    bell(A.note(7), 0.15, pan, 0.6, 2.0, 1.1); bell(A.note(11), 0.1, pan, 0.7, 2.0, 0.8, t + 0.05);
+    tone({ f: 260, f2: 620, glide: 0.12, d: 0.16, vol: 0.14, type: 'triangle', pan });
+    noise({ f: 900, f2: 2200, q: 1.4, a: 0.02, d: 0.16, vol: 0.1, pan });
+  };
+  // ---- События моря (events.js) ----
+  // Молния: сперва тихий треск там, куда она ударит, потом удар и раскат, который уходит вниз
+  A.crackle = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 9; i++) noise({ t: t + i * 0.1 * (1 - i * 0.03), f: 1100 + 900 * Math.random(), q: 3, d: 0.03, vol: 0.05 + 0.012 * i, pan });
+    tone({ f: 70, f2: 150, glide: 0.9, a: 0.5, d: 0.45, vol: 0.09, type: 'sawtooth', lp: 420, pan });
+  };
+  A.thunder = pan => {
+    if (!A.ready || !gate('thunder', 0.1)) return;
+    const t = ctx.currentTime;
+    noise({ f: 2100, f2: 500, q: 0.6, d: 0.12, vol: 0.5, pan });
+    noise({ t: t + 0.02, ft: 'lowpass', f: 700, f2: 70, q: 0.7, a: 0.01, d: 1.5, vol: 0.75, pan: (pan || 0) * 0.5 });
+    noise({ t: t + 0.32, ft: 'lowpass', f: 260, f2: 60, q: 0.7, a: 0.16, d: 1.1, vol: 0.4, pan: -(pan || 0) * 0.3 });
+    tone({ f: 120, f2: 34, d: 0.6, vol: 0.5, pan });
+  };
+  // Сундук едет на цепи: звенья перебирает ворот
+  A.chain = pan => {
+    if (!A.ready || !gate('chain', 0.3)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 9; i++) { metal(210 + 30 * (i % 3), 0.05, pan, 0.16, t + i * 0.13); noise({ t: t + i * 0.13, f: 1300, q: 2, d: 0.03, vol: 0.09, pan }); }
+  };
+  // Прилив: вал накатывает и шипит пеной
+  A.tide = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    noise({ ft: 'lowpass', f: 160, f2: 560, q: 0.6, a: 1.3, d: 2.4, vol: 0.5, pan });
+    noise({ t: t + 1, f: 500, f2: 900, q: 1.1, a: 0.9, d: 1.8, vol: 0.1, pan });
+    tone({ f: 55, f2: 82, glide: 1.6, a: 0.8, d: 2, vol: 0.2, pan });
+  };
+  // Море выносит кирпичи: шорох волны и бульканье вверх
+  A.wash = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    noise({ ft: 'lowpass', f: 260, f2: 1100, q: 0.6, a: 0.5, d: 1.1, vol: 0.34, pan });
+    for (let i = 0; i < 8; i++) tone({ t: t + 0.1 + i * 0.12, f: 190 + 45 * i, f2: 330 + 70 * i, glide: 0.07, d: 0.09, vol: 0.09, pan });
+  };
+  // Кит поёт: два протяжных стона, второй выше, — и фонтан
+  A.whale = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (const [at, f, f2, d] of [[0, 150, 230, 1.1], [1, 240, 165, 1.4]]) for (const [m, v] of [[1, 0.2], [1.005, 0.12], [2, 0.05]])
+      tone({ t: t + at, f: f * m, f2: f2 * m, glide: d * 0.8, a: 0.28, d, vol: v, type: m === 2 ? 'sine' : 'triangle', lp: 900, pan });
+  };
+  A.spout = (pan, dur) => {
+    if (!A.ready) return;
+    tone({ f: 80, f2: 45, d: 0.4, vol: 0.4, pan });
+    noise({ ft: 'lowpass', f: 320, f2: 760, q: 0.6, a: 0.12, d: dur, vol: 0.42, pan });
+    noise({ f: 950, f2: 600, q: 1.1, a: 0.25, d: dur * 0.9, vol: 0.09, pan });
   };
   // ---- Тарелка и монстры (ufo.js) ----
   A.ufoCome = pan => {

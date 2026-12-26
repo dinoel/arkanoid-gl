@@ -25,7 +25,7 @@ function game(seed = 1, { water = false, R = undefined } = {}) {
   if (R) AK.R = R;
   AK.A = { scene() {}, magnet() {}, playing: false };
   AK.UI = { banner() {}, gameOver() {} };
-  for (const file of ['levelgen.js', 'puzzle.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'boss-sea.js', 'boss-sky.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'pals.js', 'fish.js', 'fish-top.js', 'game.js']) load(file);
+  for (const file of ['levelgen.js', 'puzzle.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'boss-sea.js', 'boss-sky.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'flow.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'pals.js', 'events.js', 'fish.js', 'fish-top.js', 'game.js']) load(file);
   AK.Water.on = water; // the water sim is most of the cost; off unless the test needs it
   return AK;
 }
