@@ -294,7 +294,7 @@
       || G.bricks.some(k => k.alive && !k.ghost && Math.abs(k.x - s.x) < k.rad + s.r && Math.abs(k.y - s.y) < k.rad + s.r
         && (k.circle ? P.circleVsCircle(s.x, s.y, s.r, k.x, k.y, k.circle) : P.circleVsPoly(s.x, s.y, s.r, k.world, k.orient)))) {
       s.dead = true;
-      api.explode(s.x, s.y);
+      api.explode(s.x, s.y, 'bomb', s.col);
     }
     return true;
   };

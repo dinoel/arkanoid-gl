@@ -87,7 +87,7 @@
     q.pop = 0.001;
     api.sfx('pop', api.pan(q.x));
     api.sparks(q.x, q.y, 12, [0.6, 0.9, 1], 240);
-    if (q.what === 'mine') { api.explode(q.x, q.y); return; }
+    if (q.what === 'mine') { api.explode(q.x, q.y, 'sea'); return; }
     if (!ball) return;
     G.score += 50; ball.idle = 0; G.dry = 0;
     if (q.what === 'gold') api.gold(q.x, q.y, 3); else api.drop(null, q.x, q.y, 0);

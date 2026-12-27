@@ -163,18 +163,37 @@ def run(c, out):
     n=c['n']; print(out, flush=True); rng=np.random.default_rng(c['seed']); P=Project(n)
     g=((np.arange(n)+.5)/n-.5).astype(F); z,y,x=np.meshgrid(g,g-c['y0'],g,indexing='ij',sparse=True)
     r=np.sqrt(x*x+y*y+z*z)
+    # форма заряда: d — расстояние до него, e — куда толкает. Шар; бублик радиуса ring, лежащий в плоскости экрана; столб высотой tall
+    R0,tall=c.get('ring',0),c.get('tall',1); flat=np.sqrt(x*x+y*y)+1e-3
+    d0=np.sqrt((flat-R0)**2+z*z) if R0 else np.sqrt(x*x+(y/tall)**2+z*z)
+    e=[x/flat*np.ones_like(r),y/flat*np.ones_like(r),.35*z/(d0+.02)] if R0 else [q/(r+.02) for q in (x,y,z)]
     # заряд: комок с выступами во все стороны; Q: горючее, копоть, жар
     lob=np.zeros((n,)*3,F)
     dirs=rng.normal(size=(c['lobes'],3)); dirs/=np.linalg.norm(dirs,axis=1)[:,None]; amp=rng.uniform(.3,1,c['lobes'])
     for (a,b,d),m in zip(dirs,amp): lob=np.maximum(lob, m*np.clip((x*a+y*b+z*d)/(r+1e-3),0,1)**c['sharp'])
     n1=noise(n,2,n/6,-2.2,rng); rad=c['r0']*(1+c['lobe']*lob+c['rough']*n1)
-    fu=np.clip((rad-r)/(c['r0']*.35),0,1)*np.clip(1+c['mot']*noise(n,4,n/4,-1.2,rng),.1,2)
+    fu=np.clip((rad-d0)/(c['r0']*.35),0,1)*np.clip(1+c['mot']*noise(n,4,n/4,-1.2,rng),.1,2)
     Q=np.zeros((n,n,n,3),F); Q[...,0]=fu; Q[...,1]=fu*c['soot0']; Q[...,2]=fu*np.clip(c['heat0']*(1+c['mot']*noise(n,5,n/4,-1.2,rng)),.05,1.5)
     U=np.zeros((n,n,n,3),F)
     turb=solenoidal(n,3,n/5,-1.6,rng,P)
-    push=c['push']*n*np.exp(-(r/(c['r0']*2.2))**2)*(0.4+1.1*lob+.25*n1)
-    for i,q in enumerate((x,y,z)): U[...,i]=push*q/(r+.02)+c['turb0']*n*turb[...,i]*np.exp(-(r/(c['r0']*3))**2)
+    push=c['push']*n*np.exp(-(d0/(c['r0']*2.2))**2)*(0.4+1.1*lob+.25*n1)
+    for i in range(3): U[...,i]=push*e[i]+c['turb0']*n*turb[...,i]*np.exp(-(d0/(c['r0']*3))**2)
+    if c.get('jet'): U[...,1]+=c['jet']*n*np.exp(-((x*x+z*z)/(c['r0']*1.1)**2+(y/(c['r0']*3*tall))**2))*(1+.4*n1)
     P(U,np.zeros((n,)*3,F))
+    # летящие искры: spray штук, каждая тянет за собой горящий хвост; почти все — в плоскости экрана, чтобы были видны
+    K=c.get('spray',0); an=(np.arange(K)+rng.uniform(-.32,.32,K))*2*np.pi/max(K,1); far=rng.uniform(.62,1,K)*c.get('reach',.4); live=rng.uniform(.55,1,K)*c.get('spark',.4)
+    dive=rng.uniform(-.5,.5,K); w0=c.get('bead',.013)
+    def spray(t,dt):
+        for a,f,l,dz in zip(an,far,live,dive):
+            if t>l: continue
+            tau=.13; q=1-np.exp(-t/tau); v=f*np.exp(-t/tau)/tau; h=np.sqrt(1-dz*dz)
+            p=np.array([dz*f*q, np.sin(a)*h*f*q-.55*t*t, np.cos(a)*h*f*q]); s_=w0*(1.15-.6*t/l)*n
+            at=(p+[0,c['y0'],0]+.5)*n-.5; o=int(np.ceil(3*s_)); i0=np.floor(at).astype(int)-o
+            if (i0<1).any() or (i0+2*o+2>n-1).any(): continue
+            sl=tuple(slice(k,k+2*o+2) for k in i0); ax=[np.arange(k,k+2*o+2)-m for k,m in zip(i0,at)]
+            g_=np.exp(-.5*(ax[0][:,None,None]**2+ax[1][None,:,None]**2+ax[2][None,None,:]**2)/s_**2).astype(F)
+            Q[sl+(0,)]=np.maximum(Q[sl+(0,)],.55*g_); Q[sl+(2,)]=np.maximum(Q[sl+(2,)],1.15*g_)
+            for i,u in enumerate((np.cos(a)*h*v,np.sin(a)*h*v-1.1*t,dz*v)): U[sl+(i,)]+=.35*g_*(u*n*.5-U[sl+(i,)])
     A=np.empty_like(Q);B=np.empty_like(Q);C=np.empty_like(Q);UA=np.empty_like(U);UB=np.empty_like(U);UC=np.empty_like(U);W=np.empty_like(U);M=np.empty((n,)*3,F)
     N=c['frames']; T=c['T']; ts=T*(np.arange(N)/(N-1))**c['pow']; ts[0]=.004; fr=np.zeros((N,n,n,5),F); t=0.; i=0; t0=time.time(); steps=0
     edge=np.clip((.5-np.maximum(np.maximum(abs(x),abs(y+c['y0'])),abs(z)))/.06,0,1).astype(F)
@@ -182,6 +201,7 @@ def run(c, out):
         vm=max(float(np.abs(U[::2,::2,::2]).max()),1.)
         dt=min(2/vm, 1/90, max(ts[i]-t,1e-5)) if ts[i]>t+1e-6 else 0
         if dt>0:
+            if K: spray(t,dt)
             back(Q,U,dt,A); back(A,U,-dt,B); correct(Q,A,B,U,dt,C)
             back(U,U,dt,UA); back(UA,U,-dt,UB); correct(U,UA,UB,U,dt,UC)
             Q,C=C,Q; U,UC=UC,U
@@ -210,16 +230,21 @@ def run(c, out):
 # seed — какой именно взрыв; T — длительность, с; pow — насколько кадры чаще в начале; r0, lobes, sharp, lobe, rough — заряд и
 # его выступы; mot — пестрота; push — толчок; gas, heat, soot, burn — что даёт горение и как быстро; cool, rad — остывание;
 # lift, weight — жар вверх, копоть вниз; drag — трение; stir, turb0, eps — завихрения; fade — как тает дым; sig — его плотность
+# Форма: ring — заряд бубликом такого радиуса, jet и tall — столбом вверх, spray — сколько летит искр с хвостами (reach — докуда
+# долетают, spark — сколько горят, bead — их толщина). y0 — где центр взрыва: 0 — середина кадра, минус — ниже
 FIRE=dict(n=176, frames=28, T=1.1, pow=1.7, y0=-.04, r0=.062, heat0=1., heat=2.2, soot0=.3, fade=4.2, cool=.7, weight=.35, eps=18)
 DUST=dict(n=128, frames=16, T=.6, pow=1.5, y0=0, heat0=.8, heat=.6, soot0=1., soot=0., fade=5, cool=3, rad=4, lift=.3, weight=.5, eps=14, push=9, sig=.3, burn=30)
+SHAPE=dict(FIRE, n=160, frames=20, heat=2.2, soot=1.1, rad=2.2, sig=.4, burn=34, mot=.65, rough=.35, turb0=1.2, stir=9, drag=5) # другие формы
 SHOTS=dict(
-    fire1=dict(FIRE, seed=21, lobes=44, sharp=22, lobe=1.5, rough=.35, gas=2.6, lift=2.2, soot=1.1, rad=2.2, push=5, drag=5, sig=.4, burn=34, mot=.65, turb0=1.2, stir=9),
-    fire2=dict(FIRE, seed=11, lobes=34, sharp=16, lobe=2., rough=.3, gas=2.5, lift=2.6, soot=.95, fade=4., rad=2., push=5.5, drag=4, sig=.38, burn=26, mot=.6, turb0=1., stir=7),
+    fire=dict(FIRE, seed=21, lobes=44, sharp=22, lobe=1.5, rough=.35, gas=2.6, lift=2.2, soot=1.1, rad=2.2, push=5, drag=5, sig=.4, burn=34, mot=.65, turb0=1.2, stir=9),
+    star=dict(SHAPE, seed=5, lobes=40, sharp=22, lobe=.9, push=3, r0=.036, lift=.8, gas=1.6, spray=15, reach=.46, spark=.6, bead=.0145, turb0=.6, stir=3, soot=.8),
+    ring=dict(SHAPE, seed=45, T=1., ring=.13, r0=.03, lobes=60, sharp=12, lobe=.5, rough=.14, mot=.4, push=8, drag=4, lift=.4, gas=1.7, turb0=.9, stir=7),
+    column=dict(SHAPE, seed=8, y0=-.34, r0=.06, tall=1.3, jet=6, lobes=24, sharp=12, lobe=.8, push=2.5, drag=3.4, lift=2.3, gas=2.1),
     dust1=dict(DUST, seed=3, r0=.09, lobes=70, sharp=40, lobe=1.6, rough=.35, gas=.6, drag=7, mot=.6, turb0=1.2, stir=6),
     dust2=dict(DUST, seed=14, r0=.085, lobes=60, sharp=34, lobe=1.8, rough=.4, gas=.9, drag=7.5, mot=.7, turb0=1.5, stir=7))
 
 # ---------- Картинка ----------
-# Слева сверху огонь, справа дым (клетки 8 × 8 по 256; последний ряд — пыль, по 4 кадра в клетке), под ними лентами свет на
+# Слева сверху огонь, справа дым (клетки 8 × 12 по 256; последний ряд — пыль, по 4 кадра в клетке), под ними лентами свет на
 # дыму (клетки 128) и сдвиг к следующему кадру по x и по y (клетки 64). Обратно раскладывает FS_PACK в js/blast.js.
 C=256; K=.12 # K — наибольший сдвиг за кадр, доля кадра
 def fill(v,w,s):
@@ -246,8 +271,9 @@ def put(npz,cells):
         w=np.clip(a*2,0,1); h=S//2; light[Y//2:Y//2+h,X//2:X//2+h]=np.clip(ff(cv2.GaussianBlur(fill(l,w,2),(0,0),.6),h),0,1)
         h=S//4; m=np.dstack([ff(cv2.GaussianBlur(fill(q_,w,4),(0,0),n/90),h) for q_ in (u*dt,-v*dt)])
         mv[Y//4:Y//4+h,X//4:X//4+h]=m
-def strip(a,c,per): # клетки 8 × 8 подряд, по per в ряд
-    r=[a[i//8*c:i//8*c+c,i%8*c:i%8*c+c] for i in range(64)]; return np.vstack([np.hstack(r[k:k+per]) for k in range(0,64,per)])
+def strip(a,c,per): # клетки 8 × 12 подряд, по per в ряд
+    r=[a[i//8*c:i//8*c+c,i%8*c:i%8*c+c] for i in range(96)]; r+=[np.full_like(r[0],.5)]*(-96%per)
+    return np.vstack([np.hstack(r[k:k+per]) for k in range(0,len(r),per)])
 
 if __name__=='__main__':
     OUT, DIR = sys.argv[1:3]; scale=float(sys.argv[3]) if len(sys.argv)>3 else 1
@@ -255,9 +281,9 @@ if __name__=='__main__':
     size=lambda n: n if scale==1 else sf.next_fast_len(int(n*scale), real=True) # другая сетка — другой рисунок вихрей
     with ProcessPoolExecutor(2) as pool:
         for j in [pool.submit(run, dict(c, n=size(c['n'])), path(k)) for k,c in SHOTS.items() if not os.path.exists(path(k))]: j.result()
-    fire=np.zeros((8*C,8*C),F); smoke=np.zeros_like(fire); light=np.zeros((4*C,4*C),F); mv=np.zeros((2*C,2*C,2),F)
-    big=[(i%8*C,i//8*C,C) for i in range(56)]; h=C//2; small=[(i%16*h,7*C+i//16*h,h) for i in range(32)]
-    for k,cells in zip(SHOTS,(big[:28],big[28:],small[:16],small[16:])): put(path(k),cells)
+    fire=np.zeros((12*C,8*C),F); smoke=np.zeros_like(fire); light=np.zeros((6*C,4*C),F); mv=np.zeros((3*C,2*C,2),F)
+    h=C//2; cells=[(i%8*C,i//8*C,C) for i in range(88)]+[(i%16*h,11*C+i//16*h,h) for i in range(32)]
+    for k,c in SHOTS.items(): put(path(k),cells[:c['frames']]); cells=cells[c['frames']:] # подряд; те же номера — в js/blast.js
     m=np.clip(.5+mv/(2*K),0,1)
     im=np.vstack([np.hstack([fire,smoke]),strip(light,C//2,32),strip(m[...,0],C//4,64),strip(m[...,1],C//4,64)])
     Image.fromarray((im*255+.5).astype(np.uint8)).convert('RGB').save(OUT,quality=82,method=6)

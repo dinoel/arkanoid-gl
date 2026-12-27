@@ -502,7 +502,7 @@
     if (g.type === 'lava') {
       g.pour = POUR;
       for (let i = 0; i < 16; i++) drop(g, k.x + rand(-36, 36) * g.q, k.y + rand(-14, 24) * g.q, rand(-150, 150), rand(-120, 40));
-      api.boom(k.x, k.y, 0.9); api.shake(10);
+      api.boom(k.x, k.y, 0.9, 'forge'); api.shake(10);
       api.sfx('forgeBreak', api.pan(k.x));
     } else if (g.type === 'maker') {
       g.fall = printed(g).map(q => ({ k: q, t: 0.12 + Math.hypot(q.x - k.x, q.y - k.y) / 520 }));

@@ -429,20 +429,20 @@
     }
   }
   // Что летит из огня: раскалённые искры, остывая от белого до красного, и угольки, которые ещё долго кружат в дыму
-  function embers(x, y, size) {
+  function embers(x, y, size, hue) { // hue — цвет взрыва (blast.js)
     const k = 1 / Math.max(1, G.particles.length / 250); // рвётся целая цепочка — на каждый взрыв поменьше
     for (let i = 0; i < 30 * k; i++) {
       const a = vfx.range(0, TAU), s = (120 + 560 * vfx() ** 1.6) * size, life = vfx.range(0.25, 0.75);
-      G.particles.push({ x: x + Math.cos(a) * 14 * size, y: y + Math.sin(a) * 14 * size, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life, max: life, size: vfx.range(1.4, 3), col: HOT, hot: true, g: 520, drag: 2.6, type: 0 });
+      G.particles.push({ x: x + Math.cos(a) * 14 * size, y: y + Math.sin(a) * 14 * size, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life, max: life, size: vfx.range(1.4, 3), col: HOT, hue, hot: true, g: 520, drag: 2.6, type: 0 });
     }
     for (let i = 0; i < 16 * k; i++) {
       const a = vfx.range(0, TAU), s = vfx.range(40, 240) * size, life = vfx.range(0.7, 1.7);
-      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, life, max: life, size: vfx.range(1, 1.9), col: HOT, g: -45, drag: 2.4, type: 4, ph: vfx.range(0, TAU) });
+      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, life, max: life, size: vfx.range(1, 1.9), col: HOT, hue, g: -45, drag: 2.4, type: 4, ph: vfx.range(0, TAU) });
     }
     // горящие куски: летят далеко, за каждым тянется пламя
     for (let i = 0; i < 5 * k; i++) {
       const a = vfx.range(0, TAU), s = vfx.range(190, 380) * size, life = vfx.range(0.55, 0.95);
-      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 90, life, max: life, size: vfx.range(1.8, 2.8), col: HOT, g: 420, drag: 1, type: 5, tr: [], tt: 0 });
+      G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 90, life, max: life, size: vfx.range(1.8, 2.8), col: HOT, hue, g: 420, drag: 1, type: 5, tr: [], tt: 0 });
     }
   }
   function puff(x, y, col, size, life, type = 1) {
@@ -572,7 +572,7 @@
     if (!k.reborn && !k.mini && k.gear?.type !== 'print') maybeDrop(k); // из напечатанных бонусов нет: их можно печатать без конца
     if (k.food) dropFood(k);
   }
-  G.destroyBrick = destroyBrick; G.damageBrick = damageBrick; G.explode = (x, y) => explode(x, y); // для тестов
+  G.destroyBrick = destroyBrick; G.damageBrick = damageBrick; G.explode = explode; // для тестов
   G.isFixed = k => !!FIXED[k.kind]; // неразбиваемый: сталь или механизм головоломки
 
   // Живой кирпич зарастает трещиной
@@ -704,7 +704,7 @@
   const FUSE_LIVE = 0.5, NEXT_LIVE = 0.16; // а на обычном ходу — столько
   Object.assign(G, { FUSE_LIVE, NEXT_LIVE });
   G.FUSE = FUSE; G.FUSE_NEXT = FUSE_NEXT; G.BLAST_R = RAD;
-  let blasting = false; // урон сейчас — от взрыва
+  let blasting = false, link = 0; // урон сейчас — от взрыва; какой он по счёту в цепочке
   // Удар запускает заряд: кирпича для игры больше нет, но капсула стоит на месте и трещит, пока не рванёт (charge.js)
   function arm(k, at) {
     const film = G.slo.on || G.challenge, T = blasting ? (film ? FUSE_NEXT : NEXT_LIVE) : film ? FUSE : FUSE_LIVE;
@@ -712,7 +712,7 @@
     if (at) addCrack(k, at.x, at.y);
     // своя копия: в головоломке заряд может вернуться и поехать дальше (puzzle.js grow)
     const o = Object.assign(Object.create(k), { world: k.world.slice(), worldIn: k.worldIn.slice(), x: k.x, y: k.y, ang: k.ang, vx: 0, vy: 0, w: 0, cracks: k.cracks.slice() });
-    G.explQ.push({ x: k.x, y: k.y, t: T, T, k: o });
+    G.explQ.push({ x: k.x, y: k.y, t: T, T, k: o, link: blasting ? link + 1 : 0 });
     if (at && !blasting) sparks(at.x, at.y, 8, [1, 0.8, 0.5], 420);
     sfx('arm', d, pan(k.x));
   }
@@ -721,19 +721,19 @@
       spawnDebris(e.k, 0, 0, e);
       if (!e.k.reborn) maybeDrop(e.k);
     }
-    explode(e.x, e.y);
+    explode(e.x, e.y, 'brick', e.link);
   }
-  function explode(x, y) {
+  // why, arg — почему рвануло (blast.js WHY); у взрывного кирпича arg — какой он в цепочке
+  function explode(x, y, why, arg) {
     if (G.slo.on) G.slo.hold = BLAST_HOLD;
     G.waves.push({ x, y, t: 0, max: 0.5, r: RAD * 2 });
     G.shake = Math.min(G.shake + 9, 18);
     G.aberr = Math.min(G.aberr + 0.8, 1.5);
     G.flash = Math.min(G.flash + 0.12, 0.3);
     sfx('explode', pan(x));
-    AK.Blast.boom(G, x, y);
-    embers(x, y, 1);
+    embers(x, y, 1, AK.Blast.boom(G, x, y, 1, why, arg));
     if (Wt.on && Wt.level < H) { Wt.evaporate(x, WATER_BOIL); sfx('steam', pan(x)); }
-    blasting = true;
+    blasting = true; link = why === 'brick' && arg || 0;
     for (const k of G.bricks) {
       if (!k.alive || k.ghost || FIXED[k.kind]) continue;
       const d = Math.hypot(k.x - x, k.y - y) - k.rad * 0.5;
@@ -1674,7 +1674,7 @@
     const p = G.paddle;
     s.dead = true;
     p.stun = STUN; p.flash = 1;
-    if (s.kind === 'bomb') { AK.Blast.boom(G, s.x, s.y, 0.7); embers(s.x, s.y, 0.6); sfx('explode', pan(s.x)); }
+    if (s.kind === 'bomb') { embers(s.x, s.y, 0.6, AK.Blast.boom(G, s.x, s.y, 0.7, 'bomb', s.col)); sfx('explode', pan(s.x)); }
     G.shake = Math.min(G.shake + 7, 18); G.aberr = Math.min(G.aberr + 0.6, 1.5);
     sparks(s.x, s.y, 18, [0.6, 0.85, 1], 420);
     puff(s.x, s.y, s.col, 60, 0.3);
@@ -1725,11 +1725,10 @@
     burst(x, y, col, size) {
       const n = [6, 14, 48][size], sp = [160, 300, 600][size];
       sparks(x, y, n, col, sp);
-      if (size === 1) { AK.Blast.boom(G, x, y, 0.6); puff(x, y, col, 60, 0.3); }
+      if (size === 1) { AK.Blast.boom(G, x, y, 0.6, 'boss', col); puff(x, y, col, 60, 0.3); }
       if (size === 2) {
         G.waves.push({ x, y, t: 0, max: 0.8, r: 260 });
-        AK.Blast.boom(G, x, y, 1.7);
-        embers(x, y, 1.3);
+        embers(x, y, 1.3, AK.Blast.boom(G, x, y, 1.7, 'heart', col));
       }
     },
     shake: v => { G.shake = Math.min(G.shake + v, 18); },
@@ -1801,7 +1800,7 @@
     speed: () => targetSpeed(),
     shake: v => { G.shake = Math.min(G.shake + v, 18); },
     wave: (x, y, r, cold) => { G.waves.push({ x, y, t: 0, max: 0.5, r, cold }); },
-    boom: (x, y, size) => AK.Blast.boom(G, x, y, size),
+    boom: (x, y, size, why, arg) => AK.Blast.boom(G, x, y, size, why, arg),
     dust: (x, y, r, col) => AK.Blast.dust(G, x, y, r, col, 0.9),
     slam: x => bossApi.slam(x),
     stun: s => stunPaddle(s),

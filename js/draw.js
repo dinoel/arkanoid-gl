@@ -1248,9 +1248,10 @@
     }
   }
 
+  const heat = AK.Blast.heat; // цвет огня: искры взрыва — в цвет взрыва (p.hue)
   // Искра: яркая голова и сходящий на нет хвост. Огненная остывает от белого до красного.
   function spark(p, a, c) {
-    if (p.hot) R.color(1.5, 0.35 + 1.0 * a, 0.06 + 0.75 * a * a, Math.min(1, a * 1.6), 1);
+    if (p.hot) heat(p.hue, 1.5, 0.35 + 1.0 * a, 0.06 + 0.75 * a * a, Math.min(1, a * 1.6));
     else R.color(c[0] * 0.5 + 0.5, c[1] * 0.5 + 0.5, c[2] * 0.5 + 0.5, a, 1);
     const l = Math.hypot(p.vx, p.vy) || 1, q = p.size * 0.5, nx = (-p.vy / l) * q, ny = (p.vx / l) * q;
     const tx = p.x - p.vx * 0.03, ty = p.y - p.vy * 0.03;
@@ -1264,15 +1265,15 @@
         spark(p, a, c);
       } else if (p.type === 4) { // уголёк: тлеет, вспыхивая
         const f = a * (0.65 + 0.35 * Math.sin(p.ph + p.life * 31));
-        R.color(1.5, 0.42 + 0.5 * a, 0.08 + 0.2 * a, f, 1); R.disc(p.x, p.y, p.size * (0.6 + 0.4 * a));
-        R.color(1, 0.3, 0.06, 0.4 * f, 1); R.soft(p.x, p.y, p.size * 4.5);
+        heat(p.hue, 1.5, 0.42 + 0.5 * a, 0.08 + 0.2 * a, f); R.disc(p.x, p.y, p.size * (0.6 + 0.4 * a));
+        heat(p.hue, 1, 0.3, 0.06, 0.4 * f); R.soft(p.x, p.y, p.size * 4.5);
       } else if (p.type === 5) { // горящий кусок: пламя за ним шире и темнее
         const n = p.tr.length / 2;
         for (let i = 0; i < n; i++) {
           const f = a * (1 - i / 8);
-          R.color(1, 0.22 + 0.4 * f, 0.05 + 0.15 * f * f, 0.7 * f * f, 1); R.soft(p.tr[i * 2], p.tr[i * 2 + 1], p.size * (1.7 + 0.35 * i));
+          heat(p.hue, 1, 0.22 + 0.4 * f, 0.05 + 0.15 * f * f, 0.7 * f * f); R.soft(p.tr[i * 2], p.tr[i * 2 + 1], p.size * (1.7 + 0.35 * i));
         }
-        R.color(1.5, 0.6 + 0.6 * a, 0.2 + 0.4 * a, a, 1); R.disc(p.x, p.y, p.size);
+        heat(p.hue, 1.5, 0.6 + 0.6 * a, 0.2 + 0.4 * a, a); R.disc(p.x, p.y, p.size);
       } else if (p.type === 1) {
         R.color(c[0], c[1], c[2], 0.5 * a, 1);
         R.soft(p.x, p.y, p.size * (1.4 - 0.4 * a));

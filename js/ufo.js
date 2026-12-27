@@ -156,7 +156,7 @@
   }
   function shotDown(G, u, b, h) {
     Object.assign(u, { phase: 'fall', t: 0, k: 1, s: u.full, vx: clamp(-h.nx * 160 + b.vx * 0.1, -190, 190), vy: -210, w: (Math.random() < 0.5 ? -1 : 1) * rand(2.2, 3.4), smoke: 0, beam: 0, shield: 0 });
-    api.boom(u.x, u.y, 1.2); api.embers(u.x, u.y, 1); api.wave(u.x, u.y, 260); api.shake(12);
+    api.embers(u.x, u.y, 1, api.boom(u.x, u.y, 1.3, 'saucer')); api.wave(u.x, u.y, 260); api.shake(12);
     api.sfx('explode', api.pan(u.x)); api.sfx('ufoDown', api.pan(u.x));
     api.slow(0.6);
     for (let i = 0; i < 2; i++) api.drop(null, u.x + (i ? 30 : -30), u.y - 10, i ? 70 : -70);
