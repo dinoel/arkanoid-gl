@@ -9,6 +9,7 @@ const { play } = require('./puzzle-bot.cjs');
 game(1).Levels.forEach((lv, i) => {
   // «Маяк» бот решать не умеет: его этапы проходит tests/puzzle.test.cjs, три звезды — tests/focus.test.cjs
   if (lv.focus.id === 'lighthouse') return;
+  if (lv.look === 'cavalry') return; // мяча нет — и бот там свой: tests/cavalry-bot.cjs
   if (lv.floors) return; // «Часовая башня» впятеро длиннее: бот проходит её в tests/tower.test.cjs
   test(`${lv.title}: три партии — три победы, на три звезды — почти все`, () => {
     const runs = [1, 2, 3].map(seed => play(i, seed));

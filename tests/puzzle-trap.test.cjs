@@ -5,7 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { game, frames } = require('./headless.cjs');
 
-game(1).Levels.slice(4).forEach((lv, i) => test(lv.title, () => {
+// («Морской кавалерии» тут нет: в ней нет мяча)
+game(1).Levels.slice(4).forEach((lv, i) => lv.look !== 'cavalry' && test(lv.title, () => {
   const AK = game(5), { G } = AK, track = [];
   const start = () => { G.newGame(5, true, AK.Puzzle.levelOf(4 + i)); track.length = 0; };
   start();

@@ -53,7 +53,7 @@ test('у каждого моря, босса и режима своя пьеса
     assert.ok(SCORE['boss' + (i + 1)].boss, 'бой ' + sea.boss);
     assert.ok(SCORE['boss' + (i + 1)].bpm >= SCORE['sea' + (i + 1)].bpm, 'бой не медленнее моря: ' + sea.name);
   });
-  for (const n of ['menu', 'puzzle', 'ships', 'win', 'over']) assert.ok(SCORE[n], n);
+  for (const n of ['menu', 'puzzle', 'cavalry', 'ships', 'win', 'over']) assert.ok(SCORE[n], n);
   // мелодии у всех свои — только в последнем море возвращается главная тема; первые голоса соседних морей разные
   const tunes = NAMES.filter(n => n !== 'menu').map(n => SCORE[n].A.m);
   assert.equal(new Set(tunes).size, NAMES.length - 1);
@@ -71,6 +71,11 @@ test('игра просит музыку по месту: море и урове
   seen.length = 0;
   G.newGame(7, false, 1, 'mine'); G.newGame(7, false, GAME.Puzzle.levelOf(0), 'puzzle'); G.newGame(7, true);
   assert.deepEqual(seen.map(x => x[0]), ['ships', 'puzzle'], 'игра за заставкой меню музыку не просит');
+  // «Морская кавалерия»: свой марш, и с каждым выходом оркестр полнее
+  seen.length = 0;
+  G.newGame(7, false, GAME.Puzzle.levelOf(GAME.Levels.findIndex(l => l.look === 'cavalry')), 'puzzle');
+  for (let i = 0; i < 4; i++) { G.cav.units = []; G.cav.more = null; G.cav.phase = 'rest'; G.cav.rest = 0; G.update(1 / 60); }
+  assert.deepEqual(seen.map(x => x.slice(0, 2)), [['cavalry', undefined], ['cavalry', 1], ['cavalry', 2], ['cavalry', 3], ['cavalry', 4]]);
   assert.equal(S.of('нет такого'), 0);
 });
 
@@ -284,7 +289,7 @@ test('звук кирпича — в тон музыке: из звуков ак
 
 test('любое событие в любой миг: до первых нот, пока едут ленты, во время смены пьес и на паузе', () => {
   const EVENTS = ['lose', 'clear', 'bossdie', 'over', 'solved'];
-  for (const name of ['sea1', 'boss1', 'puzzle', 'ships']) for (const ev of EVENTS) for (const when of [0, 0.03, 0.2, 2]) {
+  for (const name of ['sea1', 'boss1', 'puzzle', 'cavalry', 'ships']) for (const ev of EVENTS) for (const when of [0, 0.03, 0.2, 2]) {
     const q = rig(name);
     if (when === 0) q.O.ready = false;
     q.run(when || 1); q.M.event(ev); q.M.calm(true); q.M.brickNote(3); q.M.majorRoot(); q.M.state(); q.M.rage(true);

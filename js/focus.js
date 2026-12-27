@@ -29,6 +29,7 @@
   // Что делать сейчас: этап и сколько в нём сделано
   function objective(G) {
     const f = G.focus, code = G.puzzle.code;
+    if (G.cav) return 'wave';
     if (G.tower) return 'floor';
     if (code && !code.done) return code.order ? 'bells' : 'stars';
     if (f.keys.length && !G.puzzle.flip.a) return 'keys';
@@ -38,6 +39,7 @@
   }
   function progress(G, stage) {
     const f = G.focus, code = G.puzzle.code;
+    if (stage === 'wave') return AK.Cavalry.stage(G);
     if (stage === 'floor') return Math.min(G.tower.n + 1, G.tower.floors.length) + '/' + G.tower.floors.length;
     if (stage === 'switch') return '↗';
     if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.order || code.lamps).length;
@@ -118,7 +120,7 @@
 
   // Кристалл: взят ли. В башне их по одному на этаж — нужны все; count — сколько уже
   function gem(G) {
-    if (!G.tower) return { got: !G.focus.gem.alive, count: '' };
+    if (!G.tower) return { got: G.cav ? G.cav.shell.got : !G.focus.gem.alive, count: '' };
     const [n, all] = AK.Tower.gemsOf(G);
     return { got: n === all, count: ' ' + n + '/' + all };
   }

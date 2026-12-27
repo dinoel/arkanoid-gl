@@ -283,6 +283,7 @@
     AK.Seas.start(G, lv);
     AK.Flow.start(G);
     G.focus = lv.puzzle?.focus && !G.demo ? AK.Focus.create(G) : null;
+    G.cav = null;
     markFood();
     G.spots = makeSpots(lv.seedInt);
     G.end = G.lost = null;
@@ -310,6 +311,7 @@
     AK.Events.start(G);
     G.state = 'serve';
     if (G.mine) AK.Mine.start(G, mineApi);
+    if (lv.puzzle?.look === 'cavalry' && !G.demo) AK.Cavalry.start(G); // без мяча: ракетка стреляет (cavalry.js)
     if (G.demo) return;
     G.tune();
     if (G.tower) AK.Tower.banner(G);
@@ -330,6 +332,7 @@
   G.tune = function () {
     const s = G.sea, up = s?.lap ? 2 : 0;
     if (G.tower && G.tower.floors[G.tower.n].rule !== 'sun') A.scene('puzzle'); // в башне музыка боя — только у мастера
+    else if (G.cav) A.scene('cavalry');
     else if (G.boss) { const n = AK.Seas.of(G.boss.kind); A.scene('boss' + n, { up, next: G.mine ? 'ships' : 'sea' + (n % 10 + 1) }); }
     else if (G.mine) A.scene('ships', { stage: 1 + Math.min(G.mine.ship, 2), after: true });
     else if (s) A.scene('sea' + s.sea, { stage: s.stage, up, next: s.stage === AK.Seas.STAGES - 1 ? 'boss' + s.sea : null });
@@ -805,7 +808,7 @@
       sfx('laser', pan(p.x));
     }
     if (!inp.held || inp.steer) G.magLock = false;
-    const mag = inp.held && !inp.steer && !G.magLock && !G.demo && G.pw.laser <= 0 && G.state === 'play' && !stuck.length && !(p.stone > 0);
+    const mag = inp.held && !inp.steer && !G.cav && !G.magLock && !G.demo && G.pw.laser <= 0 && G.state === 'play' && !stuck.length && !(p.stone > 0);
     G.magnet += ((mag ? 1 : 0) - G.magnet) * (1 - Math.exp(-dt * 10));
   }
 
@@ -1818,6 +1821,15 @@
     drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(G.sea ? PU_SEA : PU), x, y, vx, vy: -90, a: 0, t: 0 }); },
   };
   AK.Tower.init({ ...gearApi, boss: bossApi, serve, eat: k => mineApi.eatBrick(k), finale: () => finale(LAST_HOLD) });
+  // В ракетку «Морской кавалерии» попали: by — копьё или всадник
+  AK.Cavalry.init({ ...gearApi, hit(by) {
+    const p = G.paddle, last = G.lives <= 1;
+    G.waves.push({ x: p.x, y: p.y, t: 0, f: 1, max: 0.9, r: 300 }); // f — без вспышки: ракетку должно быть видно
+    sparks(p.x, p.y - p.r, 30, [1, 0.4, 0.3], 380, 0, -1, 1.5);
+    loseLife(by);
+    G.flash = 0.1;
+    if (last) G.end.from = 0.12; // последняя: удар — в замедлении
+  } });
   AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 
   // why — 'ball', 'crush' или 'win' (ending.js). Проиграл — ещё миг видно только поле, потом надписи; решил — сразу
@@ -1880,6 +1892,7 @@
     G.powerups = []; G.lasers = []; G.shots = [];
     G.paddle.stone = G.paddle.stare = G.paddle.crust = 0;
     if (G.lives <= 0) { gameOver(why); return; }
+    if (G.cav) return; // подавать нечего
     serve();
     G.state = 'serve';
   }
@@ -1968,6 +1981,7 @@
     G.levelTime += dt;
     for (const k in G.pw) G.pw[k] = Math.max(0, G.pw[k] - dt);
     if (G.tower) AK.Tower.step(G, dt);
+    if (G.cav) { AK.Cavalry.step(G, dt); if (G.state === 'over') return; }
     if (G.boss) G.boss.update(dt, G);
     AK.Escort.step(G, dt);
     if (G.mine) AK.Mine.step(G, dt, mineApi);
@@ -1987,7 +2001,7 @@
       else if (k.kind === 'regen' && k.sap > 0 && k.hp < k.maxHp && (k.heal += dt) >= REGEN_T) healBrick(k);
       if (!FIXED[k.kind]) rem++;
     }
-    const goal = G.goal = G.tower ? AK.Tower.left(G) : G.puzzle ? AK.Puzzle.remaining(G) : rem + AK.Seas.coming(G); // на уровне с сердцами — бить надо только их
+    const goal = G.goal = G.cav ? AK.Cavalry.left(G) : G.tower ? AK.Tower.left(G) : G.puzzle ? AK.Puzzle.remaining(G) : rem + AK.Seas.coming(G); // на уровне с сердцами — бить надо только их
     // приманка растёт со временем без попаданий и быстро спадает после попадания
     if (G.state === 'play' && G.balls.some(b => !b.stuck)) { G.dry += dt; G.rally += dt; }
     // последние LURE_FEW кирпичей «Классики» тянут мяч раньше и сильнее: гоняться за ними долго — скучно
@@ -2006,7 +2020,7 @@
     ballBall();
     updateFish(dt);
     G.balls = G.balls.filter(b => !b.dead);
-    if (!G.balls.length && G.state !== 'clear' && !G.fishes.some(f => f.hold)) { loseLife(); if (G.state === 'over') return; }
+    if (!G.balls.length && !G.cav && G.state !== 'clear' && !G.fishes.some(f => f.hold)) { loseLife(); if (G.state === 'over') return; }
 
     for (const e of G.explQ) {
       e.t -= dt;

@@ -197,7 +197,7 @@
     }
     heard.push({ t: t0, s, S, sym: sym(s), bar: s.bar, st, up: s.up, e: s.e, on: s.on, mel: melodic(s) });
     if (heard.length > 256) heard.shift();
-    steps.push({ t: t0, n: stepN++ / c.spb, sd, spb: c.spb, bpm: tempo(s), e: Math.min(1, 0.15 + s.e * 0.24), type: s.calm ? 'break' : s.intro ? 'intro' : s.e >= 1.6 && s.bar >= S.bars - 2 && nextBig(s) ? 'build' : 'groove', bar: s.bar, len: S.bars });
+    steps.push({ t: t0, n: stepN++ / c.spb, sd, spb: c.spb, bpm: tempo(s), e: Math.min(1, 0.15 + s.e * 0.24), type: s.calm ? 'break' : s.intro ? 'intro' : s.e >= 1.6 && s.bar >= S.bars - 2 && nextBig(s) ? 'build' : 'groove', bar: s.bar, len: S.bars, at: st / c.spb, piece: s.name });
     if (steps.length > 256) steps.shift();
 
     // сильный шаг чуть громче слабого
@@ -370,7 +370,7 @@
   // помещаются; при долгой сетка тактов не сдвигается: пропущенные шаги молчат, и музыка вступает ровно в долю
   const AHEAD = 0.3;
   // Что понадобится следом: босс этого моря и концовки
-  const later = (c, next) => [next, c.p.boss || c.name === 'puzzle' ? 'win' : null, c.p.once || c.name === 'menu' ? null : 'over'].filter(Boolean).flatMap(n => compile(n).core);
+  const later = (c, next) => [next, c.p.boss || c.name === 'puzzle' || c.name === 'cavalry' ? 'win' : null, c.p.once || c.name === 'menu' ? null : 'over'].filter(Boolean).flatMap(n => compile(n).core);
   function tick() {
     const A = AK.A, now = ctx.currentTime;
     const on = !!(A.musicOn && (A.playing || A.menuMusic || now < until));
@@ -440,14 +440,15 @@
     };
   };
 
-  // Для цветомузыки: где музыка в момент now — сквозной номер доли с дробью (0, 4, 8… — начала тактов), темп, накал
+  // Для цветомузыки: где музыка в момент now — сквозной номер доли с дробью (0, 4, 8… — начала тактов), темп, накал;
+  // pos — доля внутри такта, piece — какая пьеса: по ним шагает «Морская кавалерия»
   M.clock = now => {
     if (!running) return null;
     while (steps.length > 1 && steps[1].t <= now - 1) steps.shift();
     let c = null;
     for (const s of steps) { if (s.t > now) break; c = s; }
     if (!c || now - c.t > 4 * c.sd) return null;
-    return { beat: c.n + (now - c.t) / c.sd / c.spb, bpm: c.bpm, e: c.e, type: c.type, bar: c.bar, len: c.len };
+    return { beat: c.n + (now - c.t) / c.sd / c.spb, bpm: c.bpm, e: c.e, type: c.type, bar: c.bar, len: c.len, pos: c.at + (now - c.t) / c.sd / c.spb, piece: c.piece };
   };
   // Отдаёт fn(инструмент, громкость, нота, длительность) за каждую ноту и удар, прозвучавшие к моменту now;
   // у ударных ноты нет; 'chord' — смена аккорда (нота — его корень)

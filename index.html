@@ -159,7 +159,7 @@
   #puzzlePicker #closeLevels { float: right; font-size: 1.55em; width: 1.55em; line-height: 1; }
   #pickerStars { float: right; margin: .35em .7em 0 0; font-weight: 700; color: #ffd473; }
   /* карточки: значок, название, звёзды. Восемнадцать штук делятся на 3 и 6 столбцов, под ними башня — на две трети ширины
-     (начатая — вместе с кнопкой «Продолжить») — и «Эхо» */
+     (начатая — вместе с кнопкой «Продолжить») — и «Эхо», а «Морская кавалерия» — во всю ширину */
   #puzzleList { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55em; }
   #puzzleList button {
     display: flex; flex-direction: column; align-items: center; gap: .3em; padding: .7em .3em .6em; text-align: center; min-width: 0;
@@ -174,9 +174,10 @@
   #puzzleList i { position: absolute; left: .55em; top: .4em; font-style: normal; font-weight: 700; font-size: .85em; color: var(--tone); }
   #puzzleList .result { margin-top: auto; color: #ffd473; white-space: nowrap; }
   #puzzleList { --n: 1; } /* во сколько раз больше трёх столбцов */
-  #puzzleList :is(.tower, .side) { grid-column: span calc(2 * var(--n)); flex-direction: row; justify-content: center; gap: .9em; padding: .5em 1.4em .5em 2.4em; text-align: left; }
+  #puzzleList :is(.tower, .side, .full) { grid-column: span calc(2 * var(--n)); flex-direction: row; justify-content: center; gap: .9em; padding: .5em 1.4em .5em 2.4em; text-align: left; }
   #puzzleList .side { grid-column: span var(--n); flex-wrap: wrap; gap: .1em .6em; padding: .5em .3em; }
-  #puzzleList :is(.tower, .side) .result { margin: 0; }
+  #puzzleList .full { grid-column: 1 / -1; }
+  #puzzleList :is(.tower, .side, .full) .result { margin: 0; }
   #puzzleList :is(.tower:has(+ .more), .more) { grid-column: span var(--n); padding: .4em .3em; text-align: center; flex-wrap: wrap; gap: .1em .6em; }
   #puzzleList .more b { font-size: .8em; }
   @media (max-width: 639px) and (orientation: portrait) { /* на телефоне все видны сразу */
@@ -189,15 +190,16 @@
     #puzzleList svg { width: 2.1em; }
     #puzzleList b { line-height: 1.08; }
     #puzzleList .result { line-height: 1.15; }
-    #puzzleList button:not(.tower) small, #puzzleList .tower:has(+ .more) :is(small, svg) { display: none; }
-    #puzzleList .tower:not(.more, :has(+ .more)) { padding: .3em .6em .3em 2em; gap: .6em; }
+    #puzzleList button:not(.tower, .full) small, #puzzleList .tower:has(+ .more) :is(small, svg) { display: none; }
+    #puzzleList :is(.tower:not(.more, :has(+ .more)), .full) { padding: .3em .6em .3em 2em; gap: .6em; }
+    #puzzleList .full { padding-block: .1em; }
     #puzzleList .side { padding: .3em .2em .3em 1em; }
   }
   @media (min-width: 640px) and (min-height: 561px) {
     #puzzlePicker { width: min(96vw, 54em); }
     #puzzleList { --n: 2; grid-template-columns: repeat(6, 1fr); }
   }
-  @media (min-width: 640px) and (max-width: 899px) { #puzzleList button:not(.tower) small { display: none; } }
+  @media (min-width: 640px) and (max-width: 899px) { #puzzleList button:not(.tower, .full) small { display: none; } }
   @media (orientation: landscape) and (max-height: 560px) {
     #puzzlePicker { width: 96vw; padding: .7em 1em; }
     #puzzlePicker h2 { margin-bottom: .5em; }
@@ -206,10 +208,10 @@
     #puzzleList { --n: 2; grid-template-columns: repeat(6, 1fr); gap: .4em; }
     #puzzleList button { gap: .12em; padding: .38em .25em .3em; }
     #puzzleList svg { width: 2.1em; }
-    #puzzleList :is(.tower, .side) { padding: .2em .6em .2em 2em; gap: .8em; }
+    #puzzleList :is(.tower, .side, .full) { padding: .2em .6em .2em 2em; gap: .8em; }
   }
   @media (max-width: 639px) and (max-height: 700px), (max-height: 380px) { #puzzlePicker p { display: none; } }
-  @media (max-width: 639px) and (max-height: 700px) { #puzzlePicker { padding: .8em .8em .7em; } #puzzleList svg { width: 1.75em; } #puzzleList button { padding: .3em .25em .22em; } }
+  @media (max-width: 639px) and (max-height: 700px) { #puzzlePicker { padding: .8em .8em .7em; } #puzzleList svg { width: 1.75em; } #puzzleList button { padding: .2em .25em .14em; } #puzzleList { gap: .32em; } #puzzlePicker h2 { margin-bottom: .3em; } }
   #overlay .go:is(:hover,:focus-visible) { transform: scale(1.055); filter: drop-shadow(0 0 .52em var(--accent)); }
   #overlay .go svg { flex: none; width: 1.65em; color: var(--accent); fill: currentColor; }
   #overlay .go .note { margin-left: auto; white-space: nowrap; font-size: max(.78em, 12px); font-weight: 600; letter-spacing: .04em; color: #ffda7c; }
@@ -702,6 +704,10 @@
         <circle cx="24" cy="24" r="4.6" fill="currentColor" stroke="none"/><circle cx="24" cy="24" r="10.5"/>
         <path d="M37.6 14A17 17 0 0 1 37.6 34M10.4 34A17 17 0 0 1 10.4 14" opacity=".8"/><path d="M42.4 9.5A23 23 0 0 1 42.4 38.5M5.6 38.5A23 23 0 0 1 5.6 9.5" opacity=".45"/>
       </symbol>
+      <symbol id="icon-cavalry" viewBox="0 0 48 48">
+        <path d="M33 14c-3-6-12-7-15 0-2 5 1 8 4 11 4 5 2 11-3 13-4 1-7-3-4-6 2-2 5 0 4 2" stroke-linecap="round"/><path d="M32 13c4 0 7 2 10 5M18 13c-4-5-8-5-12-2 4 0 6 2 8 6" opacity=".7"/>
+        <circle cx="28" cy="13" r="2" fill="currentColor"/><path d="M12 22c-4 0-6 3-6 6 3-1 5 0 8 1" opacity=".55"/><path d="M36 26v5m0 6v6" stroke-width="3.6" stroke-linecap="round"/>
+      </symbol>
       <symbol id="icon-pinball" viewBox="0 0 48 48">
         <circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="14" opacity=".5"/>
         <path d="m27 11-10 15h7l-3 11 10-15h-7z" fill="currentColor" stroke="none"/>
@@ -748,7 +754,7 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=721f1630"></script>
-<script src="js/i18n.js?v=73ccff5f"></script>
+<script src="js/i18n.js?v=78f87607"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=5db27f47"></script>
 <script src="js/shards.js?v=813d7b2e"></script>
@@ -759,19 +765,21 @@
 <script src="js/rays.js?v=5b3e11ac"></script>
 <script src="js/gi.js?v=c540f8bb"></script>
 <script src="js/music-bank.js?v=c95de38c"></script>
-<script src="js/score.js?v=98b43b5e"></script>
+<script src="js/score.js?v=89e9e5c9"></script>
 <script src="js/orchestra.js?v=6a62ebcf"></script>
-<script src="js/music.js?v=8a3686ab"></script>
-<script src="js/audio.js?v=28f6b42e"></script>
+<script src="js/music.js?v=df6019fc"></script>
+<script src="js/audio.js?v=88d275dd"></script>
 <script src="js/levelgen.js?v=59fb00cb"></script>
 <script src="js/puzzle.js?v=98935865"></script>
 <script src="js/puzzle-draw.js?v=ddca798a"></script>
 <script src="js/wires.js?v=dd548d30"></script>
 <script src="js/echo.js?v=5bc61afc"></script>
+<script src="js/cavalry.js?v=4b92af68"></script>
+<script src="js/cavalry-draw.js?v=196e4f71"></script>
 <script src="js/ropes.js?v=97ec3717"></script>
-<script src="js/focus.js?v=1ed19a54"></script>
-<script src="js/levels.js?v=023c1dd1"></script>
-<script src="js/ending.js?v=95bb85d0"></script>
+<script src="js/focus.js?v=c184af0a"></script>
+<script src="js/levels.js?v=c6b717e4"></script>
+<script src="js/ending.js?v=c06aca51"></script>
 <script src="js/mine.js?v=617d7a53"></script>
 <script src="js/boss.js?v=bf9ba410"></script>
 <script src="js/boss-sea.js?v=5018f3cb"></script>
@@ -798,12 +806,12 @@
 <script src="js/escort-draw.js?v=60ffe5c9"></script>
 <script src="js/fish.js?v=0054d6f5"></script>
 <script src="js/fish-top.js?v=87c17322"></script>
-<script src="js/game.js?v=683e36b7"></script>
+<script src="js/game.js?v=a61b90db"></script>
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=29f84650"></script>
-<script src="js/draw.js?v=c9364488"></script>
+<script src="js/draw.js?v=0fcf8406"></script>
 <script src="js/chart.js?v=6c3eef83"></script>
-<script src="js/main.js?v=c85f5528"></script>
+<script src="js/main.js?v=e915c527"></script>
 <script src="debug/recorder.js?v=f8a7c443"></script>
 </body>
 </html>

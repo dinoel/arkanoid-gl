@@ -794,6 +794,54 @@
         if (k === 1) tone({ t: t + at, f: f * 2.01, f2: f2 * 2.01, glide: g, a: 0.35, d: d * 0.8, vol: v * 0.22, lp: 1100, pan: side });
       }
   };
+  // ---------- «Морская кавалерия» (cavalry.js) ----------
+  // Всё — низко и мягко: выстрелов много, звонкие быстро утомили бы
+  A.shot = pan => {
+    if (!A.ready || !gate('shot', 0.05)) return;
+    tone({ f: 420, f2: 150, glide: 0.09, d: 0.11, vol: 0.1, type: 'triangle', lp: 1500, pan });
+    noise({ ft: 'lowpass', f: 900, f2: 260, q: 0.7, a: 0.002, d: 0.07, vol: 0.06, pan });
+  };
+  A.lance = (pearl, pan) => {
+    if (!A.ready || !gate('lance' + pearl, 0.04)) return;
+    if (pearl) { bell(392, 0.07, pan, 0.7, 1.5, 0.7); return; }
+    noise({ ft: 'bandpass', f: 700, f2: 280, q: 1.4, a: 0.03, d: 0.2, vol: 0.13, pan });
+    tone({ f: 250, f2: 110, glide: 0.2, d: 0.2, vol: 0.06, type: 'triangle', lp: 900, pan });
+  };
+  // Барабан, когда музыка выключена: доля k (0…3), четвёртая — двойной удар
+  A.drum = k => {
+    if (!A.ready) return;
+    const t = ctx.currentTime, hit = (at, f, v) => { tone({ t: t + at, f, f2: f * 0.55, glide: 0.1, d: 0.24, vol: v, pan: 0 }); noise({ t: t + at, ft: 'lowpass', f: 480, f2: 140, q: 0.6, d: 0.06, vol: v * 0.45, pan: 0 }); };
+    hit(0, k === 0 ? 96 : k === 3 ? 132 : 112, k === 0 || k === 3 ? 0.2 : 0.12);
+    if (k === 3) hit(0.14, 132, 0.12);
+  };
+  A.rear = () => { if (A.ready) for (const [i, f] of [196, 233].entries()) tone({ t: ctx.currentTime + i * 0.05, f, f2: f * 1.12, glide: 0.2, a: 0.03, d: 0.2, vol: 0.035, type: 'triangle', lp: 1000 }); };
+  // Всадник срывается в атаку: короткое ржание
+  A.neigh = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 6; i++) tone({ t: t + i * 0.065, f: 520 - i * 38, f2: 420 - i * 34, glide: 0.05, a: 0.01, d: 0.07, vol: 0.065, type: 'triangle', lp: 1500, pan });
+  };
+  // Всадник в пузыре: булькнуло, и нота звучащего аккорда
+  A.freed = (n, pan) => {
+    if (!A.ready || !gate('freed', 0.03)) return;
+    tone({ f: 170, f2: 480, glide: 0.12, d: 0.14, vol: 0.13, pan });
+    bell(A.note(n % 6) / 2, 0.07, pan, 0.5, 2, 0.5);
+  };
+  A.sting = pan => { if (A.ready && gate('sting', 0.04)) tone({ f: 300, f2: 190, glide: 0.08, d: 0.12, vol: 0.12, type: 'triangle', lp: 1300, pan }); };
+  A.clang = pan => { if (A.ready && gate('clang', 0.06)) { tone({ f: 262, d: 0.18, vol: 0.09, type: 'triangle', lp: 1400, pan }); bell(311, 0.05, pan, 0.3, 1.41, 0.8); } };
+  A.pearl = pan => { if (!A.ready) return; const t = ctx.currentTime; tone({ f: 200, f2: 420, glide: 0.14, d: 0.2, vol: 0.14, pan }); [330, 415, 494].forEach((f, i) => bell(f, 0.06, pan, 0.6, 2, 0.5, t + i * 0.05)); };
+  A.swell = pan => { if (A.ready) tone({ f: 120, f2: 330, glide: 0.75, a: 0.05, d: 0.75, vol: 0.12, type: 'sawtooth', lp: 620, pan }); };
+  A.burst = pan => { if (!A.ready) return; tone({ f: 150, f2: 48, glide: 0.25, d: 0.4, vol: 0.28, pan }); noise({ ft: 'lowpass', f: 1400, f2: 200, q: 0.6, d: 0.28, vol: 0.24, pan }); };
+  A.bubble = pan => { if (A.ready) for (const [i, f] of [180, 240, 320].entries()) tone({ t: ctx.currentTime + i * 0.09, f, f2: f * 1.5, glide: 0.18, a: 0.04, d: 0.24, vol: 0.08, pan }); };
+  A.unbubble = pan => { if (!A.ready) return; tone({ f: 620, f2: 130, glide: 0.16, d: 0.22, vol: 0.18, pan }); noise({ ft: 'bandpass', f: 1500, f2: 420, q: 0.8, d: 0.2, vol: 0.14, pan }); };
+  // Барабан смолк: гул сползает вниз
+  A.hush = () => { if (!A.ready) return; tone({ f: 190, f2: 62, glide: 0.8, d: 0.9, vol: 0.2, type: 'triangle', lp: 700 }); noise({ ft: 'lowpass', f: 500, f2: 120, q: 0.6, a: 0.02, d: 0.6, vol: 0.12 }); };
+  // Рожок объявляет выход n: короткий сигнал из трёх нот, каждый раз выше
+  A.horn = n => {
+    if (!A.ready) return;
+    const t = ctx.currentTime, up = [1, 1.122, 1.189, 1.335][n % 4];
+    [[0, 146.8, 0.16], [0.17, 220, 0.16], [0.34, 293.7, 0.55]].forEach(([at, f, d]) => { for (const m of [1, 1.004]) tone({ t: t + at, f: f * up * m, a: 0.03, d, vol: 0.075, type: 'sawtooth', lp: 900, lp2: 500 }); });
+  };
   A.ufoCome = pan => {
     if (!A.ready) return;
     const t = ctx.currentTime, open = t + 0.6;

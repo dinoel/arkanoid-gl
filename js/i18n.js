@@ -151,9 +151,19 @@
     'Hold and aim. A gold outline shows what blocks the way, a blue one shows where it will move.': 'Зажми и наведи луч. Золотой контур показывает преграду, голубой — куда она сдвинется.',
     PAUSED: 'ПАУЗА', Pause: 'Пауза', Resume: 'Продолжить', Music: 'Музыка', Menu: 'Меню', on: 'вкл', off: 'выкл',
     // конец игры
-    'The last ball fell into the sea': 'Последний мяч упал в море', 'A brick hit the paddle': 'Кирпич раздавил ракетку', 'Bricks left: {0}': 'Осталось кирпичей: {0}',
+    'The last ball fell into the sea': 'Последний мяч упал в море', 'A lance hit the paddle': 'В ракетку попало копьё', 'A rider ran into the paddle': 'В ракетку врезался всадник', 'A brick hit the paddle': 'Кирпич раздавил ракетку', 'Bricks left: {0}': 'Осталось кирпичей: {0}',
     'GAME OVER': 'ИГРА ОКОНЧЕНА', 'NEW RECORD!': 'НОВЫЙ РЕКОРД!', 'BEST {0}': 'РЕКОРД {0}', 'BEST {0} m': 'РЕКОРД {0} м',
     'LEVEL {0} · {1}': 'УРОВЕНЬ {0} · {1}', 'SHIP {0} · {1} m · {2}': 'КОРАБЛЬ {0} · {1} м · {2}',
+    'SCORE {0} · FIRED {1} · BEST GAME {2} / {3}': 'СЧЁТ {0} · ЗАЛПЫ {1} · ЛУЧШАЯ ИГРА {2} / {3}', FIRED: 'ЗАЛПЫ', 'Fired · {0}': 'Залпы · {0}',
+    // «Морская кавалерия»
+    'Sea Cavalry': 'Морская кавалерия', 'No ball: the paddle shoots': 'Без мяча: ракетка стреляет', 'The parade is over': 'Парад окончен',
+    'No ball here: hold to shoot': 'Мяча нет: зажми — и стреляй', 'Hold to shoot': 'Держи — огонь', 'Hold the button to shoot': 'Держи кнопку — огонь',
+    'Dodge red, bounce gold back': 'Красное — мимо, золото — отбей',
+    WAVE: 'ВЫХОД', 'THE CAROUSEL': 'КАРУСЕЛЬ', 'Dodge the red lances. Bounce the gold pearls back': 'От красных копий уходи, золотой жемчуг отбивай ракеткой',
+    'THE SHIELDS': 'ЩИТЫ', 'Turtles open on the fourth beat. A puffer bursts and takes the others along': 'Черепахи открываются на четвёртый удар барабана. Рыба-ёж лопается вместе с соседями',
+    'THE NIGHT WATCH': 'НОЧНОЙ ДОЗОР', 'They light up when the drum beats': 'Их видно, когда бьёт барабан',
+    'THE GENERAL': 'ГЕНЕРАЛ', 'Only a pearl can burst the bubble. Then shoot!': 'Пузырь пробивает только жемчужина. Потом — огонь!',
+    'THE DRUM IS SILENT': 'БАРАБАН СМОЛК', 'The ranks lose their step': 'Строй сбился с шага', 'THE BUBBLE IS BROKEN': 'ПУЗЫРЬ ЛОПНУЛ', 'Shoot!': 'Огонь!',
     'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}': 'СЧЁТ {0} · УДАРЫ {1} · ЛУЧШАЯ ИГРА {2} / {3}',
     // Эхо (echo.js)
     Echo: 'Эхо', 'See with your ears': 'Смотри ушами', 'The whale wakes up': 'Кит проснулся',

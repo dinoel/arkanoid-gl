@@ -32,6 +32,7 @@ function shown() {
       for (const q of code.slice(from, i).matchAll(/'([^']*[A-Za-z][^']*)'/g)) all.add(q[1]);
     }
   }
+  for (const act of AK.Cavalry.ACTS) all.add(act.title).add(act.sub); // выходы «Морской кавалерии»
   // секреты этажей башни: короткая подсказка и подробная
   for (const m of read('js/tower.js').matchAll(/^ {6}(?:tip|help):.*$/gm)) for (const q of m[0].matchAll(/'([^']+)'/g)) all.add(q[1]);
   const html = read('index.html').replace(/<(style|script|svg)[\s\S]*?<\/\1>/g, '').replace(/^[\s\S]*<body>/, '');
@@ -47,7 +48,7 @@ function shown() {
 test('у каждой строки есть перевод, а в словарях нет лишнего', () => {
   const AK = game(1), list = shown();
   assert.ok(list.length > 110, 'строки нашлись: ' + list.length);
-  const words = ['SHIP', 'KEYS', 'SWITCH', 'HEARTS', 'BELLS', 'STARS', 'LAMPS', 'FLOOR', 'WIDE', 'SLOW', 'LASER', 'FIRE', 'auto', 'high', 'medium', 'low']; // собираются на ходу
+  const words = ['SHIP', 'KEYS', 'SWITCH', 'HEARTS', 'BELLS', 'STARS', 'LAMPS', 'FLOOR', 'WAVE', 'WIDE', 'SLOW', 'LASER', 'FIRE', 'auto', 'high', 'medium', 'low']; // собираются на ходу
   for (const [lang, dict] of Object.entries(AK.I18n.LANGS)) {
     assert.deepEqual([...list, ...words].filter(s => !(s in dict)), [], lang + ': нет перевода');
     assert.deepEqual(Object.keys(dict).filter(s => !list.includes(s) && !words.includes(s)), [], lang + ': больше не нужны');

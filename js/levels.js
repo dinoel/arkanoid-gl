@@ -526,5 +526,12 @@
         bar('H', 640, 430), bar('H', 62, 298), bar('H', 410, 116), bar('H', 246, 104, 44), gem(662, 108),
       ],
     },
+    {
+      // Без мяча и без кирпичей: парад морских коньков под барабан, а ракетка стреляет (cavalry.js)
+      title: 'Sea Cavalry', name: 'No ball: the paddle shoots',
+      focus: { id: 'cavalry', win: 'The parade is over' },
+      hint: 'No ball here: hold to shoot',
+      hue: 0.52, spread: 0.1, speed: 520, look: 'cavalry', parts: [],
+    },
   ];
 })(window.AK);

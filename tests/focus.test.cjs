@@ -139,6 +139,7 @@ test('фокус работает на ручных уровнях, в демо 
 test('на всём ходу створок и колец остаётся проход шириной в мяч', () => {
   const { G, Puzzle, Levels, P } = game(3);
   for (let i = 1; i < Levels.length; i++) {
+    if (Levels[i].look === 'cavalry') continue; // там нет ни мяча, ни створок
     G.newGame(3, false, Puzzle.levelOf(i), 'puzzle');
     const gap = 2 * G.balls[0].r;
     for (let t = 0; t < 24; t += 1 / 30) {

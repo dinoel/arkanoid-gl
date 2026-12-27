@@ -107,7 +107,7 @@
     set('ready', f.ready, v => $('focusHint').classList.toggle('ready', v));
     const aim = f.aim;
     const flight = aim && f.timed && aim.distance < AK.Tower.reach(G) ? AK.num(+(aim.distance / G.targetSpeed()).toFixed(1)) : '';
-    const hint = f.result ? '★ ' + T(f.win) : '◎ ' + (flight ? T(aim.clear ? 'Let go · {0} s' : 'Blocked · {0} s', flight) :
+    const hint = f.result ? '★ ' + T(f.win) : G.cav ? '◎ ' + T('Dodge red, bounce gold back') : '◎ ' + (flight ? T(aim.clear ? 'Let go · {0} s' : 'Blocked · {0} s', flight) :
       aim ? T('Let go to shoot') :
       f.slow > 0 ? T(!f.inlet ? 'Turn the ball now!' : stage === 'switch' ? 'Aim at the switch!' : 'Aim at the bombs!') :
       G.state === 'serve' ? T('Hold, aim, let go') :
@@ -116,7 +116,7 @@
     const { got, count } = AK.Focus.gem(G); // в башне кристаллов несколько: рядом — сколько уже
     set('gem', got + count, () => { $('starGem').textContent = (got ? '★ ' : '☆ ') + T('Crystal') + count; $('starGem').classList.toggle('lit', got); });
     set('clean', f.clean, v => { $('starClean').textContent = (v ? '★ ' : '× ') + T('No misses'); $('starClean').classList.toggle('lit', v); });
-    set('strokes', f.strokes, v => { $('strokes').textContent = T('Shots · {0}', v); });
+    set('strokes', f.strokes, v => { $('strokes').textContent = T(G.cav ? 'Fired · {0}' : 'Shots · {0}', v); });
     if (f.result) set('result', f.result, recordPuzzle);
   }
 
@@ -159,13 +159,14 @@
       const broke = !m && !G.challenge && saveClassic(score);
       saveRun(0, START_LIVES);
       const top = record || broke ? T('NEW RECORD!') : m ? T('BEST {0} m', m.best) : T('BEST {0}', AK.num(classicBest));
-      const sub = result ? T('SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}', AK.num(score), result.strokes, stars(best.stars), best.strokes)
+      const sub = result ? T(G.cav ? 'SCORE {0} · FIRED {1} · BEST GAME {2} / {3}' : 'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}', AK.num(score), result.strokes, stars(best.stars), best.strokes)
         : m ? T('SHIP {0} · {1} m · {2}', m.ship + 1, Math.floor(m.depth), top)
         : G.challenge ? T('ONE MORE TRY?') : T('LEVEL {0} · {1}', level, top);
       playing = A.playing = false;
       // что случилось — и сколько оставалось
       const left = !m && !G.challenge && !G.boss && G.goal > 0;
-      $('overWhy').textContent = result ? '' : G.end.why === 'crush' ? T('A brick hit the paddle') : T('The last ball fell into the sea');
+      const why = { crush: T('A brick hit the paddle'), lance: T('A lance hit the paddle'), rider: T('A rider ran into the paddle') };
+      $('overWhy').textContent = result ? '' : why[G.end.why] || T('The last ball fell into the sea');
       $('overLeft').textContent = left ? T('Bricks left: {0}', G.goal) : '';
       overAt = performance.now();
       const next = !!result && puzzleIndex < AK.Levels.length - 1;
@@ -207,7 +208,7 @@
       const tall = document.body.classList.contains('tall'); // строка телефона короткая
       const many = tall && (G.lives > 3 || document.body.classList.contains('pill'));
       set('lives', many ? '◆×' + G.lives : '◆'.repeat(Math.max(0, G.lives)), v => { el.lives.textContent = v; });
-      const strokes = tall ? `<span class="lbl">${T('SHOTS')}</span><b>${f?.strokes}</b>` : `${T('SHOTS')} ${f?.strokes}`;
+      const shots = T(G.cav ? 'FIRED' : 'SHOTS'), strokes = tall ? `<span class="lbl">${shots}</span><b>${f?.strokes}</b>` : `${shots} ${f?.strokes}`;
       set('combo', G.combo >= 3 ? (tall ? '×' : T('COMBO ×')) + G.combo : f ? strokes : '', v => { el.combo.innerHTML = v; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${T(POWER_LABELS[k])} ${Math.ceil(G.pw[k])}</span>`;
@@ -664,7 +665,7 @@
     set('pad', on, v => $('pad').classList.toggle('hidden', !v));
     if (!on) return;
     set('padDo', T(touch ? 'Drag here' : 'Move the mouse'), v => { $('padDo').textContent = v; });
-    set('padTip', T(touch ? (G.state === 'play' ? '2nd finger — magnet' : G.focus ? 'Aim on the field' : 'Let go to launch')
+    set('padTip', G.cav ? T(touch ? 'Hold to shoot' : 'Hold the button to shoot') : T(touch ? (G.state === 'play' ? '2nd finger — magnet' : G.focus ? 'Aim on the field' : 'Let go to launch')
       : G.focus ? 'Hold, aim, let go' : 'Click to launch'), v => { $('padTip').textContent = v; });
     if (G.state !== 'play' || (touch && lead === null) || (coachLeft -= dt) > 0) return;
     save('coached', true);
@@ -782,7 +783,7 @@
       mirrors: '#b8dcff', fuse: '#ff7d5c', express: '#9be37a', bells: '#ffe27a',
       wormholes: '#b79bff', tides: '#4fb4ff', dipper: '#fff1c2', kraken: '#4fe0b6',
       foundry: '#ff8a3c', safe: '#a9c1e8', printers: '#5cf0d2', battery: '#ffb547', tailwind: '#8fe6ff', pinball: '#ff7ad0',
-      clocktower: '#ffc35c', echo: '#7fb6ff',
+      clocktower: '#ffc35c', echo: '#7fb6ff', cavalry: '#6ff0d8',
     };
     list.replaceChildren();
     AK.Levels.forEach(({ title, name, floors, focus: { id } }, i) => {
@@ -796,6 +797,7 @@
       b.dataset.i = i;
       list.append(b);
       if (id === 'echo') b.className = 'side'; // рядом с башней
+      if (id === 'cavalry') b.className = 'full'; // совсем другая игра: своя строка
       if (!floors) return;
       b.className = 'tower'; // большая — на две трети ширины; начатая — ещё и кнопка «Продолжить»
       const from = AK.Tower.from;

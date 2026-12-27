@@ -176,6 +176,7 @@
     for (const e of g.explQ) if (e.k) { const q = AK.Charge.light(e.k, t + g.lag, armOf(e)); R.color(q, q * 0.45, q * 0.13, 1); R.poly(e.k.world); } // запущенные
     AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t); AK.Escort.gi(g, t);
     if (g.tower) AK.Tower.gi(g, t);
+    if (g.cav) AK.Cavalry.gi(g, t);
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -1434,6 +1435,7 @@
       AK.Seas.under(g, t);
       AK.Events.under(g, t);
       if (g.tower) AK.Tower.under(g, t);
+      if (g.cav) AK.Cavalry.under(g, t);
       if (g.puzzle) AK.Puzzle.drawUnder(g, t);
       AK.Deep.draw(g, t, false);
       AK.Gear.under(g, t); AK.Ufo.under(t);
@@ -1450,6 +1452,7 @@
       AK.Escort.over(g, t);
       if (g.boss) g.boss.over(t);
       if (g.tower) AK.Tower.over(g, t);
+      if (g.cav) AK.Cavalry.over(g, t);
       if (g.puzzle?.echo) AK.Echo.over(g, t);
       AK.Escort.top(g, t);
       AK.Ufo.draw(t);
@@ -1464,6 +1467,7 @@
       magnetFx(g, t);
       paddle(g, t);
       if (Wt.on) paddleWater(g);
+      if (g.cav) AK.Cavalry.top(g, t);
       shots(g, t);
       lasers(g, t);
       particles(g);
