@@ -120,7 +120,7 @@
 
   const rand = (a, b) => a + Math.random() * (b - a);
   const pan = x => ((x / W) * 2 - 1) * 0.8;
-  const sfx = (name, ...args) => { if (!G.demo && A[name]) A[name](...args); };
+  const sfx = (name, ...args) => { if (!G.demo && !G.end?.shown && A[name]) A[name](...args); };
 
   // ---------- Создание ----------
   function makeBrick(s) {
@@ -285,6 +285,7 @@
     G.focus = lv.puzzle?.focus && !G.demo ? AK.Focus.create(G) : null;
     markFood();
     G.spots = makeSpots(lv.seedInt);
+    G.end = G.lost = null;
     G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = []; G.blasts = [];
     G.shots = []; G.food = [];
     G.boss = lv.boss || null;
@@ -1064,7 +1065,7 @@
         G.particles.push({ x: b.x, y: b.y, vx: rand(-30, 30), vy: rand(-30, 30), life, max: life, size: rand(6, 8), col: [1, 0.5, 0.15], g: -200, drag: 1, type: 1 });
       }
     }
-    if (b.y - b.r > H + 30) { b.dead = true; AK.Deep.lose(b); }
+    if (b.y - b.r > H + 30) { b.dead = true; G.lost = b; AK.Deep.lose(b); }
   }
 
   // Мяч и вода: всплеск, когда он в неё влетает или выскакивает, в воде — след; намокший мяч какое-то время
@@ -1819,22 +1820,55 @@
   AK.Tower.init({ ...gearApi, boss: bossApi, serve, eat: k => mineApi.eatBrick(k), finale: () => finale(LAST_HOLD) });
   AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 
-  function gameOver() {
+  // why — 'ball', 'crush' или 'win' (ending.js). Проиграл — ещё миг видно только поле, потом надписи; решил — сразу
+  function gameOver(why) {
     G.state = 'over';
-    A.playing = false;
-    const record = G.mine ? AK.Mine.saveBest(G) : false;
-    AK.UI.gameOver(G.score, G.level, record);
-    G.demo = true;
-    serve();
+    const e = AK.End.begin(G, why, why === 'ball' ? G.lost : null);
+    e.record = G.mine ? AK.Mine.saveBest(G) : false;
+    if (why === 'win') { conclude(e); return; }
+    const [x, y] = AK.End.at(G);
+    G.waves.push({ x, y, t: 0, f: 1, max: 0.8, r: 260 }); // f — без вспышки: место падения должно быть видно
+    if (Wt.on) { Wt.splash(x, y, 1, 16); Wt.push(x, y, 1.1, 40); }
+  }
+  function conclude(e) {
+    e.shown = true;
+    AK.UI.gameOver(G.score, G.level, e.record);
+  }
+  // Игра окончена, а поле ещё на экране: кирпичи, босс и всё опасное застыли — видно, где кончилось. Вода, рыбки,
+  // осколки и дым живут.
+  function afterglow(dt) {
+    sub = dt / STEP;
+    Wt.step(dt, G);
+    G.input.fire = G.input.held = false;
+    if (G.end?.shown) G.input.x = G.paddle.x;
+    updatePaddle(dt);
+    for (const b of G.balls) if (b.stuck) updateBall(b, dt);
+    updateFish(dt);
+    updateFood(dt);
+    updateDebris(dt);
+    updateParticles(dt);
+  }
+  function ending(dt) {
+    const e = G.end, pace = e ? AK.End.pace(e) : 1;
+    G.pace = pace;
+    G.time += dt * pace; G.lag += dt * (1 - pace);
+    if (!e) return;
+    e.t += dt;
+    G.acc = Math.min(G.acc + dt, STEP * 10);
+    while (G.acc >= STEP) { afterglow(STEP * pace); G.acc -= STEP; }
+    G.flash *= Math.exp(-dt * 5);
+    G.shake *= Math.exp(-dt * 7); G.aberr *= Math.exp(-dt * 7);
+    A.magnet(0, 0);
+    if (!e.shown && e.t > AK.End.HOLD) conclude(e);
   }
   // Игра окончена, но игрок получил ещё lives жизней: тот же уровень с того же места
   G.revive = function (lives) {
-    G.demo = false; G.lives = lives;
+    G.end = null; G.lives = lives;
     serve();
     G.state = 'serve';
     G.tune();
   };
-  function loseLife() {
+  function loseLife(why = 'ball') {
     if (G.demo) { serve(); return; }
     if (AK.Tower.spare(G)) { serve(); G.state = 'serve'; return; } // этаж уже пройден
     AK.Flow.lost(G);
@@ -1845,7 +1879,7 @@
     resetPowers();
     G.powerups = []; G.lasers = []; G.shots = [];
     G.paddle.stone = G.paddle.stare = G.paddle.crust = 0;
-    if (G.lives <= 0) { gameOver(); return; }
+    if (G.lives <= 0) { gameOver(why); return; }
     serve();
     G.state = 'serve';
   }
@@ -1924,7 +1958,7 @@
       G.waves.push({ x: G.paddle.x, y: G.paddle.y, t: 0, max: 0.9, r: 300 });
       sparks(G.paddle.x, G.paddle.y - G.paddle.r, 30, [1, 0.4, 0.3], 380, 0, -1, 1.5);
       const last = G.lives <= 1;
-      loseLife();
+      loseLife('crush');
       if (!G.demo && !last) AK.UI.banner(AK.T('CRUSHED'), AK.T('A brick hit the paddle · −1 life'), 2.2);
     },
   };
@@ -1936,7 +1970,7 @@
     if (G.tower) AK.Tower.step(G, dt);
     if (G.boss) G.boss.update(dt, G);
     AK.Escort.step(G, dt);
-    if (G.mine && G.state !== 'over') AK.Mine.step(G, dt, mineApi);
+    if (G.mine) AK.Mine.step(G, dt, mineApi);
     if (G.puzzle && !AK.Tower.busy(G)) AK.Puzzle.step(G, dt, pzApi);
     AK.Seas.step(G, dt, mineApi);
     AK.Gear.step(G, dt);
@@ -1965,13 +1999,14 @@
     G.lureEach = rem && !G.puzzle ? G.lure / rem : 0;
     Wt.step(dt, G);
     updatePaddle(dt);
-    if (G.mine && G.state !== 'over') AK.Mine.check(G, mineApi);
+    if (G.mine) { AK.Mine.check(G, mineApi); if (G.state === 'over') return; }
     G.phiRef = pulled() ? G.potential(W / 2, PADDLE_Y, G.gravity, true) : 0;
     for (const b of G.balls) updateBall(b, dt);
+    AK.End.track(G);
     ballBall();
     updateFish(dt);
     G.balls = G.balls.filter(b => !b.dead);
-    if (!G.balls.length && G.state !== 'clear' && !G.fishes.some(f => f.hold)) loseLife();
+    if (!G.balls.length && G.state !== 'clear' && !G.fishes.some(f => f.hold)) { loseLife(); if (G.state === 'over') return; }
 
     for (const e of G.explQ) {
       e.t -= dt;
@@ -1989,7 +2024,7 @@
     if (G.mine) { /* шахта не кончается */ } else if (G.state === 'clear') {
       G.clearT -= dt;
       if (G.clearT <= 0) {
-        if (G.challenge) { gameOver(); G.acc = 0; }
+        if (G.challenge) { gameOver('win'); G.acc = 0; }
         else if (AK.UI.levelDone && !G.demo) AK.UI.levelDone(); // страница сама решит, когда дальше: перед уровнем бывает реклама
         else G.nextLevel();
       }
@@ -2101,7 +2136,7 @@
   }
 
   function blastPace(dt) {
-    const s = G.slo, next = ahead();
+    const s = G.slo, end = AK.End.near(G), floor = end ? AK.End.floor(G) : BLAST, next = end ? 2 : ahead(); // end — падает последний мяч
     s.rest = Math.max(0, s.rest - dt);
     if (next === 2 && !s.last) { s.last = true; s.used = 0; }
     if (!s.on && (s.last || (!s.rest && (s.hold > 0 || (G.challenge && G.explQ.length > 0) || next > 0)))) { s.on = true; s.used = 0; }
@@ -2118,18 +2153,18 @@
       }
     }
     s.hold = Math.max(0, s.hold - dt);
-    s.pace = s.on ? Math.max(BLAST, s.pace * BLAST ** (dt / SLOW_IN)) : Math.min(1, s.pace * BLAST ** (-dt / SLOW_OUT));
+    const to = s.on ? floor : 1;
+    s.pace = s.pace > to ? Math.max(to, s.pace * BLAST ** (dt / SLOW_IN)) : Math.min(to, s.pace * BLAST ** (-dt / SLOW_OUT));
     return s.pace;
   }
 
   G.update = function (dt) {
-    const over = G.challenge && G.state === 'over';
-    const live = !G.paused && !over && !G.focus?.aim;
+    if (G.state === 'over' && !G.paused) { ending(dt); return; }
+    const live = !G.paused && !G.focus?.aim;
     const pace = live ? Math.min(blastPace(dt), G.focus?.slow > 0 ? SLOW : 1) : 1;
     if (live) G.pace = pace;
     G.time += dt * pace; G.lag += dt * (1 - pace);
     if (G.paused) { if (G.magnet) { G.magnet = 0; sfx('magnet', 0, 0); } return; }
-    if (over) return;
     if (G.puzzle) AK.Puzzle.turnMirrors(G, dt, pzApi);
     if (G.focus?.aim) {
       AK.Blast.step(G, dt, dt); // пока целишься, дым рассеивается и не мешает смотреть
@@ -2146,7 +2181,7 @@
     }
     if (G.focus?.slow > 0) G.focus.slow = Math.max(0, G.focus.slow - dt);
     G.acc = Math.min(G.acc + dt, STEP * 10); // время экрана: на каждые STEP — шаг
-    while (G.acc >= STEP) { step(STEP * pace); G.acc -= STEP; }
+    while (G.acc >= STEP && G.state !== 'over') { step(STEP * pace); G.acc -= STEP; }
     G.flash *= Math.exp(-dt * 5); // вспышка слепит глаз, а не мир: гаснет по часам экрана
     dt *= pace;
     // гул магнита глушим и в демо: если проиграть с зажатой кнопкой, иначе он так и гудел бы

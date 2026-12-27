@@ -1470,6 +1470,7 @@
       popups(g);
       balls(g, t);
       AK.Pals.drawBubbles(g, t);
+      AK.End.draw(g);
       if (g.boss && g.boss.top) g.boss.top(t); // чернила Наутилуса — поверх всего
       if (Wt.on) droplets();
       if (g.focus) AK.Focus.sight(g, t);

@@ -151,6 +151,7 @@
     'Hold and aim. A gold outline shows what blocks the way, a blue one shows where it will move.': 'Зажми и наведи луч. Золотой контур показывает преграду, голубой — куда она сдвинется.',
     PAUSED: 'ПАУЗА', Pause: 'Пауза', Resume: 'Продолжить', Music: 'Музыка', Menu: 'Меню', on: 'вкл', off: 'выкл',
     // конец игры
+    'The last ball fell into the sea': 'Последний мяч упал в море', 'A brick hit the paddle': 'Кирпич раздавил ракетку', 'Bricks left: {0}': 'Осталось кирпичей: {0}',
     'GAME OVER': 'ИГРА ОКОНЧЕНА', 'NEW RECORD!': 'НОВЫЙ РЕКОРД!', 'BEST {0}': 'РЕКОРД {0}', 'BEST {0} m': 'РЕКОРД {0} м',
     'LEVEL {0} · {1}': 'УРОВЕНЬ {0} · {1}', 'SHIP {0} · {1} m · {2}': 'КОРАБЛЬ {0} · {1} м · {2}',
     'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}': 'СЧЁТ {0} · УДАРЫ {1} · ЛУЧШАЯ ИГРА {2} / {3}',

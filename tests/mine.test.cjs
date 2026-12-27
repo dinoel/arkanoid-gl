@@ -147,14 +147,18 @@ test('the last hit ends the run and keeps the depth as the record', () => {
   const m = G.mine, p = G.paddle;
   lower(G, p.y - p.r + 3, p.x - p.hw, p.x + p.hw);
   frames(1 / 60);
-  assert.ok(over, 'game over');
+  assert.equal(G.state, 'over', 'the run ends at once');
   assert.equal(G.lives, 0);
-  assert.ok(G.demo, 'the demo player takes over behind the overlay, as after an ordinary game');
+  const at = m.scroll, left = G.bricks.filter(k => k.alive).length;
+  frames(1.5);
+  assert.ok(over, 'game over');
   assert.ok(over.depth > 0 && over.record, `new record ${over.depth} m`);
   assert.equal(m.best, over.depth, 'the record is the depth of the run');
   frames(3);
-  assert.equal(G.lives, 0, 'hits in the demo cost nothing');
-  assert.equal(m.best, over.depth, 'the demo does not set records');
+  assert.equal(G.lives, 0, 'nothing more is lost behind the overlay');
+  assert.equal(m.best, over.depth, 'and no record is set');
+  assert.equal(m.scroll, at, 'the ship stands where it ended');
+  assert.equal(G.bricks.filter(k => k.alive).length, left);
 });
 
 test('in the mine the water seeps away instead of only rising', () => {

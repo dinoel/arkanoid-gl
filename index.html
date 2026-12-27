@@ -27,14 +27,14 @@
   }
   body.living #sky, body:not(.living) #live { visibility: hidden; }
   #wrap { position: absolute; }
-  body:has(#overlay:not(.hidden)) :is(#sky,#live) { opacity: 1; }
+  body:has(#overlay:not(.hidden, [data-screen=over])) :is(#sky,#live) { opacity: 1; }
   @media (max-aspect-ratio: 3/2) {
     #sky { object-fit: cover; object-position: 79% center; }
-    body:has(#overlay:not(.hidden)) :is(#sky,#live) { opacity: .72; }
+    body:has(#overlay:not(.hidden, [data-screen=over])) :is(#sky,#live) { opacity: .72; }
   }
   @media (min-aspect-ratio: 5/2) { #sky { object-fit: cover; } }
   #gl { display: block; width: 100%; height: 100%; cursor: none; box-shadow: 0 0 6em 2em #000b1fd9, 0 0 0 1px #57dffe66; }
-  #wrap:has(#overlay:not(.hidden)) > :is(#gl,#hud,#powers,#banner,#focusBar,#pad,#err) { visibility: hidden; }
+  #wrap:has(#overlay:not(.hidden)) > :is(#hud,#powers,#banner,#focusBar,#pad,#err), #wrap:has(#overlay:not(.hidden, [data-screen=over])) > #gl { visibility: hidden; }
   #hud {
     position: absolute; left: 0; right: 0; top: 0; height: 5.833%;
     display: flex; align-items: center; justify-content: space-between;
@@ -220,7 +220,13 @@
   #overlay #overScore { font-size: 2.6em; font-weight: 750; margin: .1em 0 .15em; letter-spacing: .08em; }
   #overlay #overTitle { margin: 0; font-size: 4.3em; font-weight: 900; font-style: italic; letter-spacing: .05em; line-height: 1.1; }
   #overlay #overTitle.solved { font-size: 3.2em; }
-  #overlay #overSub { max-width: 90%; margin: 0 0 2em; font-weight: 700; color: #beefff; letter-spacing: .08em; line-height: 1.5; text-wrap: balance; }
+  #overlay #overSub { max-width: 90%; margin: 0; font-weight: 700; color: #beefff; letter-spacing: .08em; line-height: 1.5; text-wrap: balance; }
+  #overlay :is(#overWhy, #overLeft) { margin: 0; font-size: 1.15em; font-weight: 600; letter-spacing: .03em; line-height: 1.4; }
+  #overlay #overWhy { color: #ffc79a; margin-bottom: .5em; }
+  #overlay #overLeft { color: #ffda7c; }
+  #overlay #overFoot { margin-top: 1.6em; }
+  #overlay #overFoot .tools { margin: 1.1em 0 0; }
+  #overlay :is(#overWhy, #overLeft):empty { display: none; }
   /* награда за рекламу: со значком видео, не крупнее обычной кнопки и под ней */
   #overlay .go.reward { --accent: #d9b3ff; --base: #4b2a86; font-size: 1.1em; }
   #overlay .go span { white-space: nowrap; }
@@ -325,7 +331,7 @@
     #overlay .go { font-size: 1.64em; }
     #overlay .tools { font-size: 1.34em; }
   }
-  @media (prefers-reduced-motion: reduce) { #sky, #live, #overlay .go { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #sky, #live, #overlay .go { transition: none; } #overHead, #overFoot { animation-name: dusk; } }
   #settings {
     position: absolute; right: 3%; top: 6%; width: min(94%, 26em); max-height: 88%; overflow: auto; padding: .9em 1.1em 1em; box-sizing: border-box;
     background: #041429fa; border: 1px solid #60d9ee77; scrollbar-color: #34688a #071831;
@@ -379,8 +385,8 @@
     background: radial-gradient(ellipse, #02122ce0, transparent 75%);
   }
   .phone #overlay h1 { width: min(100%, 30em); }
-  .phone #overlay #overTitle { font-size: 3em; }
-  .phone #overlay #overTitle.solved { font-size: 2.3em; }
+  .phone #overlay #overTitle { font-size: min(2.6em, 10.4vw); }
+  .phone #overlay #overTitle.solved { font-size: 2.3em; white-space: normal; }
   .phone #overlay #overScore { font-size: 2.2em; }
   .phone #overlay .go { font-size: 1.2em; width: min(19.5em, 100%); height: 3.7em; gap: .9em; padding: 0 1.5em 0 1.9em; letter-spacing: .09em; }
   .phone #overlay h1 { margin-bottom: clamp(.7em, 4.5vh, 2.4em); }
@@ -428,7 +434,7 @@
   .tall #hud #score { font-size: clamp(18px, 6.3vw, 32px); }
   .tall #hud.long #score { font-size: clamp(16px, 5.2vw, 28px); }
   .tall #gl { position: absolute; left: 0; box-shadow: none; }
-  body.tall:not(.lost, :has(#overlay:not(.hidden))) :is(#sky,#live) { visibility: hidden; } /* их целиком закрывает холст */
+  body.tall:not(.lost, :has(#overlay:not(.hidden, [data-screen=over]))) :is(#sky,#live) { visibility: hidden; } /* их целиком закрывает холст */
   .tall #hud.long #combo { font-size: clamp(14px, 4.6vw, 20px); }
   .tall #lives { font-size: clamp(17px, 5.2vw, 23px); letter-spacing: .06em; }
   .tall #combo { font-size: clamp(16px, 5.6vw, 24px); font-weight: 700; min-width: 0; white-space: nowrap; }
@@ -484,7 +490,7 @@
   .wide.phone #overlay h1 { width: min(60vw, 26em); }
   .wide.phone #overlay h1 { margin-bottom: 1.6em; }
   .wide.phone #overlay #overTitle { font-size: 2.5em; }
-  .wide.phone #overlay #overSub { margin-bottom: 1.1em; }
+  .wide.phone #overlay #overFoot { margin-top: .9em; }
   .wide.phone #overlay .modes { display: flex; justify-content: center; gap: .3em; }
   .wide.phone #overlay .go { width: min(16.2em, 31vw); height: 3.5em; font-size: clamp(12.6px, 1.85vw, 20px); padding: 0 1em 0 1.75em; gap: .6em; letter-spacing: .05em; }
   @media (max-width: 600px) { .wide.phone #overlay .go .note { display: none; } }
@@ -499,6 +505,24 @@
   .pill.tall #hud > div { white-space: nowrap; }
   .pill.tall #hud.long #score { font-size: clamp(15px, 5vw, 26px); }
   .pill.tall #overlay { padding-top: calc(66px + var(--safe-top)); }
+  /* Конец игры: поле видно сквозь слой, а место, где упал мяч (--x, --y из main.js, spot), — почти без него. Надписи и
+     кнопки выше этого места; если под ним хватает места, как на стоящем телефоне, кнопки — там, где палец и море (split) */
+  #overlay[data-screen=over] {
+    position: fixed; inset: 0; box-sizing: border-box; justify-content: center;
+    padding: max(.6em, var(--safe-top)) max(1em, var(--safe-right)) calc(var(--b, 0px) + 2.4em) max(1em, var(--safe-left));
+    background: #020c2084; animation: dusk .6s both;
+  }
+  #overlay[data-screen=over].fell { background: radial-gradient(circle at var(--x) var(--y), #020c2000 2.6em, #020c2050 7em, #020c2084 17em); }
+  #overlay[data-screen=over].split { justify-content: flex-start; padding-top: 0; padding-bottom: 0; }
+  .split #overHead { box-sizing: border-box; height: calc(var(--y) - 3.2em); padding: calc(var(--safe-top) + 2em) 0 1.6em; justify-content: flex-end; }
+  #overlay.split #overFoot { margin-top: 6.2em; }
+  #overlay #overTitle { white-space: nowrap; }
+  #overHead, #overFoot { display: flex; flex-direction: column; align-items: center; width: 100%; }
+  /* за надписями чуть темнее: под ними бывают яркие кирпичи */
+  #overHead { background: radial-gradient(60% 6.5em at 50% calc(100% - 5.5em), #020c20a8, transparent); animation: surface .55s .12s both cubic-bezier(.2,.8,.3,1); }
+  #overFoot { animation: surface .55s .38s both cubic-bezier(.2,.8,.3,1); }
+  @keyframes dusk { from { opacity: 0; } }
+  @keyframes surface { from { opacity: 0; transform: translateY(1.6em); } }
   /* в строке остаётся мало места: серия уходит на поле, под паузу */
   .pill.tall #combo { position: absolute; right: .7em; top: calc(100% + .3em); text-shadow: 0 1px 4px #000b1f, 0 0 .5em #000b1f; }
   /* а в головоломках углы поля заняты делом: удары считает строка под полем */
@@ -567,10 +591,15 @@
     <div class="tools menu">
       <button id="newGame" hidden>New game</button><button id="fishes">Fish</button><button id="guide">How to play</button><button id="options">Settings</button>
     </div>
-    <h2 class="end" id="overTitle" data-live></h2>
-    <div class="end" id="overScore" data-live></div>
-    <p class="end" id="overSub" data-live></p>
-    <div class="modes end">
+    <div class="end" id="overHead">
+    <h2 id="overTitle" data-live></h2>
+    <p id="overWhy" data-live></p>
+    <div id="overScore" data-live></div>
+    <p id="overSub" data-live></p>
+    <p id="overLeft" data-live></p>
+    </div>
+    <div class="end" id="overFoot">
+    <div class="modes">
     <button class="go" id="again">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3v26l21-13z"/></svg>
       <span id="againText" data-live></span><span class="note" id="againLevel" data-live></span>
@@ -579,7 +608,8 @@
       <span aria-hidden="true">🎬</span> <span id="reviveText" data-live></span>
     </button>
     </div>
-    <div class="tools end"><button id="overFish" hidden>Choose fish</button><button id="overMenu">Menu</button></div>
+    <div class="tools"><button id="overFish" hidden>Choose fish</button><button id="overMenu">Menu</button></div>
+    </div>
   </div>
   <dialog id="puzzlePicker" aria-labelledby="puzzleHeading">
     <button id="closeLevels" aria-label="Close">×</button>
@@ -718,7 +748,7 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=721f1630"></script>
-<script src="js/i18n.js?v=d5420838"></script>
+<script src="js/i18n.js?v=73ccff5f"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=5db27f47"></script>
 <script src="js/shards.js?v=813d7b2e"></script>
@@ -741,6 +771,7 @@
 <script src="js/ropes.js?v=97ec3717"></script>
 <script src="js/focus.js?v=1ed19a54"></script>
 <script src="js/levels.js?v=023c1dd1"></script>
+<script src="js/ending.js?v=95bb85d0"></script>
 <script src="js/mine.js?v=617d7a53"></script>
 <script src="js/boss.js?v=bf9ba410"></script>
 <script src="js/boss-sea.js?v=5018f3cb"></script>
@@ -767,12 +798,12 @@
 <script src="js/escort-draw.js?v=60ffe5c9"></script>
 <script src="js/fish.js?v=0054d6f5"></script>
 <script src="js/fish-top.js?v=87c17322"></script>
-<script src="js/game.js?v=1deec8b0"></script>
+<script src="js/game.js?v=683e36b7"></script>
 <script src="js/settings.js?v=fd467788"></script>
 <script src="js/lightshow.js?v=29f84650"></script>
-<script src="js/draw.js?v=eef4c4fd"></script>
+<script src="js/draw.js?v=c9364488"></script>
 <script src="js/chart.js?v=6c3eef83"></script>
-<script src="js/main.js?v=38586051"></script>
+<script src="js/main.js?v=c85f5528"></script>
 <script src="debug/recorder.js?v=f8a7c443"></script>
 </body>
 </html>

@@ -50,7 +50,7 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   await until('poki.showing', 'реклама пошла');
   const time = await game('levelTime');
   await sleep(150);
-  assert.equal(await evaluate('AK.A.ctx.state'), 'suspended', 'в рекламе звука нет');
+  await until("poki.showing && AK.A.ctx.state === 'suspended'", 'в рекламе звука нет'); // засыпает не сразу
   await key('KeyP'); await key('Space'); await click(400, 300);
   assert.equal(await game('levelTime'), time, 'игра стоит');
   await until('!AK.G.paused', 'после рекламы игра идёт');
@@ -85,6 +85,9 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   await evaluate('AK.G.score = 5000');
   await die();
   assert.deepEqual(await log(), ['stop'], 'после конца игры рекламы нет');
+  assert.deepEqual([await shown('gl'), await shown('hud'), await evaluate("overWhy.textContent")], [true, false, 'The last ball fell into the sea'], 'поле видно под надписями');
+  const went = await game('time');
+  await until(`AK.G.time > ${went} + 0.1`, 'и море на нём живёт');
   await evaluate('poki.watched = false');
   await press('revive');
   assert.ok(!await shown('revive') && await shown('again'), 'не досмотрел — награды нет, обычная кнопка на месте');
@@ -122,6 +125,16 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   assert.deepEqual(stopped, [true, true, true, true]);
   await sleep(100); await log();
 
+  // Конец игры: всё помещается в окно, а место, где упал мяч (--x, --y), ничем не закрыто
+  const over = name => evaluate(`(() => {
+    const at = v => parseFloat(getComputedStyle(overlay).getPropertyValue(v)), x = at('--x'), y = at('--y');
+    const text = [overTitle, overWhy, overScore, overSub, overLeft].map(e => { const r = document.createRange(); r.selectNodeContents(e); return [e.id, r.getBoundingClientRect()]; });
+    const all = [...text, ...[again, document.getElementById('revive'), overMenu].map(e => [e.id, e.getBoundingClientRect()])].filter(([, r]) => r.width);
+    return { n: all.length, x, y, inside: x > 0 && x < innerWidth && y > 0 && y < innerHeight,
+      out: all.filter(([, r]) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map(([id]) => id),
+      hide: all.filter(([, r]) => r.left < x + 16 && r.right > x - 16 && r.top < y + 14 && r.bottom > y - 14).map(([id]) => id) };
+  })()`).then(r => { assert.ok(r.inside && r.n >= 7, name + ' ' + JSON.stringify(r)); assert.deepEqual([r.out, r.hide], [[], []], name + ' ' + JSON.stringify(r)); });
+
   // ---- Окна 16:9 ----
   for (const [w, h] of [[640, 360], [836, 470], [1031, 580], [1920, 1080]]) {
     await size(w, h); await sleep(60);
@@ -136,6 +149,12 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
     assert.ok(r.full && r.field > 0.98, `${w}×${h}: занят весь экран ` + JSON.stringify(r));
     assert.deepEqual(r.hud, [], `${w}×${h}: счёт в колонке рядом с полем`);
     assert.ok(r.font >= 12.9, `${w}×${h}: надписи не мельче 13 px, а ${r.font}`);
+    await die();
+    await over(`${w}×${h}: конец игры`);
+  }
+  for (const [w, h] of [[390, 844], [844, 390], [1000, 1400], [500, 520]]) { // окно повернули или сжали уже после конца
+    await size(w, h); await sleep(150);
+    await over(`${w}×${h}: конец игры`);
   }
 
   // ---- Язык портала ----

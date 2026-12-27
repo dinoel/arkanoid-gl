@@ -162,7 +162,11 @@
       const sub = result ? T('SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}', AK.num(score), result.strokes, stars(best.stars), best.strokes)
         : m ? T('SHIP {0} · {1} m · {2}', m.ship + 1, Math.floor(m.depth), top)
         : G.challenge ? T('ONE MORE TRY?') : T('LEVEL {0} · {1}', level, top);
-      playing = false;
+      playing = A.playing = false;
+      // что случилось — и сколько оставалось
+      const left = !m && !G.challenge && !G.boss && G.goal > 0;
+      $('overWhy').textContent = result ? '' : G.end.why === 'crush' ? T('A brick hit the paddle') : T('The last ball fell into the sea');
+      $('overLeft').textContent = left ? T('Bricks left: {0}', G.goal) : '';
       overAt = performance.now();
       const next = !!result && puzzleIndex < AK.Levels.length - 1;
       $('overTitle').textContent = result ? T(G.focus.win).toUpperCase() : T('GAME OVER');
@@ -180,6 +184,7 @@
       if (!$('revive').hidden) AK.Poki.measure('rewarded', 'revive', 'visible');
       $('reviveText').textContent = T('+{0} lives', REVIVE);
       showOverlay('over');
+      spot();
       AK.Music.event(result ? 'solved' : 'over');
       banner.style.opacity = 0;
       sync();
@@ -270,6 +275,7 @@
     layout();
     renderDpr = Math.min(window.devicePixelRatio || 1, renderCap);
     R.resize(Math.max(1, Math.round(cw * renderDpr)), Math.max(1, Math.round(full * renderDpr)));
+    spot();
   }
 
   // ---------- Качество под видеокарту ----------
@@ -483,6 +489,16 @@
   function menuTune() {
     const s = AK.Seas.at((duel || loadRun())?.level || 1);
     A.scene('menu', { next: (s.stage === AK.Seas.STAGES ? 'boss' : 'sea') + s.sea });
+  }
+  // Конец игры: слой поверх поля прозрачнее там, где упал мяч, а надписи — над этим местом (index.html)
+  function spot() {
+    if (!G.end || overlay.dataset.screen !== 'over') return;
+    const f = wrap.getBoundingClientRect(), [x, y] = AK.End.at(G), s = overlay.style;
+    const top = f.top + (y / 960) * f.height, below = window.innerHeight - top;
+    s.setProperty('--x', f.left + (x / 720) * f.width + 'px'); s.setProperty('--y', top + 'px'); s.setProperty('--b', below + 'px');
+    overlay.classList.toggle('fell', G.end.why !== 'win');
+    const foot = $('overFoot');
+    overlay.classList.toggle('split', below > foot.offsetHeight + 5.5 * parseFloat(getComputedStyle(foot).fontSize));
   }
   function showOverlay(screen) {
     overlay.dataset.screen = screen; // 'menu' — меню, 'over' — конец игры, 'load' — загрузка
@@ -960,7 +976,8 @@
     lastTick = now;
     // В меню видна только панорама. Скрытая сцена не расходует GPU
     // и не участвует в подборе качества. Без видеокарты (R.onLost) рисовать нечем, а в рекламу — незачем.
-    const menu = !overlay.classList.contains('hidden');
+    const over = overlay.dataset.screen === 'over' && G.state === 'over'; // поле видно и под надписями конца игры
+    const menu = !overlay.classList.contains('hidden') && !over;
     R.skipped = !menu && !busy && !resumed && early(now - lastT, tick);
     if (R.skipped) return;
     if (!busy) backdrop(now, menu);
