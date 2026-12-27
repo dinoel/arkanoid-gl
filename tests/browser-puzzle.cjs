@@ -123,6 +123,11 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   await sleep(800);
   await click('overMenu');
   assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\/57$/);
+  // ---- Ссылка ?floor=3: список открыт, «Продолжить» ведёт на третий этаж, а сохранённый этаж не тронут ----
+  await tab.send('Page.navigate', { url: base + '/index.html?floor=3' }); await sleep(200); await ready('/index.html');
+  assert.deepEqual(await evaluate("[puzzlePicker.open, puzzleList.lastChild.textContent, localStorage.getItem('brick-tide.tower')]"), [true, 'CONTINUEFloor 3', 'null']);
+  await evaluate('puzzleList.lastChild.click()'); await sleep(300);
+  assert.deepEqual(await evaluate('[AK.G.tower.n, AK.G.boss.kind]'), [2, 'gorgon']);
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   console.log('Puzzle browser test passed:', titles.join(', '));
 }).catch(e => { console.error(e); process.exitCode = 1; });

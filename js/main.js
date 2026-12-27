@@ -56,6 +56,9 @@
   // ?sea=3 — сразу море с этим номером, с первого его уровня (seas.js); ?level=7 — сразу этот уровень
   const ask = (key, hi) => { const n = Number(new URLSearchParams(location.search).get(key)); return Number.isInteger(n) && n > 0 && n <= hi ? n : 0; };
   const sea = ask('sea', AK.Seas.LIST.length), jump = ask('level', 999) || (sea && AK.Seas.first(sea));
+  // ?floor=3 — «Часовая башня» с третьего этажа: откроет список головоломок с кнопкой «Продолжить» (сохранённый этаж цел)
+  const storey = ask('floor', Math.max(...AK.Levels.map(lv => lv.floors?.length || 0)));
+  if (storey) AK.Tower.from = { floor: storey - 1, gems: [] };
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
@@ -915,7 +918,7 @@
   // Кто здесь впервые, попадает сразу на первый уровень; остальных — и по ссылке на уровень — ждёт меню. SDK готовится дольше
   // игры, и ждать его незачем.
   AK.Poki.init().then(() => { layout(); if (!AK.S.lang && AK.I18n.detect() !== AK.I18n.lang) useLang(); });
-  if (load('coached') || loadRun()?.level > 1 || duel) showOverlay('menu');
+  if (load('coached') || loadRun()?.level > 1 || duel || storey) showOverlay('menu');
   else begin('classic');
   AK.Poki.loaded();
 
@@ -984,6 +987,7 @@
     if (playing) AK.UI.intensity();
   }
   requestAnimationFrame(frame);
+  if (storey) openPuzzles();
   // Для тестов и съёмки: начать заданную игру без меню и рекламы
   AK.play = (m, run) => { touched = true; begin(m, run); };
   AK.playPuzzle = i => { puzzleIndex = i; AK.play('puzzle'); };
