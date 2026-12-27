@@ -102,6 +102,79 @@ test('прицел считает, где заводная планета буд
   assert.ok(shots >= 5 && hits >= shots - 1, `попал ${hits} из ${shots}`);
 });
 
+test('Горгона: от каждой лампы к её зеркалу идёт провод, и зеркало поворачивается, только когда сигнал добежал', () => {
+  const { AK, G, T, wait } = tower(2);
+  assert.equal(G.puzzle.wires.map(w => `${w.k.kind}-${w.to.kind}-${w.g}`).join(), 'switch-mirror-a,switch-mirror-b');
+  const { k, to } = G.puzzle.wires[0], was = to.ang, other = G.puzzle.wires[1].to.ang;
+  AK.Puzzle.hit(G, k, { sfx() {}, pan: () => 0, sparks() {} }, { precise: true });
+  assert.ok(G.puzzle.flip.a, 'лампа зажглась сразу');
+  wait(AK.Wires.RUN * 0.7); assert.equal(to.ang, was, 'сигнал ещё в пути');
+  wait(AK.Wires.RUN * 0.5); assert.ok(Math.abs(to.ang - was) > 0.5, 'зеркало повернулось');
+  assert.equal(G.puzzle.wires[1].to.ang, other, 'чужое зеркало стоит');
+  assert.ok(T.mirrors.includes(to));
+});
+
+// Феникс сожжён, яйцо лежит на верхней полке
+function nest(seed) {
+  const o = tower(3, seed), { AK, G, T } = o;
+  for (let i = 0; i < 2; i++) AK.Tower.hit(G, T.m.core, null, T.m.core.x, T.m.core.y);
+  assert.ok(o.wait(4, () => T.egg?.on === T.hangs[0]), 'яйцо упало на полку');
+  return o;
+}
+// Мяч пролетает сквозь верёвку side полки n; fire — тлеет ли он, aimed — прицельный ли это бросок
+function slash({ G, T, AK }, n, side, fire, aimed = true) {
+  const p = AK.Ropes.target(T.hangs[n], side), b = G.balls[0];
+  Object.assign(b, { stuck: false, x: p.x - 28, y: p.y + 28, vx: 400, vy: -400, w: 0, tx: undefined, ty: undefined, torch: fire ? 3 : 0, precise: aimed });
+  for (let i = 0; i < 8; i++) G.update(1 / 60);
+  return b;
+}
+
+test('феникс: ни одной лампы; мяч яйцо с полки не столкнёт, сколько ни бей', () => {
+  const { G, T } = nest(5), [top] = T.hangs;
+  assert.ok(!G.bricks.some(k => k.kind === 'switch' || k.kind === 'door'));
+  for (let i = 0; i < 24 && T.egg; i++) {
+    const e = T.egg, s = i % 12 < 6 ? -1 : 1, b = G.balls[0];
+    Object.assign(b, { stuck: false, x: e.x + s * 60, y: e.y - 50, vx: -s * 420, vy: 380, w: 0, torch: 0 });
+    for (let f = 0; f < 14; f++) G.update(1 / 60);
+    if (T.egg) assert.ok(Math.abs(T.egg.x - top.x) < 80 && T.egg.y < top.y, `удар ${i}: яйцо на полке`);
+    if (i === 0) assert.ok(b.torch > 0, 'мяч зажёгся о яйцо');
+  }
+  assert.equal(T.phase, 'play');
+});
+
+test('феникс: верёвку сожжёт только прицельный бросок горящего мяча, и огня хватает на одну', () => {
+  const o = tower(3, 6), { T } = o, [top] = T.hangs, rope = top.list[1];
+  slash(o, 0, 1, false); assert.ok(rope.whole && !rope.fire, 'холодный мяч верёвку только качнул');
+  o.wait(0.4); slash(o, 0, 1, true, false); assert.ok(rope.whole && !rope.fire, 'случайный отскок — тоже');
+  o.wait(0.4); const b = slash(o, 0, 1, true); assert.ok(rope.fire > 0, 'горит'); assert.equal(b.torch, 0, 'весь огонь ушёл в верёвку');
+  assert.ok(o.wait(2, () => !rope.whole), 'порвалась');
+  assert.equal([...top.list, ...T.hangs[1].list].filter(q => !q.whole || q.fire).length, 1, 'остальные целы');
+});
+
+test('феникс: полки накренились — яйцо скатилось с верхней на нижнюю и в море', () => {
+  const o = nest(6), { T, wait } = o, [top, low] = T.hangs;
+  slash(o, 0, 1, true);
+  assert.ok(wait(4, () => T.egg.on === low), 'докатилось до нижней полки'); assert.ok(top.a > 0.3);
+  wait(0.5); assert.equal(T.phase, 'play', 'и лежит на ней');
+  slash(o, 1, -1, true);
+  assert.ok(wait(5, () => T.phase !== 'play'), 'яйцо утонуло'); assert.ok(T.sunk && low.a < -0.3);
+});
+
+test('феникс: дорогу можно приготовить заранее, пока птица жива', () => {
+  const o = tower(3, 8), { AK, G, T, wait } = o;
+  slash(o, 1, -1, true); wait(0.3); slash(o, 0, 1, true); wait(2);
+  for (let i = 0; i < 2; i++) AK.Tower.hit(G, T.m.core, null, T.m.core.x, T.m.core.y);
+  assert.ok(wait(6, () => T.phase !== 'play') && T.sunk, 'яйцо само скатилось в море');
+});
+
+test('феникс: пережёг не ту верёвку — яйцо держит бортик; пережёг обе — полка падает в море вместе с ним', () => {
+  const o = nest(7), { T, wait } = o, [top] = T.hangs;
+  slash(o, 0, -1, true); wait(2.5);
+  assert.ok(top.a < -0.4 && T.egg?.on === top && T.phase === 'play', 'накренилась влево, яйцо лежит');
+  slash(o, 0, 1, true);
+  assert.ok(wait(5, () => T.phase !== 'play'), 'утонуло'); assert.ok(T.sunk);
+});
+
 test('в заставке меню башня тоже не ломается', () => {
   const AK = game(9), { G } = AK;
   G.newGame(9, true, AK.Puzzle.levelOf(I));

@@ -196,9 +196,10 @@
     if (open) { r.color(1, 0.25, 0.15, 0.3 + 0.1 * Math.sin(t * 7), 1); r.soft(360, 370, 130); }
   }
 
-  // Порталы и импульсы связей — под кирпичами
+  // Порталы, провода и импульсы связей — под кирпичами
   function drawUnder(G, t) {
     const r = R(), pz = G.puzzle;
+    if (pz.wires) AK.Wires.draw(G, pz.wires, t);
     if (pz.look === 'tide') tide(G, r, t);
     if (pz.look === 'kraken') kraken(G, r, t);
     if (pz.look === 'lights') lights(G, r, t);

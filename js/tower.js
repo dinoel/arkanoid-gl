@@ -6,7 +6,7 @@
 //   serpent — змей гонится за тем, что светится: подбей бомбу, он её проглотит;
 //   angler  — свет горит недолго: запомни комнату. Две лампы сразу ослепят его, тогда бей в фонарь;
 //   gorgon  — взгляд третьего глаза тянется за ракеткой: заведи его в зеркало, и она окаменеет сама;
-//   phoenix — сгорит, но оставит яйцо: столкни его с полки в море, пока не вылупилось;
+//   phoenix — ни ламп, ни рычагов: мяч загорается от птицы и пережигает верёвки, на которых висит полка с яйцом;
 //   sun     — планеты сносят внешнее кольцо, свой же луч, отражённый зеркалом, — внутреннее, а потом бьют в сердце.
 (function (AK) {
   const { U, P, R } = AK;
@@ -14,6 +14,7 @@
   const FALL = 860;                     // px, на столько башня уходит вниз
   const WON_T = 2.3, SINK_T = 2.5;      // с: игрушка разваливается; башня опускается
   const FINALE_T = 4.4;                 // с: часы бьют двенадцать
+  const TORCH = 4.5;                    // с полёта тлеет мяч, коснувшийся феникса
   const HELP_T = 32;                    // с без успеха — и подсказка подробнее
   const GOLD = [1, 0.76, 0.32], ICE = [0.35, 0.95, 1], ROSE = [1, 0.32, 0.5], GREEN = [0.45, 1, 0.6];
   const ease = (dt, k) => 1 - Math.exp(-dt * k);
@@ -255,48 +256,69 @@
     // ---------- Феникс ----------
     phoenix: {
       boss: { kind: 'phoenix', s: 0.6, x: 360, y: 226, at: [360, 262], hp: 2, brass: 0.22, shot: 0.85, init(bs) { bs.again = true; bs.period = 5; bs.cool = 4; } },
-      tip: 'Open the gate of the shelf first, then burn the bird',
-      help: () => 'The lamp opens the gate. The mirror sends the ball along the shelf',
+      tip: 'The bird is on fire, and the ball will catch it',
+      help: T => (T.egg ? 'Light the ball from the egg and aim it at a rope' : 'Aim a burning ball at a rope: the shelves will tip and the egg will roll into the sea'),
       start(T) {
-        const { G, m } = T;
-        T.egg = null; T.away = 0; T.told = T.sunk = false; T.fire = []; T.shelf = G.bricks.find(k => k.pz?.shelf); T.gate = G.bricks.find(k => k.kind === 'door' && k.pz.needs == null && k.pz.group === 'a');
+        const { G, m } = T, k = G.bricks.filter(q => q.pz?.shelf); // полка, её бортик, вторая полка, её бортик
+        T.egg = null; T.away = 0; T.told = T.sunk = T.dry = T.hot = false; T.fire = [];
+        T.hangs = [AK.Ropes.hang(k[0], k[1]), AK.Ropes.hang(k[2], k[3])]; T.nest0 = k[0].bx;
         m.shell(false); m.home = [m.x, m.y];
       },
-      edge(T) { const s = T.shelf, w = -s.local[0]; return [s.x - w, s.x + w, s.y + s.local[1]]; },
+      // Какую верёвку жечь дальше: та, что уронит яйцо с верхней полки, потом та, что уронит с нижней
+      next(T) {
+        const [a, b] = T.hangs, L = AK.Ropes, down = T.egg && T.egg.y > a.y + 60;
+        const free = h => h.gone || !h.list[h.lee < 0 ? 1 : 0].whole || h.list[h.lee < 0 ? 1 : 0].fire;
+        if (!down && !free(a)) return L.target(a, -a.lee);
+        return !a.list[0].whole && !a.list[1].whole && !down ? null : free(b) ? null : L.target(b, -b.lee);
+      },
+      // Мяч коснулся огня — тлеет TORCH секунд полёта; занялся заново — даётся прицел
+      torch(T, b, x) {
+        if (!b) return;
+        const { G } = T, fresh = !(b.torch > 0);
+        b.torch = TORCH;
+        if (!fresh) return;
+        api.sfx('ignite', api.pan(b.x)); api.sparks(b.x, b.y, 18, [1, 0.6, 0.2], 340); charge(G, x);
+        if (!T.hot) { T.hot = true; say(G, 'THE BALL CAUGHT FIRE', 'Aim it at a rope and it will burn through', 2.4); }
+      },
       step(T, dt, play) {
-        const { G, m } = T, bs = m.bs, c = bs.core, e = T.egg;
+        const { G, m, hangs } = T, bs = m.bs, c = bs.core, e = T.egg;
         for (const q of T.fire) if ((q.t -= dt) <= 0 && q.k.alive && !e) { // огонь перебегает с пера на перо
           m.api.destroy(q.k, false); api.boom(q.k.x, q.k.y, 0.35); api.embers(q.k.x, q.k.y); api.sfx('brickBreak', 5 + (T.fire.length % 5), 0.6, api.pan(q.k.x));
         }
         T.fire = e ? [] : T.fire.filter(q => q.t > 0);
+        if (T.phase === 'play') for (const b of G.balls) {
+          const x0 = b.tx ?? b.x, y0 = b.ty ?? b.y;
+          b.tx = b.x; b.ty = b.y;
+          if (b.stuck || Math.hypot(b.x - x0, b.y - y0) > 60) continue;
+          if (b.torch > 0 && (b.torch -= dt) <= 0) { b.torch = 0; api.sfx('steam', api.pan(b.x)); api.puff(b.x, b.y, [0.5, 0.5, 0.55], 14, 0.5, 2); }
+          const hot = b.torch > 0 && b.precise; // пылает только прицельный бросок, от отскоков мяч едва тлеет
+          for (const h of hangs) {
+            const what = AK.Ropes.touch(h, b, x0, y0, hot, api);
+            if (what === 'fire') { b.torch = 0; charge(G, b.x); break; } // весь огонь ушёл в верёвку: один огонь — одна верёвка
+            else if (what === 'dry' && b.torch > 0) api.puff(b.x, b.y, [0.4, 0.36, 0.33], 16, 0.5);
+            else if (what === 'dry' && b.precise && !T.dry && T.stuck > 4) { T.dry = true; say(G, 'THE ROPE HOLDS', 'Set the ball on fire first', 2); }
+          }
+        }
+        hangs.forEach(h => { const snap = AK.Ropes.step(h, dt, api); if (snap && snap === h.lee && h.list[snap > 0 ? 0 : 1].whole) say(G, 'IT LEANS THE WRONG WAY', 'Burn the other rope too', 2.2); });
         if (!e) {
           T.away = Math.max(0, T.away - dt / 0.9); // вылупился — взлетает с полки на своё место
           const w = U.smooth(T.away);
           m.x = lerp(m.home[0], T.nest?.[0] ?? 0, w); m.y = lerp(m.home[1], T.nest?.[1] ?? 0, w);
           return;
         }
-        const [l, r, top] = this.edge(T), shut = !lit(G, 'a');
         if (!bs.state().egg) { // не успел
           T.egg = null; T.nest = [e.x, e.y]; T.away = 1;
           c.hp = c.maxHp = 2; bs.coreHp = 2; bs.void = true; m.shell(false);
-          say(G, 'IT HATCHED', 'Again: gate, bird, egg', 2.2);
+          say(G, 'IT HATCHED', 'Burn the bird once more', 2.2);
           return;
         }
         if (!play) return;
-        const rad = 20, on = e.y >= top - rad - 1 && e.y < top + 8 && e.x > l && e.x < r;
+        const rad = 20, p = G.paddle;
         e.vy += 1000 * dt; e.x += e.vx * dt; e.y += e.vy * dt;
-        if (e.vy > 0 && e.x > l && e.x < r && e.y > top - rad && e.y < top + 18) {
-          if (e.vy > 160) { api.sfx('bump', api.pan(e.x)); api.dust(e.x, top, 26, [0.9, 0.7, 0.5]); }
-          e.y = top - rad; e.vy = e.vy > 160 ? -0.28 * e.vy : 0;
-        }
-        if (on) {
-          e.vx -= clamp(e.vx, -230 * dt, 230 * dt);
-          if (e.x < l + 34 && e.vx < 0) { e.x = l + 34; e.vx *= -0.4; api.sfx('steel', 260, api.pan(e.x)); }
-          if (shut && e.x > r - 34 && e.vx > 0) { e.x = r - 34; e.vx *= -0.4; T.gate.flash = 1; api.sfx('steel', 260, api.pan(e.x)); }
-        }
+        for (const h of hangs) AK.Ropes.roll(h, e, rad, dt, api);
         if (e.x < G.L + rad || e.x > G.R - rad) { e.x = clamp(e.x, G.L + rad, G.R - rad); e.vx *= -0.6; }
         e.a += e.vx * dt / rad; e.cool -= dt;
-        const p = G.paddle; // ракетка отбивает яйцо вверх — ловить его не надо
+        // ракетка отбивает яйцо вверх — ловить его не надо
         if (e.vy > 0 && e.y > p.y - p.r - rad && e.y < p.y + p.r && Math.abs(e.x - p.x) < p.hw + p.r + 6) {
           e.vy = -720; e.vx = clamp((e.x - p.x) * 5 + p.vx * 0.3, -260, 260); e.y = p.y - p.r - rad;
           api.sfx('bump', api.pan(e.x)); api.sparks(e.x, p.y - p.r, 14, [1, 0.7, 0.35], 280);
@@ -314,32 +336,39 @@
       hit(T, k, b, x, y) {
         const { G, m } = T, bs = m.bs, c = m.core;
         if (!k.mini) return false;
+        this.torch(T, b, x);
         if (k !== c) { // перья горят: от удара занимаются и соседние
           const near = m.parts.filter(q => q.alive && q !== c && q !== k && Math.hypot(q.x - k.x, q.y - k.y) < 66 && !T.fire.some(f => f.k === q));
           near.sort((p, q) => Math.hypot(p.x - k.x, p.y - k.y) - Math.hypot(q.x - k.x, q.y - k.y)).slice(0, 6).forEach((q, i) => { q.flash = 1; T.fire.push({ k: q, t: 0.1 + 0.09 * i }); });
           return false;
         }
-        if (T.egg) {
-          const e = T.egg, dx = e.x - x, side = Math.abs(dx) > 4 ? Math.sign(dx) : Math.sign(b?.vx0 ?? 1) || 1;
+        if (T.egg) { // тяжёлое: от мяча только качнётся, а мяч об него загорится
+          const e = T.egg;
           if (e.cool > 0) return true;
-          e.vx = side * 300; e.vy = -170; e.cool = 0.12; c.flash = 1;
+          e.vx += (e.x >= x ? 1 : -1) * 60; e.vy -= 40; e.cool = 0.12; c.flash = 1;
           api.sfx('bump', api.pan(x)); api.sparks(x, y, 16, [1, 0.75, 0.4], 320); charge(G, x);
           return true;
         }
         hurt(G, m, x, y, c.hp - 1); charge(G, x);
         if (c.hp > 0) return true;
         m.within(() => bs.cheat(c)); // сгорел: остаётся яйцо и падает на полку
-        const [l, r] = this.edge(T);
-        T.egg = { x: c.x, y: c.y, vx: clamp((clamp(c.x, l + 60, r - 70) - c.x) * 1.4, -150, 150), vy: -60, a: 0, cool: 0.3 };
-        const free = lit(G, 'a');
-        say(G, 'IT LEFT AN EGG', free ? 'Push it off the shelf' : 'Open the gate and push it off', 2.2);
+        const top = T.nest0, at = clamp(c.x, top - 40, top + 40);
+        T.egg = { x: c.x, y: c.y, vx: clamp((at - c.x) * 1.4, -150, 150), vy: -60, a: 0, cool: 0.3, on: null };
+        say(G, 'IT LEFT AN EGG', 'Drop it into the sea before it hatches', 2.2);
         return true;
       },
+      // Горит мяч — к верёвке, не горит — зажечь: о птицу, а потом о яйцо
       marks(T) {
-        const lamp = brickOf(T.G, k => k.pz.hold);
-        return T.egg ? (lit(T.G, 'a') ? [T.m.core] : [lamp, T.m.core]) : lit(T.G, 'a') ? [T.m.core] : [lamp, T.m.core];
+        if (!T.egg) return [T.m.core];
+        const rope = this.next(T);
+        return !rope ? [] : T.G.balls.some(b => b.torch > 0) ? [rope] : [T.m.core];
       },
       done: T => [T.sunk ? 2 : T.egg ? 1 : 0, 2],
+      under(T, t) {
+        const a = T.G.focus?.aim, hit = a && a.path ? AK.Ropes.along(T.hangs, a.path) : null;
+        for (const h of T.hangs) AK.Ropes.draw(h, t, T.off, hit?.q.h === h ? hit : null, !!a && a.b.torch > 0);
+      },
+      gi: T => T.hangs.forEach(AK.Ropes.gi),
       // Скоба анкера: игрушка держится на месте по яйцу
       anchor: bs => (bs.state().egg ? [bs.core.V ? bs.core.V.x : 360, bs.core.V ? bs.core.V.y : 262] : null),
     },
@@ -480,7 +509,7 @@
   // Башня пошла вниз: этот этаж уходит в море, следующий выезжает сверху
   function sink(T) {
     const { G } = T, f = G.focus;
-    T.old = G.bricks.filter(k => k.alive);
+    T.old = G.bricks.filter(k => k.alive); T.hung = T.hangs; T.hangs = null;
     for (const k of T.old) { k.motion = null; if (k.pz) k.pz.mt = null; k.bx = k.x; k.by = k.y; k.bang = k.ang; k.vx = k.w = 0; }
     T.n++; T.phase = 'sink'; T.t = 0; T.off = -FALL; T.away = 0;
     const lv = floorOf(T, T.n), add = lv.bricks.map(api.makeBrick);
@@ -533,6 +562,7 @@
       }
     } else if (T.phase === 'sink') sinking(T, dt);
     else if (T.phase === 'won') {
+      T.hangs?.forEach(h => AK.Ropes.step(h, dt, api)); // верёвка догорает и качается
       if (T.night > 0) T.night *= 1 - ease(dt, 5);
       if (T.t > WON_T) { if (T.n < T.floors.length - 1) sink(T); else { T.phase = 'bell'; T.t = 0; T.toll = 0; say(G, 'MIDNIGHT!', 'The clock strikes twelve', 3); } }
     } else if (T.phase === 'bell') {

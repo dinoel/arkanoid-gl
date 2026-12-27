@@ -218,7 +218,7 @@
     const kl = AK.S.ballLight;
     for (const b of g.balls) {
       if (b.grip?.hide) continue; // в стволе пушки
-      const fire = g.lit(b);
+      const fire = g.ablaze(b);
       const er = (fire ? E_FIRE : E_BALL * 0.85) * kl, eg = (fire ? E_FIRE * 0.55 : E_BALL * 0.92) * kl, eb = (fire ? E_FIRE * 0.22 : E_BALL) * kl;
       const [x, y] = ahead(g, b);
       if (R.giLight(x, y, b.r, er, eg, eb, true)) continue;
@@ -1025,7 +1025,7 @@
     const S = AK.S, kt = 0.5 * S.ballTrail, kh = 0.47 * S.ballHalo, kb = S.ballBright; // см. settings.js
     for (const b of g.balls) {
       if (b.grip?.hide) continue; // в стволе пушки
-      const fire = g.lit(b), keen = b.keen > 0, col = fire ? [1, 0.55, 0.2] : keen ? [1, 0.88, 0.5] : [0.16, 0.82, 1]; // заострённый (flow.js) — бело-золотой
+      const fire = g.ablaze(b), keen = b.keen > 0, col = fire ? [1, 0.55, 0.2] : keen ? [1, 0.88, 0.5] : [0.16, 0.82, 1]; // заострённый (flow.js) — бело-золотой
       // e — доля пути до следующей точки хвоста (в замедлении): старые точки за это время тускнеют, а у мяча
       // проступает новая
       const tr = b.trail, m = kt > 0 ? tr.length / 2 : 0, e = m ? Math.min(1, b.tt * 120) : 0, full = m >= 18;
@@ -1052,8 +1052,9 @@
         R.color(1, 0.9, 0.55, 0.75, 0.5); R.tri(b.x + ux * r * 2.4 * q, b.y + uy * r * 2.4 * q, b.x - uy * r * 0.8, b.y + ux * r * 0.8, b.x + uy * r * 0.8, b.y - ux * r * 0.8);
       }
       // огненный мяч «Классики»: вокруг кружат угольки — столько кирпичей он ещё прожжёт
-      if (b.heat > 0) for (let i = 0; i < b.heat; i++) {
-        const a = t * 5.2 + (i / Math.max(b.heat, 1)) * Math.PI * 2, x = b.x + Math.cos(a) * b.r * 2.1, y = b.y + Math.sin(a) * b.r * 2.1;
+      const coals = b.heat || Math.ceil((b.torch || 0) / 0.9); // у огня феникса — сколько ему ещё гореть
+      for (let i = 0; i < coals; i++) {
+        const a = t * 5.2 + (i / coals) * Math.PI * 2, x = b.x + Math.cos(a) * b.r * 2.1, y = b.y + Math.sin(a) * b.r * 2.1;
         R.color(1, 0.45, 0.1, 0.7, 1); R.soft(x, y, b.r * 1.1);
         R.color(1, 0.9, 0.55, 1); R.disc(x, y, b.r * 0.3);
       }

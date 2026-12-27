@@ -75,7 +75,7 @@
   }
 
   // Свойства механизма из знака или детали. У всего, что движется, свои часы: их знает прицел (focus.js).
-  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed', 'treat', 'to', 'shelf'];
+  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed', 'treat', 'to', 'shelf', 'ropes'];
   function pzOf(sym) {
     const pz = {};
     for (const k of PZ) if (sym[k] != null) pz[k] = sym[k];
@@ -192,7 +192,7 @@
       bricks, gen: 'puzzle', seedInt, title: def.title, name: def.name, hint: def.hint,
       c1: U.hsl(hue, 0.7, 0.5), c2: U.hsl(hue + 0.08, 0.75, 0.55), rng,
       puzzle: { portals, goal: bricks.some(b => b.kind === 'heart') ? 'hearts' : 'all', say: def.say || {}, focus: def.focus,
-        speed: def.speed || 0, code: def.code || null, fuse: !!def.fuse, look: def.look || null },
+        speed: def.speed || 0, code: def.code || null, fuse: !!def.fuse, look: def.look || null, wires: !!def.wires },
     };
   }
 
@@ -231,6 +231,7 @@
       timers: {}, hold: {}, grow: [], fuse: lv.puzzle.fuse, look: lv.puzzle.look,
       code: lv.puzzle.code && { ...lv.puzzle.code, step: 0, done: false, wrong: 0, lamps: G.bricks.filter(k => k.pz && (k.pz.bell != null || k.pz.sky != null)) },
     };
+    G.puzzle.wires = lv.puzzle.wires ? AK.Wires.lay(G) : null; // провода от ламп (wires.js)
     const code = G.puzzle.code;
     if (code && !code.order) code.step = code.lamps.filter(k => k.pz.lit).length;
     for (const k of G.bricks) {
@@ -253,18 +254,22 @@
     P.transform(k.local, k.x, k.y, k.ang, k.world); P.transform(k.inset, k.x, k.y, k.ang, k.worldIn);
   }
 
+  // Угол зеркала: on — его лампа горит
+  const angleOf = (k, on) => k.bang + (on ? k.pz.turn : 0);
+  function turned(G, k) {
+    k.ang = angleOf(k, flipped(G, k.pz.group));
+    P.transform(k.local, k.x, k.y, k.ang, k.world); P.transform(k.inset, k.x, k.y, k.ang, k.worldIn);
+  }
+
   // Переключает группу g; from — откуда идут импульсы к её деталям
   function toggle(G, g, from, api, once) {
     const pz = G.puzzle;
     if (once && pz.flip[g]) return;
     pz.flip[g] = !pz.flip[g];
     const col = GROUP[g] || GROUP.a;
-    for (const k of G.bricks) if (k.alive && groupOf(k) === g) pz.pulses.push({ x0: from.x, y0: from.y, k, t: 0, col });
+    if (pz.wires) AK.Wires.fire(G, g); else for (const k of G.bricks) if (k.alive && groupOf(k) === g) pz.pulses.push({ x0: from.x, y0: from.y, k, t: 0, col });
     for (const p of pz.portals) if (p.group === g) pz.pulses.push({ x0: from.x, y0: from.y, k: p, t: 0, col });
-    for (const k of G.bricks) if (TURNS[k.kind] && k.pz.turn && k.pz.group === g) {
-      k.ang = k.bang + (pz.flip[g] ? k.pz.turn : 0);
-      P.transform(k.local, k.x, k.y, k.ang, k.world); P.transform(k.inset, k.x, k.y, k.ang, k.worldIn);
-    }
+    for (const k of G.bricks) if (TURNS[k.kind] && k.pz.turn && k.pz.group === g) { if (pz.wires) k.pz.due = AK.Wires.RUN; else turned(G, k); }
     api.sfx('chime', api.pan(from.x));
     AK.Gear.flip(G, g, pz.flip[g]);
     // этап пройден: уровень может сказать, что дальше (say: { группа: [заголовок, подсказка] }), один раз
@@ -285,6 +290,13 @@
 
   function step(G, dt, api) {
     const pz = G.puzzle;
+    if (pz.wires) {
+      AK.Wires.step(G, dt);
+      for (const k of G.bricks) if (k.pz?.due > 0 && (k.pz.due -= dt) <= 0) { // сигнал добежал — механизм сработал
+        turned(G, k); k.flash = 0.6;
+        api.sfx('steel', 200, api.pan(k.x)); api.sparks(k.x, k.y, 14, GROUP[k.pz.group], 240);
+      }
+    }
     for (const g in pz.timers) if ((pz.timers[g] -= dt) <= 0) {
       delete pz.timers[g];
       if (pz.flip[g]) toggle(G, g, G.bricks.find(k => k.pz?.fires === g) || G.paddle, api);
@@ -502,6 +514,6 @@
 
   AK.Puzzle = {
     FIXED, GROUP, BELLS, SW_COOL, build, handIndex, levelOf, start, toggle, step, turnMirrors, ball, passes, hit, lamp, shield, wanted, destroyed, chain, remaining,
-    flipped, doorOpen, running, portalOn,
+    flipped, doorOpen, running, portalOn, angleOf,
   };
 })(window.AK);

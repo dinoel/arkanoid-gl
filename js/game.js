@@ -203,6 +203,8 @@
   // время: b.burn у мяча, G.pw.fire — у всех сразу
   const HEAT = 3;
   const lit = G.lit = b => (G.sea ? b.heat > 0 : G.pw.fire > 0) || b.burn > 0;
+  // Огонь на вид. b.torch — от феникса (tower.js): кирпичи он не прожигает, а пылает только у прицельного броска
+  const ablaze = G.ablaze = b => lit(b) || b.torch > 0;
   G.HEAT = HEAT;
   // Поджечь мяч: n кирпичей в «Классике», t секунд в остальных режимах
   G.ignite = (b, n, t) => { if (G.sea) b.heat = Math.max(b.heat || 0, n); else b.burn = Math.max(b.burn || 0, t); };
@@ -1056,8 +1058,8 @@
     }
     ballWater(b, dt);
     // пламя огненного мяча — ровным потоком, а не случайными клочьями
-    if (lit(b)) {
-      for (b.flame += dt * 70; b.flame >= 1; b.flame--) {
+    if (ablaze(b)) {
+      for (b.flame += dt * (lit(b) || b.precise ? 70 : 16); b.flame >= 1; b.flame--) {
         const life = rand(0.26, 0.34);
         G.particles.push({ x: b.x, y: b.y, vx: rand(-30, 30), vy: rand(-30, 30), life, max: life, size: rand(6, 8), col: [1, 0.5, 0.15], g: -200, drag: 1, type: 1 });
       }

@@ -88,6 +88,7 @@ function combo(G) {
   return P[best.add.findIndex(Boolean)].k.pz.group;
 }
 // Часовая башня: бить туда, куда показывают уголки, а где они в темноте не видны — помнить лампы
+let Ropes = null;
 function floor(G, b, p, k) {
   const T = G.tower, rule = T.floors[T.n].rule, want = T.rule.marks(T);
   if (T.phase !== 'play' || !T.m.bs.born) return 0;
@@ -96,10 +97,12 @@ function floor(G, b, p, k) {
   if (rule === 'angler' && T.blind <= 0) return k.pz?.hold && !G.puzzle.flip[k.pz.fires] ? 3 : 0;
   if (rule === 'gorgon' && T.stone > 0) return k.mini && !(T.round && G.focus.gem.alive) ? 3 : 0;
   if (rule === 'phoenix') {
-    const gate = !!G.puzzle.flip.a, left = G.puzzle.timers.a || 0;
-    if (k.pz?.hold) return gate ? 0 : 3;
-    if (T.egg) return k === T.m.core && gate && p.path[p.path.length - 2] < k.x - 6 ? 5 : 0;
-    return k.mini && gate && (left > 5 || T.m.core.hp > 1) ? (k === T.m.core ? 3 : 1) : 0;
+    const rope = T.rule.next(T)?.rope;
+    if (T.egg) { // горит — пережечь нужную верёвку, нет — зажечься о яйцо
+      return !rope ? 0 : b.torch > 0 ? (Ropes.along(T.hangs, p.path)?.q === rope ? 5 : 0) : k === T.m.core ? 5 : 0;
+    }
+    if (rope && b.torch > 0) return Ropes.along(T.hangs, p.path)?.q === rope ? 5 : 0; // дорогу для яйца — заранее
+    return k === T.m.core ? 3 : k.mini ? 1 : 0;
   }
   if (k.pz?.hold && rule === 'serpent') { const c = G.bricks.find(q => q.alive && q.pz?.treat && !q.ghost && q.y < 140 && q.x < 140); return (c || G.focus.gem?.alive) && !G.puzzle.flip.a ? 3 : 0; }
   // последний удар по этажу — после кристалла: назад не вернёшься
@@ -127,6 +130,7 @@ function scan(G, AK, b, stuck) {
 // from — с какого этажа башни начать; watch(G) — после каждого кадра
 function play(level, seed, noise = 0.6, secs = 200, { from = 0, watch, lives, only } = {}) {
   const AK = game(seed, { water: false }), { G, Focus: F } = AK;
+  Ropes = AK.Ropes;
   AK.Tower.from = from ? { floor: from, gems: [] } : null;
   G.newGame(seed, false, AK.Puzzle.levelOf(level), 'puzzle');
   let s = seed * 7919; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647), gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());

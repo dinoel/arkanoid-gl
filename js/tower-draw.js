@@ -80,6 +80,8 @@
     if (T.old) wall(T, t, T.n - 1, T.away, 0);
     if (gold) midnight(T, t, gold);
     if (T.phase !== 'sink') pips(T, gold);
+    if (T.old && T.hung) for (const h of T.hung) AK.Ropes.draw(h, t, T.away); // верёвки ушедшего этажа едут вниз вместе с ним
+    if (T.phase === 'play' || T.phase === 'sink' || T.phase === 'won') T.rule.under?.(T, t);
     if (T.phase === 'play') hint(G, T, t);
     key(T, t);
   };
