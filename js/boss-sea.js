@@ -76,6 +76,12 @@
     let prey = null, chew = 0, full = 0, way = [0, 1], teeth = 9, blink = 0, tw = 0;
     bs.mouth = () => jaw;
     bs.glare = 0; // с: сколько ещё светит разбитый фонарик (escort.js)
+    // Что босс помнит о своём движении, кроме полей bs: отдать или вспомнить (репетиция, mini.js)
+    bs.mind = v => {
+      if (!v) return { yaw, dir, nose, jaw, snap, lx, ly, lvx, lvy, cx, cy, prey, chew, full, teeth, blink, tw, at: [q.x, q.y, q.f, q.rot], maw: [maw.x, maw.y] };
+      ({ yaw, dir, nose, jaw, snap, lx, ly, lvx, lvy, cx, cy, prey, chew, full, teeth, blink, tw } = v);
+      q.set(...v.at); [maw.x, maw.y] = v.maw;
+    };
     const jawAt = (x, y, out) => { // точка нижней челюсти — с её поворотом
       const a = jaw * JAW_OPEN, c = Math.cos(a), s = Math.sin(a), dx = x - HINGE[0], dy = y - HINGE[1];
       return q.at(HINGE[0] + dx * c - dy * s, HINGE[1] + dx * s + dy * c, out);

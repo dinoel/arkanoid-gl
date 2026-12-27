@@ -202,41 +202,29 @@
       AK.P.transform(k.local, pose.x, pose.y, pose.ang, out);
     }
   }
-  // Кирпич заводного босса движется, как хочет босс, но плавно: ищем место встречи приближениями. Возвращает длину луча
-  const ghost = { v: new Float32Array(48), n: 0, x: 0, y: 0, circle: 0 };
-  function shift(k, t) {
-    const a = k.mini.ahead(k, t), c = Math.cos(a.da), s = Math.sin(a.da), v = k.world;
-    const turn = (x, y) => [a.cx + (x - a.cx) * c - (y - a.cy) * s + a.dx, a.cy + (x - a.cx) * s + (y - a.cy) * c + a.dy];
-    [ghost.x, ghost.y] = turn(k.x, k.y); ghost.n = v.length; ghost.circle = k.circle;
-    if (!k.circle) for (let i = 0; i < v.length; i += 2) [ghost.v[i], ghost.v[i + 1]] = turn(v[i], v[i + 1]);
-  }
-  const future = k => ({ k, x: ghost.x, y: ghost.y, v: Array.from(ghost.v.subarray(0, ghost.n)), circle: k.circle });
-  function touch(x, y, dx, dy, r) { // до ghost по прямой
-    if (Math.abs((ghost.x - x) * dy - (ghost.y - y) * dx) > (ghost.circle || 60) + r) return Infinity;
-    if (ghost.circle) return circle(ghost.x - x, ghost.y - y, dx, dy, r + ghost.circle);
-    const v = ghost.v, n = ghost.n;
-    let d = Infinity;
-    for (let i = 0; i < n; i += 2) {
-      const j = (i + 2) % n, ax = v[i] - x, ay = v[i + 1] - y, ex = v[j] - v[i], ey = v[j + 1] - v[i + 1], dot = dx * ey - dy * ex, flip = Math.sign(dot);
-      d = Math.min(d, circle(ax, ay, dx, dy, r));
-      if (!flip) continue;
-      const len = Math.hypot(ex, ey), t = (ax * ey - ay * ex - flip * r * len) / dot, u = (t * dx - ax) * ex + (t * dy - ay) * ey;
-      if (t >= -0.01 && u >= 0 && u <= len * len) d = Math.min(d, Math.max(0, t));
+  // Кирпич заводного босса движется, как хочет босс; где он будет через t с, знает репетиция (mini.js). Мяч и кирпич
+  // сближаются, пока не встретятся; возвращает длину луча до встречи, а сам кирпич в этот миг — в ghost
+  const ghost = { x: 0, y: 0, v: null, circle: 0, orient: 1 };
+  const future = k => ({ k, x: ghost.x, y: ghost.y, v: Array.from(ghost.v), circle: ghost.circle });
+  function meet(k, x, y, dx, dy, r, from, d, speed) {
+    const near = k.rad + r + 2;
+    const gap = s => { k.mini.spot(k, (from + s) / speed, ghost); return Math.hypot(ghost.x - x - s * dx, ghost.y - y - s * dy) - near; };
+    const touch = s => {
+      if (gap(s) > 0) return false;
+      k.mini.shape(k, ghost);
+      return !!(k.circle ? AK.P.circleVsCircle(x + s * dx, y + s * dy, r, ghost.x, ghost.y, k.circle) : AK.P.circleVsPoly(x + s * dx, y + s * dy, r, ghost.v, ghost.orient));
+    };
+    for (let s = 0, was = 0; from + s < d;) {
+      const g = gap(s);
+      if (g <= 0 && touch(s)) {
+        let lo = was, hi = s;
+        for (let i = 0; i < 5 && hi - lo > 0.3; i++) { const mid = (lo + hi) / 2; if (touch(mid)) hi = mid; else lo = mid; }
+        touch(hi);
+        return from + hi;
+      }
+      was = s; s += Math.max(speed / 120, g * 0.4); // быстрее навстречу они не летят
     }
-    return d;
-  }
-  function meet(G, k, x, y, dx, dy, r, from, d, speed) {
-    let s = Math.max(0, (k.x - x) * dx + (k.y - y) * dy), hit = Infinity;
-    // дальше, чем он успеет сместиться к этому времени, не достать и в лучшем случае
-    const far = k.rad + r + Math.hypot(k.vx, k.vy) * (from + s) / speed + 4;
-    if (from + s - far > d || Math.abs((k.x - x) * dy - (k.y - y) * dx) > far) return Infinity;
-    for (let i = 0; i < 5; i++) {
-      shift(k, (from + s) / speed);
-      hit = touch(x, y, dx, dy, r);
-      if (hit === Infinity || Math.abs(hit - s) < 0.5) break;
-      s = hit;
-    }
-    return from + hit;
+    return Infinity;
   }
   // Один прямой участок луча: из (x, y) по (dx, dy), от броска уже пройдено from. Что встретится и где — в seen.
   const seen = { d: 0, target: null, nx: 0, ny: 0 };
@@ -260,7 +248,7 @@
         continue;
       }
       if (k.mini) { // заводной: где он будет, когда долетит мяч
-        const hit = meet(G, k, x, y, dx, dy, r, from, d, step / (G.STEP / substeps));
+        const hit = meet(k, x, y, dx, dy, r, from, d, step / (G.STEP / substeps));
         if (hit < d) { d = hit; target = k; if (preview) preview.toy = future(k); }
         continue;
       }

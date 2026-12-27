@@ -194,6 +194,7 @@
   // Кирпич как плоский кусок объёмного тела: рыба разворачивается боком, крыло складывается, кольцо наклоняется.
   // Матрица [a b; c d] переводит исходную форму в ту, что видна сейчас (заодно и трещины с линиями раскола)
   function flex(k, a, b, c, d) {
+    if (AK.BossKit.dry) { const f = k.fold || (k.fold = [1, 0, 0, 1]); f[0] = a; f[1] = b; f[2] = c; f[3] = d; return; }
     const m = k.lin || (k.lin = { a: 1, b: 0, c: 0, d: 1, l: k.local, i: k.inset, o: k.orient });
     if (m.a === a && m.b === b && m.c === c && m.d === d) return;
     if (k.frac) {
@@ -1117,6 +1118,8 @@
       return srcs;
     }
     bs.eyes = () => sources().slice();
+    bs.ropes = bs.snakes;
+    bs.mind = v => (v ? ({ cx, cy, cr, sr } = v) : { cx, cy, cr, sr });
     const beamAng = k => Math.atan2(bs.aimY - k.y, bs.aimX - k.x);
     // Глаз, который сейчас разгорается, — в него рыбка бьёт струёй; залитый водой гаснет на WET_EYE с, и взгляд сорван
     bs.gaze = () => (bs.born && !bs.dying && bs.charging && bs.charge > 0.15 ? sources()[0] || null : null);
@@ -1155,6 +1158,7 @@
           if (k.boss === 'cell' && (k.m.ft -= dt) <= 0) { k.m.ft = 0.2 + Math.random(); if (Math.random() < 0.6) k.m.bit ^= 1; }
         });
       });
+      if (AK.BossKit.dry) return;
       // бегущий код во рту и двоичный дождь со змей
       if ((bs.codeT += dt) > 0.12) { bs.codeT = 0; bs.code = ((bs.code << 1) | (Math.random() < 0.5 ? 1 : 0)) & 0xffff; }
       if (bs.born && !bs.dying && bs.rain.length < 60 && Math.random() < dt * 22) {
@@ -1279,7 +1283,8 @@
 
   // ---------- Все боссы ----------
   // Чем пользуются боссы из других файлов
-  AK.BossKit = { ASSEMBLE, SZ, boss, part, frac, rage, sink, shotSpeed, aim, lob, clearOf, veil, flex, wrap, shade, lighter, pan,
+  // dry — идёт репетиция (mini.js): босс проигрывает своё будущее, и ничего, кроме движения, трогать нельзя
+  AK.BossKit = { dry: false, ASSEMBLE, SZ, boss, part, frac, rage, sink, shotSpeed, aim, lob, clearOf, veil, flex, wrap, shade, lighter, pan,
     tile, rig, rope, ropeStep, cut, eye, chargeFx, hpBar, tongue, strand };
   const KINDS = { serpent, jelly, manta, gorgon };
   const FIRST = ['serpent', 'jelly', 'sun', 'galleon']; // кто может быть первым: их приёмы понятны сразу

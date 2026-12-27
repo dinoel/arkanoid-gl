@@ -376,13 +376,7 @@
     // ---------- Солнце ----------
     sun: {
       boss: { kind: 'sun', s: 0.72, x: 360, y: 262, at: [360, 272], hp: 3, brass: 0, shot: 0.9,
-        init(bs) { bs.flat = true; bs.period = 3.4; bs.cool = 4; },
-        ahead(m, k, t, a) {
-          const c = m.core, w = [0, 0, -0.44, 0.3], n = k.m.ring;
-          a.dx = c.vx * t; a.dy = c.vy * t;
-          if (n == null) return;
-          a.cx = c.x; a.cy = c.y; a.da = (m.bs.om[n] ?? w[n]) * m.bs.fast * t;
-        } },
+        init(bs) { bs.flat = true; bs.period = 3.4; bs.cool = 4; } },
       tip: 'Its planets are bombs: blow the outer ring away',
       help: T => (T.act === 1 ? 'Shoot the planets as they pass' : T.act === 2 ? 'Light a lamp and stand under its mirror' : 'Strike the heart'),
       start(T) {

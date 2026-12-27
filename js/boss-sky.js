@@ -361,6 +361,12 @@
     let cx = null, cy = 0, ph = rng.range(0, TAU), warm = 0, egg = 0, hatch = 0, reborn = false, ash = null, ashT = 0, tuck = 0, tuckV = 0, bank = 0, spread = 0;
     const motes = [];
     bs.state = () => ({ egg: egg > 0, reborn });
+    bs.ropes = bs.tails;
+    // Что босс помнит о своём движении, кроме полей bs: отдать или вспомнить (репетиция, mini.js)
+    bs.mind = v => {
+      if (!v) return { cx, cy, ph, warm, hatch, ashT, tuck, tuckV, bank, spread, at: [q.x, q.y, q.f, q.rot] };
+      ({ cx, cy, ph, warm, hatch, ashT, tuck, tuckV, bank, spread } = v); q.set(...v.at);
+    };
     // плечо, локоть, кисть крыла s
     const J = [[[0, 0], [0, 0], [0, 0]], [[0, 0], [0, 0], [0, 0]]], ang = [0, 0];
     function wing(s) {
@@ -384,7 +390,7 @@
       return qo;
     }
     const tint = (k, t) => {
-      if (k.food) return;
+      if (k.food || AK.BossKit.dry) return;
       const w = k.m.hue + 0.045 * Math.sin(t * 1.6 - k.m.hue * 14 + (k.m.i || 0) * 0.5), a = U.hsl(hue + w, 0.78, 0.55), b = U.hsl(0.02 + w * 0.32, 0.92, 0.56);
       k.color = [lerp(a[0], b[0], warm), lerp(a[1], b[1], warm), lerp(a[2], b[2], warm)];
       k.base = k.color;
@@ -426,14 +432,14 @@
       if (egg > 0 && !bs.dying) {
         hatch += dt;
         ashT += dt;
-        while (ash.length && ashT > 0.03) { ashT -= 0.03; const k = ash.shift(); if (k.alive) { bs.api.destroy(k, ash.length % 4 === 0); bs.api.burst(k.x, k.y, [1, 0.6, 0.25], 1); } }
+        while (ash.length && ashT > 0.03 && !AK.BossKit.dry) { ashT -= 0.03; const k = ash.shift(); if (k.alive) { bs.api.destroy(k, ash.length % 4 === 0); bs.api.burst(k.x, k.y, [1, 0.6, 0.25], 1); } }
         const s = 1.42 + 0.05 * Math.sin(t * lerp(4, 16, hatch / HATCH));
         if (c.alive) {
           flex(c, s, 0, 0, s * 1.16); c.circle = 17 * SZ * s * 1.08; c.rad = 17 * SZ * s * 1.2;
           c.tx = cx; c.ty = cy; c.ta = 0.12 * Math.sin(t * 3.1) + (hatch > HATCH - 2.5 ? 0.13 * Math.sin(t * 34) : 0);
           c.color = [lerp(1, 1, 0), 0.72, 0.38];
         }
-        if (hatch >= HATCH) rise(c);
+        if (hatch >= HATCH && !AK.BossKit.dry) rise(c);
         return;
       }
       c.color = [1, lerp(0.8, 0.62, warm), lerp(0.55, 0.3, warm)];
@@ -451,6 +457,7 @@
         ropeStep(l.r, pa[0], pa[1], l.j * 95 - (cx - ox) / dt * 0.5, 330, 150, t * 2.4 + l.j * 1.1, dt);
         l.chain.forEach((k, i) => { if (!k.alive) return; tint(k, t); k.tx = l.r.x[i + 1]; k.ty = l.r.y[i + 1]; k.ta = Math.atan2(l.r.y[i + 1] - l.r.y[i], l.r.x[i + 1] - l.r.x[i]) - Math.PI / 2; });
       }
+      if (AK.BossKit.dry) return;
       // с перьев осыпаются искры сияния
       if (bs.born && !bs.dying && motes.length < 46 && bs.rng() < dt * (22 + 30 * ch)) {
         const k = bs.parts[1 + Math.floor(bs.rng() * (bs.parts.length - 1))];
@@ -667,6 +674,10 @@
       }
     };
     let turnNo = 0;
+    bs.mind = v => {
+      if (!v) return { cx, cy, beam, lit, bx, hitT, turn, steam, tilt, turnNo, psi: psi.slice(), at: [q.x, q.y] };
+      ({ cx, cy, beam, lit, bx, hitT, turn, steam, tilt, turnNo } = v); v.psi.forEach((a, i) => { psi[i] = a; }); q.set(...v.at, 1, 0);
+    };
     bs.fire = g => {
       if (turnNo++ % 3 !== 2 || bs.beams) { beam = 0.001; hitT = 0; bx = g.paddle.x; bs.hush = true; bs.api.sfx('sunAim', pan(cx), AIM_T); return; }
       const n = rage(bs) ? 5 : 3;

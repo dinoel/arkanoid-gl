@@ -78,6 +78,52 @@ test('чекпойнт: с того же этажа, кристаллы целы
   assert.equal(G.tower, null, 'в других головоломках башни нет');
 });
 
+test('прицел не врёт: мяч ударяет заводного босса там, где показано, как бы тот ни петлял', () => {
+  for (let floor = 0; floor < 5; floor++) {
+    const { G, AK, T, wait } = tower(floor), F = AK.Focus, b = G.balls[0], miss = [];
+    let shots = 0;
+    for (let n = 0; n < 16; n++) {
+      wait(0.9 + 0.13 * (n % 5)); G.lives = 5;
+      Object.assign(b, { x: 200 + (n * 97) % 330, y: 800, vx: 0, vy: -400, skip: null });
+      // бросок по самой кромке не в счёт: там решает доля пикселя
+      const see = deg => { const q = {}, d = F.trace(G, b, deg * Math.PI / 180, q); return q.target?.mini ? { deg, d, legs: q.legs, end: q.path.slice(-2) } : null; };
+      const good = [];
+      for (let deg = -165; deg <= -15; deg += 3) {
+        const at = see(deg), near = at && [see(deg - 0.6), see(deg + 0.6)];
+        if (at && near.every(q => q && Math.abs(q.d - at.d) < 12)) good.push(at);
+      }
+      if (!good.length) continue;
+      const { deg, legs, end } = good[(n * 7) % good.length];
+      shots++;
+      G.focus.ready = true; F.begin(G, 1); F.steer(G.focus.aim, deg * Math.PI / 180); F.release(G);
+      let off = Infinity, turns = 0, { vx, vy } = b;
+      for (let i = 0; i < 300 && turns <= legs; i++) {
+        const { x, y } = b;
+        G.update(1 / 120);
+        if (Math.abs(b.vx * vy - b.vy * vx) > 0.02 * Math.hypot(b.vx, b.vy) * Math.hypot(vx, vy) || b.vx * vx + b.vy * vy < 0) { turns++; off = Math.hypot(x - end[0], y - end[1]); }
+        ({ vx, vy } = b);
+      }
+      if (off > 10) miss.push(Math.round(off));
+    }
+    assert.ok(shots >= (floor === 3 ? 3 : 12), `${T.m.bs.name}: бросков ${shots}`);
+    assert.ok(miss.length <= shots * 0.1, `${T.m.bs.name}: мимо ${miss.length} из ${shots}, на ${miss.join(', ')} px`);
+  }
+});
+
+test('репетиция для прицела ничего не меняет в жизни босса', () => {
+  for (let floor = 0; floor < 5; floor++) {
+    const path = ready => {
+      const { G, T, wait } = tower(floor), out = [];
+      for (let i = 0; i < 24; i++) { G.focus.ready = ready; wait(0.25); for (const k of T.m.parts) out.push(k.x, k.y, k.ang); }
+      return out;
+    };
+    const a = path(false), b = path(true);
+    assert.equal(a.length, b.length);
+    const far = a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
+    assert.ok(far < 1e-6, `этаж ${floor + 1}: разошлись на ${far}`);
+  }
+});
+
 test('прицел считает, где заводная планета будет, когда мяч долетит', () => {
   const { G, AK, T, wait } = tower(4), F = AK.Focus;
   let hits = 0, shots = 0;
