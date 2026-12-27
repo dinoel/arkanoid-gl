@@ -28,7 +28,7 @@ node tests/browser-sky.cjs          # живой фон
 node tests/browser-puzzle.cjs       # меню и все головоломки
 node tests/browser-blast.cjs        # взрывы
 node tests/browser-pals.cjs         # помощь рыбок
-node tests/browser-boss.cjs         # все боссы на экране, со всеми снарядами
+node tests/browser-boss.cjs         # все боссы на экране, со всеми снарядами (1/2 и 2/2 — половинами)
 node tests/browser-gear.cjs         # машины
 node tests/browser-crew.cjs         # тарелка и монстры
 node tests/browser-events.cjs       # события моря; видно ли мяч в фонтане и у вспышки

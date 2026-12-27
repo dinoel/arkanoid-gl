@@ -37,12 +37,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, phone, poki, sky, puzzle, blast, pals, shoal, boss, gear, crew, record, pace]
+        test: [smoke, phone, poki, sky, puzzle, blast, pals, shoal, gear, crew, record, pace]
+        include: # боссов десять: двумя частями, чтобы уложиться в пять минут
+          - { test: boss, part: 1/2, n: -1 }
+          - { test: boss, part: 2/2, n: -2 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node tests/browser-${{ matrix.test }}.cjs
+      - run: node tests/browser-${{ matrix.test }}.cjs ${{ matrix.part }}
         env:
           BROWSER: /usr/bin/google-chrome
       - name: готовая сборка для Poki
@@ -58,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: browser-${{ matrix.test }}
+          name: browser-${{ matrix.test }}${{ matrix.n }}
           path: |
             .artifacts/*.png
             .artifacts/*.json

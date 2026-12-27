@@ -1,10 +1,10 @@
 'use strict';
-// node tests/browser-boss.cjs — каждый босс от сборки до гибели с настоящими рисованием и звуком: стреляет всем, что
+// node tests/browser-boss.cjs [часть, например 1/2] — каждый босс от сборки до гибели с настоящими рисованием и звуком: стреляет всем, что
 // умеет, целый и разбитый. Логику боя проверяет boss.test.cjs, но без экрана: ошибка в рисовании снаряда там не видна.
 const assert = require('node:assert/strict');
 const withBrowser = require('./browser-launch.cjs');
 
-withBrowser('boss', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
+withBrowser('boss' + (process.argv[2] || '').replace(/^(.+)\/.*/, '-$1'), '/index.html', async ({ tab, evaluate, ready, sleep }) => {
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 0.5, mobile: true });
   await ready('/index.html');
   await evaluate("localStorage.setItem('brick-tide.coached', 'true'); localStorage.setItem('brick-tide.settings', JSON.stringify({ graphics: 'low', lang: 'en' }))");
@@ -46,19 +46,22 @@ withBrowser('boss', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
       return { shots: [...shots], dying: bs.dying, over: G.state, guards };
     };
   })()`);
-  const seen = {};
-  for (const kind of await evaluate('AK.Boss.order(1)')) {
+  // 1/2 — только первая половина боссов: на GitHub обе идут разом, иначе медленной машине не хватает пяти минут
+  const [part, of] = (process.argv[2] || '1/1').split('/').map(Number), all = await evaluate('AK.Boss.order(1)');
+  assert.equal(all.length, 10, all.join(' '));
+  const seen = {}, mine = all.filter((_, i) => i % of === part - 1);
+  for (const kind of mine) {
     seen[kind] = await evaluate(`duel('${kind}')`);
     assert.ok(seen[kind].dying, kind + ' повержен');
     assert.ok(seen[kind].guards > 0, kind + ' привёл свиту');
     assert.ok(seen[kind].shots.length > 0 || kind === 'gorgon', kind + ' стрелял');
   }
-  assert.equal(Object.keys(seen).length, 10, Object.keys(seen).join(' '));
+  assert.ok(mine.length >= 10 / of - 1, 'часть ' + process.argv[2]);
 
   // Сбой в одном кадре не останавливает игру
   await evaluate("(() => { let bad = 3; AK.Draw.frame = () => { window.frames_ = (window.frames_ || 0) + 1; if (bad-- > 0) throw new Error('кадр не нарисован'); }; })()");
   for (let i = 0; i < 100 && !(await evaluate('window.frames_ > 5')); i++) await sleep(100); // на слабой машине кадры редкие
   assert.ok(await evaluate('window.frames_ > 5'), 'после сбоя кадры идут дальше');
   assert.equal(tab.events.length, 3, JSON.stringify(tab.events).slice(0, 900));
-  console.log('PASS: every boss from assembly to defeat, all shots drawn and heard: ' + Object.entries(seen).map(([k, v]) => k + ' ' + v.shots.join('+')).join(', ') + '; a broken frame does not stop the game.');
+  console.log('PASS: ' + (of > 1 ? mine.length + ' bosses' : 'every boss') + ' from assembly to defeat, all shots drawn and heard: ' + Object.entries(seen).map(([k, v]) => k + ' ' + v.shots.join('+')).join(', ') + '; a broken frame does not stop the game.');
 });
