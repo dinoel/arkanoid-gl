@@ -292,9 +292,13 @@
           const u = (i / 8) * TAU + t * 0.25, l = (30 + 7 * Math.sin(t * 2 + i * 2.1)) * s;
           R.color(0.7, 1, 0.95, 0.3 * pu, 1); R.line(x + Math.cos(u) * 19 * s, y + Math.sin(u) * 19 * s, x + Math.cos(u) * l, y + Math.sin(u) * l, 1.4);
         }
+        const pull = 1.25 * Math.tanh(lvx * 0.005);
         for (let i = -2; i <= 2; i++) { // бахрома под фонарём
           const v = [];
-          for (let j = 0; j <= 5; j++) v.push(x + (i * 5 + Math.sin(t * 3 + i + j * 0.7) * j * 1.3 - lvx * 0.008 * j * j) * s, y + (14 + j * 6 * (1 - 0.12 * Math.abs(i))) * s);
+          for (let j = 0; j <= 5; j++) { // на рывке их сносит назад дугой, и они полощутся
+            const u = j / 5, w = Math.abs(pull) * u * (6 * Math.sin(t * 13 + i * 1.1 - j * 1.2) - 13 * u);
+            v.push(x + (i * 5 + Math.sin(t * 3 + i + j * 0.7) * j * 1.3 - pull * (30 + 4 * i * Math.sign(pull)) * u * u) * s, y + (14 + j * 6 * (1 - 0.12 * Math.abs(i)) + w) * s);
+          }
           strand(v, glow, 0.5 * c.show, 1.2);
           R.color(0.9, 1, 1, c.show, 1); R.disc(v[10], v[11], 2);
         }
