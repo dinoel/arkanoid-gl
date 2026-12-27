@@ -766,7 +766,7 @@
       mirrors: '#b8dcff', fuse: '#ff7d5c', express: '#9be37a', bells: '#ffe27a',
       wormholes: '#b79bff', tides: '#4fb4ff', dipper: '#fff1c2', kraken: '#4fe0b6',
       foundry: '#ff8a3c', safe: '#a9c1e8', printers: '#5cf0d2', battery: '#ffb547', tailwind: '#8fe6ff', pinball: '#ff7ad0',
-      clocktower: '#ffc35c',
+      clocktower: '#ffc35c', echo: '#7fb6ff',
     };
     list.replaceChildren();
     AK.Levels.forEach(({ title, name, floors, focus: { id } }, i) => {
@@ -777,9 +777,11 @@
         <span class="result">${stars(best.stars)}</span>`;
       if (best.strokes) b.title = T('Shots · {0}', best.strokes);
       b.addEventListener('click', () => choosePuzzle(i));
+      b.dataset.i = i;
       list.append(b);
+      if (id === 'echo') b.className = 'side'; // рядом с башней
       if (!floors) return;
-      b.className = 'tower'; // последняя и большая — во всю ширину; начатая — ещё и кнопка «Продолжить»
+      b.className = 'tower'; // большая — на две трети ширины; начатая — ещё и кнопка «Продолжить»
       const from = AK.Tower.from;
       if (!from) return;
       const c = document.createElement('button');
@@ -790,7 +792,7 @@
       list.append(c);
     });
     picker.showModal();
-    list.children[puzzleIndex].focus();
+    list.querySelector(`[data-i="${puzzleIndex}"]`).focus();
   }
   function closePuzzles() {
     // При выборе цифрой Chromium может оставить фокус на уже скрытой кнопке.
@@ -823,10 +825,13 @@
       else if (/^Arrow/.test(e.code)) { // по карточкам, с края на край
         e.preventDefault();
         const n = list.children.length, current = Math.max(0, [...list.children].indexOf(document.activeElement));
-        const row = getComputedStyle(list).gridTemplateColumns.split(' ').length;
-        // вверх и вниз — по столбцу, а под всеми столбцами одна широкая карточка: башня
-        const side = { ArrowRight: 1, ArrowLeft: -1 }[e.code], grid = list.querySelectorAll('button:not(.tower)').length, up = e.code === 'ArrowUp', to = current + (up ? -row : row);
-        list.children[side ? (current + side + n) % n : current >= grid ? (up ? grid - row : 0) : to >= 0 && to < grid ? to : grid].focus();
+        const side = { ArrowRight: 1, ArrowLeft: -1 }[e.code];
+        if (side) { list.children[(current + side + n) % n].focus(); return; }
+        // вверх и вниз — та карточка соседнего ряда, что стоит под левым краем этой: в нижнем ряду они шире
+        const at = [...list.children].map(b => b.getBoundingClientRect()), rows = [...new Set(at.map(r => Math.round(r.top)))].sort((a, b) => a - b);
+        const top = rows[(rows.indexOf(Math.round(at[current].top)) + (e.code === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length], x = at[current].left + Math.min(...at.map(r => r.width)) / 2;
+        const away = r => Math.max(r.left - x, x - r.right, 0), row = at.filter(r => Math.round(r.top) === top);
+        list.children[at.indexOf(row.reduce((a, r) => (away(r) < away(a) ? r : a)))].focus();
       }
       return;
     }

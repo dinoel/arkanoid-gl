@@ -35,12 +35,12 @@
   // кирпичей мяч, пролетая вплотную, сворачивал на десятки градусов.
   const GCONST = 800;
   const DENSITY = { normal: 0.8, explosive: 0.6, steel: 6, glass: 0.45, crystal: 1.4, phase: 0.5, // прочные, живые
-    door: 6, switch: 6, gate: 0.3, mirror: 6, key: 0.9, heart: 1.2, forge: 1.2, maker: 1.2, pusher: 6, ram: 6, cannon: 6, fan: 6, bumper: 6, grate: 6, chute: 6, tap: 6 };
+    door: 6, switch: 6, gate: 0.3, mirror: 6, key: 0.9, heart: 1.2, forge: 1.2, maker: 1.2, pusher: 6, ram: 6, cannon: 6, fan: 6, bumper: 6, gong: 6, grate: 6, chute: 6, tap: 6 };
                               // и бронированные: 0.8 + 0.5 за каждую единицу прочности
   const TOUGH = { strong: 1, regen: 1, armor: 1 };
   // Неразбиваемые: сталь, механизмы головоломок (puzzle.js) — дверь, переключатель, ворота, зеркало — и машины (gear.js):
   // пресс с плитой, пушка, вентилятор, бампер, решётка. В счёт уровня не идут, мяч от них отскакивает со звоном.
-  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, pusher: 1, ram: 1, cannon: 1, fan: 1, bumper: 1, grate: 1, chute: 1, tap: 1 };
+  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, pusher: 1, ram: 1, cannon: 1, fan: 1, bumper: 1, gong: 1, grate: 1, chute: 1, tap: 1 };
   // Удары выбивают из стали массу: m *= exp(-j / STEEL_WEAR), j — импульс удара. Обычный удар уносит
   // несколько процентов, а мяч, улёгшийся в ямку между стальными кирпичами, своим давлением стачивает её
   // за пару секунд и выкатывается.
@@ -460,7 +460,7 @@
 
   const STEEL = [0.72, 0.77, 0.86];
   const SCORE = { normal: 50, strong: 60, explosive: 100, steel: 0, glass: 30, armor: 70, regen: 60, crystal: 150, phase: 80,
-    door: 0, switch: 0, gate: 0, mirror: 0, key: 120, heart: 300, forge: 300, maker: 400, pusher: 0, ram: 0, cannon: 0, fan: 0, bumper: 0, grate: 0, chute: 0, tap: 0 };
+    door: 0, switch: 0, gate: 0, mirror: 0, key: 120, heart: 300, forge: 300, maker: 400, pusher: 0, ram: 0, cannon: 0, fan: 0, bumper: 0, gong: 0, grate: 0, chute: 0, tap: 0 };
 
   // Ребро кирпича, о которое пришёлся удар с нормалью (nx, ny): то, чья внешняя нормаль к ней ближе всего
   function edgeOf(k, nx, ny) {

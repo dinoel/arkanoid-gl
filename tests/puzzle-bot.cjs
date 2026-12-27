@@ -24,9 +24,15 @@ function value(G, b, p) {
   if (id === 'pinball') return juggle(G, b, p);
   if (p.chain) { const n = p.chain.filter(c => c.k.kind === 'heart' || c.k.pz?.star).length; return n ? 2 + n : 0; }
   if (k === f.gem) return 4;
+  if (id === 'echo' && k.kind === 'heart' && f.gem.alive && f.hearts.filter(h => h.alive).length === 1) return 0; // последнее — после кристалла
   if (id === 'printers' && k.gear) return k.kind === 'maker' ? 4 : 1; // напечатанное — чтобы успеть вторым ударом
   if (k.kind === 'heart') return 3;
   if (k.kind === 'key') return 3;
+  if (k.kind === 'gong') { // пока не всё собрано — к гонгу повыше: из него видно больше
+    if (k === G.puzzle.echo.last) return 0;
+    const up = G.focus.gem.alive || f.hearts.some(h => h.alive && h.y < 200);
+    return up ? 1 + k.pz.tone * 0.5 : k.pz.tone ? 0 : 1;
+  }
   if (k.kind !== 'switch') return 0;
   if (id === 'mirrors') {
     const [l, r] = [-1, 1].map(s => f.hearts.some(h => h.alive && Math.sign(h.x - 360) === s && Math.abs(h.x - 360) > 200));

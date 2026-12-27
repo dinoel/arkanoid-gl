@@ -118,7 +118,7 @@
   const E_SPOT = 60; // прожекторы на стенах
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
-    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03, fan: 0.03, bumper: 0.1, grate: 0.02, chute: 0.03, tap: 0.1 };
+    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03, fan: 0.03, bumper: 0.1, gong: 0.03, grate: 0.02, chute: 0.03, tap: 0.1 };
   const AMB = R.amb.slice(); let gloom = 0;
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
@@ -1313,7 +1313,7 @@
   const warpOf = w => { const k = w.t / w.max; return [w.x, w.y, crest(k) * w.r, 20 * (1 - k) * Math.min(1, k * 5)]; };
 
   // Что преломляет картину: волны, а запущенный заряд, наоборот, втягивает её в себя
-  const warps = g => g.waves.slice(R.gi ? -4 : -2).map(warpOf).concat(g.explQ.filter(e => e.k).slice(0, 2).map(e => [e.x, e.y, 44, -5 * armOf(e) ** 2]));
+  const warps = g => (g.puzzle?.echo ? AK.Echo.warps(g) : []).concat(g.waves.slice(R.gi ? -4 : -2).map(warpOf), g.explQ.filter(e => e.k).slice(0, 2).map(e => [e.x, e.y, 44, -5 * armOf(e) ** 2]));
 
   let shipAlarm = 0; // тревога на корабле (бой в рубке), плавно 0…1 — для фона (renderer.js)
   // ---------- Крушение: тревога над ракеткой ----------
@@ -1449,6 +1449,7 @@
       AK.Escort.over(g, t);
       if (g.boss) g.boss.over(t);
       if (g.tower) AK.Tower.over(g, t);
+      if (g.puzzle?.echo) AK.Echo.over(g, t);
       AK.Escort.top(g, t);
       AK.Ufo.draw(t);
       AK.Shoal.draw(g, t);

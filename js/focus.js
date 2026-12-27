@@ -109,7 +109,7 @@
     else {
     b.vx = speed * Math.cos(angle); b.vy = speed * Math.sin(angle);
     }
-    b.w = 0; b.stuck = false; b.precise = true; b.legs = 0;
+    b.w = 0; b.stuck = false; b.precise = true; b.legs = 0; b.head = null;
     b.trail.length = 0;
     G.state = 'play';
     G.puzzle.idle = 0;
@@ -331,7 +331,7 @@
       if (preview) {
         preview.target = k; preview.volt = volt; preview.legs = legs;
         preview.blade = k?.motion && k.pz && AK.Puzzle.running(G, k) && !settled(k) ? preview.outline : null;
-        preview.clear = !!k && !k.tin && (k.pair != null || (G.isFixed(k) ? (k.kind === 'switch' && AK.Puzzle.wanted(G, k)) || (k.kind === 'cannon' && !gun) || (k.kind === 'cannon' && k !== gun.k) : !(k.pz?.shield > volt)));
+        preview.clear = !!k && !k.tin && (k.pair != null || (G.isFixed(k) ? (k.kind === 'switch' && AK.Puzzle.wanted(G, k)) || (k.kind === 'gong' && AK.Echo.fresh(G, k)) || (k.kind === 'cannon' && !gun) || (k.kind === 'cannon' && k !== gun.k) : !(k.pz?.shield > volt)));
         preview.chain = k?.kind === 'explosive' ? AK.Puzzle.chain(G, k, d / speed) : null;
       }
       return d;
@@ -361,14 +361,14 @@
     const gun = b.grip && G.gears.find(g => g.ball === b);
     if (gun) gun.a = angle;
     const x = path[path.length - 2], y = path[path.length - 1];
-    const color = a.clear ? ICE : GOLD, reach = AK.Tower.reach(G), blind = a.distance > reach; // в темноте луч виден недалеко
+    const color = a.clear ? ICE : GOLD, reach = Math.min(AK.Tower.reach(G), AK.Echo.reach(G, a.target)), blind = a.distance > reach; // в темноте луч виден недалеко
     if (a.toy && !blind) { // заводной: где он будет, когда мяч долетит
       const q = a.toy;
       r.color(...color, 0.7, 1);
       if (q.circle) r.ring(q.x, q.y, q.circle + 1.5, 0.1); else for (let i = 0, n = q.v.length; i < n; i += 2) r.line(q.v[i], q.v[i + 1], q.v[(i + 2) % n], q.v[(i + 3) % n], 1.6);
     }
     if (!blind) for (let i = 0; i < a.count; i++) outline(r, a.gaps[i], ICE, 0.53);
-    if (a.blade) outline(r, a.blade, color, 1);
+    if (a.blade && !blind) outline(r, a.blade, color, 1);
     if (a.chain) blast(r, a.chain, t);
     if (!gun) {
       r.color(...ICE, 0.28, 1); r.soft(b.x, b.y, 52);
@@ -412,6 +412,7 @@
     r.lit(0);
     if (f.result && G.tower) return;
     if (f.result) {
+      if (G.puzzle.echo) return; // там светает само (echo.js)
       const a = -G.clearT * 3.2, p = f.lantern;
       for (const s of [0, Math.PI]) {
         const u = a + s;

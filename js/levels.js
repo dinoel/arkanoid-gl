@@ -20,6 +20,7 @@
 // Свойства уровня: speed — скорость мяча; code — что набрать колоколами (order) или зажечь (все звёзды), чтобы
 // переключилась группа fires, tune — песенка в награду; fuse — показывать фитили между зарядами; look — картина
 // позади (puzzle-draw.js). Провода от ламп к механизмам прокладываются сами (wires.js).
+// Для «Эха» (look: 'echo', echo.js): gong — гонг, r — радиус, tone — высота звука 0…3; rock — камень, углы pts прямо в поле.
 //
 // Как строить: проход для мяча — не уже клетки; ни одной щели в полклетки между неразбиваемыми деталями
 // (в неё мяч проваливается и дребезжит); из любой камеры есть выход вниз — ворота или дверь, которая
@@ -43,6 +44,16 @@
   const door = (x, y, w, hue, more) => ({ type: 'bar', kind: 'door', x, y, w, h: 14, hue, ...more });
   const bomb = (x, y, more) => ({ ...bar('*', x, y), regrow: 4, ...more });
   const rad = deg => deg * Math.PI / 180;
+  const rock = (...pts) => ({ type: 'rock', pts });
+  // Уступ от x0 до x1 на высоте y: n камней стык в стык, каждый своей толщины (h — средняя); seed — какие именно
+  const ledge = (x0, x1, y, h, n, seed) => {
+    const q = (i, j) => AK.U.hash(i, j, seed), w = (x1 - x0) / n, joint = i => [x0 + w * (i + (i && i < n ? 0.3 * (q(i, 0) - 0.5) : 0)), y + 9 * (q(i, 1) - 0.5), h * 0.17];
+    return Array.from({ length: n }, (_, i) => {
+      const [a, ya, ha] = joint(i), [b, yb, hb] = joint(i + 1), l = b - a, u = y - h * (0.46 + 0.2 * q(i, 2)), d = y + h * (0.46 + 0.26 * q(i, 3)), s = 0.1 * (q(i, 4) - 0.5);
+      return rock(a, ya + ha, a, ya - ha, a + l * (0.26 + s), u, a + l * (0.7 + s), u + 2, b, yb - hb, b, yb + hb, a + l * (0.72 - s), d - 1.5, a + l * (0.28 - s), d);
+    });
+  };
+  const gong = (x, y, r, tone) => ({ type: 'gong', x, y, r, tone });
   const machine = (gear, x, y, more) => ({ type: 'machine', gear, x, y, ...more });
   const chute = (x, y, len, deg, group, turn) => ({ type: 'chute', x, y, len, ang: rad(deg), group, turn: rad(turn) });
   const box = (kind, x, y, w, h, more) => ({ type: 'bar', kind, x, y, w, h, ...more });
@@ -494,6 +505,25 @@
             { ...bar('x', 662, 440, 62, 28), hold: 9 }, { ...bar('X', 58, 440, 62, 28), hold: 9 },
           ],
         },
+      ],
+    },
+    {
+      // Пещера без света (echo.js): видно только то, до чего дошёл звук, а дошёл он туда, куда долетит и мяч.
+      // Первый гонг виден от ракетки: он показывает левую нишу и второй гонг. Второй — верхний ход с сердцем за камнем
+      // и третий гонг. Из третьего видно сердце, спрятанное за сталактитом. Кристалл — в правом верхнем углу: до него
+      // есть прямой путь только из верхнего хода.
+      title: 'Echo', name: 'See with your ears',
+      focus: { id: 'echo', win: 'The whale wakes up', timed: true },
+      hint: 'You see only what sound can reach. Strike a gong and aim while it rings',
+      hue: 0.6, spread: 0.1, speed: 520, look: 'echo',
+      parts: [
+        // своды: левая ниша, кровля над ней, полка второго гонга
+        ...ledge(12, 158, 372, 32, 3, 1), ...ledge(12, 480, 232, 34, 7, 2), ...ledge(556, 708, 314, 32, 3, 3),
+        // сталактиты и карниз над вторым гонгом
+        rock(284, 72, 318, 72, 308, 112, 300, 138, 292, 118), ...ledge(560, 708, 152, 26, 3, 4),
+        gong(360, 372, 26, 0), gong(626, 234, 24, 1), gong(108, 152, 24, 2),
+        { ...bar('S', 200, 334, 14, 30), motion: { type: 'liss', ax: 0, ay: 42, fx: 1, fy: 2, px: 0, py: 0 }, track: 'd' },
+        bar('H', 640, 430), bar('H', 62, 298), bar('H', 410, 116), bar('H', 246, 104, 44), gem(662, 108),
       ],
     },
   ];

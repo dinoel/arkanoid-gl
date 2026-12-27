@@ -763,6 +763,37 @@
   };
   // ---- Тарелка и монстры (ufo.js) ----
   // Пространство закручивается — низкий гул нарастает и ползёт вверх, потом глухой хлопок, и из воронки выходит она
+  // ---------- «Эхо» (echo.js): всё низкое и мягкое, с настоящим отзвуком ----------
+  // Удар в темноте: глухой «пум» и два отзвука тише и дальше
+  A.echo = (pan, v = 1) => {
+    if (!A.ready || !gate('echo', 0.09)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 3; i++) tone({ t: t + i * 0.21, f: 236 - 14 * i, f2: 168 - 10 * i, a: 0.006 + 0.012 * i, d: 0.3, vol: 0.11 * v * 0.42 ** i, pan: pan * (i % 2 ? -0.7 : 1), lp: 900 - 220 * i });
+  };
+  // Гонг № n: медленно раскрывается и долго гаснет
+  A.gong = (n, pan) => {
+    if (!A.ready) return;
+    const f = [98, 130.8, 164.8, 196][n % 4], t = ctx.currentTime;
+    for (const [m, v, d, a] of [[1, 0.2, 3.4, 0.01], [1.007, 0.12, 3, 0.01], [1.48, 0.07, 2.4, 0.09], [2.02, 0.075, 2.1, 0.16], [2.74, 0.04, 1.6, 0.24], [3.96, 0.016, 1.1, 0.3]]) tone({ t, f: f * m, f2: f * m * 0.992, a, d, vol: v, pan });
+    noise({ ft: 'lowpass', f: 420, f2: 160, q: 0.6, a: 0.005, d: 0.25, vol: 0.14, pan });
+    for (let i = 1; i < 3; i++) tone({ t: t + 0.34 * i, f, a: 0.05, d: 1.4, vol: 0.06 / i, pan: -pan * 0.8 });
+  };
+  // Цель отзывается на звук: сердце — терцией, кристалл — выше и чище
+  A.reply = (heart, pan, v) => {
+    if (!A.ready || !gate('reply', 0.05)) return;
+    const t = ctx.currentTime;
+    (heart ? [329.6, 415.3] : [523.3, 659.3]).forEach((f, i) => { tone({ t: t + i * 0.1, f, a: 0.02, d: 0.75, vol: 0.07 * v, pan }); tone({ t: t + i * 0.1 + 0.26, f, a: 0.03, d: 0.6, vol: 0.022 * v, pan: -pan }); });
+  };
+  // Песня кита: два протяжных стона с дрожью и отзвуками по сторонам
+  A.whale = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (const [at, f, f2, g, d, v] of [[0, 92, 208, 0.9, 0.9, 0.17], [1.05, 214, 126, 0.8, 1.2, 0.13], [1.5, 164, 311, 0.7, 0.9, 0.06]])
+      for (const [lag, side, k] of [[0, pan, 1], [0.4, -0.7, 0.34], [0.8, 0.7, 0.15]]) {
+        tone({ t: t + at + lag, f, f2, glide: g, a: 0.28, d, vol: v * k, type: 'triangle', lp: 700, pan: side });
+        if (k === 1) tone({ t: t + at, f: f * 2.01, f2: f2 * 2.01, glide: g, a: 0.35, d: d * 0.8, vol: v * 0.22, lp: 1100, pan: side });
+      }
+  };
   A.ufoCome = pan => {
     if (!A.ready) return;
     const t = ctx.currentTime, open = t + 0.6;

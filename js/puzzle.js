@@ -19,6 +19,7 @@
 //   решётка — держит мяч, но пропускает лаву; жёлоб (chute) — поворачивается лампой, как зеркало, лава по нему стекает;
 //   aimed — лампа, которую переключает только прицельный удар;
 //   shield — щит сердца: пробьёт мяч, задевший перед этим столько бамперов подряд;
+//   гонг — круглый, неразбиваемый; на уровне «Эхо» (echo.js) от удара слышно, то есть видно, всю комнату;
 //   заряд с regrow — взорванный взрывной кирпич через столько секунд появляется на месте.
 // Двери, переключатели, ворота и зеркала неразбиваемые, как сталь (game.js: FIXED), и в счёт уровня не идут.
 // Как всё это выглядит — в puzzle-draw.js.
@@ -51,7 +52,7 @@
     '^': { kind: 'gate', pass: 'up' }, v: { kind: 'gate', pass: 'down' }, '<': { kind: 'gate', pass: 'left' }, '>': { kind: 'gate', pass: 'right' },
   };
   const MERGE = 'SDdv^<>';       // одинаковые соседи сливаются в одну длинную деталь
-  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, chute: 1, grate: 1, tap: 1, pusher: 1, ram: 1, cannon: 1, fan: 1, bumper: 1 };
+  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, chute: 1, grate: 1, tap: 1, pusher: 1, ram: 1, cannon: 1, fan: 1, bumper: 1, gong: 1 };
   const MACHINE = { lava: 'tap', press: 'pusher', maker: 'maker', cannon: 'cannon', fan: 'fan', bumper: 'bumper' }; // какой это кирпич
   const ROUND = { maker: 30, cannon: 28, fan: 28, bumper: 25 };                                                  // радиус круглых
 
@@ -70,12 +71,13 @@
       case 'mirror': return [0.72, 0.9, 1];
       case 'chute': return mix([0.6, 0.64, 0.72], gc, 0.25);
       case 'tap': return [0.46, 0.4, 0.42];
+      case 'gong': return [0.72, 0.46, 0.18];
       default: return AK.LevelGen.colorFor(kind, hue);
     }
   }
 
   // Свойства механизма из знака или детали. У всего, что движется, свои часы: их знает прицел (focus.js).
-  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed', 'treat', 'to', 'shelf', 'ropes'];
+  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed', 'treat', 'to', 'shelf', 'ropes', 'tone'];
   function pzOf(sym) {
     const pz = {};
     for (const k of PZ) if (sym[k] != null) pz[k] = sym[k];
@@ -177,6 +179,11 @@
         // (x, y) — где подвешен; форма — трапеция, прицел знает только четырёхугольники
         const sym = { kind: 'switch', bell: p.bell, motion: { type: 'swing', px: x, py: y, l: p.l, a: p.a, f: p.f, ph: p.ph || 0 } };
         out.push(spec(sym, x, y, P.trap(p.w || 46, 0.56 * (p.w || 46), 0.82 * (p.w || 46)), { key: [p.bell, 97], t: 0.5 }));
+      } else if (p.type === 'gong') {
+        out.push(spec({ kind: 'gong', tone: p.tone || 0 }, x, y, P.ngon(20, p.r || 24), { circle: p.r || 24, key: [x | 0, y | 0], t: 0.5 }));
+      } else if (p.type === 'rock') { // камень: выпуклый многоугольник, углы pts — прямо в поле
+        const [cx, cy] = P.centroid(p.pts);
+        out.push(spec({ kind: 'steel' }, cx, cy, P.centered(p.pts), { key: [cx | 0, cy | 0], t: 0.5 }));
       } else if (p.type === 'star') {
         out.push(spec({ kind: 'switch', sky: p.sky, links: p.links, lit: !!p.lit }, x, y, P.ngon(10, p.r || 17, Math.PI / 10), { key: [p.sky, 96], t: 0.5 }));
       }
@@ -246,6 +253,7 @@
       if (k.kind === 'door') { k.ghost = doorOpen(G, k); k.vis = k.ghost ? 0 : 1; }
     }
     G.puzzle.wires = AK.Wires.lay(G); // провода от ламп и ключей (wires.js)
+    G.puzzle.echo = lv.puzzle.look === 'echo' ? AK.Echo.start(G) : null; // темнота, где видно только услышанное (echo.js)
   }
 
   const overlaps = (G, k) => G.balls.some(b => !b.stuck && (k.circle ? P.circleVsCircle(b.x, b.y, b.r + 2, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r + 2, k.world, k.orient)));
@@ -295,6 +303,7 @@
   // Сигнал в проводах и поворот зеркал идут по часам экрана: и в замедлении, и пока игрок целится, — чтобы он целился
   // уже по тому, что вышло
   function turnMirrors(G, dt, api) {
+    if (G.puzzle.echo) AK.Echo.tick(G, dt, api);
     if (G.puzzle.wires) for (const g of AK.Wires.step(G, dt)) {
       arrive(G, g, api);
       if (G.focus) { G.focus.gridDirty = true; if (G.focus.aim) G.focus.aim.traced = null; }
@@ -307,6 +316,7 @@
 
   function step(G, dt, api) {
     const pz = G.puzzle;
+    if (pz.echo) AK.Echo.step(G, dt);
     for (const g in pz.timers) if ((pz.timers[g] -= dt) <= 0) {
       delete pz.timers[g];
       if (pz.flip[g]) toggle(G, g, G.bricks.find(k => k.pz?.fires === g) || G.paddle, api);
@@ -419,6 +429,7 @@
 
   // Мяч (или лазер) ударил неразбиваемую деталь
   function hit(G, k, api, b) {
+    if (k.kind === 'gong') { AK.Echo.gong(G, k, api); return; }
     if (k.kind !== 'switch') return;
     const pz = G.puzzle, g = k.pz.fires;
     if (k.pz.bell != null || k.pz.sky != null) {

@@ -471,5 +471,5 @@
     }
   }
 
-  Object.assign(AK.Puzzle, { drawUnder, deco, gi, OWN: { mirror, chute, grate } }); // OWN — кто рисуется сам, без кирпича
+  Object.assign(AK.Puzzle, { drawUnder, deco, gi, OWN: { mirror, chute, grate, gong: (k, show, t) => AK.Echo.disc(k, show, t) } }); // OWN — кто рисуется сам, без кирпича
 })(window.AK);

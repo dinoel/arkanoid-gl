@@ -154,6 +154,9 @@
     'GAME OVER': 'ИГРА ОКОНЧЕНА', 'NEW RECORD!': 'НОВЫЙ РЕКОРД!', 'BEST {0}': 'РЕКОРД {0}', 'BEST {0} m': 'РЕКОРД {0} м',
     'LEVEL {0} · {1}': 'УРОВЕНЬ {0} · {1}', 'SHIP {0} · {1} m · {2}': 'КОРАБЛЬ {0} · {1} м · {2}',
     'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}': 'СЧЁТ {0} · УДАРЫ {1} · ЛУЧШАЯ ИГРА {2} / {3}',
+    // Эхо (echo.js)
+    Echo: 'Эхо', 'See with your ears': 'Смотри ушами', 'The whale wakes up': 'Кит проснулся',
+    'You see only what sound can reach. Strike a gong and aim while it rings': 'Видно только то, куда дошёл звук. Ударь в гонг и целься, пока он звучит',
     // Часовая башня (tower.js)
     FLOOR: 'ЭТАЖ', 'Clock Tower': 'Часовая башня', 'Toy bosses': 'Заводные боссы', 'The clock strikes twelve': 'Часы бьют двенадцать',
     'Five floors, five wind-up bosses. Each has a secret': 'Пять этажей, пять заводных боссов. У каждого свой секрет',
