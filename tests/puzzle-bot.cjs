@@ -160,6 +160,9 @@ function play(level, seed, noise = 0.6, secs = 200, { from = 0, watch, lives, on
         const a = hit ? hit.a + gauss() * noise : -90 + 50 * (rnd() - 0.5);
         F.steer(f.aim, a * DEG); F.release(G); shots++; if (hit) wide.push(hit.w); wait = 0; continue;
       }
+      // сигнал ещё бежит по проводу — как человек, зажать прицел (мир замер) и смотреть, что откроется
+      const sent = G.puzzle.wires?.some(n => n.due > 0);
+      if (sent) { F.begin(G, 1); while (G.puzzle.wires.some(n => n.due > 0)) G.update(1 / 60); f.aim = null; }
       const hit = scan(G, AK, b, b.stuck);
       if (hit) {
         F.begin(G, 1); F.steer(f.aim, (hit.a + gauss() * noise) * DEG);

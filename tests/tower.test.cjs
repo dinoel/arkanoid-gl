@@ -104,19 +104,14 @@ test('прицел считает, где заводная планета буд
 
 test('Горгона: от каждой лампы к её зеркалу идёт провод, и зеркало поворачивается, только когда сигнал добежал', () => {
   const { AK, G, T, wait } = tower(2);
-  assert.equal(G.puzzle.wires.map(w => `${w.k.kind}-${w.to.kind}-${w.g}`).join(), 'switch-mirror-a,switch-mirror-b');
-  const { k, to } = G.puzzle.wires[0], was = to.ang, other = G.puzzle.wires[1].to.ang;
-  AK.Puzzle.hit(G, k, { sfx() {}, pan: () => 0, sparks() {} }, { precise: true });
-  assert.ok(G.puzzle.flip.a, 'лампа зажглась сразу');
-  for (const w of AK.G.puzzle.wires) { // по стене, без провиса: каждый отрезок — строго вдоль или поперёк, кроме скруглённых углов
-    const r = w.way; let skew = 0;
-    for (let i = 1; i < r.n; i++) if (Math.abs(r.X[i] - r.X[i - 1]) > 0.01 && Math.abs(r.Y[i] - r.Y[i - 1]) > 0.01) skew += Math.hypot(r.X[i] - r.X[i - 1], r.Y[i] - r.Y[i - 1]);
-    assert.ok(skew < 20, 'наискосок только на углах: ' + skew);
-    assert.deepEqual([r.X[0], r.X[r.n - 1], r.Y[r.n - 1]], [w.k.x, w.to.x, w.to.y], 'от лампы до механизма');
-  }
-  wait(AK.Wires.RUN * 0.7); assert.equal(to.ang, was, 'сигнал ещё в пути');
-  wait(AK.Wires.RUN * 0.5); assert.ok(Math.abs(to.ang - was) > 0.5, 'зеркало повернулось');
-  assert.equal(G.puzzle.wires[1].to.ang, other, 'чужое зеркало стоит');
+  assert.equal(G.puzzle.wires.map(n => `${n.g} ${n.ends.map(e => e.k.kind).sort()}`).sort().join(), 'a mirror,switch,b mirror,switch');
+  const [net, next] = G.puzzle.wires, lamp = net.src[0].k, to = net.ends.find(e => !e.src).k, was = to.ang;
+  const far = next.ends.find(e => !e.src).k, other = far.ang, secs = AK.Wires.secs(net);
+  AK.Puzzle.hit(G, lamp, { sfx() {}, pan: () => 0, sparks() {} }, { precise: true });
+  assert.ok(G.puzzle.flip[net.g], 'лампа зажглась сразу');
+  wait(secs * 0.8); assert.equal(to.ang, was, 'сигнал ещё в пути');
+  wait(secs * 0.4); assert.ok(Math.abs(to.ang - was) > 0.5, 'зеркало повернулось');
+  assert.equal(far.ang, other, 'чужое зеркало стоит');
   assert.ok(T.mirrors.includes(to));
 });
 

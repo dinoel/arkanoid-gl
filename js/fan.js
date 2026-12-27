@@ -85,7 +85,7 @@
     g.t += dt;
     const pz = g.k.pz;
     if (pz) { // головоломка: дует ровно; лампа включает или поворачивает сразу, а на вид — плавно
-      const flip = AK.Puzzle.flipped(G, pz.group);
+      const flip = AK.Puzzle.live(G, pz.group);
       g.a = g.base + (pz.turn && flip ? pz.turn : 0);
       g.power = pz.turn ? 1 : (pz.run !== false) !== flip ? 1 : 0;
     } else {

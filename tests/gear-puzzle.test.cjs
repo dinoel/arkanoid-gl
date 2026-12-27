@@ -157,6 +157,7 @@ test('пинбол: один бампер дважды подряд не зар�
   assert.equal(b.volt, 3);
   assert.ok(!AK.Puzzle.doorOpen(G, door));
   bump(s);
+  b.stuck = true; frames(G, 0.6); b.stuck = false; // сигналы бегут по проводам
   assert.ok(AK.Puzzle.doorOpen(G, door));
   Object.assign(b, { x: G.paddle.x, y: G.paddle.y - 40, vx: 0, vy: 500 });
   frames(G, 2, () => b.vy < 0);

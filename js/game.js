@@ -2131,7 +2131,7 @@
     G.time += dt * pace; G.lag += dt * (1 - pace);
     if (G.paused) { if (G.magnet) { G.magnet = 0; sfx('magnet', 0, 0); } return; }
     if (over) return;
-    if (G.puzzle) AK.Puzzle.turnMirrors(G, dt);
+    if (G.puzzle) AK.Puzzle.turnMirrors(G, dt, pzApi);
     if (G.focus?.aim) {
       AK.Blast.step(G, dt, dt); // пока целишься, дым рассеивается и не мешает смотреть
       // На подаче можно дождаться просвета, не сдвигая ракетку. В полёте

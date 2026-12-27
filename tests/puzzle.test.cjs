@@ -120,13 +120,14 @@ test('Задвижка: переключатель останавливает и
   assert.notEqual(bar.x, x0, 'задвижка ездит');
   hit();
   assert.ok(frames(2, () => G.puzzle.flip.a), 'удар по переключателю');
+  frames(0.5); // сигнал бежит по проводу
   const x1 = bar.x;
   frames(1);
   assert.equal(bar.x, x1, 'задвижка встала');
   assert.equal(bar.vx, 0, 'и не толкает мяч');
   hit();
   assert.ok(frames(2, () => !G.puzzle.flip.a), 'ещё удар');
-  frames(0.3);
+  frames(0.8);
   assert.notEqual(bar.x, x1, 'поехала снова');
 });
 
@@ -140,7 +141,7 @@ test('Ключи: сейф открывается, когда разбит по�
   assert.ok(!door.ghost, 'пока цел хоть один ключ — закрыт');
   shoot(G, keys[2].x, 700, 0, -560);
   assert.ok(frames(3, () => !keys[2].alive), 'мяч достаёт последний ключ');
-  assert.ok(frames(0.3, () => door.ghost), 'сейф открылся');
+  assert.ok(frames(0.6, () => door.ghost), 'сейф открылся');
   frames(2);
   assert.ok(door.ghost, 'и остаётся открытым');
   const hearts = find(G, 'heart'), before = hearts.reduce((s, k) => s + (k.alive ? k.hp : 0), 0);
@@ -157,6 +158,7 @@ test('Шлюз: переключатель в кармане зажигает п
   assert.ok(b.y > 300 || b.vy > 0, 'погашенный портал мяч не переносит');
   shoot(G, sw.x + 20, 700, -30, -560);
   assert.ok(frames(2, () => G.puzzle.flip.b), 'мяч прошёл ворота в карман и ударил переключатель');
+  frames(0.5); // сигнал бежит по проводу
   sw.pz.cool = 0;
   G.puzzle.idle = 0;
   const hearts = find(G, 'heart');
@@ -229,7 +231,8 @@ test('Маяк проходится по этапам: ключи → дверь
   assert.ok(frames(2, () => b.y < Y(8) && b.x > X(2) && b.x < X(9)), 'мяч прошёл в дверь в зал');
   shoot(G, X(8) - 10, Y(7), 30, -560);
   assert.ok(frames(1, () => G.puzzle.flip.b), 'рубильник в углу зала');
-  assert.ok(G.puzzle.portals.every(p => AK.Puzzle.portalOn(G, p)), 'порталы горят');
+  assert.ok(!G.puzzle.portals.some(p => AK.Puzzle.portalOn(G, p)), 'сигнал ещё бежит по проводу');
+  assert.ok(frames(0.6, () => G.puzzle.portals.every(p => AK.Puzzle.portalOn(G, p))), 'порталы горят');
   shoot(G, X(8) - 10, Y(7), 30, -560);
   frames(1);
   assert.ok(G.puzzle.flip.b, 'повторный удар их не гасит');
@@ -238,6 +241,7 @@ test('Маяк проходится по этапам: ключи → дверь
   shoot(G, swRotor.x - 10, 700, 30, -560);
   assert.ok(frames(2, () => G.puzzle.flip.d), 'рубильник вертушки');
   G.balls[0].stuck = true; // мяч — на ракетку, чтобы не задел рубильник ещё раз
+  frames(0.5);
   const pos = blades.map(k => k.x);
   frames(1);
   assert.deepEqual(blades.map(k => k.x), pos, 'вертушка стоит');
@@ -251,8 +255,8 @@ test('Маяк проходится по этапам: ключи → дверь
   assert.ok(frames(2, () => ball.y < Y(4)), 'воронка затянула мяч, портал вынес его в фонарь');
   assert.ok(frames(3, () => hearts.reduce((s, k) => s + (k.alive ? k.hp : 0), 0) < before), 'мяч бьёт сердца');
 
-  // из фонаря и зала мяч сам выходит вниз во двор
-  assert.ok(frames(20, () => ball.y > Y(10)), 'из фонаря и зала есть выход вниз');
+  // мяч не заперт: сам выходит вниз во двор — или раньше добивает сердца
+  assert.ok(frames(20, () => ball.y > Y(10) || G.state === 'clear'), 'из фонаря и зала есть выход вниз');
 
   // разбиты сердца — уровень пройден
   for (const k of hearts) if (k.alive) G.destroyBrick(k, 0, 0, 1, true);

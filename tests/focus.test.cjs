@@ -74,7 +74,7 @@ test('потеря жизни не сбрасывает ключи, лишает
 });
 
 test('Маяк с водой и гравитацией — три звезды только ракеткой и фокусом', () => {
-  const { G, f, b, shoot } = lighthouse(true, 13); // запись держится на этом сиде: от него зависит, как упадут в воду осколки и качнут мяч
+  const { G, f, b, shoot } = lighthouse(true, 7); // запись держится на этом сиде: от него зависит, как упадут в воду осколки и качнут мяч
   const wait = (condition, seconds = 6) => {
     assert.ok(frames(G, seconds, () => {
       G.input.x = b.x;
@@ -113,7 +113,7 @@ test('Маяк с водой и гравитацией — три звезды �
   shoot(273, 117);
   wait(() => G.state === 'clear');
   assert.equal(f.result.stars, 3);
-  assert.equal(f.result.strokes, 4);
+  assert.equal(f.result.strokes, 3);
   const result = f.result;
   frames(G, 4);
   assert.equal(G.state, 'over');

@@ -59,6 +59,9 @@ test('зеркало отражает ровно: угол падения рав
   // группа поворачивает зеркало: сразу для мяча, плавно на вид
   const dir = Math.sign(b.vx);
   AK.Puzzle.hit(G, { kind: 'switch', x: 0, y: 0, pz: { fires: 'a', cool: 0 } }, api, b);
+  const was = m.ang;
+  assert.equal(m.pz.shown, was, 'сигнал ещё бежит по проводу');
+  assert.ok(frames(G, 0.6, () => m.ang !== was), 'дошёл');
   assert.notEqual(m.pz.shown, m.ang);
   Object.assign(b, { x: 360, y: 500, vx: 0, vy: -540 });
   assert.ok(frames(G, 1, () => Math.abs(b.vx) > 1));
@@ -136,7 +139,7 @@ test('колокола: случайный удар не считается, о�
   }
   assert.ok(pz.code.done);
   assert.ok(sounds.some(([name, tune]) => name === 'tune' && tune === 'jingle'), 'в награду — песенка');
-  frames(G, 0.2);
+  frames(G, 0.5);
   assert.ok(door.ghost, 'звонница открыта');
   assert.equal(AK.Focus.objective(G), 'hearts');
   ring(first); frames(G, 4);
@@ -161,7 +164,7 @@ test('созвездие: удар переключает звезду с сос
   assert.equal(ways[0].length, 4);
   for (const k of ways[0]) { assert.ok(!f.door.ghost); AK.Puzzle.hit(G, k, api, aimed); }
   assert.equal(lit(), 7);
-  frames(G, 0.2);
+  frames(G, 0.5);
   assert.ok(f.door.ghost);
 });
 
@@ -173,7 +176,7 @@ test('кракен: пасть открыта, пока горят оба гла
   assert.ok(!f.gate.ghost, 'один глаз — мало');
   assert.equal(AK.Focus.objective(G), 'lamps');
   assert.equal(AK.Focus.progress(G, 'lamps'), '1/2');
-  hit(eyes[1]); frames(G, 0.1);
+  hit(eyes[1]); frames(G, 0.5);
   assert.ok(f.gate.ghost, 'пасть открылась');
   assert.equal(AK.Focus.objective(G), 'hearts');
   G.balls[0].stuck = false; G.state = 'play'; // дальше — обычный ход времени
@@ -195,7 +198,7 @@ test('приливы: голубая и оранжевая двери всегд
   for (const k of G.bricks.filter(k => k.pz?.duo)) {
     assert.ok(blue.every(d => d.ghost === high) && orange.every(d => d.ghost !== high));
     AK.Puzzle.hit(G, k, api, aimed); high = !high;
-    frames(G, 0.4);
+    frames(G, 0.6);
   }
 });
 

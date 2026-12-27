@@ -199,13 +199,13 @@
   // Порталы, провода и импульсы связей — под кирпичами
   function drawUnder(G, t) {
     const r = R(), pz = G.puzzle;
-    if (pz.wires) AK.Wires.draw(G, pz.wires, t);
     if (pz.look === 'tide') tide(G, r, t);
     if (pz.look === 'kraken') kraken(G, r, t);
     if (pz.look === 'lights') lights(G, r, t);
     if (pz.rails.length) rails(G, r);
     if (pz.fuse) cords(G, r, t);
     if (pz.code && !pz.code.order) links(G, r, t);
+    if (pz.wires) AK.Wires.draw(G, pz.wires, t);
     for (const p of G.puzzle.portals) {
       const on = portalOn(G, p), c = GROUP[p.hue], a = on ? 1 : 0.25, gl = p.glow;
       r.lit(0);

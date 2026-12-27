@@ -192,7 +192,7 @@
       bricks, gen: 'puzzle', seedInt, title: def.title, name: def.name, hint: def.hint,
       c1: U.hsl(hue, 0.7, 0.5), c2: U.hsl(hue + 0.08, 0.75, 0.55), rng,
       puzzle: { portals, goal: bricks.some(b => b.kind === 'heart') ? 'hearts' : 'all', say: def.say || {}, focus: def.focus,
-        speed: def.speed || 0, code: def.code || null, fuse: !!def.fuse, look: def.look || null, wires: !!def.wires },
+        speed: def.speed || 0, code: def.code || null, fuse: !!def.fuse, look: def.look || null },
     };
   }
 
@@ -219,19 +219,20 @@
   const groupOf = k => k.pz && k.pz.group;
   // Состояние детали с учётом переключённых групп: открыта ли дверь, едет ли мотор, горит ли портал
   const flipped = (G, g) => !!(g && G.puzzle.flip[g]);
+  // Лампа уже горит, а механизм ещё ждёт сигнала по проводу (wires.js): live — что до механизмов дошло
+  const live = (G, g) => !!(g && G.puzzle.live[g]);
   // С needs дверь открыта, пока переключены все названные группы
-  const doorOpen = (G, k) => (k.pz.needs ? [...k.pz.needs].every(g => flipped(G, g)) : !!k.pz.open !== flipped(G, k.pz.group));
-  const running = (G, k) => k.motion?.type === 'shift' || (k.pz.run !== false) !== flipped(G, k.pz.group);
-  const portalOn = (G, p) => p.on !== flipped(G, p.group);
+  const doorOpen = (G, k) => (k.pz.needs ? [...k.pz.needs].every(g => live(G, g)) : !!k.pz.open !== live(G, k.pz.group));
+  const running = (G, k) => k.motion?.type === 'shift' || (k.pz.run !== false) !== live(G, k.pz.group);
+  const portalOn = (G, p) => p.on !== live(G, p.group);
 
   function start(G, lv) {
     G.puzzle = {
       portals: lv.puzzle.portals.map(p => Object.assign({}, p, { glow: 0 })), goal: lv.puzzle.goal,
-      flip: {}, pulses: [], rails: [], idle: 0, say: lv.puzzle.say, said: {},
+      flip: {}, live: {}, pulses: [], rails: [], idle: 0, say: lv.puzzle.say, said: {},
       timers: {}, hold: {}, grow: [], fuse: lv.puzzle.fuse, look: lv.puzzle.look,
       code: lv.puzzle.code && { ...lv.puzzle.code, step: 0, done: false, wrong: 0, lamps: G.bricks.filter(k => k.pz && (k.pz.bell != null || k.pz.sky != null)) },
     };
-    G.puzzle.wires = lv.puzzle.wires ? AK.Wires.lay(G) : null; // провода от ламп (wires.js)
     const code = G.puzzle.code;
     if (code && !code.order) code.step = code.lamps.filter(k => k.pz.lit).length;
     for (const k of G.bricks) {
@@ -244,6 +245,7 @@
       if (TURNS[k.kind]) k.pz.shown = k.ang;
       if (k.kind === 'door') { k.ghost = doorOpen(G, k); k.vis = k.ghost ? 0 : 1; }
     }
+    G.puzzle.wires = AK.Wires.lay(G); // провода от ламп и ключей (wires.js)
   }
 
   const overlaps = (G, k) => G.balls.some(b => !b.stuck && (k.circle ? P.circleVsCircle(b.x, b.y, b.r + 2, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r + 2, k.world, k.orient)));
@@ -257,21 +259,31 @@
   // Угол зеркала: on — его лампа горит
   const angleOf = (k, on) => k.bang + (on ? k.pz.turn : 0);
   function turned(G, k) {
-    k.ang = angleOf(k, flipped(G, k.pz.group));
+    k.ang = angleOf(k, live(G, k.pz.group));
     P.transform(k.local, k.x, k.y, k.ang, k.world); P.transform(k.inset, k.x, k.y, k.ang, k.worldIn);
   }
 
-  // Переключает группу g; from — откуда идут импульсы к её деталям
+  // Сигнал дошёл до механизмов группы
+  function arrive(G, g, api) {
+    const pz = G.puzzle, on = !!pz.flip[g];
+    if (live(G, g) === on) return;
+    pz.live[g] = on;
+    for (const k of G.bricks) if (TURNS[k.kind] && k.pz.turn && k.pz.group === g) turned(G, k);
+    AK.Gear.flip(G, g, on);
+    const net = api && AK.Wires.net(G, g);
+    if (!net) return;
+    const ends = net.ends.filter(e => !e.src && e.node != null);
+    for (const e of ends) { api.sparks(e.x, e.y, Math.ceil(16 / ends.length), GROUP[g], 220); if (e.k) e.k.flash = 0.6; }
+    if (ends.length) api.sfx('steel', 200, api.pan(ends[0].x));
+  }
+  // Переключает группу g; from — от какой лампы побежит сигнал
   function toggle(G, g, from, api, once) {
     const pz = G.puzzle;
     if (once && pz.flip[g]) return;
+    if (AK.Wires.net(G, g)?.due > 0) arrive(G, g); // прошлый сигнал ещё в пути — механизм его не пропустит
     pz.flip[g] = !pz.flip[g];
-    const col = GROUP[g] || GROUP.a;
-    if (pz.wires) AK.Wires.fire(G, g); else for (const k of G.bricks) if (k.alive && groupOf(k) === g) pz.pulses.push({ x0: from.x, y0: from.y, k, t: 0, col });
-    for (const p of pz.portals) if (p.group === g) pz.pulses.push({ x0: from.x, y0: from.y, k: p, t: 0, col });
-    for (const k of G.bricks) if (TURNS[k.kind] && k.pz.turn && k.pz.group === g) { if (pz.wires) k.pz.due = AK.Wires.RUN; else turned(G, k); }
     api.sfx('chime', api.pan(from.x));
-    AK.Gear.flip(G, g, pz.flip[g]);
+    if (!AK.Wires.fire(G, g, from)) arrive(G, g); // нет провода — сразу
     // этап пройден: уровень может сказать, что дальше (say: { группа: [заголовок, подсказка] }), один раз
     const say = pz.say[g];
     if (say && pz.flip[g] && !pz.said[g] && !G.demo) {
@@ -280,8 +292,13 @@
     }
   }
 
-  // Поворот зеркал — только картинка, поэтому идёт по часам экрана: и в замедлении, и пока игрок целится
-  function turnMirrors(G, dt) {
+  // Сигнал в проводах и поворот зеркал идут по часам экрана: и в замедлении, и пока игрок целится, — чтобы он целился
+  // уже по тому, что вышло
+  function turnMirrors(G, dt, api) {
+    if (G.puzzle.wires) for (const g of AK.Wires.step(G, dt)) {
+      arrive(G, g, api);
+      if (G.focus) { G.focus.gridDirty = true; if (G.focus.aim) G.focus.aim.traced = null; }
+    }
     for (const k of G.bricks) if (TURNS[k.kind] && k.pz.shown !== k.ang) {
       const d = k.ang - k.pz.shown, s = Math.abs(k.pz.turn) * dt / TURN_T;
       k.pz.shown = Math.abs(d) <= s ? k.ang : k.pz.shown + Math.sign(d) * s;
@@ -290,13 +307,6 @@
 
   function step(G, dt, api) {
     const pz = G.puzzle;
-    if (pz.wires) {
-      AK.Wires.step(G, dt);
-      for (const k of G.bricks) if (k.pz?.due > 0 && (k.pz.due -= dt) <= 0) { // сигнал добежал — механизм сработал
-        turned(G, k); k.flash = 0.6;
-        api.sfx('steel', 200, api.pan(k.x)); api.sparks(k.x, k.y, 14, GROUP[k.pz.group], 240);
-      }
-    }
     for (const g in pz.timers) if ((pz.timers[g] -= dt) <= 0) {
       delete pz.timers[g];
       if (pz.flip[g]) toggle(G, g, G.bricks.find(k => k.pz?.fires === g) || G.paddle, api);
@@ -424,7 +434,7 @@
     if (G.focus && (!k.pz.once || !flipped(G, g))) AK.Focus.charge(G, k);
     if (k.pz.hold) { // горит — удар только заводит таймер заново (и печь льёт ещё)
       pz.timers[g] = pz.hold[g] = k.pz.hold;
-      if (flipped(G, g)) AK.Gear.flip(G, g, true);
+      if (live(G, g)) AK.Gear.flip(G, g, true);
     }
     toggle(G, g, k, api, k.pz.once || !!k.pz.hold); // once — только включает, обратно не переключает
   }
@@ -479,6 +489,7 @@
     if (k.kind !== 'key' || !k.pz || !k.pz.fires) return;
     const g = k.pz.fires;
     if (!G.bricks.some(o => o.alive && o.kind === 'key' && o.pz && o.pz.fires === g)) toggle(G, g, k, api, true);
+    else AK.Wires.fire(G, g, k, true); // ключей ещё хватает: сигнал добежит до общего провода
   }
   // Что снесёт заряд k0, если мяч ударит в него через t секунд: тот же расчёт, что у взрыва (game.js explode).
   // Возвращает звенья [{ k, x, y — где он будет, x0, y0 — откуда дошёл огонь }], первое — сам заряд.
@@ -514,6 +525,6 @@
 
   AK.Puzzle = {
     FIXED, GROUP, BELLS, SW_COOL, build, handIndex, levelOf, start, toggle, step, turnMirrors, ball, passes, hit, lamp, shield, wanted, destroyed, chain, remaining,
-    flipped, doorOpen, running, portalOn, angleOf,
+    flipped, live, doorOpen, running, portalOn, angleOf,
   };
 })(window.AK);
