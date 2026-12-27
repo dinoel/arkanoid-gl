@@ -303,6 +303,11 @@
     Pals.saved(f, b);
   };
   Pals.reach = f => 1 + 0.85 * f.puff;
+  // На телефоне рыбки крупнее: всё считается в обычном размере, а растёт вокруг носа — и рисунок (draw.js), и то, чем
+  // рыбка достаёт мяч. grown — где на самом деле i-й позвонок
+  Pals.grow = G => (G.size?.item > 1 ? 1.32 : 1);
+  const jt = [0, 0];
+  Pals.grown = (f, i) => { const k = Pals.grow(f.G); jt[0] = f.x + (f.q[i * 2] - f.x) * k; jt[1] = f.y + (f.q[i * 2 + 1] - f.y) * k; return jt; };
   // Раздутое тело — шар: его радиус на доле длины u (0 — рыло, 1 — хвост)
   Pals.ball = u => { const c = (u - 0.42) / 0.45; return Math.abs(c) < 1 ? 23 * Math.sqrt(1 - c * c) : 0; };
   // Шип: из точки (x, y) по направлению (dx, dy), длиной h
@@ -350,7 +355,7 @@
       if (Math.hypot(q.vx, q.vy) > 14) q.a += wrap(Math.atan2(q.vy, q.vx) - q.a) * (1 - Math.exp(-dt * 12));
       q.ph += dt * (10 + Math.hypot(q.vx, q.vy) * 0.06);
       const b = q.b;
-      if (b && Math.hypot(b.x - q.x, b.y - q.y) < b.r + 15 && b.y > G.paddle.y) {
+      if (b && Math.hypot(b.x - q.x, b.y - q.y) < b.r + 15 * Pals.grow(G) && b.y > G.paddle.y) {
         up(G, b, 10);
         q.out = 1e-6; q.b = null; q.vx = clamp(q.vx * 0.2, -60, 60); q.vy = -360;
         AK.Water.splash(q.x, surf(G, q.x), 0.4, 10);
@@ -622,7 +627,7 @@
   // Погладили на подаче: рыбка рада — пузыри, круг на месте или сальто. true — попали по рыбке
   Pals.pet = (G, x, y) => {
     if (G.puzzle || G.state !== 'serve' || G.demo) return false;
-    const f = G.fishes.find(o => free(o) && [0, 6, 12].some(i => Math.hypot(o.q[i * 2] - x, o.q[i * 2 + 1] - y) < 26));
+    const f = G.fishes.find(o => free(o) && [0, 6, 12].some(i => { const [a, b] = Pals.grown(o, i); return Math.hypot(a - x, b - y) < 26 * Pals.grow(G); }));
     if (!f || !AK.Water.on || dry(G, f.x)) return false;
     f.petted = (f.petted || 0) + 1;
     f.mouth = 1; f.jolt = 1; f.scare = 0;
@@ -670,8 +675,8 @@
     scout(G);
     for (const f of G.fishes) {
       if (f.power !== 'fire' || Math.random() > dt * 16) continue;
-      const i = 2 * ((Math.random() * 12) | 0), life = rand(0.25, 0.5);
-      G.particles.push({ x: f.q[i] + rand(-4, 4), y: f.q[i + 1] + rand(-4, 4), vx: rand(-14, 14), vy: rand(-60, -20), life, max: life, size: rand(4, 7), col: [1, 0.42, 0.1], g: -60, drag: 1, type: 1 });
+      const [qx, qy] = Pals.grown(f, (Math.random() * 12) | 0), life = rand(0.25, 0.5);
+      G.particles.push({ x: qx + rand(-4, 4), y: qy + rand(-4, 4), vx: rand(-14, 14), vy: rand(-60, -20), life, max: life, size: rand(4, 7), col: [1, 0.42, 0.1], g: -60, drag: 1, type: 1 });
     }
   };
   // После рыбок: капсула во рту едет вместе с носом
@@ -761,7 +766,7 @@
   Pals.draw = (G, t) => {
     R.lit(0);
     const kids = AK.Shoal.colors(G.fishes.some(f => f.role === 'fry') ? 'fry' : 'keeper');
-    for (const q of G.fry) Pals.mini(q, 1, kids, q.out ? clamp(1.1 - q.out, 0, 1) : 1);
+    for (const q of G.fry) Pals.mini(q, Pals.grow(G), kids, q.out ? clamp(1.1 - q.out, 0, 1) : 1);
     for (const j of G.jets) drawJet(j);
   };
   Pals.drawBubbles = (G, t) => { R.lit(0); for (const q of G.bubs) Pals.bubble(q, t); };

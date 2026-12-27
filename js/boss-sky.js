@@ -206,9 +206,8 @@
       for (const h of bs.hands) if (h.slam > 0 && h.slam < WIND && live(h)) {
         const k = U.smooth(h.slam / WIND), lock = h.slam > WIND * 0.68, y1 = 898, w = lerp(52, 38, k);
         const c = lock ? [1, 0.45, 0.3] : glow;
-        R.color(c[0], c[1], c[2], 0, 1); R.color2(c[0], c[1], c[2], (lock ? 0.4 : 0.22) * k * a, 1); R.rectV(h.sx - w, h.y + 40, w * 2, y1 - h.y - 40);
-        R.color(c[0], c[1], c[2], 0.55 * k * a, 1); R.line(h.sx - w, h.y + 60, h.sx - w, y1, 1.4); R.line(h.sx + w, h.y + 60, h.sx + w, y1, 1.4);
-        for (let i = 0; i < 4; i++) { const u = (t * 1.6 + i / 4) % 1, y = lerp(h.y + 70, y1 - 14, u); R.color(c[0], c[1], c[2], 0.75 * Math.sin(u * Math.PI) * k * a, 1); R.line(h.sx - 13, y - 9, h.sx, y, 2.4); R.line(h.sx + 13, y - 9, h.sx, y, 2.4); }
+        AK.Rays.haze(h.sx, h.y + 40, h.sx, y1, t, { col: c, w: w * 0.95, k: (lock ? 2.4 : 1.5) * k * a, amp: 9, seed: h.s });
+        for (let i = 0; i < 5; i++) { const u = (t * 1.2 + i / 5) % 1; R.color(c[0], c[1], c[2], Math.min(1, 1.6 * Math.sin(u * Math.PI) * k * a), 1); AK.Rays.ripple(h.sx + 5 * Math.sin(u * 7 + t * 2), lerp(h.y + 70, y1 - 22, u), w * lerp(0.45, 0.95, u), 15, 2.2, t, i); }
       }
       // руки держатся за голову струями воды
       for (const h of bs.hands) {
@@ -295,7 +294,7 @@
         if (h.ball) { // куда бросит
           const u = Math.min(1, h.hold / 0.35), x = h.at.x, y = h.at.y;
           R.color(0.5, 0.95, 1, 0.55 * u, 1); R.soft(x, y, 52);
-          for (let s = 40 + (t * 260) % 26; s < 480; s += 26) { R.color(0.6, 1, 1, u * (1 - s / 480), 1); R.line(x + h.dx * s, y + h.dy * s, x + h.dx * (s + 12), y + h.dy * (s + 12), 2.2); }
+          AK.Rays.dots(x, y, x + h.dx * 480, y + h.dy * 480, t, { col: [0.6, 1, 1], a: u, gap: 26, speed: 260, r: 2.8, far: true, from: 40 });
         }
       }
       hpBar(bs);
@@ -725,17 +724,17 @@
       }
       // прицел и сам луч: внутри белый, по краям рыжий, по нему бегут кольца света
       if (beam > 0 && c.alive) {
-        const y0 = q.y + 26 * SZ, y1 = 905, k = clamp(beam / AIM_T, 0, 1), lock = beam > AIM_T - LOCK;
-        if (beam < AIM_T) {
-          const w = lerp(BEAM_W * 1.3, 3, U.smooth(k));
-          R.color(1, 0.8, 0.35, 0.3 + 0.5 * k, 1); R.line(q.x - w, y0, q.x - w, y1, 1.3); R.line(q.x + w, y0, q.x + w, y1, 1.3);
-          R.color(1, lock ? 0.5 : 0.8, 0.3, 0.16 * k, 1); R.rect(q.x - w, y0, w * 2, y1 - y0);
-          R.color(1, 0.7, 0.3, 0.6 * k, 1); R.ring(q.x, y1 - 12, 34 - 16 * k, 0.12);
+        const y0 = q.y + 26 * SZ, y1 = 905, k = clamp(beam / AIM_T, 0, 1), Rays = AK.Rays;
+        if (beam < AIM_T) { // огоньки закручиваются в жгут всё туже, на воде разгорается пятно — туда и ударит
+          const e = U.smooth(k), hot = [1, lerp(0.8, 0.5, e), 0.3];
+          Rays.haze(q.x, y0, q.x, y1, t, { col: hot, w: BEAM_W * lerp(1.5, 0.9, e), k: 0.35 + 0.65 * k, from: 0.4 });
+          Rays.coil(q.x, y0, q.x, y1 - 8, t, { col: hot, w: lerp(BEAM_W * 1.35, 9, e), a: 0.35 + 0.65 * k, spin: 6 + 9 * e, size: 0.8 + 0.5 * e });
+          for (let i = 0; i < 3; i++) { const u = (t * 1.1 + i / 3) % 1; R.color(1, 0.75, 0.35, 0.8 * k * Math.sin(u * Math.PI), 1); Rays.ripple(q.x, y1 - 14, lerp(70, 18, u), lerp(20, 6, u), 2, t, i); }
+          R.color(1, 0.65, 0.25, 0.5 * k * k, 1); R.soft(q.x, y1 - 10, 60);
         }
         if (lit > 0.02) {
-          const fl = 0.9 + 0.1 * Math.sin(t * 43), w = BEAM_W * lit * fl;
-          for (const [m, col, al] of [[1.7, [1, 0.35, 0.06], 0.13], [1, [1, 0.5, 0.1], 0.26], [0.55, [1, 0.66, 0.22], 0.36], [0.2, [1, 0.92, 0.7], 0.8]]) { R.color(col[0], col[1], col[2], al * lit, 1); R.rect(q.x - w * m, y0, w * m * 2, y1 - y0); }
-          for (let i = 0; i < 7; i++) { const u = (t * 2.4 + i / 7) % 1; R.color(1, 0.8, 0.4, 0.3 * lit * Math.sin(u * Math.PI), 1); R.soft(q.x, lerp(y0, y1, u), w * 1.9); }
+          const fl = 0.9 + 0.1 * Math.sin(t * 43);
+          Rays.beam(q.x, y0, q.x, y1, t, { col: [1, 0.5, 0.12], w0: BEAM_W * 0.95 * fl, w1: BEAM_W * 1.2 * fl, a: 0.85, power: lit, amp: 9, hot: 0.85, strands: 5, rough: 0.34, wl: 0.017, run: 9, step: 13 });
           R.color(1, 0.7, 0.3, 0.6 * lit, 1); R.soft(q.x, y1 - 6, 92 * lit * fl);
         }
       }

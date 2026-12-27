@@ -292,6 +292,7 @@
     G.magnet = 0;
     G.levelTime = 0; G.combo = 0; G.acc = 0;
     G.slo = { pace: 1, hold: 0, used: 0, rest: G.challenge ? 0 : G.slo.rest, on: false, last: false }; G.pace = 1;
+    Wt.pool = !!lv.puzzle;
     Wt.reset();
     AK.Seabed.reset();
     AK.Deep.reset();

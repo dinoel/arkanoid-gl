@@ -191,7 +191,7 @@
 
   // Малёк: каплевидное тельце с полосой, хвост виляет; dir — куда смотрит (при развороте сплющивается)
   function drawFry(f) {
-    const s = 6.5 * f.s, d = f.dir, tilt = clamp(f.vy / 160, -0.6, 0.6), w = Math.sin(time * (9 + Math.min(Math.hypot(f.vx, f.vy) / 14, 14)) + f.ph) * 0.32;
+    const s = 6.5 * f.s * AK.Pals.grow(AK.G), d = f.dir, tilt = clamp(f.vy / 160, -0.6, 0.6), w = Math.sin(time * (9 + Math.min(Math.hypot(f.vx, f.vy) / 14, 14)) + f.ph) * 0.32;
     const P = (u, v) => [f.x + u * s * d - v * s * tilt * d * 0.4, f.y + v * s + u * s * tilt];
     const [ax, ay] = P(1.15, 0), [bx, by] = P(0.15, -0.46), [cx, cy] = P(0.15, 0.46), [ex, ey] = P(-0.95, w * 0.35), [hx, hy] = P(-1.6, -0.48 + w), [ix, iy] = P(-1.6, 0.48 + w);
     R.color(1, 0.74, 0.22, 0.95); R.color2(0.75, 0.32, 0.1, 0.9);

@@ -24,6 +24,7 @@
   const Wt = {
     floor: H,                               // y дна: на стоящем телефоне глубже нижнего края поля (deep.js)
     on: true, level: Y0, levelT: Y0, wet: Y0,
+    pool: false,                            // вода головоломки (game.js)
     lift: 0,                                // прилив: на сколько море поднялось само (events.js)
     cols: COLS, rows: ROWS, x0: L, y0: GY0, cell: CELL,
     shore: new Float32Array(NS),            // y кромки в узлах — для шейдера и физики
@@ -35,8 +36,10 @@
   const s = new Float32Array(NS), sv = new Float32Array(NS); // смещение кромки от уровня и его скорость
   let time = 0, rip = 0; // rip — сколько прошло с последнего шага ряби
 
-  // Плеск в покое — сумма двух медленных бегущих волн
-  const lap = x => 1.1 * Math.sin(x * 0.017 + time * 0.8) + 0.6 * Math.sin(x * 0.041 - time * 1.2);
+  // Плеск в покое — медленные бегущие волны: ровной чертой вода не лежит и в штиль. В головоломках море тише: их
+  // решения рассчитаны на эту воду
+  const SEA = [2.7, 1.4, 0.6], POOL = [1.1, 0.6, 0];
+  const lap = x => { const [a, b, c] = Wt.pool ? POOL : SEA; return a * Math.sin(x * 0.017 + time * 0.8) + b * Math.sin(x * 0.041 - time * 1.2) + c * Math.sin(x * 0.093 + time * 1.9); };
 
   Wt.shoreAt = x => {
     const f = clamp((x - L) / SDX, 0, NS - 1.001), i = f | 0, t = f - i;

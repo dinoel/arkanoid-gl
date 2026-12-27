@@ -90,7 +90,7 @@
     PUSH.length = 0;
     const Wt = AK.Water, add = (x, y, r, vx, vy) => PUSH.push(x, y, r, vx, vy);
     for (const f of G.fishes) {
-      for (const [i, r] of [[0, 6], [3, 11], [6, 11], [9, 7], [12, 5]]) add(f.q[i * 2], f.q[i * 2 + 1], r, f.vx, f.vy);
+      for (const [i, r] of [[0, 6], [3, 11], [6, 11], [9, 7], [12, 5]]) { const [x, y] = AK.Pals.grown(f, i); add(x, y, r * AK.Pals.grow(G), f.vx, f.vy); }
     }
     for (const b of G.balls) if (Wt.depth(b.x, b.y) > -2) add(b.x, b.y, b.r + 3, b.vx, b.vy);
     for (const u of G.powerups) if (u.inW) add(u.x, u.y, 10, u.vx, u.vy);

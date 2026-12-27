@@ -376,7 +376,7 @@
     R.lit(0);
     R.color(1, 0.5, 0.12, 0.35 * h, 1); R.soft(m.x, m.y, 74 * s * (0.7 + 0.3 * h));
     if (!on) return;
-    for (let y = m.y + m.r + 14 + ((t * 90) % 22); y < y1; y += 22) { R.color(1, 0.55, 0.15, 0.5 * h, 1); R.line(m.x, y, m.x, Math.min(y + 11, y1), 2); }
+    AK.Rays.dots(m.x, m.y + m.r + 8, m.x, y1, t, { col: [1, 0.55, 0.15], a: 0.7 * h, speed: 90, r: 2.6, seed: m.ph });
     R.color(1, 0.5, 0.12, 0.7 * h, 1); R.ring(m.x, y1, 15 * s * (1.6 - 0.6 * h), 0.14);
     if (h > 0.25) Crew.drawBomb({ x: m.x, y: m.y + m.r * (0.4 + 0.6 * h), r: 13 * h * (s / 0.8), t: 9, vx: 0, vy: 0, ph: 1 }, t);
   }

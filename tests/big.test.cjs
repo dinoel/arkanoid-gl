@@ -160,3 +160,28 @@ test('капсула любых пропорций — выпуклая и ну�
     assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - w) < 2 && Math.abs(Math.max(...ys) - Math.min(...ys) - h) < 2, `${w} × ${h}`);
   }
 });
+
+test('на телефоне рыбки крупнее — и мяч достают дальше: и ртом, и хвостом', () => {
+  // Сколько точек вокруг золотой рыбки, где она поймает или отобьёт падающий мяч (мяч везде одного размера)
+  const reach = (big, side) => {
+    const AK = game(3, { water: true }), G = AK.G;
+    G.big = big; G.newGame(3, false, 1, 'classic'); frames(G, 2);
+    G.state = 'play';
+    const f = G.fishes.find(o => ('yaw' in o) === side), b = G.balls[0];
+    f.left = 20; f.gold = 1;
+    let n = 0;
+    for (let x = -130; x <= 130; x += 5) for (let y = -90; y <= 90; y += 5) {
+      const c = Object.assign(Object.create(Object.getPrototypeOf(f)), f, { role: null, hold: null, saves: 0 }); // пробует копия: сама рыбка не сдвинется
+      Object.assign(b, { x: f.x + x, y: f.y + y, r: 9, vx: 0, vy: 300, stuck: false, bub: null, rise: false });
+      G.balls = [b];
+      c.update(1e-6);
+      if (c.hold || c.saves) n++;
+    }
+    return n;
+  };
+  for (const side of [true, false]) {
+    const small = reach(false, side), large = reach(true, side);
+    assert.ok(small > 20, 'ловит и обычная: ' + small);
+    assert.ok(large > small * 1.25 && large < small * 1.9, `${side ? 'ртом' : 'хвостом'}: ${small} → ${large}`);
+  }
+});

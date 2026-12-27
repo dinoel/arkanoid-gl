@@ -167,17 +167,17 @@
   // Удар хвостом. Мяч на подлёте к вуали — рыбка замахивается, отводя хвост от него; мяч у вуали (или задел
   // тело) — бьёт
   function tailBall(f, dt) {
-    const G = f.G, q = f.q, i = (N - 1) * 2;
-    const hx = q[i] + Math.cos(f.tf) * TAIL * 0.55, hy = q[i + 1] + Math.sin(f.tf) * TAIL * 0.55; // середина вуали
+    const G = f.G, grow = AK.Pals.grow(G), R1 = HIT_R * grow, [tx, ty] = AK.Pals.grown(f, N - 1);
+    const hx = tx + Math.cos(f.tf) * TAIL * 0.55 * grow, hy = ty + Math.sin(f.tf) * TAIL * 0.55 * grow; // середина вуали
     let wind = 0;
-    const big = AK.Pals.reach(f);
+    const big = AK.Pals.reach(f) * grow;
     for (const b of G.balls) {
       if (b.stuck || b.vy <= 0 || b.bub) continue;
-      let hit = Math.hypot(b.x - hx, b.y - hy) < HIT_R + b.r;
-      for (let j = 0; !hit && j < N; j += 2) hit = Math.hypot(b.x - q[j * 2], b.y - q[j * 2 + 1]) < WID[j] * big + b.r + 2;
+      let hit = Math.hypot(b.x - hx, b.y - hy) < R1 + b.r;
+      for (let j = 0; !hit && j < N; j += 2) { const [x, y] = AK.Pals.grown(f, j); hit = Math.hypot(b.x - x, b.y - y) < WID[j] * big + b.r + 2; }
       if (hit) { slap(f, b, hx, hy); return; }
-      const t = (hy - HIT_R - b.r - b.y) / b.vy;
-      if (t < WIND && t > -0.05 && Math.abs(b.x + b.vx * Math.max(t, 0) - hx) < HIT_R + 20) { wind = 1; f.side = sideOf(f, b.x, b.y); }
+      const t = (hy - R1 - b.r - b.y) / b.vy;
+      if (t < WIND && t > -0.05 && Math.abs(b.x + b.vx * Math.max(t, 0) - hx) < R1 + 20) { wind = 1; f.side = sideOf(f, b.x, b.y); }
     }
     f.wind += (wind - f.wind) * (1 - Math.exp(-dt * 16));
   }
@@ -293,7 +293,7 @@
       // нос — на REACH впереди точки встречи, чтобы там оказался хвост. Носом к стенке хвост до неё не достанет —
       // тогда мяч встречает тело, и хвост бьёт всё равно
       if (f.kickT > 0.12) head = f.ang; // только что ударила — проносится вперёд
-      else tx = clamp(target(f, y0) + (Math.cos(f.ang) >= 0 ? REACH : -REACH), L + 14, RX - 14);
+      else tx = clamp(target(f, y0) + (Math.cos(f.ang) >= 0 ? REACH : -REACH) * AK.Pals.grow(f.G), L + 14, RX - 14);
       f.mode = null;
       tailBall(f, dt);
     } else f.wind = 0;
@@ -735,6 +735,9 @@
     }
   }
 
+  // Точка поля в координатах рисунка: весь он вырастет вокруг носа (Pals.grow), а пузыри и круги — там, где были
+  const onArt = { x: 0, y: 0 };
+  const here = (f, o) => { const k = AK.Pals.grow(f.G); onArt.x = f.x + (o.x - f.x) / k; onArt.y = f.y + (o.y - f.y) / k; return onArt; };
   // Рисует рыбку; under — плёнка воды над предметом в толще (draw.js)
   proto.draw = function (under) {
     const f = this, Wt = AK.Water, g = f.gold;
@@ -775,14 +778,14 @@
     if (f.flare > 0) { R.color(1, 0.9, 0.55, 0.6 * f.flare * f.flare, 1); bodyShape(); }
     // там, где хвост ударил по мячу, расходится кольцо волны и вспыхивает
     if (f.slap > 0 && f.hitAt) {
-      const k = 1 - f.slap, h = f.hitAt;
+      const k = 1 - f.slap, h = here(f, f.hitAt);
       R.color(0.85, 0.95, 1, 0.5 * f.slap, 1); R.ring(h.x, h.y, 8 + 34 * U.smooth(k), 0.1);
       R.color(1, 0.85, 0.45, 0.45 * f.slap * f.slap, 1); R.soft(h.x, h.y, 22);
     }
     for (const b of f.bub) {
-      const a = 1 - b.t / b.max;
-      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(b.x, b.y, b.r, 0.3);
-      R.color(1, 1, 1, 0.55 * a, 1); R.disc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3);
+      const a = 1 - b.t / b.max, { x, y } = here(f, b);
+      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(x, y, b.r, 0.3);
+      R.color(1, 1, 1, 0.55 * a, 1); R.disc(x - b.r * 0.35, y - b.r * 0.35, b.r * 0.3);
     }
   };
 

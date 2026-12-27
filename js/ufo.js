@@ -18,6 +18,7 @@
   const MOB_S = 0.8, MOB_R = 27;           // монстр: размер и радиус при размере 1
   const HULL = [-72, 3, -50, -10, 0, -20, 50, -10, 72, 3, 44, 17, 0, 24, -44, 17]; // выпуклый корпус; купол — круг
   const DOME = [0, -17, 21];
+  const SWAY = 80; // px: на столько она плавает вбок, пока висит
   const rand = (a, b) => a + Math.random() * (b - a);
 
   const Ufo = AK.Ufo = { soon: false, COL };
@@ -37,10 +38,37 @@
   };
 
   // ---------- Тарелка ----------
+  // Где повиснуть: всякий раз на новой высоте — под потолком, посреди поля или над водой. Пояс берём не тот, что в
+  // прошлый раз, а в нём — место, где тарелка закроет меньше всего кирпичей; если там слишком тесно — другой пояс
+  const BELTS = [[165, 260], [300, 430], [490, 590]], TIGHT = 1.6;
+  let belt = -1;
+  const covers = (G, x, y, s) => {
+    let sum = 0;
+    const hw = 62 * s + SWAY * 0.6, up = 36 * s, dn = 20 * s;
+    for (const k of G.bricks) {
+      if (!k.alive || k.ghost) continue;
+      const r = k.rad * 0.85, w = Math.min(k.x + r, x + hw) - Math.max(k.x - r, x - hw), h = Math.min(k.y + r, y + dn) - Math.max(k.y - r, y - up);
+      if (w > 0 && h > 0) sum += (w * h) / (4 * r * r) * (k.gear ? 4 : 1);
+    }
+    return sum;
+  };
+  function perch(G, s) {
+    const cannon = G.gears.some(g => g.type === 'cannon'); // не перед стволом: он бьёт снизу вверх
+    let out = null;
+    for (const i of [0, 1, 2].sort(() => Math.random() - 0.5).sort((a, b) => (a === belt) - (b === belt))) {
+      const [y0, y1] = i === 2 && cannon ? [480, 520] : BELTS[i], edge = L + 74 * s + SWAY;
+      for (let j = 0; j < 14; j++) {
+        const x = rand(edge, W - edge), y = rand(y0, y1), c = covers(G, x, y, s);
+        if (!out || c < out.c) out = { x, y, c, i };
+      }
+      if (out.c < TIGHT) break;
+    }
+    belt = out.i;
+    return out;
+  }
   function arrive(G, u) {
-    const side = Math.random() < 0.5 ? -1 : 1, s = size(G);
-    const y = G.gears.some(g => g.type === 'cannon') ? 520 : 585; // у пушки — повыше, чтобы не висела перед стволом
-    Object.assign(u, { phase: 'in', t: 0, shoo: false, side, s, cx: W / 2 + side * rand(0, 90), y0: y, x: W / 2 + side * (W / 2 + 120), y: y - 90, vx: 0, vy: 0, ang: 0, w: 0,
+    const side = Math.random() < 0.5 ? -1 : 1, s = size(G), { x: cx, y } = perch(G, s);
+    Object.assign(u, { phase: 'in', t: 0, shoo: false, side, s, cx, y0: y, x: W / 2 + side * (W / 2 + 120), y: y - 90, vx: 0, vy: 0, ang: 0, w: 0,
       left: u.fetch ? 0 : Math.min(2, CROWD - G.mobs.length), out: 0, next: 0.7, beam: 0, shield: 0, hx: 0, hy: 0, look: [0, 0], hum: 0 });
     u.visits++;
     if (!told && !G.demo) { told = true; AK.UI.banner(AK.T('FLYING SAUCER'), AK.T('A burning ball or its own bomb brings it down'), 2.6); }
@@ -53,7 +81,7 @@
       u.x = lerp(W / 2 + u.side * (W / 2 + 120), u.cx, e); u.y = u.y0 - 90 * (1 - e) + 10 * Math.sin(u.t * 6) * (1 - k);
       if (k >= 1) { u.phase = 'hover'; u.t = 0; }
     } else if (u.phase === 'hover') {
-      u.x = u.cx + 80 * Math.sin(u.t * 0.62) * Math.min(1, u.t); u.y = u.y0 + 7 * Math.sin(u.t * 2.1);
+      u.x = u.cx + SWAY * Math.sin(u.t * 0.62) * Math.min(1, u.t); u.y = u.y0 + 7 * Math.sin(u.t * 2.1);
       if (u.left > 0 && (u.next -= dt) <= 0) {
         spawn(G, u);
         u.next = GAP; u.out = u.t;
@@ -360,14 +388,18 @@
   }
   function beam(u, t) {
     if (u.beam < 0.02) return;
-    const y0 = 16, y1 = 150;
-    for (const [w, a] of [[1, 0.1], [0.62, 0.12], [0.3, 0.13]]) {
-      R.color(0.45, 1, 0.8, a * u.beam, 1); R.color2(0.3, 1, 0.75, 0, 1);
-      quadG(-26 * w, y0, 26 * w, y0, 66 * w, y1, -66 * w, y1);
+    const Rays = AK.Rays, z = u.s, x = u.x - Math.sin(u.ang) * 16 * z, y0 = u.y + 14 * z, y1 = u.y + 150 * z, x1 = x + 9 * z * Math.sin(t * 1.3); // низ луча отстаёт и качается
+    const g0 = 24 * z, g1 = 60 * z;
+    R.lit(0);
+    for (const [m, k] of [[1, 0.42], [0.55, 0.4]]) Rays.haze(x, y0, x1, y1, t, { col: [0.35, 1, 0.75], w: g0 * m, w1: g1 * m, k: k * u.beam, amp: 5 * z, seed: m, melt: 1 });
+    for (let i = 0; i < 6; i++) { // кольца света опускаются, расходясь
+      const f = (t * 0.75 + i / 6) % 1, w = lerp(g0, g1, f);
+      R.color(0.7, 1, 0.9, 0.75 * u.beam * Math.sin(Math.PI * Math.min(1, f * 1.15 + 0.08)) * (1 - f * 0.5), 1);
+      Rays.ripple(lerp(x, x1, f) + 2 * Math.sin(t * 5 + i), lerp(y0, y1, f) - 6 * z, w, w * 0.26, 1.7 * z, t, i);
     }
-    for (let i = 0; i < 5; i++) {
-      const f = (t * 0.9 + i / 5) % 1, y = lerp(y0, y1, f), w = lerp(26, 66, f);
-      R.color(0.7, 1, 0.9, 0.5 * u.beam * (1 - f), 1); line(-w, y, w, y, 1.6);
+    for (let i = 0; i < 10; i++) { // пылинки поднимаются по спирали
+      const f = 1 - ((t * (0.35 + 0.25 * U.hash(i, 3, 7)) + U.hash(i, 5, 7)) % 1), h = t * 3 + i * 2.4;
+      R.color(0.8, 1, 0.9, 0.8 * u.beam * Math.sin(Math.PI * f) * (0.55 + 0.45 * Math.cos(h)), 1); R.disc(lerp(x, x1, f) + Math.sin(h) * lerp(g0, g1, f) * 0.8, lerp(y0, y1, f), 1.8 * z);
     }
   }
   function shield(u) {

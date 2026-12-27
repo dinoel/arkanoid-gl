@@ -60,10 +60,20 @@
   // Куда ударит: столб света набирает силу, на воде сходится кольцо
   function warning(s, t) {
     const k = clamp(s.t / (s.help ? 0.7 : 0.95), 0, 1), y = s.help ? s.k.y : surf(s.x), w = lerp(26, 7, k), f = 0.75 + 0.25 * Math.sin(t * (30 + 40 * k));
-    R.color(0.55, 0.75, 1, 0, 1); R.color2(0.6, 0.8, 1, (0.1 + 0.3 * k * k) * f, 1);
-    R.quadG(s.x - w, T, s.x + w, T, s.x + w * 0.6, y, s.x - w * 0.6, y);
-    R.color(0.75, 0.9, 1, (0.15 + 0.6 * k) * f, 1);
-    for (let i = 0; i < 9; i++) { const v = T + ((i / 9 + t * 0.9) % 1) * (y - T); R.line(s.x, v, s.x, v + 26, 1.6 + 1.2 * k); }
+    const Rays = AK.Rays, C = [0.55, 0.8, 1];
+    Rays.haze(s.x, T, s.x, y, t, { col: C, w: w * 1.3, k: (0.35 + 0.9 * k * k) * f, amp: 5, seed: s.x });
+    // пробные разряды тянутся вниз из тучи: чем ближе удар, тем ниже и чаще
+    const n = Math.floor(t * 16), reach = lerp(0.25, 1, k);
+    for (let j = 0; j < 2; j++) if (hash(n * 3 + j + s.x) < 0.45 + 0.5 * k) {
+      let px = s.x + 8 * (hash(n + j * 7) - 0.5), py = T;
+      const m = 14, y2 = T + (y - T) * reach * (0.6 + 0.4 * hash(n + j * 11));
+      for (let i = 1; i <= m; i++) {
+        const u = i / m, x = s.x + (hash(n * 5 + i * 3 + j * 31) - 0.5) * (16 + 14 * (1 - k)), v = lerp(T, y2, u), q = (0.25 + 0.75 * k) * (1 - 0.75 * u);
+        R.color(0.55, 0.8, 1, 0.28 * q, 1); R.line(px, py, x, v, 7); R.color(0.88, 0.96, 1, 0.9 * q, 1); R.line(px, py, x, v, 1.3 + 0.8 * k);
+        px = x; py = v;
+      }
+    }
+    for (let i = 0; i < 2; i++) { const u = (t * 1.4 + i / 2) % 1; R.color(0.75, 0.92, 1, 0.8 * k * Math.sin(u * Math.PI), 1); Rays.ripple(s.x, y - 4, lerp(66, 16, u), lerp(17, 5, u), 2, t, i); }
     R.color(0.7, 0.9, 1, 0.9 * f, 1); R.ring(s.x, y - 3, lerp(66, 22, k), 0.1);
     R.color(0.6, 0.85, 1, 0.35 * k * f, 1); R.soft(s.x, y, 60);
   }
@@ -128,19 +138,19 @@
   const COAT = [[-1, 0.5, 0.78, 0.95], [-0.8, 0.27, 0.52, 0.75], [-0.1, 0.09, 0.25, 0.44], [0.22, 0.08, 0.21, 0.37], [0.3, 0.42, 0.62, 0.72], [0.75, 0.26, 0.47, 0.6], [1, 0.1, 0.3, 0.44]];
   function whale(e, t) {
     if (e.x < -330 || e.x > 1050) return;
-    const dir = e.dir, K = 1.08, swim = Math.sin(t * 2.4), x0 = e.x - dir * 62 * K, y0 = surf(clamp(e.x, L, RX)) + 26 + 5 * Math.sin(t * 1.3 + e.seed) - 5 * e.h;
+    const dir = e.dir, K = 0.68, Z = 0.64, swim = Math.sin(t * 2.4), x0 = e.x - dir * 62 * K, y0 = surf(clamp(e.x, L, RX)) + 18 + 4 * Math.sin(t * 1.3 + e.seed) - 4 * e.h; // Z — мелочи: глаз, пятна, толщина линий
     // точка тела: хвост загнут вверх и ходит вверх-вниз
     const P = (u, v) => { const w = u < -40 ? (u + 40) / 166 : 0; return [x0 + dir * u * K, y0 + (v - 40 * w * w + 13 * swim * w * w) * K]; };
     const at2 = (p, h) => P(p[0], h < 0 ? -h * p[1] : h * p[2]);
     R.lit(0);
-    R.color(0.2, 0.55, 0.9, 0.1, 1); R.soft(x0, y0 - 10, 230);
+    R.color(0.2, 0.55, 0.9, 0.1, 1); R.soft(x0, y0 - 8, 150);
     // лопасти хвоста
     const [c0, c1] = P(-204, -1), flap = 1 - 0.35 * swim;
     for (const s of [-1, 1]) {
       const q = v => { const o = []; for (let i = 0; i < v.length; i += 2) o.push(c0 + s * v[i] * K, c1 + v[i + 1] * K * flap); return o; };
       R.color(0.1, 0.27, 0.45, 1); R.color2(0.26, 0.5, 0.72, 1); R.polyShade(q([-3, 9, 10, -14, 31, -33, 62, -40, 53, -19, 30, 0, 9, 7]), c0 + s * 24 * K, c1 - 14 * K * flap, 0, -1, 0.5);
       const r = q([3, 0, 10, -14, 31, -33, 62, -40]);
-      R.color(0.65, 0.9, 1, 0.7, 1); for (let i = 0; i + 3 < r.length; i += 2) R.line(r[i], r[i + 1], r[i + 2], r[i + 3], 1.8);
+      R.color(0.65, 0.9, 1, 0.7, 1); for (let i = 0; i + 3 < r.length; i += 2) R.line(r[i], r[i + 1], r[i + 2], r[i + 3], 1.4);
     }
     for (let j = 0; j + 1 < COAT.length; j++) {
       const [h0, r0, g0, b0] = COAT[j], [h1, r1, g1, b1] = COAT[j + 1];
@@ -148,18 +158,18 @@
       for (let i = 0; i + 1 < curve.length; i++) R.quadG(...at2(curve[i], h0), ...at2(curve[i + 1], h0), ...at2(curve[i + 1], h1), ...at2(curve[i], h1));
     }
     R.color(0.75, 0.95, 1, 0.8, 1);
-    for (let i = 1; i + 1 < curve.length; i++) R.line(...at2(curve[i], -1), ...at2(curve[i + 1], -1), 2);
+    for (let i = 1; i + 1 < curve.length; i++) R.line(...at2(curve[i], -1), ...at2(curve[i + 1], -1), 1.6);
     // складки на горле, улыбка, плавник, глаз, пятнышки
-    const arc = (u0, h0, u1, h1, sag, w) => { let p = P(u0, h0); for (let i = 1; i <= 10; i++) { const f = i / 10, q = P(lerp(u0, u1, f), lerp(h0, h1, f) + sag * Math.sin(f * Math.PI)); R.line(...p, ...q, w); p = q; } };
+    const arc = (u0, h0, u1, h1, sag, w) => { let p = P(u0, h0); for (let i = 1; i <= 10; i++) { const f = i / 10, q = P(lerp(u0, u1, f), lerp(h0, h1, f) + sag * Math.sin(f * Math.PI)); R.line(...p, ...q, w * Z); p = q; } };
     R.color(0.07, 0.24, 0.38, 0.6); for (let j = 0; j < 5; j++) arc(138 - j * 5, 25 + j * 6, 20 + j * 9, 27 + j * 6, 5, 1.5);
     R.color(0.02, 0.07, 0.14, 0.9); arc(157, 6, 76, 9, 12, 2.6);
     const f = 0.4 * Math.sin(t * 1.9), fin = [48, 22, 14, 30, -22, 62 + 16 * f, -40, 88 + 22 * f, -8, 80 + 20 * f, 30, 50 + 8 * f], fw = []; for (let i = 0; i < fin.length; i += 2) fw.push(...P(fin[i], fin[i + 1]));
     R.color(0.16, 0.37, 0.56, 1); R.color2(0.07, 0.2, 0.36, 1); R.polyShade(fw, ...P(6, 52), 0, -1, 0.5);
     const [ex, ey] = P(92, -4);
-    R.color(0.03, 0.09, 0.17, 0.8); R.disc(ex, ey, 9.5); R.color(0.93, 0.98, 1, 1); R.disc(ex, ey, 7.4);
-    R.color(0.02, 0.05, 0.1, 1); R.disc(ex + dir * 1.4, ey - 1.6 * e.h, 5.2); R.color(1, 1, 1, 1); R.disc(ex + dir * 0.4 - 1.6, ey - 3, 1.9);
-    R.color(0.07, 0.2, 0.36, 1); { const [a0, a1] = P(82, -13 - 3 * e.h), [b0, b1] = P(103, -14 - 3 * e.h); R.line(a0, a1, b0, b1, 4); }
-    for (const [u, v, r] of [[126, -30, 3.6], [138, -20, 2.4], [114, -37, 2.6], [-24, -38, 3.6], [-40, -33, 2.4], [-10, -46, 2.2]]) { R.color(0.62, 0.86, 0.96, 0.5); R.disc(...P(u, v), r); }
+    R.color(0.03, 0.09, 0.17, 0.8); R.disc(ex, ey, 9.5 * Z); R.color(0.93, 0.98, 1, 1); R.disc(ex, ey, 7.4 * Z);
+    R.color(0.02, 0.05, 0.1, 1); R.disc(ex + dir * 1.4 * Z, ey - 1.6 * Z * e.h, 5.2 * Z); R.color(1, 1, 1, 1); R.disc(ex + (dir * 0.4 - 1.6) * Z, ey - 3 * Z, 1.9 * Z);
+    R.color(0.07, 0.2, 0.36, 1); { const [a0, a1] = P(82, -13 - 3 * e.h), [b0, b1] = P(103, -14 - 3 * e.h); R.line(a0, a1, b0, b1, 4 * Z); }
+    for (const [u, v, r] of [[126, -30, 3.6], [138, -20, 2.4], [114, -37, 2.6], [-24, -38, 3.6], [-40, -33, 2.4], [-10, -46, 2.2]]) { R.color(0.62, 0.86, 0.96, 0.5); R.disc(...P(u, v), r * Z); }
   }
   // Фонтан: пучок струй, каждая вьётся сама; наверху они рассыпаются в стороны и падают
   const STRANDS = 15;

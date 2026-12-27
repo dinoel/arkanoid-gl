@@ -254,9 +254,7 @@
       // жуёт: пунктир — куда выплюнет
       if (prey) {
         const k = clamp((chew - 0.2) / 0.3, 0, 1), d = Math.hypot(way[0], way[1]) || 1, ux = way[0] / d, uy = way[1] / d;
-        for (let s = 34 + (t * 260) % 26; s < 420; s += 26) {
-          R.color(0.6, 1, 0.95, k * (1 - s / 420) * 0.9, 1); R.line(maw.x + ux * s, maw.y + uy * s, maw.x + ux * (s + 12), maw.y + uy * (s + 12), 2.2);
-        }
+        AK.Rays.dots(maw.x, maw.y, maw.x + ux * 420, maw.y + uy * 420, t, { col: [0.6, 1, 0.95], a: k, gap: 26, speed: 260, r: 2.8, far: true, from: 34 });
         R.color(0.5, 1, 0.95, 0.5, 1); R.soft(maw.x, maw.y, 46);
       }
       // фонарь

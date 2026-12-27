@@ -1246,11 +1246,7 @@
         // прицел: пунктир бежит от глаз к ракетке, пока взгляд заряжается
         if (bs.charging) {
           for (const k of sources()) {
-            const dx = bs.aimX - k.x, dy = bs.aimY - k.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
-            for (let s = (t * 220) % 24; s < d; s += 24) {
-              R.color(GREEN[0], GREEN[1], GREEN[2], 0.25 + 0.6 * bs.charge, 1);
-              R.line(k.x + ux * s, k.y + uy * s, k.x + ux * Math.min(d, s + 11), k.y + uy * Math.min(d, s + 11), 1.6);
-            }
+            AK.Rays.dots(k.x, k.y, bs.aimX, bs.aimY, t, { col: GREEN, a: 0.3 + 0.7 * bs.charge, gap: 22, r: 1.9 + 1.1 * bs.charge, amp: 7, seed: k.x * 0.1 });
           }
           R.color(GREEN[0], GREEN[1], GREEN[2], 0.3 * bs.charge, 1); R.ring(bs.aimX, bs.aimY, 30 - 14 * bs.charge, 0.12);
         }
@@ -1259,10 +1255,7 @@
       if (bs.open > 0 && c.alive) {
         for (const k of sources()) {
           const m = bs.block && bs.block(k), a = beamAng(k), len = m ? Math.hypot(m.x - k.x, m.y - k.y) : Math.hypot(bs.aimX - k.x, bs.aimY - k.y) + 60, h = GAZE_HALF * bs.open;
-          R.color(GREEN[0], GREEN[1], GREEN[2], 0.34 * bs.open, 1); R.color2(GREEN[0], GREEN[1], GREEN[2], 0.1 * bs.open, 1);
-          R.beam(k.x, k.y, a, h, len, 12);
-          R.color(0.8, 1, 0.85, 0.55 * bs.open, 1); R.color2(0.8, 1, 0.85, 0.08 * bs.open, 1);
-          R.beam(k.x, k.y, a, h * 0.3, len, 6);
+          AK.Rays.beam(k.x, k.y, k.x + Math.cos(a) * len, k.y + Math.sin(a) * len, t, { col: GREEN, w0: 4, w1: 4 + len * Math.tan(h) * 0.62, a: 0.55, power: bs.open, amp: 9, hot: 0.6, strands: 4, seed: k.x * 0.1, run: 6, rough: 0.3 });
         }
         R.color(GREEN[0], GREEN[1], GREEN[2], 0.4 * bs.open, 1); R.soft(bs.aimX, bs.aimY, 70);
         R.color(0.8, 1, 0.85, 0.35 * bs.open, 1); R.soft(bs.aimX, bs.aimY, 22);

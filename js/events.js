@@ -234,7 +234,7 @@
       const t = e.t, out = SWIM + SPOUT;
       const go = t < SWIM ? -((1 - t / SWIM) ** 2) : t > out + 0.5 ? ((t - out - 0.5) / SWIM) ** 2 : 0;
       e.x = e.x0 + e.dir * 700 * go;
-      if (Wt.on && e.x > L && e.x < RX) for (const u of [-150, -60, 40, 90]) { const x = e.x + e.dir * u; if (x > L && x < RX) Wt.push(x, surf(x) + 2, go ? 0.22 : 0.05, 26, 0.03); } // вода бурлит вдоль спины
+      if (Wt.on && e.x > L && e.x < RX) for (const u of [-95, -38, 25, 56]) { const x = e.x + e.dir * u; if (x > L && x < RX) Wt.push(x, surf(x) + 2, go ? 0.22 : 0.05, 26, 0.03); } // вода бурлит вдоль спины
       const on = play && t > SWIM && t < out && G.state !== 'clear';
       e.h += ((on ? 1 : 0) - e.h) * (1 - Math.exp(-dt * (on ? 7 : 5)));
       if (on && !e.on) { e.on = true; api.sfx('spout', api.pan(e.x0), SPOUT); api.shake(5); if (Wt.on) Wt.splash(e.x0, surf(e.x0), 1, 60); }

@@ -55,7 +55,7 @@
   let gx = null, gy = null, gi = null, gw = null, gdx = null, gdy = null, ga = null, gcols = 0, grows = 0;
   let gridFor = null, gridTurn = 0;
   const fv = [0, 0];
-  function gravityGrid(g) {
+  function gravityGrid(g, t) {
     const k = g.gview * (R.gi ? 0.65 : 1); // на освещённом полу сетка скромнее
     if (k < 0.01) return;
     const cols = Math.ceil((g.R - g.L) / GS) + 1, rows = Math.ceil((g.H - g.T) / GS) + 1;
@@ -77,7 +77,9 @@
         if (calc) {
           g.field(x, y, fv);
           const a = Math.sqrt(fv[0] * fv[0] + fv[1] * fv[1]), d = 13 / (a + 500); // смещение 13·a/(a+500) px вдоль поля
-          gdx[i] = fv[0] * d; gdy[i] = fv[1] * d;
+          // и вся сеть колышется, как рыбацкая на волне
+          gdx[i] = fv[0] * d + 3.2 * Math.sin(y * 0.021 + t * 0.55 + x * 0.006) + 1.5 * Math.sin(y * 0.047 - t * 0.8);
+          gdy[i] = fv[1] * d + 3.2 * Math.sin(x * 0.019 - t * 0.5 + y * 0.007) + 1.5 * Math.sin(x * 0.043 + t * 0.7);
           ga[i] = Math.min(1, a / 1100);
         }
         gx[i] = x + gdx[i] * k; gy[i] = y + gdy[i] * k;
@@ -186,7 +188,7 @@
       const q = g.size.item;
       R.poly(capsule(u.x, u.y + Math.sin(u.t * 6) * 1.5, 9 * q, 9.5 * q, cap));
     }
-    for (const f of g.fishes) f.gi();
+    for (const f of g.fishes) R.zoom(f.x, f.y, AK.Pals.grow(g), () => f.gi());
     // ракетка светится голубым (под магнитом — ярче), торцы — оранжевым
     const p = g.paddle, pe = E_PADDLE * (1 + p.flash * 1.5 + g.magnet * 1.5) * (p.stone > 0 ? 0.1 : 1); // камень не светится
     R.color(0.1 * pe, 0.78 * pe, pe, 1);
@@ -694,9 +696,9 @@
   // Рыбка: между построениями лента едет за ней; на крутом повороте и в сальто строим каждый кадр
   function fishAt(f, i, t) {
     const tp = f.tape || (f.tape = R.tape());
-    const turn = Math.abs(f.ang - tp.ang) > 0.12;
-    if (due(tp, t, i, turn ? NaN : 0)) { tp.x = f.x; tp.y = f.y; tp.ang = f.ang; R.play(tp, true, () => f.draw(underWater)); }
-    else R.play(tp, false, () => f.draw(underWater), f.x - tp.x, f.y - tp.y);
+    const turn = Math.abs(f.ang - tp.ang) > 0.12, grown = () => R.zoom(f.x, f.y, AK.Pals.grow(f.G), () => f.draw(underWater));
+    if (due(tp, t, i, turn ? NaN : 0)) { tp.x = f.x; tp.y = f.y; tp.ang = f.ang; R.play(tp, true, grown); }
+    else R.play(tp, false, grown, f.x - tp.x, f.y - tp.y);
   }
 
   // ---------- Вода ----------
@@ -1002,8 +1004,7 @@
       } else {
         const sp = Math.hypot(s.vx, s.vy) || 1, dx = s.vx / sp, dy = s.vy / sp;
         R.color(c[0], c[1], c[2], 0.5, 1); R.soft(s.x, s.y, s.r * 3);
-        R.color(c[0], c[1], c[2], 0.85, 1); R.line(s.x - dx * 26, s.y - dy * 26, s.x, s.y, s.r * 1.2);
-        R.color(1, 1, 1, 1, 1); R.line(s.x - dx * 18, s.y - dy * 18, s.x + dx * 2, s.y + dy * 2, 2);
+        AK.Rays.bolt(s.x + dx * 3, s.y + dy * 3, dx, dy, t, { col: c, l: 36, w: s.r * 0.8, seed: s.x * 0.1 });
       }
     }
   }
@@ -1209,7 +1210,7 @@
   function feedPips(g) {
     for (const f of g.fishes) {
       if (f.left > 0 || !f.food) continue;
-      const n = g.FEED, x0 = f.q[12] - (n - 1) * 4.5, y = f.q[13] - 26;
+      const n = g.FEED, [x, y0] = AK.Pals.grown(f, 6), x0 = x - (n - 1) * 4.5, y = y0 - 26 * AK.Pals.grow(g);
       for (let i = 0; i < n; i++) {
         if (i < f.food) { R.color(1, 0.8, 0.3, 0.9, 1); R.disc(x0 + i * 9, y, 2.6); }
         else { R.color(1, 1, 1, 0.28); R.disc(x0 + i * 9, y, 1.9); }
@@ -1239,10 +1240,9 @@
     }
   }
 
-  function lasers(g) {
+  function lasers(g, t) {
     for (const z of g.lasers) {
-      R.color(1, 0.3, 0.3, 0.45, 1); R.soft(z.x, z.y + 8, 14);
-      R.color(1, 0.6, 0.6, 1, 1); R.line(z.x, z.y, z.x, z.y + 18, 3);
+      AK.Rays.bolt(z.x, z.y - 2, 0, -1, t, { col: [1, 0.3, 0.26], l: 34, w: 4.6, seed: z.x });
     }
   }
 
@@ -1329,7 +1329,8 @@
   // ---------- Рамка ----------
   // На весь экран телефона (R.deep): стенки — тонкое стекло, сквозь него видны небо и море; вниз они уходят под воду и
   // растворяются в ней. Счёт стоит прямо на небе; корабль и босс, выезжая сверху, проходят за тёмным стеклом.
-  function glassFrame(g, c2, pulse) {
+  const glowEdge = ({ L, R: RX, T, H }, t, c, a) => { const { rim } = AK.Rays; rim(L - 1, T, L - 1, H, t, c, a); rim(RX + 1, T, RX + 1, H, t, c, a); rim(L - 1, T - 1, RX + 1, T - 1, t, c, a); };
+  function glassFrame(g, c2, pulse, t) {
     const { W, H, HUD, WALL, L, R: RX, T } = g, up = R.top;
     const h = Math.min(120, (R.bottom - H) * 0.7), a = g.mine || g.boss ? 0.9 : 0.34;
     R.color(0.003, 0.008, 0.024, a); R.color2(0.003, 0.008, 0.024, g.mine || g.boss ? 0.8 : 0.12); R.rectV(0, up, W, HUD - up);
@@ -1344,15 +1345,14 @@
     }
     R.color(0.55, 0.72, 0.95, 0.30); R.rect(1.5, HUD, W - 3, 1);
     R.lit(0);
-    R.color(c2[0], c2[1], c2[2], pulse, 1);
-    R.rect(L - 1.5, T, 1.5, H - T); R.rect(RX, T, 1.5, H - T); R.rect(L - 1.5, T - 1.5, RX - L + 3, 1.5);
-    R.color2(c2[0], c2[1], c2[2], 0, 1); R.rectV(L - 1.5, H, 1.5, h); R.rectV(RX, H, 1.5, h);
+    glowEdge(g, t, c2, pulse); // в глубину кромка уходит, угасая
+    AK.Rays.rim(L - 1, H, L - 1, H + h, t, c2, pulse, 1); AK.Rays.rim(RX + 1, H, RX + 1, H + h, t, c2, pulse, 1);
   }
   function frame(g, t) {
     const { W, H, HUD, WALL, L, R: RX, T } = g;
     const c2 = [0.12, 0.62, 1];
     const pulse = 0.65 + 0.25 * Math.sin(t * 2);
-    if (R.deep) { glassFrame(g, c2, pulse); return; }
+    if (R.deep) { glassFrame(g, c2, pulse, t); return; }
     R.color(0.012, 0.015, 0.03, 1); R.color2(0.035, 0.045, 0.08, 1); R.rectV(0, 0, W, HUD);
     // стенки освещаются тем, что рядом с ними
     R.lit(R.gi ? 1 : 0);
@@ -1361,8 +1361,7 @@
     R.color(0.26, 0.3, 0.42, 1);
     R.rect(0, HUD, W, 2); R.rect(2, HUD, 2, H - HUD); R.rect(RX + 2, HUD, 2, H - HUD);
     R.lit(0);
-    R.color(c2[0], c2[1], c2[2], pulse, 1);
-    R.rect(L - 1.5, T, 1.5, H - T); R.rect(RX, T, 1.5, H - T); R.rect(L - 1.5, T - 1.5, RX - L + 3, 1.5);
+    glowEdge(g, t, c2, pulse);
     // заклёпки рамки
     R.lit(R.gi ? 1 : 0);
     for (let y = HUD + 40; y < H; y += 80) {
@@ -1422,7 +1421,7 @@
       R.begin(t, sx, sy, g.lv.c1, g.lv.c2);
       if (Wt.on) wetSpots();
       frameNo++;
-      R.play(gridTape, due(gridTape, t, 0, g.lv) || !!(g.focus && g.focus.gridDirty), () => gravityGrid(g));
+      R.play(gridTape, due(gridTape, t, 0, g.lv) || !!(g.focus && g.focus.gridDirty), () => gravityGrid(g, t));
       spotBeams(g);
       if (!R.gi) shadows(g); // при глобальном освещении тени настоящие
       if (!R.gi && gloom > 0) { R.color(0, 0.01, 0.03, 0.62 * gloom); R.rect(g.L, g.T, g.R - g.L, g.H - g.T); }
@@ -1460,7 +1459,7 @@
       paddle(g, t);
       if (Wt.on) paddleWater(g);
       shots(g, t);
-      lasers(g);
+      lasers(g, t);
       particles(g);
       popups(g);
       balls(g, t);

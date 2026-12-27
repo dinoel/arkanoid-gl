@@ -244,10 +244,9 @@
     const x0 = g.x + Math.cos(g.aim) * 16 * g.q, y0 = g.y + Math.sin(g.aim) * 16 * g.q;
     R.lit(0);
     R.color(c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 0.85); R.rect(k.x - w, y, 2 * w, k.y + h - y);
-    R.color(TEAL[0], TEAL[1], TEAL[2], 0.6, 1);
-    R.line(k.x - w, k.y - h, k.x + w, k.y - h, 1.2); R.line(k.x + w, k.y - h, k.x + w, k.y + h, 1.2); R.line(k.x + w, k.y + h, k.x - w, k.y + h, 1.2); R.line(k.x - w, k.y + h, k.x - w, k.y - h, 1.2);
-    R.color(TEAL[0], TEAL[1], TEAL[2], 0.22, 1); R.tri(x0, y0, k.x - w, y, k.x + w, y);
-    R.color(0.5 + TEAL[0] / 2, 0.5 + TEAL[1] / 2, 0.5 + TEAL[2] / 2, 0.85, 1); R.line(x0, y0, sx, y, 1.6);
+    { const x0 = k.x - w, x1 = k.x + w, y0 = k.y - h, y1 = k.y + h, { rim } = AK.Rays; rim(x0, y0, x1, y0, t, TEAL, 0.6); rim(x1, y0, x1, y1, t, TEAL, 0.6); rim(x1, y1, x0, y1, t, TEAL, 0.6); rim(x0, y1, x0, y0, t, TEAL, 0.6); }
+    for (const d of [-0.62, 0, 0.62]) AK.Rays.beam(x0, y0, k.x + w * d, y, t, { col: TEAL, w0: 2, w1: w * 0.42, a: 0.2, amp: 2, hot: 0.2, strands: 0, step: 12, seed: d * 5 });
+    AK.Rays.beam(x0, y0, sx, y, t, { col: TEAL, w0: 2.4, w1: 3.2, a: 0.9, amp: 3, strands: 1, step: 10 });
     R.color(1, 1, 1, 0.95, 1); R.line(k.x - w, y, k.x + w, y, 2);
     R.color(TEAL[0], TEAL[1], TEAL[2], 0.9, 1); R.soft(sx, y, 13);
   }

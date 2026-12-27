@@ -30,6 +30,30 @@ test('тарелка прилетает, высаживает пару монс�
   assert.ok(until(G, 60, park, () => u.phase === 'hover'), 'вернулась');
 });
 
+test('всякий раз тарелка висит на новой высоте: и под потолком, и посреди поля, и над водой', () => {
+  const { G, park, u } = sky();
+  G.bricks.sort((a, b) => a.y - b.y).forEach((k, i) => { k.alive = i < 14; k.x = 30; k.y = 100; }); // места вволю, а до конца уровня далеко
+  const ys = [];
+  for (let i = 0; i < 9; i++) {
+    assert.ok(until(G, 60, park, () => u.phase === 'hover'), 'прилёт ' + (i + 1));
+    ys.push(u.y0);
+    G.mobs = []; u.left = 0;
+    assert.ok(until(G, 30, park, () => { G.mobs = []; return u.phase === 'wait'; }), 'отлёт ' + (i + 1));
+  }
+  const belt = y => (y < 280 ? 0 : y < 460 ? 1 : 2);
+  assert.equal(new Set(ys.map(belt)).size, 3, ys.map(Math.round).join(' '));
+  for (let i = 1; i < ys.length; i++) assert.notEqual(belt(ys[i]), belt(ys[i - 1]), 'подряд на одной высоте: ' + ys.map(Math.round).join(' '));
+});
+
+test('тарелка выбирает место, где почти не закрывает кирпичей', () => {
+  for (const lv of [9, 13, 21, 29]) for (const seed of [3, 8]) {
+    const { G, park, u } = sky({ seed, lv });
+    assert.ok(until(G, 8, park, () => u.phase === 'hover'));
+    const hid = G.bricks.filter(k => k.alive && !k.ghost && Math.abs(k.x - u.cx) < 50 * u.s && Math.abs(k.y - u.y0) < 18 * u.s).length;
+    assert.ok(hid <= 2, `уровень ${lv}: закрыла ${hid}`);
+  }
+});
+
 test('тарелка прилетает с третьего моря, а у боссов, в головоломках и на кораблях её нет', () => {
   const AK = game(1), G = AK.G;
   for (const [lv, mode] of [[1, 'classic'], [4, 'classic'], [7, 'classic'], [12, 'classic'], [1, 'puzzle'], [1, 'mine']]) { G.newGame(3, false, lv, mode); assert.equal(G.ufo, null, mode + lv); }

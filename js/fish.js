@@ -184,12 +184,12 @@
 
   // Мяч, падающий на голову или переднюю половину тела, рыбка втягивает ртом
   function catchBall(f) {
-    const G = f.G, q = f.q, mx = f.x + f.dx * 3, my = f.y + f.dy * 3, big = AK.Pals.reach(f);
+    const G = f.G, mx = f.x + f.dx * 3, my = f.y + f.dy * 3, grow = AK.Pals.grow(G), big = AK.Pals.reach(f) * grow;
     for (let i = 0; i < G.balls.length; i++) {
       const b = G.balls[i];
       if (b.stuck || b.vy <= 0 || b.bub) continue;
-      let hit = Math.hypot(b.x - mx, b.y - my) < 16 + b.r;
-      for (let j = 1; !hit && j <= 7; j++) hit = Math.hypot(b.x - q[j * 2], b.y - q[j * 2 + 1]) < HR[j] * 0.85 * big + b.r + 3;
+      let hit = Math.hypot(b.x - mx, b.y - my) < 16 * grow + b.r;
+      for (let j = 1; !hit && j <= 7; j++) { const [x, y] = AK.Pals.grown(f, j); hit = Math.hypot(b.x - x, b.y - y) < HR[j] * 0.85 * big + b.r + 3; }
       if (!hit) continue;
       if (f.power === 'expand') { AK.Pals.bounce(f, b); return; } // раздута — мяч отскакивает от бока
       G.balls.splice(i, 1);
@@ -965,6 +965,9 @@
     }
   }
 
+  // Точка поля в координатах рисунка: весь он вырастет вокруг носа (Pals.grow), а пузыри и круги — там, где были
+  const onArt = { x: 0, y: 0 };
+  const here = (f, o) => { const k = AK.Pals.grow(f.G); onArt.x = f.x + (o.x - f.x) / k; onArt.y = f.y + (o.y - f.y) / k; return onArt; };
   // Рисует рыбку; under — плёнка воды над предметом в толще (draw.js)
   proto.draw = function (under) {
     const f = this, Wt = AK.Water;
@@ -1019,12 +1022,12 @@
     if (f.suck) {
       const k = U.smooth(f.suck.t / 0.1), br = f.suck.r * (1 - 0.6 * k);
       frameAt(-0.05);
-      R.color(0.9, 0.94, 1, 1 - k * 0.7); R.sphere(lerp(f.suck.x, cx, k), lerp(f.suck.y, cy, k), br);
+      R.color(0.9, 0.94, 1, 1 - k * 0.7); const s = here(f, f.suck); R.sphere(lerp(s.x, cx, k), lerp(s.y, cy, k), br / AK.Pals.grow(f.G));
     }
     for (const b of f.bub) {
-      const a = 1 - b.t / b.max;
-      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(b.x, b.y, b.r, 0.3);
-      R.color(1, 1, 1, 0.55 * a, 1); R.disc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3);
+      const a = 1 - b.t / b.max, { x, y } = here(f, b);
+      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(x, y, b.r, 0.3);
+      R.color(1, 1, 1, 0.55 * a, 1); R.disc(x - b.r * 0.35, y - b.r * 0.35, b.r * 0.3);
     }
   };
 

@@ -84,8 +84,9 @@ test('the courier brings the bonuses back and digs up two more for four nuggets'
 });
 
 test('bubble, squirt and blaze help now and then, and much more often after four nuggets', () => {
-  const count = (role, key, strong) => {
-    const { G } = crew([role, 'courier']), f = by(G, role);
+  // the fish roam where they like, so one run is down to luck: several of them, with different seeds
+  const count = (role, key, strong, seed) => {
+    const { G } = crew([role, 'courier'], 2, seed), f = by(G, role);
     G.levelTime = 5;
     const hp = G.bricks.map(k => k.hp);
     let n = 0, last = 0;
@@ -103,10 +104,12 @@ test('bubble, squirt and blaze help now and then, and much more often after four
     });
     return n;
   };
-  for (const [role, key] of [['jet', 'squirts'], ['bubble'], ['fire', 'kindled']]) {
-    const calm = count(role, key, false), strong = count(role, key, true);
-    assert.ok(calm >= 1 && calm <= 4, `${role}: ${calm} on its own`);
-    if (role !== 'fire') assert.ok(strong >= calm * 2, `${role}: ${strong} against ${calm}`);
+  // more — how many times more often it helps when golden: a bubble floats for a while, and three at once is the limit
+  const all = a => a.reduce((x, y) => x + y, 0);
+  for (const [role, key, seeds, more] of [['jet', 'squirts', 3, 2], ['bubble', '', 10, 1.5], ['fire', 'kindled', 3, 0]]) {
+    const runs = strong => Array.from({ length: seeds }, (_, i) => count(role, key, strong, i + 1)), calm = runs(false);
+    assert.ok(calm.every(n => n >= 1 && n <= 4), `${role}: ${calm} on its own`);
+    if (more) { const strong = runs(true); assert.ok(all(strong) >= all(calm) * more, `${role}: ${strong} against ${calm}`); }
   }
   const { G } = crew(['fire', 'courier']); feed(G, 'fire');
   frames(G, 10, () => { park(G); return G.lit(G.balls[0]); });

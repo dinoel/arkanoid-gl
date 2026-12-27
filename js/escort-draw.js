@@ -53,13 +53,8 @@
       for (const [i, j] of e.links) {
         const a = e.stars[i], b = e.stars[j], f = a.lit * b.lit, sh = Math.min(a.k.alive ? a.k.show : 1, b.k.alive ? b.k.show : 1);
         const hot = e.shine > 0 ? 1 - e.shine / 0.9 : 0;
-        R.color(0.55, 0.75, 1, (0.1 + 0.2 * f + 0.2 * hot) * sh, 1); R.line(a.x, a.y, b.x, b.y, 3 + 4 * f + 4 * hot);
-        R.color(0.85, 0.93, 1, (0.3 + 0.7 * f) * sh, 1);
-        if (f > 0.5) R.line(a.x, a.y, b.x, b.y, 1.5 + hot);
-        else { // пока не зажжены — пунктир
-          const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.floor(d / 13));
-          for (let m = 0; m < n; m++) { const u = (m + 0.25) / n, w = (m + 0.7) / n; R.line(lerp(a.x, b.x, u), lerp(a.y, b.y, u), lerp(a.x, b.x, w), lerp(a.y, b.y, w), 1.3); }
-        }
+        const lit = f > 0.5;
+        AK.Rays.cord(a.x, a.y, b.x, b.y, t, { col: [0.55, 0.78, 1], a: (0.3 + 0.7 * f) * sh, w: 1.4 + hot, glow: 3 + 5 * f + 6 * hot, amp: 5 + 3 * hot, sag: Math.hypot(b.x - a.x, b.y - a.y) * 0.07, seed: i * 2.3 + j, gaps: lit ? 0 : 0.42 }); // пока не зажжены — пунктир
       }
       for (const s of e.stars) if (!s.k.alive) {
         const f = s.lit * (0.85 + 0.15 * Math.sin(t * 6 + s.x));
@@ -177,8 +172,9 @@
     if (s.on) for (const k of e.list) {
       if (!seen(k) || !k.esc?.here) continue;
       const dx = c.x - k.x, dy = c.y - k.y, d = Math.hypot(dx, dy) || 1, x0 = k.x + (dx / d) * k.rad, y0 = k.y + (dy / d) * k.rad, x1 = c.x - (dx / d) * r, y1 = c.y - (dy / d) * r;
-      R.color(cr, cg, cb, (0.22 + 0.07 * Math.sin(t * 3 + k.phase * 5)) * f, 1); R.line(x0, y0, x1, y1, 2.6);
-      const u = (t * 0.55 + k.esc.i * 0.37) % 1, x = lerp(x0, x1, u), y = lerp(y0, y1, u); // по нити бежит огонёк
+      const sag = Math.min(26, d * 0.1);
+      AK.Rays.cord(x0, y0, x1, y1, t, { col: BLUE, a: (0.3 + 0.08 * Math.sin(t * 3 + k.phase * 5)) * f, w: 1.6, glow: 5, amp: 5, sag, seed: k.phase * 9 });
+      const u = (t * 0.55 + k.esc.i * 0.37) % 1, x = lerp(x0, x1, u), y = lerp(y0, y1, u) + sag * 4 * u * (1 - u); // по нити бежит огонёк
       R.color(0.7, 0.92, 1, 0.75 * f * Math.sin(u * Math.PI), 1); R.soft(x, y, 10);
     }
     R.color(0.1, 0.42, 0.85, (0.2 + 0.25 * h) * f, 1); R.disc(c.x, c.y, r); // сам пузырь
@@ -200,8 +196,7 @@
       const u = f.t / f.max;
       if (f.ray) {
         const a = (1 - u) ** 1.5, [r, g, b] = f.col;
-        R.color(r, g, b, 0.22 * a, 1); R.line(f.x0, f.y0, f.x1, f.y1, f.w * 2.6 * (0.6 + 0.4 * a));
-        R.color(0.5 + r / 2, 0.5 + g / 2, 0.5 + b / 2, a, 1); R.line(f.x0, f.y0, f.x1, f.y1, f.w * a);
+        AK.Rays.beam(f.x0, f.y0, f.x1, f.y1, t, { col: f.col, w0: f.w, w1: f.w * 1.3, power: a, amp: 3, strands: 2, step: 14, seed: f.x0 * 0.1 });
         R.color(r, g, b, 0.4 * a, 1); R.soft(f.x1, f.y1, 14 + f.w * 4);
       } else if (f.frost) { // снежинка летит к фениксу
         const v = u * u * (3 - 2 * u), x1 = f.to.x, y1 = f.to.y, x = lerp(f.x0, x1, v) + f.bend * Math.sin(v * Math.PI), y = lerp(f.y0, y1, v);

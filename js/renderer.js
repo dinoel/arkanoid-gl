@@ -415,7 +415,7 @@
     float ca = caustic(vec2(w.x * 1.5, up * (up < 60.0 ? 4.0 : 1.6)), t * 0.8);
     c *= 1.0 + mk.g * (ca * 2.6 - 0.22);
     c += art * mk.b * (0.35 + 0.35 * sin(t * 1.4 + w.x * 0.021 + up * 0.03));
-    float x = w.x + dn * 0.42, ray = vn(vec2(x * 0.021 + t * 0.05, t * 0.11)) * 0.65 + vn(vec2(x * 0.06 - t * 0.08, 7.0 + t * 0.17)) * 0.35;
+    float x = w.x + dn * 0.42 + min(dn * 0.12, 11.0) * (sin(dn * 0.019 + t * 0.6 + w.x * 0.009) + 0.4 * sin(dn * 0.047 - t * 0.9)), ray = vn(vec2(x * 0.021 + t * 0.05, t * 0.11)) * 0.65 + vn(vec2(x * 0.06 - t * 0.08, 7.0 + t * 0.17)) * 0.35;
     float far = u_deep.x - 960.0, open = mix(0.45, 1.0, smoothstep(120.0, 420.0, far)); // узкую полоску дымка не застилает
     c += vec3(0.07, 0.25, 0.28) * smoothstep(0.42, 0.9, ray) * exp(-dn / (90.0 + 0.45 * far)) * (0.55 + 0.45 * smoothstep(0.0, 60.0, up)) * open;
     c += textureLod(u_sky, (vec2(0.25 + 0.5 * uv.x, 0.90) - u_skyr.xy) / u_skyr.zw, u_skyl + 5.0).rgb * vec3(0.42, 0.40, 0.44) * exp(-dn / 75.0) * open;
@@ -1307,6 +1307,13 @@
     for (let k = 0; k < m; k++) tp.i[k] = idx[i0 + k] - v0;
     tp.nv = n; tp.ni = m; tp.gi = R.gi;
   };
+  // Рисунок draw, увеличенный в k раз вокруг точки (x, y)
+  R.zoom = (x, y, k, draw) => {
+    if (nv > MAXV / 2) flush();
+    const v0 = nv;
+    draw();
+    for (let i = v0 * FL, e = nv * FL; i < e; i += FL) { data[i] = x + (data[i] - x) * k; data[i + 1] = y + (data[i + 1] - y) * k; }
+  };
   let ce0 = 0, ce1 = 0, ce2 = 0; // края кирпича у следующей вершины (R.bevelM, R.faceM)
 
   // Освещение следующих примитивов: k — доля освещения (0 — светится сам, 1 — только отражает свет),
@@ -1357,6 +1364,24 @@
       vert(x[i] + dy, y[i] - dx, cr * s, cg * s, cb * s, ca * s, 0, 0, 0);
       if (k) {
         idx[ni] = nv - 4; idx[ni + 1] = idx[ni + 3] = nv - 3; idx[ni + 2] = idx[ni + 5] = nv - 2; idx[ni + 4] = nv - 1;
+        ni += 6;
+      }
+    }
+  };
+  // Мягкая лента через те же точки: w[i] — полуширина, a[i] — яркость посередине; к обоим краям свет сходит на нет
+  R.ribbon = (x, y, w, a, n) => {
+    ensure(n * 3);
+    for (let i = 0; i < n; i++) {
+      const p = i ? i - 1 : 0, q = i < n - 1 ? i + 1 : i;
+      let dx = x[q] - x[p], dy = y[q] - y[p];
+      const l = w[i] / (Math.sqrt(dx * dx + dy * dy) || 1), s = a[i];
+      dx *= l; dy *= l;
+      vert(x[i] - dy, y[i] + dx, 0, 0, 0, 0, 0, 0, 0);
+      dot(x[i], y[i]);
+      if (s !== 1) { const k = (nv - 1) * FL; data[k + 2] *= s; data[k + 3] *= s; data[k + 4] *= s; data[k + 5] *= s; }
+      vert(x[i] + dy, y[i] - dx, 0, 0, 0, 0, 0, 0, 0);
+      if (i) for (let k = nv - 6; k < nv - 4; k++) {
+        idx[ni] = k; idx[ni + 1] = idx[ni + 3] = k + 1; idx[ni + 2] = idx[ni + 5] = k + 3; idx[ni + 4] = k + 4;
         ni += 6;
       }
     }
