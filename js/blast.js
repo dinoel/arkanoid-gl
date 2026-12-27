@@ -89,9 +89,9 @@
       if (b.col || h < 0.03) continue;
       const e = 11 * h, warm = Math.min(1, b.t * 7); // остывая, краснеет
       heatOf(b.hue, e, e * (0.72 - 0.34 * warm), e * (0.42 - 0.34 * warm), 1);
-      const go = Math.min(1, b.t / 0.07), far = Math.min(1, b.t / 0.3), low = b.set === FORMS.fire ? 1 : Math.min(1, 3.5 * h);
-      // круги прячутся в самом пламени: расходятся и поднимаются вместе с ним, а в редком — сжимаются, остывая
-      for (const [u, v, r, up] of b.set.lamps) R.disc(b.x + b.flip * u * k * (1 + 1.3 * far), b.y + (v * (1 + 1.3 * far) - 14 * warm - up * far) * k, k * r * low * (0.35 + 0.65 * go));
+      const go = Math.min(1, b.t / 0.07), rise = Math.min(1, b.t / 0.3), wide = 2 - (1 - rise) ** 2, low = b.set === FORMS.fire ? 1 : Math.min(1, 3.5 * h);
+      // круги прячутся в самом пламени: расходятся (сначала быстро) и поднимаются вместе с ним, а в редком — сжимаются, остывая
+      for (const [u, v, r, up] of b.set.lamps) R.disc(b.x + b.flip * u * k * wide, b.y + (v * wide - 14 * warm - up * rise) * k, k * r * low * (0.35 + 0.65 * go));
     }
   };
 
