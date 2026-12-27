@@ -270,7 +270,9 @@
     if (G.paddle) G.paddle.r = G.size.r;
     AK.LevelGen.size(G.size.brick, G.size.ball);
     G.sea = G.plain && !G.demo ? AK.Seas.at(G.level) : null; // что открыто на этом уровне «Классики» (seas.js)
-    const lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen, null, G.plain || (G.big && !G.challenge), G.sea);
+    let lv = G.mine ? AK.Mine.level(G) : AK.LevelGen.generate(G.level, G.seed, G.prevGen, null, G.plain || (G.big && !G.challenge), G.sea);
+    G.tower = null;
+    if (lv.floors) lv = AK.Tower.enter(G, lv); // «Часовая башня»: этаж за этажом (tower.js)
     G.lv = lv; G.prevGen = lv.gen;
     G.bricks = lv.bricks.map(makeBrick);
     G.puzzle = null;
@@ -286,6 +288,7 @@
     G.boss = lv.boss || null;
     AK.Ufo.start(G);
     if (G.boss) G.boss.bind(G.bricks, bossApi);
+    if (G.tower) AK.Tower.ready(G);
     AK.Escort.start(G);
     G.streak = { n: 0, t: -9 };
     G.lure = G.lureEach = 0;
@@ -306,7 +309,8 @@
     if (G.mine) AK.Mine.start(G, mineApi);
     if (G.demo) return;
     G.tune();
-    if (G.mine) AK.UI.banner(AK.T('FALLING SHIPS'), AK.T('Break through to the bridge · {0} m', Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)), 3.4);
+    if (G.tower) AK.Tower.banner(G);
+    else if (G.mine) AK.UI.banner(AK.T('FALLING SHIPS'), AK.T('Break through to the bridge · {0} m', Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)), 3.4);
     else if (G.boss) AK.UI.banner(AK.T('BOSS · {0}', AK.T(G.boss.name)), bossHint(AK.T('Level {0}', G.level), G.boss), 3.2);
     else if (G.focus) AK.UI.banner(AK.T(lv.title).toUpperCase(), AK.T(lv.hint), 3.2);
     else if (lv.puzzle) AK.UI.banner(AK.T('LEVEL {0}', G.level), AK.T(lv.hint), 4.2);
@@ -322,7 +326,8 @@
   // начинается заново, а крепнет от уровня к уровню; на втором круге морей звучит на тон выше
   G.tune = function () {
     const s = G.sea, up = s?.lap ? 2 : 0;
-    if (G.boss) { const n = AK.Seas.of(G.boss.kind); A.scene('boss' + n, { up, next: G.mine ? 'ships' : 'sea' + (n % 10 + 1) }); }
+    if (G.tower && G.tower.floors[G.tower.n].rule !== 'sun') A.scene('puzzle'); // в башне музыка боя — только у мастера
+    else if (G.boss) { const n = AK.Seas.of(G.boss.kind); A.scene('boss' + n, { up, next: G.mine ? 'ships' : 'sea' + (n % 10 + 1) }); }
     else if (G.mine) A.scene('ships', { stage: 1 + Math.min(G.mine.ship, 2), after: true });
     else if (s) A.scene('sea' + s.sea, { stage: s.stage, up, next: s.stage === AK.Seas.STAGES - 1 ? 'boss' + s.sea : null });
     else A.scene('puzzle');
@@ -468,7 +473,7 @@
     return best;
   }
   // Удар пришёлся в броню (сталь — вся броня)
-  const armored = (k, nx, ny) => !!FIXED[k.kind] || (k.armor !== null && k.armor[edgeOf(k, nx, ny)]);
+  const armored = (k, nx, ny) => !!FIXED[k.kind] || k.tin === true || (k.armor !== null && k.armor[edgeOf(k, nx, ny)]);
   // Мяч или лазер попал в сталь: звон и искры, кирпич цел. Но броню кирпича сбивает первый же удар — дальше он бьётся
   // с любой стороны (поэтому лишний удар всегда один)
   function armorHit(k, px, py, power, nx, ny, ball) {
@@ -503,6 +508,7 @@
 
   function damageBrick(k, dmg, px, py, ivx, ivy, power, nx, ny, ball) {
     if (k.guard && AK.Crew.cover(G, k, dmg, px, py, ivx, ivy)) return; // закрыт панцирником
+    if (G.tower && (k.mini || k.pz?.treat) && AK.Tower.hit(G, k, ball, px, py)) return; // заводная игрушка или её приманка
     k.flash = 1;
     if (k.esc && AK.Escort.hit(G, k, ivx, ivy)) { unlure(ball); G.combo++; return; } // глыба Колосса: улетела, а не разбилась
     k.heal = 0;
@@ -523,7 +529,7 @@
     k.hp -= dmg;
     if (k.hp <= 0 && k.boss === 'core' && G.boss.cheat && G.boss.cheat(k)) { finale(LAST_HOLD); return; } // Феникс: не погиб, а стал яйцом
     // из сердца босса выбивает самородок-другой
-    if (k.boss === 'core' && ball && k.hp > 0) for (let i = 0; i < 2; i++) nugget(k, rand(-1, 1));
+    if (k.boss === 'core' && !k.mini && ball && k.hp > 0) for (let i = 0; i < 2; i++) nugget(k, rand(-1, 1));
     unlure(ball);
     G.combo++;
     const note = Math.min(k.note + Math.floor(G.combo / 2), 14);
@@ -561,7 +567,7 @@
     }
     if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi);
     if (k.gear?.k) AK.Gear.destroyed(G, k);
-    if (!k.reborn && k.gear?.type !== 'print') maybeDrop(k); // из напечатанных бонусов нет: их можно печатать без конца
+    if (!k.reborn && !k.mini && k.gear?.type !== 'print') maybeDrop(k); // из напечатанных бонусов нет: их можно печатать без конца
     if (k.food) dropFood(k);
   }
   G.destroyBrick = destroyBrick; G.damageBrick = damageBrick; G.explode = (x, y) => explode(x, y); // для тестов
@@ -789,7 +795,7 @@
     if (G.demo) { G.serveT += dt; fire = G.serveT > 0.9; }
     const stuck = G.balls.filter(b => b.stuck);
     if (fire && AK.Gear.fire(G)) G.magLock = true; // выстрел из пушки (gear.js)
-    else if (fire && stuck.length) { stuck.forEach(launch); G.magLock = true; }
+    else if (fire && stuck.length && !AK.Tower.busy(G)) { stuck.forEach(launch); G.magLock = true; }
     else if ((fire || inp.held) && G.pw.laser > 0 && p.cool <= 0 && !G.demo && !(p.stone > 0)) {
       p.cool = G.sea ? 0.32 : 0.22;
       G.lasers.push({ x: p.x - p.hw, y: p.y - p.r - 4 }, { x: p.x + p.hw, y: p.y - p.r - 4 });
@@ -1406,6 +1412,7 @@
   // В шахте золото раздаётся каждому куску: на кусок — по кирпичу на FOOD_MINE бьющихся, но не больше двух
   const FOOD_MINE = 24;
   function markFood(list = G.bricks) {
+    if (G.tower) return; // заводные боссы пустые внутри
     const gild = k => { const v = rand(0.85, 1.1); k.food = true; k.color = ROCK.map(c => c * v); }; // осколки и пыль от него — каменные
     const own = list.filter(k => k.food); // на нарисованных уровнях золото на своих местах
     if (own.length) { own.forEach(gild); return; }
@@ -1808,6 +1815,7 @@
     // бонус: type — какой именно, null — любой
     drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(G.sea ? PU_SEA : PU), x, y, vx, vy: -90, a: 0, t: 0 }); },
   };
+  AK.Tower.init({ ...gearApi, boss: bossApi, serve, eat: k => mineApi.eatBrick(k), finale: () => finale(LAST_HOLD) });
   AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 
   function gameOver() {
@@ -1827,6 +1835,7 @@
   };
   function loseLife() {
     if (G.demo) { serve(); return; }
+    if (AK.Tower.spare(G)) { serve(); G.state = 'serve'; return; } // этаж уже пройден
     AK.Flow.lost(G);
     if (G.focus) G.focus.clean = false;
     G.lives--;
@@ -1923,10 +1932,11 @@
     sub = dt / STEP;
     G.levelTime += dt;
     for (const k in G.pw) G.pw[k] = Math.max(0, G.pw[k] - dt);
+    if (G.tower) AK.Tower.step(G, dt);
     if (G.boss) G.boss.update(dt, G);
     AK.Escort.step(G, dt);
     if (G.mine && G.state !== 'over') AK.Mine.step(G, dt, mineApi);
-    if (G.puzzle) AK.Puzzle.step(G, dt, pzApi);
+    if (G.puzzle && !AK.Tower.busy(G)) AK.Puzzle.step(G, dt, pzApi);
     AK.Seas.step(G, dt, mineApi);
     AK.Gear.step(G, dt);
     AK.Ufo.step(G, dt);
@@ -1942,7 +1952,7 @@
       else if (k.kind === 'regen' && k.sap > 0 && k.hp < k.maxHp && (k.heal += dt) >= REGEN_T) healBrick(k);
       if (!FIXED[k.kind]) rem++;
     }
-    const goal = G.goal = G.puzzle ? AK.Puzzle.remaining(G) : rem + AK.Seas.coming(G); // на уровне с сердцами — бить надо только их
+    const goal = G.goal = G.tower ? AK.Tower.left(G) : G.puzzle ? AK.Puzzle.remaining(G) : rem + AK.Seas.coming(G); // на уровне с сердцами — бить надо только их
     // приманка растёт со временем без попаданий и быстро спадает после попадания
     if (G.state === 'play' && G.balls.some(b => !b.stuck)) { G.dry += dt; G.rally += dt; }
     // последние LURE_FEW кирпичей «Классики» тянут мяч раньше и сильнее: гоняться за ними долго — скучно

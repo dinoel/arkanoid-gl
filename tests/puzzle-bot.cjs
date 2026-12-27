@@ -19,6 +19,7 @@ function room(b) { return b.x < 76 || b.x > 644 || b.y > 478 ? 0 : b.y > 348 ? 1
 function value(G, b, p) {
   const k = p.target, f = G.focus, pz = G.puzzle, id = f.id;
   if (!k || k.pair != null) return 0;
+  if (G.tower) return floor(G, b, p, k);
   if (id === 'battery') return aimGun(G, b, p);
   if (id === 'pinball') return juggle(G, b, p);
   if (p.chain) { const n = p.chain.filter(c => c.k.kind === 'heart' || c.k.pz?.star).length; return n ? 2 + n : 0; }
@@ -86,6 +87,24 @@ function combo(G) {
   if (!best || !best.cost) return null;
   return P[best.add.findIndex(Boolean)].k.pz.group;
 }
+// Часовая башня: бить туда, куда показывают уголки, а где они в темноте не видны — помнить лампы
+function floor(G, b, p, k) {
+  const T = G.tower, rule = T.floors[T.n].rule, want = T.rule.marks(T);
+  if (T.phase !== 'play' || !T.m.bs.born) return 0;
+  const last = T.rule.done(T), end = last[0] === last[1] - 1; // остался один удар
+  if (k === G.focus.gem) return T.egg || (T.blind > 0 && !end) || (T.stone > 0 && !end) ? 0 : 4;
+  if (rule === 'angler' && T.blind <= 0) return k.pz?.hold && !G.puzzle.flip[k.pz.fires] ? 3 : 0;
+  if (rule === 'gorgon' && T.stone > 0) return k.mini && !(T.round && G.focus.gem.alive) ? 3 : 0;
+  if (rule === 'phoenix') {
+    const gate = !!G.puzzle.flip.a, left = G.puzzle.timers.a || 0;
+    if (k.pz?.hold) return gate ? 0 : 3;
+    if (T.egg) return k === T.m.core && gate && p.path[p.path.length - 2] < k.x - 6 ? 5 : 0;
+    return k.mini && gate && (left > 5 || T.m.core.hp > 1) ? (k === T.m.core ? 3 : 1) : 0;
+  }
+  if (k.pz?.hold && rule === 'serpent') { const c = G.bricks.find(q => q.alive && q.pz?.treat && !q.ghost && q.y < 140 && q.x < 140); return (c || G.focus.gem?.alive) && !G.puzzle.flip.a ? 3 : 0; }
+  // последний удар по этажу — после кристалла: назад не вернёшься
+  return want.includes(k) && !k.tin ? 3 : 0;
+}
 // Пустые проёмы: куда лететь, если цели нет (Приливы: в открытую дверь)
 function doorway(G, b) {
   if (G.focus.id !== 'tides') return null;
@@ -105,17 +124,31 @@ function scan(G, AK, b, stuck) {
   if (!best) { const d = doorway(G, b); if (d) { const a = Math.atan2(d[1] - b.y, d[0] - b.x), D = Math.hypot(d[0] - b.x, d[1] - b.y); if ((!stuck || Math.abs(a / DEG + 90) < 70) && F.trace(G, b, a, pv) > D) best = { a: a / DEG, w: 3, v: 1, s: 1, way: true }; } }
   return best;
 }
-function play(level, seed, noise = 0.6, secs = 200) {
+// from — с какого этажа башни начать; watch(G) — после каждого кадра
+function play(level, seed, noise = 0.6, secs = 200, { from = 0, watch, lives, only } = {}) {
   const AK = game(seed, { water: false }), { G, Focus: F } = AK;
+  AK.Tower.from = from ? { floor: from, gems: [] } : null;
   G.newGame(seed, false, AK.Puzzle.levelOf(level), 'puzzle');
   let s = seed * 7919; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647), gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());
   let wait = 0, tries = 0, goalX = 360, shots = 0, wide = [];
-  const f = G.focus;
+  if (lives) G.lives = lives;
+  const first = G.focus, hide = { x: null, t: 0 };
   for (let i = 0; i < secs * 60; i++) {
+    const f = G.focus || first;
+    watch?.(G);
+    if (only && G.tower.n > from) return { stars: 1, time: G.levelTime, gem: G.tower.gems.length, lives: G.lives, shots, clean: f.clean };
     const b = G.balls.filter(b => !b.dead).sort((a, c) => a.y - c.y)[0], low = G.balls.filter(b => !b.stuck && b.vy > 0).sort((a, c) => c.y - a.y)[0];
+    if (AK.Tower.busy(G)) { G.update(1 / 60); continue; }
     if (G.state === 'clear') return { stars: f.result.stars, time: G.levelTime, strokes: f.result.strokes, gem: f.result.gem, lives: G.lives, shots, wide };
     if (G.lives <= 0 || G.state === 'over') return { stars: 0, time: G.levelTime, dead: true, left: f.hearts.filter(k => k.alive).length };
     G.input.x = b?.stuck ? goalX : low ? low.x + 10 * Math.sin(i * 0.05) : goalX;
+    // за зеркалом — пока мяч не близко
+    const spots = AK.Tower.stand(G);
+    if (spots.length) {
+      const near = spots.reduce((a, x) => (Math.abs(x - G.paddle.x) < Math.abs(a - G.paddle.x) ? x : a));
+      if (b?.stuck || !low || (G.paddle.y - low.y) / low.vy > Math.abs(low.x - near) / 900 + 0.25) G.input.x = near;
+      if (b?.stuck) { wait = 0; if (++hide.t > 60 * 8) { goalX = near; hide.t = 0; wait = 30; } }
+    }
     if (b && f.ready && !f.aim && i % 5 === 0 && (b.stuck ? wait > 20 : wait > 8)) {
       if ((b.stuck || b.grip) && f.timed) { // держим и ждём просвета
         F.begin(G, 1); let hit = null;
@@ -132,7 +165,8 @@ function play(level, seed, noise = 0.6, secs = 200) {
     wait++;
     G.update(1 / 60);
   }
-  return { stars: 0, time: secs, timeout: true, left: f.hearts.filter(k => k.alive).length, gem: !f.gem.alive, at: G.balls.map(b => [b.x | 0, b.y | 0]) + '' };
+  const f = G.focus || first;
+  return { stars: 0, time: secs, timeout: true, left: f.hearts.filter(k => k.alive).length, gem: !f.gem?.alive, at: G.balls.map(b => [b.x | 0, b.y | 0]) + '' };
 }
 module.exports = { play };
 if (require.main === module) {

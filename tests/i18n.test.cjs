@@ -25,13 +25,15 @@ function shown() {
     if (f === 'i18n.js') continue;
     const code = strip(read('js/' + f));
     // аргумент целиком, со скобками внутри
-    for (const m of code.matchAll(/\bT\(/g)) {
+    for (const m of code.matchAll(/\b(?:T|T_|say)\(/g)) {
       let i = m.index + m[0].length, depth = 1;
       const from = i;
       for (; depth && i < code.length; i++) depth += code[i] === '(' ? 1 : code[i] === ')' ? -1 : 0;
       for (const q of code.slice(from, i).matchAll(/'([^']*[A-Za-z][^']*)'/g)) all.add(q[1]);
     }
   }
+  // секреты этажей башни: короткая подсказка и подробная
+  for (const m of read('js/tower.js').matchAll(/^ {6}(?:tip|help):.*$/gm)) for (const q of m[0].matchAll(/'([^']+)'/g)) all.add(q[1]);
   const html = read('index.html').replace(/<(style|script|svg)[\s\S]*?<\/\1>/g, '').replace(/^[\s\S]*<body>/, '');
   for (const m of html.matchAll(/>([^<]+)</g)) all.add(m[1].trim());
   for (const m of html.matchAll(/(?:aria-label|title|alt)="([^"]+)"/g)) all.add(m[1]);
@@ -45,7 +47,7 @@ function shown() {
 test('у каждой строки есть перевод, а в словарях нет лишнего', () => {
   const AK = game(1), list = shown();
   assert.ok(list.length > 110, 'строки нашлись: ' + list.length);
-  const words = ['SHIP', 'KEYS', 'SWITCH', 'HEARTS', 'BELLS', 'STARS', 'LAMPS', 'WIDE', 'SLOW', 'LASER', 'FIRE', 'auto', 'high', 'medium', 'low']; // собираются на ходу
+  const words = ['SHIP', 'KEYS', 'SWITCH', 'HEARTS', 'BELLS', 'STARS', 'LAMPS', 'FLOOR', 'WIDE', 'SLOW', 'LASER', 'FIRE', 'auto', 'high', 'medium', 'low']; // собираются на ходу
   for (const [lang, dict] of Object.entries(AK.I18n.LANGS)) {
     assert.deepEqual([...list, ...words].filter(s => !(s in dict)), [], lang + ': нет перевода');
     assert.deepEqual(Object.keys(dict).filter(s => !list.includes(s) && !words.includes(s)), [], lang + ': больше не нужны');

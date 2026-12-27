@@ -141,7 +141,7 @@
           if (b.stuck || b.bub || b.grip || b.dead) continue;
           const dx = maw.x - b.x, dy = maw.y - b.y, d = Math.hypot(dx, dy) || 1;
           if (ch > 0.2 && d < PULL_R) { const e = PULL * ch * (1 - d / PULL_R) * dt / d; b.vx += dx * e; b.vy += dy * e; } // тянет в пасть
-          if (d < MAW_R * SZ && jaw > 0.38 && full <= 0 && teeth >= 3 && Math.abs(q.f) > 0.7) {
+          if (d < MAW_R * SZ && jaw > 0.38 && full <= 0 && !bs.sated && teeth >= 3 && Math.abs(q.f) > 0.7) {
             prey = b; chew = 0; way = [0, 1, bs.rng.range(-0.4, 0.4)];
             bs.api.grab(b, maw); bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 2);
             bs.api.sfx('chomp', pan(maw.x)); bs.api.shake(5);

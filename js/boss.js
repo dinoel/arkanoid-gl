@@ -469,6 +469,7 @@
   }
   // Шкала жизни сердца — неоновая полоса под верхней кромкой поля; отнятая жизнь гаснет следом белым
   function hpBar(bs) {
+    if (bs.nobar) return; // у заводных (mini.js) жизнь показывает этаж
     target(bs);
     const c = bs.core, a = clamp((bs.t - ASSEMBLE + 0.6) / 0.8, 0, 1) * (bs.dying ? Math.max(0, 1 - bs.deathT) : 1);
     if (a <= 0) return;
@@ -523,6 +524,8 @@
         strong ? 'strong' : 'normal', strong ? 2 : 1, U.hsl(hue + 0.13 * u, 0.85, i % 2 ? 0.5 : 0.58), { note: 9 - Math.round(u * 6) });
       m.a = a * SZ; m.b = b * SZ;
     }
+    bs.swift = 1; // во сколько раз быстрее ползёт
+    bs.area = { x: 360, y: 290, w: 205, h: 110, x0: 60, x1: 660, y0: 112, y1: 480 };
     bs.h = trail(); bs.hx = 360; bs.hy = 280; bs.hd = rng.range(0, TAU); bs.speed = 150;
     for (let i = 0; i < 600; i++) headStep(bs, 1 / 60); // проползает 10 с заранее: тело уже лежит на следе
     bs.bound = () => { bs.segs = bs.parts.filter(k => k.boss === 'seg'); };
@@ -534,7 +537,7 @@
     const pa = [0, 0], pb = [0, 0];
 
     bs.pose = dt => {
-      bs.speed += ((bs.dying ? 25 : rage(bs) ? 205 : 150) - bs.speed) * (1 - Math.exp(-dt * 2));
+      bs.speed += ((bs.dying ? 25 : (rage(bs) ? 205 : 150) * bs.swift) - bs.speed) * (1 - Math.exp(-dt * 2));
       headStep(bs, dt);
       const h = bs.core, rc = bs.recoil * 9;
       h.tx = bs.hx - Math.cos(bs.hd) * rc; h.ty = bs.hy - Math.sin(bs.hd) * rc; h.ta = bs.hd;
@@ -672,8 +675,9 @@
     // в пике жемчужина ныряет к ракетке, и голова за ней
     const low = bs.floor - 25; // ниже голова не опускается
     const prey = bs.bait; // кирпич, который он сейчас проглотит (escort.js)
-    const gx = prey ? prey.x : lerp(360 + 205 * Math.sin(0.31 * t + bs.p1), clamp(bs.fx, 140, 580), 0.6 * bs.dive);
-    const gy = prey ? prey.y : lerp(290 + 110 * Math.sin(0.53 * t + bs.p2), low - 70, bs.dive);
+    const A = bs.area; // где ползает: у заводного (mini.js) — своё место
+    const gx = prey ? prey.x : lerp(A.x + A.w * Math.sin(0.31 * t + bs.p1), clamp(bs.fx, 140, 580), 0.6 * bs.dive);
+    const gy = prey ? prey.y : lerp(A.y + A.h * Math.sin(0.53 * t + bs.p2), low - 70, bs.dive);
     bs.gx = gx; bs.gy = gy;
     let dx = gx - bs.hx, dy = gy - bs.hy;
     const dl = Math.hypot(dx, dy) || 1;
@@ -681,15 +685,15 @@
     // у стен — разворот: если точка в 80 px впереди головы уже за краем, голова сворачивает к середине поля,
     // и тем круче, чем дальше за край та точка
     const fx = bs.hx + Math.cos(bs.hd) * 80, fy = bs.hy + Math.sin(bs.hd) * 80;
-    const w = prey ? 0 : clamp((Math.max(120 - fx, fx - 600, 0) + Math.max(170 - fy, fy - lerp(480, low - 40, bs.dive), 0)) / 50, 0, 1);
+    const w = prey ? 0 : clamp((Math.max(A.x0 + 60 - fx, fx - A.x1 + 60, 0) + Math.max(A.y0 + 58 - fy, fy - lerp(A.y1, low - 40, bs.dive), 0)) / 50, 0, 1);
     let om = prey ? OM * 1.9 : OM;
     if (w > 0) {
-      const mx = 360 - bs.hx, my = 300 - bs.hy, ml = Math.hypot(mx, my) || 1;
+      const mx = A.x - bs.hx, my = A.y + 10 - bs.hy, ml = Math.hypot(mx, my) || 1;
       dx += (mx / ml) * 3 * w; dy += (my / ml) * 3 * w; om = OM * (1 + 2.5 * w);
     }
     bs.hd += clamp(wrap(Math.atan2(dy, dx) - bs.hd), -om * dt, om * dt) + Math.cos(t * 2.6) * 0.9 * dt;
-    bs.hx = clamp(bs.hx + Math.cos(bs.hd) * bs.speed * dt, 60, 660);
-    bs.hy = clamp(bs.hy + Math.sin(bs.hd) * bs.speed * dt, 112, Math.max(low, 300));
+    bs.hx = clamp(bs.hx + Math.cos(bs.hd) * bs.speed * dt, A.x0, A.x1);
+    bs.hy = clamp(bs.hy + Math.sin(bs.hd) * bs.speed * dt, A.y0, Math.max(A.low || low, 300));
     trailPush(bs.h, bs.hx, bs.hy);
   }
 
@@ -1107,8 +1111,8 @@
     const srcs = [], sl = [{ col: [0, 0, 0] }, { col: [0, 0, 0] }];
     function sources() {
       srcs.length = 0;
-      const live = bs.lamps.some(k => k.alive);
-      for (const k of bs.lamps) if (k.alive && !k.ghost && !(k.out > 0)) srcs.push(k);
+      const live = !bs.single && bs.lamps.some(k => k.alive); // single — смотрит только третьим глазом (tower.js)
+      if (live) for (const k of bs.lamps) if (k.alive && !k.ghost && !(k.out > 0)) srcs.push(k);
       if (!live && bs.core.alive && !(bs.core.out > 0)) srcs.push(bs.core);
       return srcs;
     }
@@ -1301,7 +1305,10 @@
     create(level, rng, seed, who) {
       const n = level / EVERY - 1, list = order(seed);
       const kind = KINDS[AK.Boss.only] ? AK.Boss.only : who || list[n % list.length];
-      const bs = KINDS[kind](level, rng, Math.min(Math.floor(n / 4), 3));
+      return AK.Boss.make(kind, level, rng, Math.min(Math.floor(n / 4), 3));
+    },
+    make(kind, level, rng, tier) {
+      const bs = KINDS[kind](level, rng, tier);
       bs.kind = kind;
       bs.bind = (bricks, api) => bind(bs, bricks, api);
       bs.update = (dt, g) => update(bs, dt, g);

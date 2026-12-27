@@ -38,6 +38,9 @@
     save(r.id, records[r.id]);
     showBests();
   }
+  // Часовая башня: с какого этажа продолжить (tower.js). null — с начала
+  const tower = load('tower');
+  if (tower && AK.Levels.some(lv => lv.floors?.[tower.floor]) && Array.isArray(tower.gems)) AK.Tower.from = tower;
   let classicBest = Number(load('classicBest')) || 0;
   // true — побит
   function saveClassic(score) {
@@ -100,14 +103,15 @@
     set('crossing', crossing, v => wrap.classList.toggle('pass', v));
     set('ready', f.ready, v => $('focusHint').classList.toggle('ready', v));
     const aim = f.aim;
-    const flight = aim && f.timed && Number.isFinite(aim.distance) ? AK.num(+(aim.distance / G.targetSpeed()).toFixed(1)) : '';
+    const flight = aim && f.timed && aim.distance < AK.Tower.reach(G) ? AK.num(+(aim.distance / G.targetSpeed()).toFixed(1)) : '';
     const hint = f.result ? '★ ' + T(f.win) : '◎ ' + (flight ? T(aim.clear ? 'Let go · {0} s' : 'Blocked · {0} s', flight) :
       aim ? T('Let go to shoot') :
       f.slow > 0 ? T(!f.inlet ? 'Turn the ball now!' : stage === 'switch' ? 'Aim at the switch!' : 'Aim at the bombs!') :
       G.state === 'serve' ? T('Hold, aim, let go') :
       T(f.ready ? 'Hold to change course' : 'Bounce the ball to recharge'));
     set('hint', hint, v => { $('focusHint').textContent = v; });
-    set('gem', f.result?.gem ?? !f.gem.alive, v => { $('starGem').textContent = (v ? '★ ' : '☆ ') + T('Crystal'); $('starGem').classList.toggle('lit', v); });
+    const { got, count } = AK.Focus.gem(G); // в башне кристаллов несколько: рядом — сколько уже
+    set('gem', got + count, () => { $('starGem').textContent = (got ? '★ ' : '☆ ') + T('Crystal') + count; $('starGem').classList.toggle('lit', got); });
     set('clean', f.clean, v => { $('starClean').textContent = (v ? '★ ' : '× ') + T('No misses'); $('starClean').classList.toggle('lit', v); });
     set('strokes', f.strokes, v => { $('strokes').textContent = T('Shots · {0}', v); });
     if (f.result) set('result', f.result, recordPuzzle);
@@ -136,6 +140,8 @@
       const next = () => interlude(() => { A.playing = true; G.nextLevel(); saveRun(); report('start'); });
       if (AK.Chart.needed()) AK.Chart.show(G.level + 1, () => { A.init(); next(); }, quit); else next();
     },
+    // Этаж башни пройден: с него и продолжим
+    floor(from) { save('tower', from); if (from) report('floor ' + from.floor); },
     // Босс побеждён — его пленница в стае
     rescued(role) {
       AK.Chart.meet(role);
@@ -161,8 +167,9 @@
       $('overScore').classList.toggle('stars', !!result);
       $('overScore').textContent = result ? stars(result.stars) : AK.num(score);
       $('overSub').textContent = sub;
-      $('againText').textContent = T(next ? 'NEXT PUZZLE' : 'TRY AGAIN');
-      $('againLevel').textContent = m || G.challenge ? '' : T('Level {0}', level);
+      const floor = !result && G.tower && AK.Tower.from;
+      $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor ? 'CONTINUE' : 'TRY AGAIN');
+      $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : m || G.challenge ? '' : T('Level {0}', level);
       afterWin = next;
       // Вторая попытка за рекламу — раз за игру и только если реклама вообще бывает
       $('revive').hidden = revived || G.challenge || !AK.Poki.ready;
@@ -741,8 +748,9 @@
   $('overFish').addEventListener('click', () => { if (!tooSoon()) start(mode); });
   $('fishes').addEventListener('click', () => AK.Chart.album());
   let pickerPause = false;
-  function choosePuzzle(index) {
+  function choosePuzzle(index, from = null) {
     puzzleIndex = index;
+    if (AK.Levels[index].floors && AK.Tower.from !== from) AK.UI.floor(AK.Tower.from = from); // башню — с начала или с чекпойнта
     pickerPause = false;
     closePuzzles();
     start('puzzle');
@@ -755,9 +763,10 @@
       mirrors: '#b8dcff', fuse: '#ff7d5c', express: '#9be37a', bells: '#ffe27a',
       wormholes: '#b79bff', tides: '#4fb4ff', dipper: '#fff1c2', kraken: '#4fe0b6',
       foundry: '#ff8a3c', safe: '#a9c1e8', printers: '#5cf0d2', battery: '#ffb547', tailwind: '#8fe6ff', pinball: '#ff7ad0',
+      clocktower: '#ffc35c',
     };
     list.replaceChildren();
-    AK.Levels.forEach(({ title, name, focus: { id } }, i) => {
+    AK.Levels.forEach(({ title, name, floors, focus: { id } }, i) => {
       const b = document.createElement('button'), best = records[id];
       b.style.setProperty('--tone', tones[id]);
       b.innerHTML = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><use href="#icon-${id}"/></svg>
@@ -766,6 +775,16 @@
       if (best.strokes) b.title = T('Shots · {0}', best.strokes);
       b.addEventListener('click', () => choosePuzzle(i));
       list.append(b);
+      if (!floors) return;
+      b.className = 'tower'; // последняя и большая — во всю ширину; начатая — ещё и кнопка «Продолжить»
+      const from = AK.Tower.from;
+      if (!from) return;
+      const c = document.createElement('button');
+      c.className = 'tower more';
+      c.style.setProperty('--tone', tones[id]);
+      c.innerHTML = `<b>${T('CONTINUE')}<small>${T('Floor {0}', from.floor + 1)}</small></b>`;
+      c.addEventListener('click', () => choosePuzzle(i, from));
+      list.append(c);
     });
     picker.showModal();
     list.children[puzzleIndex].focus();
@@ -802,7 +821,9 @@
         e.preventDefault();
         const n = list.children.length, current = Math.max(0, [...list.children].indexOf(document.activeElement));
         const row = getComputedStyle(list).gridTemplateColumns.split(' ').length;
-        list.children[(current + { ArrowRight: 1, ArrowLeft: -1, ArrowDown: row, ArrowUp: -row }[e.code] + n) % n].focus();
+        // вверх и вниз — по столбцу, а под всеми столбцами одна широкая карточка: башня
+        const side = { ArrowRight: 1, ArrowLeft: -1 }[e.code], grid = list.querySelectorAll('button:not(.tower)').length, up = e.code === 'ArrowUp', to = current + (up ? -row : row);
+        list.children[side ? (current + side + n) % n : current >= grid ? (up ? grid - row : 0) : to >= 0 && to < grid ? to : grid].focus();
       }
       return;
     }

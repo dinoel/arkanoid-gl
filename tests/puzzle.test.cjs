@@ -32,9 +32,9 @@ test('ручные уровни идут вперемешку с генерат�
   const { AK } = puzzle(0);
   const camp = puzzle(0, 11, 'game').AK, cseq = [];
   for (let l = 1; l <= 36; l++) cseq.push(camp.Boss.isLevel(l) ? 'B' : camp.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
-  assert.equal(camp.Levels.length, 18);
+  assert.equal(camp.Levels.length, 19);
   assert.equal(cseq.join(''), 'gHHB'.repeat(9), 'ручные уровни идут парами, боссы остались на местах');
-  assert.deepEqual(Array.from(camp.Levels, (_, i) => camp.Puzzle.levelOf(i)), [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30, 31, 34, 35]);
+  assert.deepEqual(Array.from(camp.Levels, (_, i) => camp.Puzzle.levelOf(i)), [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30, 31, 34, 35, 38]);
   const seq = [];
   for (let l = 1; l <= 16; l++) seq.push(AK.Boss.isLevel(l) ? 'B' : AK.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
   assert.equal(seq.join(''), 'gHHBgHHBgHHBgggB');

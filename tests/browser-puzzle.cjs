@@ -1,6 +1,6 @@
 'use strict';
 // node tests/browser-puzzle.cjs — головоломки в настоящем браузере: меню выбора на телефоне и компьютере, каждая из
-// восемнадцати рисуется вместе с прицелом без ошибок WebGL, звуки колоколов играют, после победы предлагается следующая.
+// девятнадцати рисуется вместе с прицелом без ошибок WebGL, звуки колоколов играют, после победы предлагается следующая.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -16,7 +16,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   await evaluate("localStorage.setItem('brick-tide.coached', 'true')"); // не в первый раз: открывается меню
   await tab.send('Page.navigate', { url: base + '/index.html' }); await sleep(100); await ready('/index.html');
   const count = await evaluate('AK.Levels.length');
-  assert.equal(count, 18);
+  assert.equal(count, 19);
 
   // ---- Меню выбора ----
   await click('goPuzzle');
@@ -38,8 +38,8 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   await evaluate("AK.I18n.use('en')");
   assert.equal(await picked(), 0);
   const path4 = [];
-  for (const code of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowLeft']) { await key(code); path4.push(await picked()); }
-  assert.deepEqual(path4, [1, 7, 13, 1, 0, 17], 'стрелки ходят по карточкам и с края на край');
+  for (const code of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowLeft']) { await key(code); path4.push(await picked()); }
+  assert.deepEqual(path4, [1, 7, 13, 18, 0, 18, 17], 'стрелки ходят по карточкам и с края на край, внизу — башня');
   await click('closeLevels');
 
   // ---- Каждая головоломка: рисуется, целится, считает ----
@@ -91,10 +91,38 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   };
   assert.deepEqual(await win(4), ['EVERY RAY FOUND ITS MARK', 'NEXT PUZZLE']);
   assert.deepEqual(await win(11), ['THE KRAKEN GOES DOWN', 'NEXT PUZZLE']);
-  assert.deepEqual(await win(count - 1), ['JACKPOT', 'TRY AGAIN'], 'после последней следующей нет');
+  assert.deepEqual(await win(17), ['JACKPOT', 'NEXT PUZZLE']);
+  // ---- Башня: проиграл на втором этаже — предлагает продолжить с него, и в меню тоже; пройдена — начинать заново ----
+  const tower = await evaluate(`(() => {
+    AK.playPuzzle(18);
+    const { G } = AK, T = G.tower, run = (secs, stop) => { for (let i = 0; i < secs * 60 && !stop(); i++) { for (const b of G.balls) Object.assign(b, { stuck: false, x: 690, y: 800, vx: 0, vy: -1 }); if (G.state === 'serve') G.state = 'play'; G.update(1 / 60); } };
+    run(5, () => T.m.bs.born); T.win(T.m.core);
+    run(9, () => T.n === 1 && T.phase === 'play');
+    AK.Draw.frame(G.time);
+    G.lives = 1; for (const b of G.balls) { b.stuck = false; b.y = 1400; b.vy = 300; } G.state = 'play';
+    for (let i = 0; i < 300 && document.getElementById('overlay').classList.contains('hidden'); i++) G.update(1 / 60);
+    return [T.n, againText.textContent, againLevel.textContent];
+  })()`);
+  assert.deepEqual(tower, [1, 'CONTINUE', 'Floor 2']);
+  await sleep(700);
+  await click('again');
+  await sleep(300);
+  assert.equal(await evaluate('AK.G.tower.n'), 1, 'продолжает со второго этажа');
+  await click('pickLevel');
+  assert.deepEqual(await evaluate("[puzzleList.children.length, puzzleList.lastChild.textContent, puzzleList.lastChild.scrollWidth <= puzzleList.lastChild.clientWidth + 1]"), [count + 1, 'CONTINUEFloor 2', true]);
+  await shot('puzzle-picker-continue');
+  await click('closeLevels');
+  const done = await evaluate(`(() => {
+    AK.Tower.from = { floor: 4, gems: [0, 1, 2, 3] }; AK.playPuzzle(18);
+    const { G } = AK, T = G.tower, run = (secs, stop) => { for (let i = 0; i < secs * 60 && !stop(); i++) { for (const b of G.balls) Object.assign(b, { stuck: false, x: 690, y: 800, vx: 0, vy: -1 }); if (G.state === 'serve') G.state = 'play'; G.update(1 / 60); } };
+    run(5, () => T.m.bs.born); T.m.api.destroy(T.m.core, true); T.win(T.m.core);
+    run(20, () => !document.getElementById('overlay').classList.contains('hidden'));
+    return [overTitle.textContent, againText.textContent, overScore.textContent, localStorage.getItem('brick-tide.tower')];
+  })()`);
+  assert.deepEqual(done, ['THE CLOCK STRIKES TWELVE', 'TRY AGAIN', '★★☆', 'null'], 'после последней следующей нет');
   await sleep(800);
   await click('overMenu');
-  assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\/54$/);
+  assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\/57$/);
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   console.log('Puzzle browser test passed:', titles.join(', '));
 }).catch(e => { console.error(e); process.exitCode = 1; });

@@ -29,6 +29,7 @@
   // Что делать сейчас: этап и сколько в нём сделано
   function objective(G) {
     const f = G.focus, code = G.puzzle.code;
+    if (G.tower) return 'floor';
     if (code && !code.done) return code.order ? 'bells' : 'stars';
     if (f.keys.length && !G.puzzle.flip.a) return 'keys';
     if (f.lamp && !G.puzzle.flip[f.lamp.pz.fires]) return 'switch';
@@ -37,6 +38,7 @@
   }
   function progress(G, stage) {
     const f = G.focus, code = G.puzzle.code;
+    if (stage === 'floor') return Math.min(G.tower.n + 1, G.tower.floors.length) + '/' + G.tower.floors.length;
     if (stage === 'switch') return '↗';
     if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.order || code.lamps).length;
     if (stage === 'lamps') return [...f.gate.pz.needs].filter(g => AK.Puzzle.flipped(G, g)).length + '/' + f.gate.pz.needs.length;
@@ -72,7 +74,7 @@
 
   function begin(G, control) {
     const f = G.focus;
-    if (!f?.ready || f.aim || G.demo || G.paused || (G.state !== 'serve' && G.state !== 'play')) return false;
+    if (!f?.ready || f.aim || G.demo || G.paused || AK.Tower.busy(G) || (G.state !== 'serve' && G.state !== 'play')) return false;
     // У мультимяча выбираем самый высокий — тот, что уже забрался в башню.
     let b;
     for (const ball of G.balls) {
@@ -114,11 +116,18 @@
     if (!shell) AK.A.launch?.(b.x / 450 - 0.8);
   }
 
+  // Кристалл: взят ли. В башне их по одному на этаж — нужны все; count — сколько уже
+  function gem(G) {
+    if (!G.tower) return { got: !G.focus.gem.alive, count: '' };
+    const [n, all] = AK.Tower.gemsOf(G);
+    return { got: n === all, count: ' ' + n + '/' + all };
+  }
+
   function finish(G) {
-    const f = G.focus;
-    const stars = 1 + Number(f.clean) + Number(!f.gem.alive);
+    const f = G.focus, got = gem(G).got;
+    const stars = 1 + Number(f.clean) + Number(got);
     const extra = (stars - 1) * 750;
-    f.result = { id: f.id, stars, strokes: f.strokes, gem: !f.gem.alive, clean: f.clean };
+    f.result = { id: f.id, stars, strokes: f.strokes, gem: got, clean: f.clean };
     f.slow = 0;
     return extra;
   }
@@ -193,6 +202,42 @@
       AK.P.transform(k.local, pose.x, pose.y, pose.ang, out);
     }
   }
+  // Кирпич заводного босса движется, как хочет босс, но плавно: ищем место встречи приближениями. Возвращает длину луча
+  const ghost = { v: new Float32Array(48), n: 0, x: 0, y: 0, circle: 0 };
+  function shift(k, t) {
+    const a = k.mini.ahead(k, t), c = Math.cos(a.da), s = Math.sin(a.da), v = k.world;
+    const turn = (x, y) => [a.cx + (x - a.cx) * c - (y - a.cy) * s + a.dx, a.cy + (x - a.cx) * s + (y - a.cy) * c + a.dy];
+    [ghost.x, ghost.y] = turn(k.x, k.y); ghost.n = v.length; ghost.circle = k.circle;
+    if (!k.circle) for (let i = 0; i < v.length; i += 2) [ghost.v[i], ghost.v[i + 1]] = turn(v[i], v[i + 1]);
+  }
+  const future = k => ({ k, x: ghost.x, y: ghost.y, v: Array.from(ghost.v.subarray(0, ghost.n)), circle: k.circle });
+  function touch(x, y, dx, dy, r) { // до ghost по прямой
+    if (Math.abs((ghost.x - x) * dy - (ghost.y - y) * dx) > (ghost.circle || 60) + r) return Infinity;
+    if (ghost.circle) return circle(ghost.x - x, ghost.y - y, dx, dy, r + ghost.circle);
+    const v = ghost.v, n = ghost.n;
+    let d = Infinity;
+    for (let i = 0; i < n; i += 2) {
+      const j = (i + 2) % n, ax = v[i] - x, ay = v[i + 1] - y, ex = v[j] - v[i], ey = v[j + 1] - v[i + 1], dot = dx * ey - dy * ex, flip = Math.sign(dot);
+      d = Math.min(d, circle(ax, ay, dx, dy, r));
+      if (!flip) continue;
+      const len = Math.hypot(ex, ey), t = (ax * ey - ay * ex - flip * r * len) / dot, u = (t * dx - ax) * ex + (t * dy - ay) * ey;
+      if (t >= -0.01 && u >= 0 && u <= len * len) d = Math.min(d, Math.max(0, t));
+    }
+    return d;
+  }
+  function meet(G, k, x, y, dx, dy, r, from, d, speed) {
+    let s = Math.max(0, (k.x - x) * dx + (k.y - y) * dy), hit = Infinity;
+    // дальше, чем он успеет сместиться к этому времени, не достать и в лучшем случае
+    const far = k.rad + r + Math.hypot(k.vx, k.vy) * (from + s) / speed + 4;
+    if (from + s - far > d || Math.abs((k.x - x) * dy - (k.y - y) * dx) > far) return Infinity;
+    for (let i = 0; i < 5; i++) {
+      shift(k, (from + s) / speed);
+      hit = touch(x, y, dx, dy, r);
+      if (hit === Infinity || Math.abs(hit - s) < 0.5) break;
+      s = hit;
+    }
+    return from + hit;
+  }
   // Один прямой участок луча: из (x, y) по (dx, dy), от броска уже пройдено from. Что встретится и где — в seen.
   const seen = { d: 0, target: null, nx: 0, ny: 0 };
   const settled = k => k.motion.type === 'shift' && k.vx === 0 && (k.pz.mt - k.motion.t0) * k.motion.v > Math.abs(k.motion.x1 - k.motion.x0); // ряд сейфа доехал и стоит
@@ -212,6 +257,11 @@
           d = hit; target = k;
           if (preview) (preview.outline ||= new Float32Array(8)).set(blade);
         }
+        continue;
+      }
+      if (k.mini) { // заводной: где он будет, когда долетит мяч
+        const hit = meet(G, k, x, y, dx, dy, r, from, d, step / (G.STEP / substeps));
+        if (hit < d) { d = hit; target = k; if (preview) preview.toy = future(k); }
         continue;
       }
       if (Math.abs((k.x - x) * dy - (k.y - y) * dx) > k.rad + r) continue;
@@ -252,7 +302,7 @@
     let x = b.x, y = b.y, dx = Math.cos(angle), dy = Math.sin(angle), from = 0, last = null, skip = b.skip, legs = 0, blown = 0, volt = b.volt || 0, bumped = b.bumped;
     if (gun) { x = gun.x + dx * AK.Gear.MUZZLE * gun.q; y = gun.y + dy * AK.Gear.MUZZLE * gun.q; }
     const windy = !gun && AK.Fan.any(G);
-    if (preview) { path.length = 0; preview.count = 0; (preview.joints ||= []).length = 0; preview.holes = gone; }
+    if (preview) { path.length = 0; preview.count = 0; preview.toy = null; (preview.joints ||= []).length = 0; preview.holes = gone; }
     for (;;) {
       // в ветре — шаг за шагом, как полетит мяч; до ветра — одним прямым участком
       let limit = Infinity;
@@ -280,8 +330,8 @@
       }
       if (preview) {
         preview.target = k; preview.volt = volt; preview.legs = legs;
-        preview.blade = k?.motion && AK.Puzzle.running(G, k) && !settled(k) ? preview.outline : null;
-        preview.clear = !!k && (k.pair != null || (G.isFixed(k) ? (k.kind === 'switch' && AK.Puzzle.wanted(G, k)) || (k.kind === 'cannon' && !gun) || (k.kind === 'cannon' && k !== gun.k) : !(k.pz?.shield > volt)));
+        preview.blade = k?.motion && k.pz && AK.Puzzle.running(G, k) && !settled(k) ? preview.outline : null;
+        preview.clear = !!k && !k.tin && (k.pair != null || (G.isFixed(k) ? (k.kind === 'switch' && AK.Puzzle.wanted(G, k)) || (k.kind === 'cannon' && !gun) || (k.kind === 'cannon' && k !== gun.k) : !(k.pz?.shield > volt)));
         preview.chain = k?.kind === 'explosive' ? AK.Puzzle.chain(G, k, d / speed) : null;
       }
       return d;
@@ -311,8 +361,13 @@
     const gun = b.grip && G.gears.find(g => g.ball === b);
     if (gun) gun.a = angle;
     const x = path[path.length - 2], y = path[path.length - 1];
-    const color = a.clear ? ICE : GOLD;
-    for (let i = 0; i < a.count; i++) outline(r, a.gaps[i], ICE, 0.53);
+    const color = a.clear ? ICE : GOLD, reach = AK.Tower.reach(G), blind = a.distance > reach; // в темноте луч виден недалеко
+    if (a.toy && !blind) { // заводной: где он будет, когда мяч долетит
+      const q = a.toy;
+      r.color(...color, 0.7, 1);
+      if (q.circle) r.ring(q.x, q.y, q.circle + 1.5, 0.1); else for (let i = 0, n = q.v.length; i < n; i += 2) r.line(q.v[i], q.v[i + 1], q.v[(i + 2) % n], q.v[(i + 3) % n], 1.6);
+    }
+    if (!blind) for (let i = 0; i < a.count; i++) outline(r, a.gaps[i], ICE, 0.53);
     if (a.blade) outline(r, a.blade, color, 1);
     if (a.chain) blast(r, a.chain, t);
     if (!gun) {
@@ -322,15 +377,17 @@
     let s = 23 + t * 54 % 17;
     for (let i = 0, from = 0; i < path.length; i += 4) {
       const x0 = path[i], y0 = path[i + 1], x1 = path[i + 2], y1 = path[i + 3], len = Math.hypot(x1 - x0, y1 - y0) || 1;
-      const end = from + len - (i + 4 < path.length ? 0 : 9);
-      r.color(...ICE, 0.38, 1); r.line(x0, y0, x1, y1, 1.4);
+      const end = Math.min(reach, from + len - (i + 4 < path.length ? 0 : 9)), u = Math.min(1, (reach - from) / len);
+      if (u <= 0) break;
+      r.color(...ICE, blind ? 0.2 : 0.38, 1); r.line(x0, y0, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 1.4);
       for (; s < end; s += 17) {
-        r.color(0.7, 1, 1, 0.9, 1); r.disc(x0 + (s - from) * (x1 - x0) / len, y0 + (s - from) * (y1 - y0) / len, 2.2);
+        r.color(0.7, 1, 1, blind ? 0.9 * (1 - s / reach) : 0.9, 1); r.disc(x0 + (s - from) * (x1 - x0) / len, y0 + (s - from) * (y1 - y0) / len, 2.2);
       }
       from += len;
     }
     for (let i = 0; i < a.joints.length; i += 2) { r.color(0.8, 1, 1, 0.75, 1); r.soft(a.joints[i], a.joints[i + 1], 13); }
     if (a.holes) for (const k of a.holes) { r.color(1, 0.8, 0.35, 0.8, 1); for (let i = 0, w = k.world; i < k.n; i++) { const j = (i + 1) % k.n; r.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 2.2); } }
+    if (blind) return;
     r.color(0, 0.06, 0.12, 0.84); r.disc(x, y, 10);
     r.color(...color, 1, 1); r.ring(x, y, 9, 0.23); r.disc(x, y, 2.3);
     for (const side of [-1, 1]) {
@@ -353,6 +410,7 @@
   function markers(G, t) {
     const r = AK.R, f = G.focus;
     r.lit(0);
+    if (f.result && G.tower) return;
     if (f.result) {
       const a = -G.clearT * 3.2, p = f.lantern;
       for (const s of [0, Math.PI]) {
@@ -364,6 +422,7 @@
       r.color(1, 0.85, 0.45, 1, 1); r.soft(p.x, p.y, 105); r.disc(p.x, p.y, 16);
       return;
     }
+    if (G.tower) { AK.Tower.markers(G, t); return; }
     const pulse = 0.5 + 0.5 * Math.sin(t * 4);
     function mark(k, c) {
       const w = -k.local[0] + 1 + pulse * 2, h = -k.local[1] + 1 + pulse * 2;
@@ -398,5 +457,5 @@
     }
   }
 
-  AK.Focus = { LEGS, create, objective, progress, charge, enter, checkDoors, leg, begin, steer, point, release, finish, trace, sight, markers };
+  AK.Focus = { LEGS, create, objective, progress, gem, charge, enter, checkDoors, leg, begin, steer, point, release, finish, trace, sight, markers };
 })(window.AK);

@@ -75,7 +75,7 @@
   }
 
   // Свойства механизма из знака или детали. У всего, что движется, свои часы: их знает прицел (focus.js).
-  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed'];
+  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed', 'treat', 'to', 'shelf'];
   function pzOf(sym) {
     const pz = {};
     for (const k of PZ) if (sym[k] != null) pz[k] = sym[k];
@@ -117,6 +117,7 @@
 
   // Уровень из описания: кирпичи (как у LevelGen.generate), порталы и прочее для Puzzle.start
   function build(def, seedInt) {
+    if (def.floors) return Object.assign(build({ ...def, ...def.floors[0], floors: null, title: def.title, name: def.name }, seedInt), { floors: def.floors, def }); // tower.js
     const rng = U.rng(seedInt);
     const hue = def.hue != null ? def.hue : rng();
     const legend = Object.assign({}, SYM, def.legend);
@@ -500,7 +501,7 @@
   }
 
   AK.Puzzle = {
-    FIXED, GROUP, BELLS, SW_COOL, build, handIndex, levelOf, start, step, turnMirrors, ball, passes, hit, lamp, shield, wanted, destroyed, chain, remaining,
+    FIXED, GROUP, BELLS, SW_COOL, build, handIndex, levelOf, start, toggle, step, turnMirrors, ball, passes, hit, lamp, shield, wanted, destroyed, chain, remaining,
     flipped, doorOpen, running, portalOn,
   };
 })(window.AK);

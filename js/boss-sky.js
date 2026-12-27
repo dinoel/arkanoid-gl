@@ -397,7 +397,7 @@
         bs.api.banner(AK.T('HATCHED TOO EARLY!'), AK.T('It is weak: finish it'));
         return true;
       }
-      if (reborn || egg > 0 || !bs.born) return false;
+      if ((reborn && !bs.again) || egg > 0 || !bs.born) return false; // again — может сгореть сколько угодно раз (tower.js)
       egg = 1; hatch = 0; bs.void = true; k.hp = k.maxHp = EGG; k.cracks = []; k.frac = null; k.flash = 1;
       bs.coreHp = EGG; bs.hpShow = 1; bs.charging = false; bs.charge = 0; bs.diving = false; bs.hush = true;
       ash = bs.parts.filter(p => p.alive && p !== k).sort((a, b) => Math.hypot(b.x - k.x, b.y - k.y) - Math.hypot(a.x - k.x, a.y - k.y)); ashT = 0;
@@ -616,7 +616,7 @@
     PLANETS.forEach(([r, col, a0], i) => { const m = part(bs, 'planet', P.ngon(18, r), 'strong', 2, col, { circle: r, note: 7 + i }); m.ring = 3; m.a0 = a0; m.i = i; m.r = r; });
     const q = rig(bs.z), psi = [0, rng.range(0, TAU), rng.range(0, TAU), rng.range(0, TAU)], om = [0.35, 0.62, -0.44, 0.3], M = [1, 2, 3, 4].map(() => [1, 0, 0, 1]);
     let cx = null, cy = 0, beam = 0, lit = 0, bx = 360, hitT = 0, turn = 0, steam = 0, tilt = 0;
-    bs.beam = () => lit;
+    bs.beam = () => lit; bs.om = om;
     bs.bound = () => { bs.planets = bs.parts.filter(k => k.boss === 'planet'); };
     // Наклон кольца: сжатие в r раз поперёк оси ax
     const lean = (m, ax, r) => { const c = Math.cos(ax), s = Math.sin(ax); m[0] = c * c + r * s * s; m[1] = m[2] = c * s * (1 - r); m[3] = s * s + r * c * c; };
@@ -634,12 +634,12 @@
         beam += dt;
         if (bs.dying || g.state !== 'play') { beam = 0; bs.hush = false; }
         else if (beam < AIM_T) { if (beam < AIM_T - LOCK) bx = p.x; nx = bx; ny = 262; }
-        else if (beam < AIM_T + BEAM_T) {
+        else if (beam < AIM_T + BEAM_T) { // stop — на что луч наткнулся по пути к воде (tower.js)
           if (!hitT) { hitT = 1; bs.api.sfx('sunBeam', pan(cx), BEAM_T); bs.api.shake(7); bs.recoil = 1; }
           if (rage(bs)) bx += clamp(p.x - bx, -75 * dt, 75 * dt);
           nx = bx; ny = 262;
-          if (lit > 0.6 && Math.abs(p.x - cx) < p.hw + p.r * 0.4 + BEAM_W * 0.75) bs.api.stun(p.x, bs.eyeCol);
-          if ((steam -= dt) <= 0) { steam = 0.05; const y = p.y + 8; bs.api.puff(cx + (Math.random() - 0.5) * 60, y - 6, [0.95, 0.85, 0.7], 16 + Math.random() * 16, 0.7, 2); if (Math.random() < 0.5) bs.api.sparks(cx + (Math.random() - 0.5) * 40, y - 6, 3, [1, 0.8, 0.45], 260, 0, -1, 0.9); }
+          if (lit > 0.6 && !bs.stop && Math.abs(p.x - cx) < p.hw + p.r * 0.4 + BEAM_W * 0.75) bs.api.stun(p.x, bs.eyeCol);
+          if (!bs.stop && (steam -= dt) <= 0) { steam = 0.05; const y = p.y + 8; bs.api.puff(cx + (Math.random() - 0.5) * 60, y - 6, [0.95, 0.85, 0.7], 16 + Math.random() * 16, 0.7, 2); if (Math.random() < 0.5) bs.api.sparks(cx + (Math.random() - 0.5) * 40, y - 6, 3, [1, 0.8, 0.45], 260, 0, -1, 0.9); }
         } else { beam = 0; hitT = 0; bs.hush = false; }
       }
       lit += ((beam > AIM_T && beam < AIM_T + BEAM_T - 0.12 ? 1 : 0) - lit) * ease(dt, 13);
@@ -650,8 +650,8 @@
       q.set(cx + shy, cy + shy, 1, 0);
       // кольца крутятся навстречу; к выстрелу прорехи сходятся внизу, а наклон выпрямляется
       turn += ((beam > 0 ? 1 : 0) - turn) * ease(dt, 4);
-      tilt = (0.5 + 0.5 * Math.sin(t * 0.55)) * (1 - turn);
-      const fast = rage(bs) ? 1.5 : 1, ax = t * 0.21;
+      tilt = bs.flat ? 0 : (0.5 + 0.5 * Math.sin(t * 0.55)) * (1 - turn);
+      const fast = bs.fast = rage(bs) ? 1.5 : 1, ax = t * 0.21;
       for (let i = 0; i < 4; i++) {
         psi[i] += om[i] * fast * dt * (bs.dying ? 3 : 1) * (i === 1 || i === 2 ? 1 - turn : 1);
         if (turn > 0.02 && (i === 1 || i === 2)) psi[i] += wrap(Math.PI / 2 - psi[i]) * ease(dt, 6) * turn;
@@ -668,7 +668,7 @@
     };
     let turnNo = 0;
     bs.fire = g => {
-      if (turnNo++ % 3 !== 2) { beam = 0.001; hitT = 0; bx = g.paddle.x; bs.hush = true; bs.api.sfx('sunAim', pan(cx), AIM_T); return; }
+      if (turnNo++ % 3 !== 2 || bs.beams) { beam = 0.001; hitT = 0; bx = g.paddle.x; bs.hush = true; bs.api.sfx('sunAim', pan(cx), AIM_T); return; }
       const n = rage(bs) ? 5 : 3;
       for (let i = 0; i < n; i++) { const [vx, vy] = aim(g, q.x, q.y + 40, shotSpeed(bs, 235), (i - (n - 1) / 2) * 0.27); bs.api.shoot(q.x + vx * 0.2, q.y + 44, vx, vy, 'fire', [1, 0.62, 0.2]); }
       bs.api.sfx('bossShot', 'fire', pan(q.x));
@@ -724,7 +724,7 @@
       }
       // прицел и сам луч: внутри белый, по краям рыжий, по нему бегут кольца света
       if (beam > 0 && c.alive) {
-        const y0 = q.y + 26 * SZ, y1 = 905, k = clamp(beam / AIM_T, 0, 1), Rays = AK.Rays;
+        const y0 = q.y + 26 * SZ, y1 = bs.stop || bs.deep || 905, k = clamp(beam / AIM_T, 0, 1), Rays = AK.Rays;
         if (beam < AIM_T) { // огоньки закручиваются в жгут всё туже, на воде разгорается пятно — туда и ударит
           const e = U.smooth(k), hot = [1, lerp(0.8, 0.5, e), 0.3];
           Rays.haze(q.x, y0, q.x, y1, t, { col: hot, w: BEAM_W * lerp(1.5, 0.9, e), k: 0.35 + 0.65 * k, from: 0.4 });
@@ -750,7 +750,7 @@
       if (!c.alive || c.show <= 0) return;
       const e = 3.2 + 3 * bs.charge + 5 * lit;
       R.color(e, 0.74 * e, 0.34 * e, 1); R.disc(c.x, c.y, 15 * SZ);
-      if (lit > 0.05) { const b = 1.1 * lit; R.color(b, b * 0.75, b * 0.4, 1); R.rect(q.x - 9, q.y + 125 * SZ, 18, 900 - q.y - 125 * SZ); }
+      if (lit > 0.05) { const b = 1.1 * lit; R.color(b, b * 0.75, b * 0.4, 1); R.rect(q.x - 9, q.y + 125 * SZ, 18, (bs.stop || bs.deep || 900) - q.y - 125 * SZ); }
     };
     return bs;
   }
