@@ -57,7 +57,7 @@ test('с добычей ждёт тарелку, та прилетает, коп
   const m = hire('jelly'), n = gold(G).length;
   assert.ok(run(20, () => m.gold === AK.Crew.LOAD), 'полная');
   assert.equal(gold(G).length, n - 1, 'кирпич пуст');
-  assert.ok(run(5, () => u.phase === 'in'), 'тарелка прилетела за добычей');
+  assert.ok(run(7, () => u.phase === 'in'), 'тарелка появилась, чтобы забрать добычу');
   assert.ok(run(12, () => G.loot.gold === 5), 'сдала');
   assert.equal(m.gold, 0); assert.ok(heard.includes('mobGive'));
   assert.ok(run(4, () => u.phase === 'out'), 'и улетела');

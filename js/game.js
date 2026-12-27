@@ -1800,7 +1800,7 @@
     weld(x, y) { sparks(x, y, 3, [0.75, 1, 1], 190); puff(x, y, [0.5, 1, 1], rand(9, 18), 0.12); },
     speed: () => targetSpeed(),
     shake: v => { G.shake = Math.min(G.shake + v, 18); },
-    wave: (x, y, r) => { G.waves.push({ x, y, t: 0, max: 0.5, r }); },
+    wave: (x, y, r, cold) => { G.waves.push({ x, y, t: 0, max: 0.5, r, cold }); },
     boom: (x, y, size) => AK.Blast.boom(G, x, y, size),
     dust: (x, y, r, col) => AK.Blast.dust(G, x, y, r, col, 0.9),
     slam: x => bossApi.slam(x),

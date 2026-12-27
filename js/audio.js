@@ -762,11 +762,15 @@
     noise({ f: 950, f2: 600, q: 1.1, a: 0.25, d: dur * 0.9, vol: 0.09, pan });
   };
   // ---- Тарелка и монстры (ufo.js) ----
+  // Пространство закручивается — низкий гул нарастает и ползёт вверх, потом глухой хлопок, и из воронки выходит она
   A.ufoCome = pan => {
     if (!A.ready) return;
-    const t = ctx.currentTime;
-    for (let i = 0; i < 9; i++) tone({ t: t + i * 0.17, f: i % 2 ? 620 : 830, f2: i % 2 ? 830 : 620, d: 0.19, vol: 0.05 + 0.006 * i, type: 'triangle', pan });
-    tone({ f: 60, f2: 130, glide: 1.5, a: 0.8, d: 0.9, vol: 0.14, pan });
+    const t = ctx.currentTime, open = t + 0.6;
+    tone({ f: 52, f2: 118, glide: 0.6, a: 0.5, d: 0.35, vol: 0.2, pan });
+    for (const m of [1, 1.014]) tone({ f: 120 * m, f2: 390 * m, glide: 0.6, a: 0.5, d: 0.2, vol: 0.05, type: 'triangle', lp: 900, pan });
+    noise({ ft: 'lowpass', f: 180, f2: 900, q: 0.8, a: 0.52, d: 0.2, vol: 0.16, pan });
+    tone({ t: open, f: 170, f2: 46, d: 0.5, vol: 0.26, pan });
+    for (let i = 0; i < 5; i++) tone({ t: open + 0.1 + i * 0.17, f: i % 2 ? 415 : 554, f2: i % 2 ? 554 : 415, d: 0.19, vol: 0.055 - 0.006 * i, type: 'triangle', lp: 1500, pan });
   };
   // Висит и гудит; k — быстрее, когда улетает
   A.ufoHum = (pan, k) => {
@@ -779,10 +783,13 @@
     tone({ f: 1250, f2: 520, d: 0.28, vol: 0.11, type: 'triangle', pan });
     bell(990, 0.07, pan, 0.6, 1.5, 2.2);
   };
+  // Воронка затягивает её обратно: звук сползает вниз и схлопывается
   A.ufoGo = pan => {
     if (!A.ready) return;
-    tone({ f: 300, f2: 1900, glide: 0.9, a: 0.1, d: 0.9, vol: 0.09, type: 'sawtooth', lp: 2600, pan });
-    noise({ f: 500, f2: 3800, q: 0.9, a: 0.35, d: 0.6, vol: 0.16, pan });
+    const t = ctx.currentTime, shut = t + 0.75;
+    for (const m of [1, 1.014]) tone({ f: 470 * m, f2: 92 * m, glide: 0.75, a: 0.2, d: 0.6, vol: 0.06, type: 'triangle', lp: 1100, pan });
+    noise({ ft: 'lowpass', f: 240, f2: 820, q: 0.8, a: 0.65, d: 0.15, vol: 0.16, pan });
+    tone({ t: shut, f: 128, f2: 42, d: 0.45, vol: 0.28, pan });
   };
   // Подбитая: воющее падение
   A.ufoDown = pan => {

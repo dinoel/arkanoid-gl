@@ -108,6 +108,12 @@ test('Горгона: от каждой лампы к её зеркалу идё
   const { k, to } = G.puzzle.wires[0], was = to.ang, other = G.puzzle.wires[1].to.ang;
   AK.Puzzle.hit(G, k, { sfx() {}, pan: () => 0, sparks() {} }, { precise: true });
   assert.ok(G.puzzle.flip.a, 'лампа зажглась сразу');
+  for (const w of AK.G.puzzle.wires) { // по стене, без провиса: каждый отрезок — строго вдоль или поперёк, кроме скруглённых углов
+    const r = w.way; let skew = 0;
+    for (let i = 1; i < r.n; i++) if (Math.abs(r.X[i] - r.X[i - 1]) > 0.01 && Math.abs(r.Y[i] - r.Y[i - 1]) > 0.01) skew += Math.hypot(r.X[i] - r.X[i - 1], r.Y[i] - r.Y[i - 1]);
+    assert.ok(skew < 20, 'наискосок только на углах: ' + skew);
+    assert.deepEqual([r.X[0], r.X[r.n - 1], r.Y[r.n - 1]], [w.k.x, w.to.x, w.to.y], 'от лампы до механизма');
+  }
   wait(AK.Wires.RUN * 0.7); assert.equal(to.ang, was, 'сигнал ещё в пути');
   wait(AK.Wires.RUN * 0.5); assert.ok(Math.abs(to.ang - was) > 0.5, 'зеркало повернулось');
   assert.equal(G.puzzle.wires[1].to.ang, other, 'чужое зеркало стоит');

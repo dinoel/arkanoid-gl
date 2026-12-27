@@ -30,6 +30,44 @@ test('тарелка прилетает, высаживает пару монс�
   assert.ok(until(G, 60, park, () => u.phase === 'hover'), 'вернулась');
 });
 
+test('тарелка появляется из искривлённого пространства там, где повиснет, и на том же месте исчезает', () => {
+  const { AK, G, b, park, u } = sky();
+  assert.equal(AK.Ufo.rift(G), null, 'пока её нет — пространство ровное');
+  assert.ok(until(G, 6, park, () => u.phase === 'in'));
+  const [x, y] = [u.x, u.y], most = { twist: 0, k: 0 };
+  assert.ok(until(G, 0.55, park, () => { const f = AK.Ufo.rift(G); most.twist = Math.max(most.twist, Math.abs(f.twist)); return u.k > 0; }) === false, 'сперва одна воронка');
+  assert.ok(most.twist > 3, 'закрутилось: ' + most.twist);
+  // сквозь воронку мяч летит свободно: тарелки ещё нет
+  b.free = true; Object.assign(b, { x, y, vx: 0, vy: 300 }); frames(G, 1 / 60); assert.ok(b.vy > 0 && Math.abs(b.x - x) < 1, 'мяч не задело');
+  b.free = false;
+  assert.ok(until(G, 2, park, () => u.phase === 'hover'));
+  assert.deepEqual([u.x, u.y0, u.s], [x, y, u.full], 'стоит там же, в полный рост');
+  assert.equal(AK.Ufo.rift(G), null, 'разгладилось');
+  G.mobs = []; u.left = 0;
+  assert.ok(until(G, 25, park, () => { G.mobs = []; return u.phase === 'out'; }));
+  const from = [u.x, u.y];
+  assert.ok(until(G, 3, park, () => u.k < 0.05), 'затянуло');
+  assert.ok(Math.hypot(u.x - from[0], u.y - from[1]) < 40, 'с места не улетает');
+  assert.ok(until(G, 1, park, () => u.phase === 'wait')); assert.equal(AK.Ufo.rift(G), null);
+});
+
+test('пространство закручивается, когда мяч далеко, а если он всё же рядом — почти разглаживается', () => {
+  const { AK, G, b, park, u } = sky();
+  u.wait = 0; u.spot = { x: 360, y: 400 };
+  const near = () => { park(); Object.assign(b, { x: 360, y: 520, vx: 0, vy: -1 }); };
+  near();
+  assert.equal(frames(G, 2, () => { near(); return u.phase === 'in'; }), false, 'ждёт, пока мяч отойдёт');
+  park(); frames(G, 0.1, park); assert.equal(u.phase, 'in', 'отошёл — появилась');
+  frames(G, 0.55, park);
+  const far = Math.abs(AK.Ufo.rift(G).twist);
+  Object.assign(u, { t: 0.2, k: 0, pop: false }); frames(G, 0.35, near);
+  assert.ok(Math.abs(AK.Ufo.rift(G).twist) < far * 0.2, 'рядом с мячом');
+  // мяч так и не отходит — всё равно появится
+  Object.assign(u, { phase: 'wait', wait: 0, spot: { x: 360, y: 400 }, hold: 0 });
+  near();
+  assert.ok(frames(G, 3, () => { near(); return u.phase === 'in'; }), 'но не вечно');
+});
+
 test('всякий раз тарелка висит на новой высоте: и под потолком, и посреди поля, и над водой', () => {
   const { G, park, u } = sky();
   G.bricks.sort((a, b) => a.y - b.y).forEach((k, i) => { k.alive = i < 14; k.x = 30; k.y = 100; }); // места вволю, а до конца уровня далеко

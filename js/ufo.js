@@ -1,6 +1,6 @@
 'use strict';
-// Летающая тарелка и её зверинец. На обычных уровнях, со второго, она время от времени прилетает, высаживает лучом пару
-// монстров и улетает. Монстры летают, глазеют на мяч и мешаются, а чем каждый занят — в crew.js. Мяч от них
+// Летающая тарелка и её зверинец. На обычных уровнях, со второго, она время от времени появляется из искривлённого
+// пространства, высаживает лучом пару монстров и так же исчезает. Монстры летают, глазеют на мяч и мешаются, а чем каждый занят — в crew.js. Мяч от них
 // отскакивает; сбитый монстр даёт очки, иногда и бонус (первый за уровень — всегда огонь). Обычный мяч отскакивает от щита
 // тарелки, а горящий (или её же бомба, отбитая вверх) её сбивает: она падает в воду и до конца игры лежит на дне (G.wrecks).
 (function (AK) {
@@ -9,7 +9,10 @@
   const W = 720, H = 960, L = 16, RX = 704, T = 72;
   const FROM = 2;                          // с какого уровня
   const FIRST = [9, 14], NEXT = [32, 46];  // с до первого прилёта и до следующего
-  const IN = 1.7, GAP = 1.6, STAY = 5.5;   // с: влетает; между монстрами; сколько ещё висит, всех высадив
+  const GAP = 1.6, STAY = 5.5;             // с: между монстрами; сколько ещё висит, всех высадив
+  const IN = 1.7, OPEN = 0.6, GROW = 0.62; // с: появляется — всё вместе; закручивается воронка; растёт из неё тарелка
+  const OUT = 1.15, SHUT = 0.75;           // с: исчезает — всё вместе; воронка затягивает тарелку
+  const RIFT = 190, HOLD = 2.5;             // px: радиус воронки при размере 1; с: столько ждёт, чтобы мяч отошёл от неё
   const CROWD = 3;                         // больше монстров сразу не бывает
   const AFTER = 4;                         // с: пауза между событием моря и тарелкой
   const PTS = { jelly: 200, urchin: 200, trilo: 300 }, DOWN = 2500; // медуза, морской ёж, панцирник
@@ -67,19 +70,41 @@
     return out;
   }
   function arrive(G, u) {
-    const side = Math.random() < 0.5 ? -1 : 1, s = size(G), { x: cx, y } = perch(G, s);
-    Object.assign(u, { phase: 'in', t: 0, shoo: false, side, s, cx, y0: y, x: W / 2 + side * (W / 2 + 120), y: y - 90, vx: 0, vy: 0, ang: 0, w: 0,
+    const full = size(G), { x, y } = u.spot || perch(G, full);
+    u.spot = null; u.hold = 0;
+    Object.assign(u, { phase: 'in', t: 0, shoo: false, full, s: 0, k: 0, pop: false, spin: Math.random() < 0.5 ? -1 : 1, calm: 0, cx: x, y0: y, x, y, vx: 0, vy: 0, ang: 0, w: 0,
       left: u.fetch ? 0 : Math.min(2, CROWD - G.mobs.length), out: 0, next: 0.7, beam: 0, shield: 0, hx: 0, hy: 0, look: [0, 0], hum: 0 });
     u.visits++;
     if (!told && !G.demo) { told = true; AK.UI.banner(AK.T('FLYING SAUCER'), AK.T('A burning ball or its own bomb brings it down'), 2.6); }
   }
+  // Мяч далеко от места, где пространство сейчас закрутится. Через воронку он виден не там, где летит
+  const aside = (G, x, y) => G.balls.every(b => b.stuck || Math.hypot(b.x - x, b.y - y) > RIFT * 1.6);
+  const ready = (G, u, x, y, dt) => { u.hold = (u.hold || 0) + dt; return aside(G, x, y) || u.hold > HOLD; };
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'); // кого укачивает — тому едва заметно
+  const back = k => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2; // растёт, чуть перемахнув своё
+  // Воронка: насколько раскрыта (o), на сколько закручена (twist, рад), втягивает (pinch > 0) или выпирает, и рябь (px).
+  // Мяч рядом — она почти разглаживается
+  Ufo.rift = G => {
+    const u = G.ufo;
+    if (!u || (u.phase !== 'in' && u.phase !== 'out')) return null;
+    const { smooth } = U, t = u.t, calm = (still?.matches ? 0.2 : 1) * (1 - 0.9 * u.calm);
+    let o, twist, pinch, wave;
+    if (u.phase === 'in') {
+      const wind = smooth(clamp(t / OPEN, 0, 1)), f = clamp((t - OPEN) / (IN - OPEN), 0, 1);
+      o = wind * (1 - smooth(f)); twist = 4.2 * wind * (1 - f) ** 3 * Math.cos(f * 4.2); pinch = 1.5 * wind * (1 - f) ** 4 - 0.55 * Math.sin(Math.PI * Math.min(1, f * 1.9)) * (1 - f); wave = 9 * wind * (1 - f) ** 2;
+    } else {
+      const wind = clamp(t / SHUT, 0, 1), f = clamp((t - SHUT) / (OUT - SHUT), 0, 1);
+      o = smooth(clamp(t / 0.35, 0, 1)) * (1 - smooth(f)); twist = -4.2 * wind ** 2 * (1 - f) ** 3; pinch = 1.7 * wind ** 3 * (1 - f) ** 3 - 0.5 * Math.sin(Math.PI * f); wave = 9 * wind * (1 - f) ** 2;
+    }
+    return { x: u.x, y: u.y, r: RIFT * Math.sqrt(u.full), o, twist: twist * u.spin * calm, pinch: pinch * calm, wave: wave * calm, t };
+  };
   function flight(G, u, dt) {
     u.t += dt;
     const x = u.x, y = u.y;
-    if (u.phase === 'in') {
-      const k = Math.min(1, u.t / IN), e = 1 - (1 - k) ** 3;
-      u.x = lerp(W / 2 + u.side * (W / 2 + 120), u.cx, e); u.y = u.y0 - 90 * (1 - e) + 10 * Math.sin(u.t * 6) * (1 - k);
-      if (k >= 1) { u.phase = 'hover'; u.t = 0; }
+    if (u.phase === 'in') { // сперва закручивается пространство, потом из воронки проявляется она сама
+      u.k = back(clamp((u.t - OPEN) / GROW, 0, 1));
+      if (!u.pop && u.t >= OPEN) { u.pop = true; api.wave(u.x, u.y, 250, true); }
+      if (u.t >= IN) { u.phase = 'hover'; u.t = 0; u.k = 1; u.pop = false; }
     } else if (u.phase === 'hover') {
       u.x = u.cx + SWAY * Math.sin(u.t * 0.62) * Math.min(1, u.t); u.y = u.y0 + 7 * Math.sin(u.t * 2.1);
       if (u.left > 0 && (u.next -= dt) <= 0) {
@@ -88,26 +113,31 @@
         u.left--;
       }
       // за добычей прилетает ненадолго, но медузу с золотом дождётся
-      if (G.state === 'clear' || (u.left <= 0 && u.t > (u.fetch ? 1.2 : (u.out || 0) + STAY) && !(AK.Crew.awaited(G) && u.t < 20)) || (u.shoo && u.t > 1)) { u.phase = 'out'; u.t = 0; u.vx = 0; u.vy = 0; api.sfx('ufoGo', api.pan(u.x)); }
-    } else { // улетает: качнулась назад — и рванула
-      u.vx += -u.side * (u.t < 0.35 ? -260 : 1500) * dt; u.vy -= (u.t < 0.35 ? 0 : 420) * dt;
-      u.x += u.vx * dt; u.y += u.vy * dt;
-      if (Math.abs(u.x - W / 2) > W / 2 + 140) { u.phase = 'wait'; u.wait = u.fetch ? Math.max(u.rest, 14) : rand(...NEXT); u.fetch = false; return; }
+      const go = G.state === 'clear' || (u.left <= 0 && u.t > (u.fetch ? 1.2 : (u.out || 0) + STAY) && !(AK.Crew.awaited(G) && u.t < 20)) || (u.shoo && u.t > 1);
+      if (go && (G.state === 'clear' || ready(G, u, u.x, u.y, dt))) { u.phase = 'out'; u.t = 0; u.hold = 0; api.sfx('ufoGo', api.pan(u.x)); }
+    } else { // исчезает: воронка затягивает её обратно и схлопывается
+      const e = Math.exp(-dt * 5);
+      u.vx *= e; u.vy *= e; u.x += u.vx * dt; u.y += u.vy * dt;
+      u.k = 1 - clamp(u.t / SHUT, 0, 1) ** 2.4;
+      if (!u.pop && u.t >= SHUT) { u.pop = true; api.wave(u.x, u.y, 210, true); }
+      if (u.t >= OUT) { u.phase = 'wait'; u.wait = u.fetch ? Math.max(u.rest, 14) : rand(...NEXT); u.fetch = false; return; }
     }
+    u.s = u.full * u.k;
     u.vx = dt > 0 && u.phase !== 'out' ? (u.x - x) / dt : u.vx; u.vy = dt > 0 && u.phase !== 'out' ? (u.y - y) / dt : u.vy;
     u.ang += (clamp(u.vx * 0.0009, -0.42, 0.42) - u.ang) * (1 - Math.exp(-dt * 7));
     const beam = u.phase === 'hover' && u.left > 0 ? clamp(1.4 - Math.abs(u.next - GAP + 0.6), 0, 1) : u.phase === 'hover' && ((u.out && u.t < u.out + 0.8) || AK.Crew.giving(G)) ? 1 : 0;
     u.beam += (beam - u.beam) * (1 - Math.exp(-dt * 7));
     u.shield = Math.max(0, u.shield - dt * 2.2);
-    if ((u.hum -= dt) <= 0) { u.hum = 0.5; api.sfx('ufoHum', api.pan(u.x), u.phase === 'out' ? 1.6 : 1); }
-    gaze(G, u, dt);
+    if ((u.hum -= dt) <= 0 && u.k > 0.5) { u.hum = 0.5; api.sfx('ufoHum', api.pan(u.x), 1); }
+    const d = gaze(G, u, dt);
+    u.calm += (clamp((1.6 - d / RIFT) / 0.8, 0, 1) - u.calm) * (1 - Math.exp(-dt * 14));
     P.transform(HULL.map(v => v * u.s), u.x, u.y, u.ang, u.world);
     for (const b of G.balls) if (!b.stuck && !b.grip) bump(G, u, b);
   }
   const dome = (u, o) => { const c = Math.cos(u.ang), s = Math.sin(u.ang); o[0] = u.x - DOME[1] * s * u.s; o[1] = u.y + DOME[1] * c * u.s; return o; };
   const dc = [0, 0];
   function touch(u, x, y, r) {
-    if (Math.abs(x - u.x) > 80 * u.s + r || Math.abs(y - u.y) > 50 * u.s + r) return null;
+    if (u.k < 0.25 || Math.abs(x - u.x) > 80 * u.s + r || Math.abs(y - u.y) > 50 * u.s + r) return null;
     dome(u, dc);
     return P.circleVsPoly(x, y, r, u.world, 1) || P.circleVsCircle(x, y, r, dc[0], dc[1], DOME[2] * u.s);
   }
@@ -125,7 +155,7 @@
     api.sfx('ufoShield', api.pan(h.px));
   }
   function shotDown(G, u, b, h) {
-    Object.assign(u, { phase: 'fall', t: 0, vx: clamp(-h.nx * 160 + b.vx * 0.1, -190, 190), vy: -210, w: (Math.random() < 0.5 ? -1 : 1) * rand(2.2, 3.4), smoke: 0, beam: 0, shield: 0 });
+    Object.assign(u, { phase: 'fall', t: 0, k: 1, s: u.full, vx: clamp(-h.nx * 160 + b.vx * 0.1, -190, 190), vy: -210, w: (Math.random() < 0.5 ? -1 : 1) * rand(2.2, 3.4), smoke: 0, beam: 0, shield: 0 });
     api.boom(u.x, u.y, 1.2); api.embers(u.x, u.y, 1); api.wave(u.x, u.y, 260); api.shake(12);
     api.sfx('explode', api.pan(u.x)); api.sfx('ufoDown', api.pan(u.x));
     api.slow(0.6);
@@ -318,7 +348,9 @@
     else if (u.phase !== 'wait') flight(G, u, dt);
     else if (G.state === 'play' && (u.wait -= dt) <= 0) {
       if (!Ufo.soon && (AK.Events.near(G) || G.wave?.run || G.more?.fly?.length)) { u.wait = AFTER; return; }
-      if (!u.fetch && (G.mobs.length >= CROWD - 1 || G.goal < 6)) u.wait = 4; else { arrive(G, u); api.sfx('ufoCome', api.pan(u.x)); } // к концу уровня не прилетает
+      if (!u.fetch && (G.mobs.length >= CROWD - 1 || G.goal < 6)) { u.wait = 4; return; }
+      u.spot = u.spot || perch(G, size(G));
+      if (ready(G, u, u.spot.x, u.spot.y, dt)) { arrive(G, u); api.sfx('ufoCome', api.pan(u.x)); } // к концу уровня не прилетает
     }
   };
 
@@ -550,6 +582,23 @@
     },
   };
 
+  // Свет, который закручивает воронка: рукава — почти прямые, в спираль их сворачивает последний проход (R.end)
+  const AN = 12, ax = new Float32Array(AN), ay = new Float32Array(AN), aw = new Float32Array(AN), aa = new Float32Array(AN);
+  function swirl(f, t) {
+    if (f.o < 0.01) return;
+    R.lit(0);
+    R.color(0.01, 0, 0.05, 0.75 * f.o); R.soft(f.x, f.y, f.r * 0.62);
+    for (let j = 0; j < 7; j++) {
+      const a0 = j * TAU / 7 + t * 0.5, l = f.r * (0.74 + 0.2 * U.hash(j, 2, 9)), v = j % 2;
+      for (let i = 0; i < AN; i++) {
+        const q = i / (AN - 1), a = a0 + 0.35 * Math.sin(q * 3 + j), d = 6 + l * q;
+        ax[i] = f.x + Math.cos(a) * d; ay[i] = f.y + Math.sin(a) * d; aw[i] = 4 + 26 * q * (1 - 0.5 * q); aa[i] = Math.sin(Math.PI * Math.min(1, 0.12 + q)) * (0.7 + 0.3 * Math.sin(t * 9 - i));
+      }
+      R.color(v ? 0.55 : 0.25, v ? 0.35 : 0.8, 1, 0.42 * f.o, 1); R.ribbon(ax, ay, aw, aa, AN);
+    }
+    R.color(0.75, 0.92, 1, 0.55 * f.o, 1); R.soft(f.x, f.y, f.r * 0.2);
+  }
+
   Ufo.under = t => {
     const G = AK.G;
     for (const w of G.wrecks) {
@@ -578,6 +627,9 @@
       if (m.hurt > 0) { R.color(1, 1, 1, 0.6 * m.hurt, 1); disc(0, 0, 27); }
     }
     if (u && (flying(u) || u.phase === 'fall')) {
+      const f = Ufo.rift(G);
+      if (f) swirl(f, t);
+      if (u.k < 0.03) { R.lit(0); return; }
       if (!R.gi) { R.color(0, 0, 0, 0.32); R.soft(u.x + 14, u.y + 26, 82 * u.s); }
       at(u.x, u.y, u.ang, u.s);
       if (u.beam) beam(u, t);
@@ -593,6 +645,9 @@
     const G = AK.G, u = G.ufo;
     for (const m of G.mobs) { const c = COL[m.type], e = 0.22 * m.born + 0.9 * m.hurt + 1.1 * m.heat + 0.12 * m.gold; R.color(c[0] * e, c[1] * e, c[2] * e, 1); R.disc(m.x, m.y, 22 * m.s * m.born); }
     if (!u || !(flying(u) || u.phase === 'fall')) return;
+    const f = Ufo.rift(G);
+    if (f && f.o > 0.02) { R.color(0.35 * f.o, 0.6 * f.o, 1.3 * f.o, 1); R.disc(u.x, u.y, f.r * 0.13); }
+    if (u.k < 0.03) return;
     at(u.x, u.y, u.ang, u.s);
     if (u.phase === 'fall') { R.color(7, 2.6, 0.6, 1); disc(8, 0, 22); return; }
     const e = 0.4 + 0.7 * u.shield + 0.45 * u.beam;

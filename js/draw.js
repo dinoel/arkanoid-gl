@@ -1301,9 +1301,9 @@
     for (const w of g.waves) {
       const k = w.t / w.max;
       // сам гребень почти прозрачен — его видно по тому, как он преломляет картину (R.end)
-      if (k < 0.6) { R.color(1, 0.8, 0.55, (0.6 - k) ** 2 * 0.9, 1); R.ring(w.x, w.y, w.r * crest(k), 0.05 + 0.07 * (1 - k)); }
+      if (k < 0.6) { R.color(w.cold ? 0.5 : 1, 0.8, w.cold ? 1 : 0.55, (0.6 - k) ** 2 * 0.9, 1); R.ring(w.x, w.y, w.r * crest(k), 0.05 + 0.07 * (1 - k)); }
       const kf = (w.f || 0) / w.max;
-      if (kf < 0.3) { R.color(1, 0.9, 0.7, (0.3 - kf) * (0.3 - kf) * 6, 1); R.soft(w.x, w.y, w.r * (1.1 - kf)); }
+      if (kf < 0.3) { R.color(w.cold ? 0.55 : 1, 0.9, w.cold ? 1 : 0.7, (0.3 - kf) * (0.3 - kf) * 6, 1); R.soft(w.x, w.y, w.r * (1.1 - kf)); }
     }
   }
 
@@ -1474,7 +1474,7 @@
       if (g.mine) mineWarn(g, t);
       frame(g, t);
       spotFixtures(g);
-      R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g));
+      R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g), AK.Ufo.rift(g));
     },
   };
 })(window.AK);

@@ -576,6 +576,7 @@
   uniform float u_ab; uniform float u_flash; uniform vec3 u_flashCol;
   uniform float u_vh; // высота холста в px поля
   uniform int u_nw; uniform vec4 u_w[${MAX_WARP}]; // ударные волны: x, y (px поля), радиус и насколько сдвигает (px)
+  uniform vec4 u_ra; uniform vec3 u_rb; // воронка тарелки (ufo.js): x, y, радиус, закрутка; втягивание, рябь (px) и её ход
   void main() {
     vec2 d = v_uv - 0.5, w = vec2(0.0);
     float ab = 0.0012 + u_ab * 0.006;
@@ -587,11 +588,18 @@
       w += q / max(r, 1.0) * 2.0 * x * k * k * u_w[i].w;
     }
     w /= vec2(${W}.0, u_vh);
+    vec2 z = vec2(0.0);
+    if (u_ra.z > 0.0) {
+      vec2 q = v_uv * vec2(${W}.0, u_vh) - u_ra.xy;
+      float r = length(q), n = min(r / u_ra.z, 1.0), k = (1.0 - n * n) * (1.0 - n * n), a = u_ra.w * k;
+      z = mat2(cos(a), sin(a), -sin(a), cos(a)) * q * (1.0 + u_rb.x * k) - q + q / max(r, 1.0) * u_rb.y * (1.0 - n * n) * sin(r * 0.14 - u_rb.z);
+      z /= vec2(${W}.0, u_vh);
+    }
     vec3 c;
-    c.r = texture(u_scene, v_uv + d * ab + w * 0.8).r;
-    c.g = texture(u_scene, v_uv + w).g;
-    c.b = texture(u_scene, v_uv - d * ab + w * 1.25).b;
-    vec3 bl = texture(u_b1, v_uv).rgb * 0.85 + texture(u_b2, v_uv).rgb * 1.15;
+    c.r = texture(u_scene, v_uv + d * ab + w * 0.8 + z * 0.95).r;
+    c.g = texture(u_scene, v_uv + w + z).g;
+    c.b = texture(u_scene, v_uv - d * ab + w * 1.25 + z * 1.06).b;
+    vec3 bl = texture(u_b1, v_uv + z).rgb * 0.85 + texture(u_b2, v_uv + z).rgb * 1.15;
     c += bl;
     c += u_flashCol * u_flash;
     float vig = smoothstep(1.05, 0.3, length(d * vec2(1.1, 0.95)));
@@ -1197,7 +1205,7 @@
 
   // waves — ударные волны: [x, y, радиус, сдвиг] в px поля
   const warp = new Float32Array(MAX_WARP * 4);
-  R.end = function (aberration, flash, flashCol, waves = []) {
+  R.end = function (aberration, flash, flashCol, waves = [], rift = null) {
     flush();
     gl.disable(gl.BLEND);
     if (msaa) {
@@ -1245,6 +1253,8 @@
     gl.uniform1i(pComp.u.u_nw, nw);
     gl.uniform1f(pComp.u.u_vh, V1 - V0);
     if (nw) gl.uniform4fv(pComp.u.u_w, warp);
+    gl.uniform4f(pComp.u.u_ra, ...(rift ? [rift.x + frameShake[0], V1 - rift.y - frameShake[1], rift.r, rift.twist] : [0, 0, 0, 0]));
+    if (rift) gl.uniform3f(pComp.u.u_rb, rift.pinch, rift.wave, rift.t * 26);
     gl.uniform3fv(pComp.u.u_flashCol, flashCol || [1, 1, 1]);
     full();
     if (R.gi && R.giDebug >= 0) AK.GI.show(R.giDebug, 0.5);
