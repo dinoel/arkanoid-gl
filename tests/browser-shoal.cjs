@@ -7,7 +7,11 @@ const assert = require('node:assert/strict');
 const withBrowser = require('./browser-launch.cjs');
 
 withBrowser('shoal', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
-  const size = (width, height) => tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+  // Ждём, пока страница узнает о новом размере: resize приходит вместе с кадром, а он на медленной машине бывает нескоро
+  const size = async (width, height) => {
+    await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+    await evaluate(`new Promise(done => { let n = 0; const next = () => (n++ > 200 || (innerWidth === ${width} && innerHeight === ${height}) ? requestAnimationFrame(() => done()) : requestAnimationFrame(next)); next(); })`);
+  };
   // graphics: low — без света кадры дешевле; run и shoal — сохранение игрока
   const fresh = async (level, shoal, url = '/index.html', lang = 'ru') => {
     await evaluate(`(() => { const L = localStorage; L.clear(); L.setItem('brick-tide.coached', 'true');

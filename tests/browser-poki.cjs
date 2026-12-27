@@ -76,8 +76,8 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   assert.deepEqual(all.filter(e => e.startsWith('measure')), ['measure level 1 complete', 'measure level 2 start']);
 
   // ---- Конец игры и вторая попытка ----
-  const die = async () => {
-    await evaluate("Object.assign(AK.G, { lives: 1, state: 'play' }); Object.assign(AK.G.balls[0], { stuck: false, x: 60, y: 990, vy: 500 })");
+  const die = async () => { // мяч — глубже, чем ныряет рыбка-вратарь: иначе она, бывает, спасает его
+    await evaluate("Object.assign(AK.G, { lives: 1, state: 'play' }); Object.assign(AK.G.balls[0], { stuck: false, x: 60, y: 1100, vy: 500 })");
     // метка экрана остаётся и у скрытого меню, так что ждём, пока оно покажется: кадр на медленной машине идёт дольше секунды
     await until("overlay.dataset.screen === 'over' && !overlay.classList.contains('hidden')", 'игра окончена');
     await sleep(750);
