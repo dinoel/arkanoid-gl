@@ -215,7 +215,7 @@
   function spawn(G, u) {
     const crew = G.sea && !Ufo.soon ? TYPES.filter(t => G.sea.mobs.has(t)) : TYPES, type = crew[turn++ % crew.length], s = size(G) * MOB_S;
     G.mobs.push({ type, x: u.x, y: u.y + 24 * u.s, vx: 0, vy: 70, s, r: MOB_R * s, hp: HP[type], t: rand(0, 9), born: 0, tx: u.x + rand(-90, 90), ty: u.y + 95, next: 1.3, dash: 0,
-      look: [0, 1], scare: 0, hurt: 0, cd: 0, beat: rand(0, 1), pulse: 0, spin: rand(0, TAU), ph: rand(0, TAU), doom: 0, tilt: 0,
+      look: [0, 1], scare: 0, hurt: 0, cd: 0, beat: rand(0, 1), pulse: 0, spin: rand(0, TAU), ph: rand(0, TAU), doom: 0, tilt: 0, tv: 0, trail: 0,
       job: null, gold: 0, cap: null, sips: [], heat: 0, glow: 0 });
     api.sfx('mobOut', api.pan(u.x), type);
   }
@@ -230,6 +230,7 @@
     if (b) { o.look[0] += ((b.x - o.x) / (d || 1) - o.look[0]) * e; o.look[1] += ((b.y - o.y) / (d || 1) - o.look[1]) * e; }
     return b ? d : Infinity;
   }
+  const TURN = 10; // 1/с: резвость поворота
   function mob(G, m, dt) {
     m.t += dt; m.born = Math.min(1, m.born + dt / 0.9);
     m.hurt = Math.max(0, m.hurt - dt * 4); m.cd = Math.max(0, m.cd - dt);
@@ -257,6 +258,7 @@
       m.beat = (m.beat + dt * (0.72 + 0.7 * m.scare)) % 1;
       m.pulse = m.beat < 0.22 ? U.smooth(m.beat / 0.22) : 1 - U.smooth((m.beat - 0.22) / 0.78);
       k = m.beat < 0.3 ? 5 : 0.8; bob = m.beat < 0.3 ? -30 : 16;
+      m.spin += (0.2 + m.vx * 0.022) * dt; // купол поворачивается вокруг себя: рёбра и огни бегут по кругу
     } else if (m.type === 'urchin') m.spin += (0.35 + m.vx * 0.035) * dt;
     else { k = 5; bob = 0; m.beat += dt * (6 + 9 * m.dash); m.dash = Math.max(0, m.dash - dt * 1.4); }
     if (leave) { k = 4; bob = 0; } // успеть скрыться до следующего уровня
@@ -275,7 +277,10 @@
     let to = job?.tilt;
     if (to == null) to = m.type === 'jelly' ? clamp(m.vx * 0.003, -0.5, 0.5) : m.type === 'trilo' ? (Math.hypot(m.vx, m.vy) > 30 ? Math.atan2(m.vx, -m.vy) : m.tilt) : 0;
     to -= m.tilt;
-    m.tilt += Math.atan2(Math.sin(to), Math.cos(to)) * (1 - Math.exp(-dt * 6));
+    // поворачивает плавно, на пружине (tv — скорость поворота); хвост идёт следом за головой: тело гнётся дугой
+    m.tv += (Math.atan2(Math.sin(to), Math.cos(to)) * TURN * TURN - 2 * TURN * m.tv) * dt;
+    m.tilt += m.tv * dt;
+    m.trail += Math.atan2(Math.sin(m.tilt - m.trail), Math.cos(m.tilt - m.trail)) * (1 - Math.exp(-dt * 5));
     if (m.born < 0.5 || leave) return;
     for (const b of G.balls) {
       if (b.stuck || b.grip || m.dead) continue;
@@ -358,8 +363,18 @@
   const { R } = AK;
   const LX = -0.45, LY = -0.89;
   let ox = 0, oy = 0, oc = 1, os = 0, sc = 1; // местные координаты: центр, поворот, размер
-  const at = (x, y, a, s) => { ox = x; oy = y; oc = Math.cos(a) * s; os = Math.sin(a) * s; sc = s; };
-  const X = (u, v) => ox + u * oc - v * os, Y = (u, v) => oy + u * os + v * oc;
+  let kink = 0, bank = 0, bc = 1; // тело согнуто дугой (1/единицу) и накренилось на бок, рад
+  const at = (x, y, a, s, k = 0, b = 0) => { ox = x; oy = y; oc = Math.cos(a) * s; os = Math.sin(a) * s; sc = s; kink = Math.abs(k) < 1e-3 ? 0 : k; bank = Math.sin(b); bc = Math.cos(b); };
+  // Согнутое тело: голова (v < 0) прямая, дальше хребет идёт по дуге; в крене гребень спины съезжает вбок, а бока сужаются
+  const FOLD = [0, 0];
+  function fold(u, v) {
+    u = u * bc + 9 * bank * Math.max(0, 1 - (u / 22) ** 2);
+    if (v <= 0 || !kink) { FOLD[0] = u; FOLD[1] = v; return FOLD; }
+    const a = kink * v, c = Math.cos(a), s = Math.sin(a);
+    FOLD[0] = (c - 1) / kink + u * c; FOLD[1] = s / kink + u * s;
+    return FOLD;
+  }
+  const X = (u, v) => { if (kink || bank) [u, v] = fold(u, v); return ox + u * oc - v * os; }, Y = (u, v) => { if (kink || bank) [u, v] = fold(u, v); return oy + u * os + v * oc; };
   const disc = (u, v, r) => R.disc(X(u, v), Y(u, v), r * sc), soft = (u, v, r) => R.soft(X(u, v), Y(u, v), r * sc), ring = (u, v, r, k) => R.ring(X(u, v), Y(u, v), r * sc, k);
   const line = (a, b, c, d, w) => R.line(X(a, b), Y(a, b), X(c, d), Y(c, d), w * sc);
   const tri = (a, b, c, d, e, f) => R.tri(X(a, b), Y(a, b), X(c, d), Y(c, d), X(e, f), Y(e, f));
@@ -465,8 +480,9 @@
           x = x1; y = y1;
         }
       }
-      for (let i = 0; i < 4; i++) { // широкие, с бахромой
-        const u = (i - 1.5) / 1.5;
+      const az = i => i * TAU / 4 + m.spin, far = [0, 1, 2, 3].sort((a, b) => Math.cos(az(a)) - Math.cos(az(b))); // по кругу: дальние — первыми
+      for (const i of far) { // широкие, с бахромой
+        const u = Math.sin(az(i));
         let x = u * 7, y = 0, wd = 4.2;
         for (let j = 1; j <= 6; j++) {
           const q = j / 6, x1 = u * (7 + 4 * q) + lag * 0.7 * q + Math.sin(m.t * 2.1 - j * 0.8 + i * 1.7) * 3 * q, y1 = j * (4.6 + 0.5 * p), wn = 4.2 * (1 - q) + 0.4 + 0.9 * (j % 2);
@@ -482,8 +498,9 @@
       const o = pts(dome);
       R.color(0.1, 0.03, 0.2, 0.72); R.poly(o);
       R.color(c[0] * 0.62, c[1] * 0.6, c[2] * 0.8, 0.7, 0.2); R.color2(c[0] * 0.35, c[1] * 0.25, c[2] * 0.55, 0.12, 0.35); shade(o, 0, -4, 0.45);
+      const step = 0.44, off = (m.spin % step + step) % step - step / 2; // рёбра одинаковы: достаточно сдвига в пределах шага
       for (let i = -3; i <= 3; i++) { // рёбра купола
-        const s = Math.sin(i * 0.44);
+        const s = Math.sin(i * step + off);
         let a = [0, y0 - h];
         for (let j = 1; j <= 6; j++) { const q = j / 6 * Math.PI / 2, b = [s * w * Math.sin(q), y0 - h * Math.cos(q)]; glow(c, 0.12 + 0.12 * j / 6); line(a[0], a[1], b[0], b[1], 1.1); a = b; }
       }
@@ -494,7 +511,7 @@
       glow([1, 0.85, 0.95], 0.7 * beat); disc(lx, ly, 2);
       AK.Crew.cargo(m, t);
       R.color(0.85, 0.55, 1, 0.65, 0.25); for (let i = 0; i < N; i++) R.line(o[i * 2], o[i * 2 + 1], o[i * 2 + 2], o[i * 2 + 3], 1.6 * sc);
-      for (let i = 0; i < 7; i++) { const u = i / 3 - 1, k = 0.45 + 0.55 * Math.max(0, Math.sin(m.t * 5 - i * 0.9)); R.color(0.35 * k, 0.9 * k, k, 1); disc(u * w * 0.9, y0 + 1.5 * (1 - u * u) + 1, 1.5); glow([0.2, 0.75, 1], 0.28 * k); soft(u * w * 0.9, y0 + 2, 6); } // огни по краю — как у тарелки
+      for (let i = 0; i < 7; i++) { const u = Math.sin((i - 3) * step + off), k = 0.45 + 0.55 * Math.max(0, Math.sin(m.t * 5 - i * 0.9)); R.color(0.35 * k, 0.9 * k, k, 1); disc(u * w * 0.9, y0 + 1.5 * (1 - u * u) + 1, 1.5); glow([0.2, 0.75, 1], 0.28 * k); soft(u * w * 0.9, y0 + 2, 6); } // огни по краю — как у тарелки
       R.color(1, 1, 1, 0.6); for (let i = 0; i < 4; i++) { const a = pt(Math.PI * (0.84 - i * 0.055), 0.82), b = pt(Math.PI * (0.84 - (i + 1) * 0.055), 0.82); line(a[0], a[1], b[0], b[1], 2.2); }
     },
     // Ёж: шар из тёмного металла в кристальных иглах; катится по воздуху, а близкий мяч топорщит иглы
@@ -621,7 +638,10 @@
       R.lit(0);
       if (!R.gi) { R.color(0, 0, 0, 0.3); R.soft(m.x + 10, m.y + 15, 34 * s); }
       R.color(c[0], c[1], c[2], 0.1, 1); R.soft(m.x, m.y, 62 * s);
-      at(m.x, m.y, m.tilt, s);
+      if (m.type === 'trilo') { // в повороте выгибается вслед за головой и ложится на борт
+        const d = Math.atan2(Math.sin(m.trail - m.tilt), Math.cos(m.trail - m.tilt));
+        at(m.x, m.y, m.tilt, s, clamp(d, -1.5, 1.5) / 34, clamp(m.tv * 0.13, -0.8, 0.8));
+      } else at(m.x, m.y, m.tilt, s);
       MOB[m.type](m, t);
       R.lit(0);
       if (m.hurt > 0) { R.color(1, 1, 1, 0.6 * m.hurt, 1); disc(0, 0, 27); }

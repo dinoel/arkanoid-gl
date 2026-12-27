@@ -194,7 +194,7 @@
   // Кирпич как плоский кусок объёмного тела: рыба разворачивается боком, крыло складывается, кольцо наклоняется.
   // Матрица [a b; c d] переводит исходную форму в ту, что видна сейчас (заодно и трещины с линиями раскола)
   function flex(k, a, b, c, d) {
-    if (AK.BossKit.dry) { const f = k.fold || (k.fold = [1, 0, 0, 1]); f[0] = a; f[1] = b; f[2] = c; f[3] = d; return; }
+    if (AK.BossKit.dry) { const f = k.fold || (k.fold = [1, 0, 0, 1, 0, 0]); f[0] = a; f[1] = b; f[2] = c; f[3] = d; f[4] = f[5] = 0; return; }
     const m = k.lin || (k.lin = { a: 1, b: 0, c: 0, d: 1, l: k.local, i: k.inset, o: k.orient });
     if (m.a === a && m.b === b && m.c === c && m.d === d) return;
     if (k.frac) {
@@ -220,18 +220,76 @@
     m.ox = ox; m.oy = oy;
     return m;
   }
-  // Тело, которое видно сбоку: f = 1 — смотрит вправо, −1 — влево, между ними разворачивается через анфас и потому
-  // сплющено. rot — наклон на экране, z — масштаб босса
+  // Во что переходят вершины многоугольника v = [x0, y0, …], когда тело повёрнуто к нам лицом: на прямоугольник со
+  // скруглёнными углами (p < 1) или эллипс (p = 1) в единицах [−1, 1]. Он симметричен, поэтому, когда фигура переворачивается
+  // справа налево, ничего не прыгает. Каждой вершине — ближайшее по направлению место
+  function front(v, p = 0.55) {
+    const n = v.length / 2;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, area = 0;
+    for (let i = 0; i < n; i++) {
+      const x = v[i * 2], y = v[i * 2 + 1], j = (i + 1) % n;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); area += x * v[j * 2 + 1] - v[j * 2] * y;
+    }
+    const o = area < 0 ? -1 : 1, at = (i, d) => Math.PI / 2 + o * (i + d) * TAU / n;
+    const to = i => Math.atan2((v[i * 2 + 1] - (y0 + y1) / 2) / (y1 - y0 || 1), (v[i * 2] - (x0 + x1) / 2) / (x1 - x0 || 1));
+    let best = 0, cost = Infinity;
+    for (let q = 0; q < 2 * n; q++) { let e = 0; for (let i = 0; i < n; i++) e += wrap(at(i, q / 2) - to(i)) ** 2; if (e < cost) { cost = e; best = q / 2; } }
+    const soft = u => Math.sign(u) * Math.abs(u) ** p, out = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { const a = at(i, best), c = Math.cos(a), s = Math.sin(a); out[i * 2] = Math.abs(c) < 1e-6 ? 0 : soft(c); out[i * 2 + 1] = Math.abs(s) < 1e-6 ? 0 : soft(s); }
+    return out;
+  }
+  // Кирпич — брусок толщиной 2T поперёк тела: в развороте виден и его бок, а анфас остаётся только он. from — контур
+  // плоского куска, a, b, c, d — его матрица (flex), g — насколько тело повёрнуто к нам. Пишет контур в to; inner — если это
+  // внутренний контур кирпича — половина высоты внешнего. Возвращает половину высоты
+  function slab(to, from, G, a, b, c, d, T, g, inner = 0) {
+    const n = from.length, side = a * d - b * c < 0 ? -1 : 1, e = g * g;
+    let y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i += 2) { const y = to[i + 1] = c * from[i] + d * from[i + 1]; to[i] = a * from[i] + b * from[i + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const h = (y1 - y0) / 2, mid = (y0 + y1) / 2, t = inner ? Math.max(0, T - inner + h) : T;
+    for (let i = 0; i < n; i += 2) { to[i] += side * G[i] * t * g; to[i + 1] = lerp(to[i + 1], mid + G[i + 1] * h, e); }
+    return h;
+  }
+  const formOf = m => m.g || (m.g = front(m.l));
+  function thicken(k, a, b, c, d, T, g) {
+    const m = k.lin, n = m.l.length, G = formOf(m), lo = m.lo || (m.lo = new Array(n)), li = m.li || (m.li = new Array(n));
+    const half = slab(lo, m.l, G, a, b, c, d, T, g);
+    slab(li, m.i, G, a, b, c, d, T, g, half);
+    k.local = lo; k.inset = li; k.edges = null; k.dirty = true;
+    return half;
+  }
+  // Тело, которое видно сбоку: f = 1 — смотрит вправо, −1 — влево, между ними разворачивается через анфас (g = 1 — смотрит
+  // прямо на нас). Оно объёмное: у кости m есть полутолщина m.T и место поперёк тела анфас m.w; ближние кирпичи (k.deep)
+  // рисуются поверх дальних (draw.js). Видимый бок в повороте съезжает назад, а спереди открывается торец: он достаётся
+  // передним кирпичам, их доля — m.lead (0…1). rot — наклон на экране, z — масштаб босса
   function rig(z = 1) {
     const S = SZ * z;
-    const q = { x: 360, y: 280, f: 1, rot: 0, c: 1, s: 0 };
-    q.set = (x, y, f, rot) => { q.x = x; q.y = y; q.f = f; q.rot = rot; q.c = Math.cos(rot); q.s = Math.sin(rot); };
-    q.at = (x, y, out) => { x *= q.f; out[0] = q.x + (x * q.c - y * q.s) * S; out[1] = q.y + (x * q.s + y * q.c) * S; return out; };
+    const q = { x: 360, y: 280, f: 1, g: 0, rot: 0, c: 1, s: 0 };
+    q.set = (x, y, f, rot) => { q.x = x; q.y = y; q.f = f; q.g = Math.sqrt(Math.max(0, 1 - f * f)); q.rot = rot; q.c = Math.cos(rot); q.s = Math.sin(rot); };
+    // точка (x, y) тела на поле; w — на сколько она анфас правее середины
+    q.at = (x, y, out, w = 0) => { x = x * q.f + w * q.g; out[0] = q.x + (x * q.c - y * q.s) * S; out[1] = q.y + (x * q.s + y * q.c) * S; return out; };
     // кирпич k — на место (x, y) тела, повёрнутый на a и растянутый в sx, sy раз
     q.put = (k, x, y, a = 0, sx = 1, sy = 1) => {
-      const f = Math.abs(q.f) < 0.3 ? (q.f < 0 ? -0.3 : 0.3) : q.f, ca = Math.cos(a), sa = Math.sin(a);
-      q.at(x, y, tp); k.tx = tp[0]; k.ty = tp[1]; k.ta = q.rot;
-      if (!k.circle) flex(k, f * ca * sx, -f * sa * sy, sa * sx, ca * sy);
+      const g = q.g, m = k.m, turned = g > 0.005, side = q.f < 0 ? -1 : 1, lead = m.lead || 0;
+      const T = (m.T || 0) * S * (k.mini ? k.mini.s : 1) * (g * g + (1 - g * g) * lead);
+      q.at(x, y, tp, (m.w || 0) - side * 0.75 * (m.T || 0) * Math.abs(q.f) * (1 - lead)); k.tx = tp[0]; k.ty = tp[1]; k.ta = q.rot;
+      k.deep = turned ? (x + (m.z || 0)) * g : 0;
+      if (k.circle) return;
+      if (turned && T && !m.hw) { const v = k.lin ? k.lin.l : k.local; for (let i = 0; i < v.length; i += 2) m.hw = Math.max(m.hw || 1, Math.abs(v[i])); m.r = k.rad; const u = k.mini ? k.mini.s : 1; k.far = m.r * u + m.T * S * u; } // far — дальше его углы не уйдут, как ни повернись (focus.js)
+      // f — во сколько раз ужат плоский кусок: он нужен трещинам и тонким деталям
+      const f = turned && T ? side * Math.hypot(q.f, (T * g) / m.hw) : side * Math.max(0.3, Math.abs(q.f)), ca = Math.cos(a), sa = Math.sin(a);
+      flex(k, f * ca * sx, -f * sa * sy, sa * sx, ca * sy);
+      if (!T) return;
+      if (AK.BossKit.dry) { const o = k.fold; o[0] = q.f * ca * sx; o[1] = -q.f * sa * sy; o[4] = T; o[5] = g; return; }
+      if (turned) k.rad = Math.max(m.r, Math.hypot(T * g + m.hw * Math.abs(q.f), thicken(k, q.f * ca * sx, -q.f * sa * sy, sa * sx, ca * sy, T, g)) / (k.mini ? k.mini.s : 1));
+      else if (m.r) k.rad = m.r;
+    };
+    // контур pts = [x0, y0, …] (в координатах тела) на поле: анфас — эллипс полушириной T; form — по какому контуру его строить
+    q.hull = (pts, T, form = pts) => {
+      const G = form.front || (form.front = front(form, 1)), out = [], side = q.f < 0 ? -1 : 1, e = q.g * q.g;
+      let y0 = Infinity, y1 = -Infinity;
+      for (let i = 1; i < pts.length; i += 2) { y0 = Math.min(y0, pts[i]); y1 = Math.max(y1, pts[i]); }
+      for (let i = 0; i < pts.length; i += 2) { q.at(pts[i], lerp(pts[i + 1], (y0 + y1) / 2 + G[i + 1] * (y1 - y0) / 2, e), tq, side * G[i] * T); out.push(tq[0], tq[1]); }
+      return out;
     };
     return q;
   }
@@ -1284,7 +1342,7 @@
   // ---------- Все боссы ----------
   // Чем пользуются боссы из других файлов
   // dry — идёт репетиция (mini.js): босс проигрывает своё будущее, и ничего, кроме движения, трогать нельзя
-  AK.BossKit = { dry: false, ASSEMBLE, SZ, boss, part, frac, rage, sink, shotSpeed, aim, lob, clearOf, veil, flex, wrap, shade, lighter, pan,
+  AK.BossKit = { dry: false, ASSEMBLE, SZ, boss, part, frac, rage, sink, shotSpeed, aim, lob, clearOf, veil, flex, slab, formOf, wrap, shade, lighter, pan,
     tile, rig, rope, ropeStep, cut, eye, chargeFx, hpBar, tongue, strand };
   const KINDS = { serpent, jelly, manta, gorgon };
   const FIRST = ['serpent', 'jelly', 'sun', 'galleon']; // кто может быть первым: их приёмы понятны сразу

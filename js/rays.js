@@ -29,6 +29,33 @@
     }
   }
 
+  // Вода, закрученная тем, кто разворачивается (U.swing): дуги бегут за хвостом по кругу вокруг него, лежащему в глубину;
+  // (x, y) — середина круга, rx, ry — его полуоси на экране, w — полуширина струи
+  Rays.swirl = (x, y, o, rx, ry, { col = [0.6, 0.95, 1], a = 0.6, w = 3 } = {}) => {
+    const k = Math.min(1, Math.abs(o.yv) / 7) ** 1.5 * a, s = Math.sign(o.yv);
+    if (k < 0.03) return;
+    R.color(col[0], col[1], col[2], k, 0.8);
+    for (let j = 0; j < 3; j++) {
+      const q = 1 - 0.2 * j, m = 14, z = o.yt + Math.PI - s * 0.5 * j;
+      for (let i = 0; i < m; i++) {
+        const f = i / (m - 1), g = z - s * f * (2.2 - 0.3 * j);
+        X[i] = x + Math.cos(g) * rx * q; Y[i] = y + Math.sin(g) * ry * q - ry * 0.9 * (j - 0.5); W[i] = w * (1 - 0.2 * j) * (1 - f) ** 0.7 * Math.min(1, f * 8 + 0.2) * (1 + 0.25 * Math.sin(g)); A[i] = (1 - f) * (0.8 + 0.2 * Math.sin(g));
+      }
+      R.ribbon(X, Y, W, A, m);
+    }
+  };
+  // Смаз вращения: дуги на радиусах rs тянутся за поворотом. ang — угол, spin — скорость, рад/с
+  Rays.whirl = (x, y, rs, ang, spin, { col, a = 0.5, w = 5 }) => {
+    const k = clamp(Math.abs(spin) / 5 - 0.25, 0, 1), l = Math.min(1.9, Math.abs(spin) * 0.42), s = Math.sign(spin);
+    if (k <= 0) return;
+    R.color(col[0], col[1], col[2], a * k, 0.8);
+    rs.forEach((r, j) => { for (let c = 0; c < 3; c++) {
+      const m = 12, z = ang + j * 1.3 + c * 2.094;
+      for (let i = 0; i < m; i++) { const f = i / (m - 1), g = z - s * l * f; X[i] = x + Math.cos(g) * r; Y[i] = y + Math.sin(g) * r; W[i] = w * Math.sin(Math.min(1, f * 5 + 0.15) * Math.PI / 2) * (1 - 0.6 * f); A[i] = 1 - f; }
+      R.ribbon(X, Y, W, A, m);
+    } });
+  };
+
   // Луч. col — цвет, w0, w1 — полуширина в начале и в конце, a — яркость, power — сила 0…1: слабея, луч бледнеет и
   // рвётся на клочья, но в нитку не сжимается. hot — насколько бела сердцевина, strands — сколько прядей вьётся вокруг
   Rays.beam = (x0, y0, x1, y1, t, { col, w0, w1 = w0, a = 1, power = 1, amp = 3, hot = 0.8, strands = 3, seed = 0, step = 16, run = 7, wl = 0.02, rough = 0.2 }) => {

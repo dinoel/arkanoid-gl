@@ -45,6 +45,7 @@
     halo: (u, n, s, q) => { const a = u * TAU + q.dir * s * 0.24, w = 120 * Math.sin(s * 0.19); return [360 + w * 0.7 + 206 * Math.cos(a), 262 + 128 * Math.sin(a)]; },
   };
   const TURN = 16;                       // долей: сколько держится фигура
+  const SWING = 10, REST = 0.26, WAVE = 0.03; // разворот всадника: резвость; насколько к нам повёрнут, стоя, рад; с между соседями
   // Выходы. who — кто и в каком порядке, figs — фигуры группы по кругу; volley — бросков за такт, pearls — раз в сколько
   // бросков летит жемчужина, charge — раз в сколько тактов атака, more — второй отряд: въезжает, когда от первого
   // осталось FEW
@@ -103,7 +104,7 @@
   };
   const unit = (c, kind, g, i, n) => {
     const k = KIND[kind], side = (i + (g.dir > 0 ? 1 : 0)) % 2 ? 1 : -1;
-    return { kind, r: k.r, hp: k.hp, max: k.hp, g, i, n, x: 360 + side * 440, y: 150 + 34 * (i % 6), vx: 0, vy: 0, face: -side, lean: 0, rear: 0, open: 0, flash: 0, swell: 0,
+    return { kind, r: k.r, hp: k.hp, max: k.hp, g, i, n, x: 360 + side * 440, y: 150 + 34 * (i % 6), vx: 0, vy: 0, dir: -side, turnIn: 0, yaw: side > 0 ? Math.PI : 0, yt: side > 0 ? Math.PI : 0, yv: 0, lean: 0, rear: 0, open: 0, flash: 0, swell: 0,
       wait: 0.3 * i, ride: null, arm: 0, ph: c.rng() * TAU, alive: true };
   };
   function join(c, spec) {
@@ -175,7 +176,7 @@
       for (const d of pearl ? [-1, 0, 1] : [-1.5, -0.5, 0.5, 1.5]) shot(u.x + d * 26, u.y + 46, d * 92, (d ? LANCE : PEARL) * (1 - 0.06 * Math.abs(d)), pearl && !d ? 'pearl' : 'lance');
     } else {
       const lead = clamp((p.x - u.x) / ((p.y - u.y) / v), -1, 1), aim = clamp((p.x - u.x) * 0.22, -70, 70);
-      shot(u.x + u.face * 8, u.y + 18, kind === 'pearl' ? aim * 0.6 : aim + lead * 12, v, kind);
+      shot(u.x + Math.cos(u.yaw) * 8, u.y + 18, kind === 'pearl' ? aim * 0.6 : aim + lead * 12, v, kind);
     }
     api.sfx('lance', kind === 'pearl', api.pan(u.x));
   }
@@ -225,8 +226,11 @@
       if (c.dizzy > 0 && !u.ride) { tx += 16 * Math.sin(c.beat * 2.6 + u.ph); ty += 12 * Math.cos(c.beat * 2.1 + u.ph); }
       u.vx += (k * (tx - u.x) - d * u.vx) * dt; u.vy += (k * (ty - u.y) - d * u.vy) * dt;
       u.x += u.vx * dt; u.y += u.vy * dt;
-      const to = Math.abs(u.vx) > 26 ? Math.sign(u.vx) : u.face > 0 ? 1 : -1;
-      u.face += (to - u.face) * (1 - Math.exp(-dt * 9));
+      // разворот — через анфас, по строю волной; стоя смотрит чуть к нам, а замахиваясь — ещё сильнее; без барабана вертится
+      const want = Math.abs(u.vx) > 26 ? Math.sign(u.vx) : u.dir;
+      if (want === u.dir) u.turnIn = WAVE * (u.i % 6); else if ((u.turnIn -= dt) <= 0) u.dir = want;
+      const q = REST + 0.5 * u.rear, lost = c.dizzy > 0 && !u.ride;
+      U.swing(u, lost ? Math.PI / 2 + 1.3 * Math.sin(c.beat * 1.7 + u.ph) : u.dir > 0 ? q : Math.PI - q, SWING, dt);
       u.lean += (clamp(u.vy / 700, -0.5, 0.75) - u.lean) * (1 - Math.exp(-dt * 8));
       if (u.swell > 0 && (u.swell += dt * 1.9) >= 1.6) burst(G, c, u);
     }
@@ -239,7 +243,7 @@
     const pts = KIND[u.kind].pts * (u.ride ? 2 : 1) * (by === 'pearl' ? 2 : 1);
     if (!G.demo) G.score += pts;
     api.popup(u.x, pts, 0, by === 'pearl' ? GOLD : CYAN, u.y - 52);
-    c.freed.push({ kind: u.kind, x: u.x, y: u.y, vx: clamp(u.vx * 0.3, -60, 60), t: 0, ph: u.ph, face: u.face, r: u.r });
+    c.freed.push({ kind: u.kind, x: u.x, y: u.y, vx: clamp(u.vx * 0.3, -60, 60), t: 0, ph: u.ph, yaw: u.yaw, yt: u.yt, r: u.r });
     api.sparks(u.x, u.y, 12, by === 'pearl' ? GOLD : CYAN, 260);
     api.puff(u.x, u.y, [0.6, 0.95, 1], u.r * 1.9, 0.3);
     api.sfx('freed', c.kills, api.pan(u.x));

@@ -208,7 +208,7 @@
   // сближаются, пока не встретятся; возвращает длину луча до встречи, а сам кирпич в этот миг — в ghost
   const ghost = { x: 0, y: 0, v: null, circle: 0, orient: 1 };
   function meet(k, x, y, dx, dy, r, from, d, speed) {
-    const near = k.rad + r + 2;
+    const near = (k.far || k.rad) + r + 2;
     const gap = s => { k.mini.spot(k, (from + s) / speed, ghost); return Math.hypot(ghost.x - x - s * dx, ghost.y - y - s * dy) - near; };
     const touch = s => {
       if (gap(s) > 0) return false;

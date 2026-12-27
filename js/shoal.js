@@ -133,8 +133,9 @@
       }
     }
     R.color(...g, 0.16 * a, 1); R.soft(c.x, c.y, 70);
-    const sway = c.free ? 0 : 0.35 * Math.sin(t * 1.3), dir = c.out ? Math.sign(c.vx) : Math.sin(t * 0.5) >= 0 ? 1 : -1;
-    AK.Pals.mini({ x: c.x, y: c.y, a: c.out ? Math.atan2(c.vy, c.vx) : dir > 0 ? sway : Math.PI - sway, ph: c.ph }, 1.9, Shoal.colors(c.role), a);
+    // в пузыре рыбка время от времени разворачивается: f — косинус поворота, через анфас
+    const sway = c.free ? 0 : 0.35 * Math.sin(t * 1.3), f = c.out ? 1 : Math.tanh(5 * Math.sin(t * 0.5));
+    AK.Pals.mini({ x: c.x, y: c.y, a: c.out ? Math.atan2(c.vy, c.vx) : f * sway, f, ph: c.ph }, 1.9, Shoal.colors(c.role), a);
     if (!c.out) AK.Pals.bubble({ x: c.x, y: c.y, r: CAGE_R, t: 1, ph: c.ph * 0.1, pop: 0, wob: 0.25 }, t, a);
   };
 

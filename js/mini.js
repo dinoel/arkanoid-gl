@@ -9,7 +9,7 @@
   const { lerp } = U;
   const BRASS = [0.96, 0.72, 0.34];
   // Репетиция: шаг и насколько вперёд, с; шагов в пачке; сколько ещё можно доснять по требованию; чисел на кирпич; на сколько px фильм может разойтись с жизнью
-  const DT = 1 / 60, FAR = 1.7, SHOTS = 10, WARM = 20, CELL = 7, DRIFT = 3, TRAIL = 1200;
+  const DT = 1 / 60, FAR = 1.7, SHOTS = 10, WARM = 20, CELL = 9, DRIFT = 3, TRAIL = 1200;
   // Что откладывается у каждого кирпича и у его кости (boss.js)
   const BODY = ['x', 'y', 'ang', 'vx', 'vy', 'w', 'tx', 'ty', 'ta', 'show', 'ghost', 'placed', 'color', 'base', 'flash', 'hp', 'maxHp', 'delay', 'sx', 'sy', 'out', 'paid', 'circle', 'rad'];
   const BONE = ['d', 'ft', 'bit'], HUSH = new Proxy({}, { get: () => () => 0 });
@@ -133,7 +133,8 @@
     // Прицелу (focus.js) надо знать, где каждый кирпич босса будет, когда долетит мяч, а босс петляет, машет крыльями и
     // разворачивается. Поэтому он проигрывает своё будущее сам: та же программа, но шагами по DT, без ракетки и мячей и с
     // выключенными действиями (HUSH). Его настоящее состояние на это время откладывается, а потом возвращается.
-    // Точка film[i] — места всех кирпичей в момент since + i · DT: x, y, угол и матрица развёрнутого куска (boss.js flex)
+    // Точка film[i] — места всех кирпичей в момент since + i · DT: x, y, угол, матрица развёрнутого куска (boss.js flex),
+    // его толщина и насколько босс повёрнут к нам (boss.js slab)
     const film = [], real = { own: {}, parts: [], ropes: [] }, dream = { own: {}, parts: [], ropes: [] };
     let now = 0, since = 0, cast = 0, quota = 0;
     let daze = 0, held = false, mx = m.x, my = m.y, mvx = 0, mvy = 0; // этаж держит босса оглушённым; этаж сам везёт его с этой скоростью
@@ -153,8 +154,8 @@
     const shoot = () => { // кадр: где кирпичи сейчас
       const f = new Float32Array(m.parts.length * CELL), t = since + film.length * DT - now, at = place(), px = at[0] + mvx * t, py = at[1] + mvy * t;
       m.parts.forEach((k, n) => {
-        const q = k.fold || (k.lin ? [k.lin.a, k.lin.b, k.lin.c, k.lin.d] : [1, 0, 0, 1]);
-        f.set([px + s * k.x, py + s * k.y, k.ang, q[0], q[1], q[2], q[3]], n * CELL); k.at = n;
+        const q = k.fold || (k.lin ? [k.lin.a, k.lin.b, k.lin.c, k.lin.d, 0, 0] : [1, 0, 0, 1, 0, 0]);
+        f.set([px + s * k.x, py + s * k.y, k.ang, ...q], n * CELL); k.at = n;
       });
       film.push(f);
     };
@@ -210,10 +211,12 @@
     };
     // Его контур там же (после spot): out.v, out.orient
     m.shape = (k, out) => {
-      const l = k.lin && cell[3] === cell[3] ? k.lin.l : k.local, [x, y, w, a, b, c, d] = cell, co = Math.cos(w), si = Math.sin(w), own = cell[3] === cell[3];
+      const l = k.lin && cell[3] === cell[3] ? k.lin.l : k.local, [x, y, w, a, b, c, d, T, g] = cell, co = Math.cos(w), si = Math.sin(w), own = cell[3] === cell[3];
       const v = out.v = k.next || (k.next = new Float32Array(l.length));
+      const thick = own && k.lin && T * g > 0;
+      if (thick) AK.BossKit.slab(v, l, AK.BossKit.formOf(k.lin), a, b, c, d, T, g);
       for (let i = 0; i < l.length; i += 2) {
-        const p = own ? a * l[i] + b * l[i + 1] : l[i], q = own ? c * l[i] + d * l[i + 1] : l[i + 1];
+        const p = thick ? v[i] : own ? a * l[i] + b * l[i + 1] : l[i], q = thick ? v[i + 1] : own ? c * l[i] + d * l[i + 1] : l[i + 1];
         v[i] = x + p * co - q * si; v[i + 1] = y + p * si + q * co;
       }
       out.circle = k.circle; out.orient = own && k.lin ? (a * d - b * c < 0 ? -k.lin.o : k.lin.o) : k.orient;

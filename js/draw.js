@@ -332,7 +332,8 @@
     if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
     const f = TOUGH[k.kind] ? 0.7 + 0.3 * (Math.max(0, k.hp) / k.maxHp)
       : k.kind === 'steel' ? 0.62 + 0.38 * (k.mass / k.mass0) : 1; // сталь тускнеет, теряя массу
-    tinted[0] = r * f; tinted[1] = gg * f; tinted[2] = b * f;
+    const far = k.deep ? 1 + 0.42 * clamp(k.deep / 100, -1, 0.2) : 1; // босс в развороте: дальний бок темнее
+    tinted[0] = r * f * far; tinted[1] = gg * f * far; tinted[2] = b * f * far;
     const c = k.boss && AK.G.boss && AK.G.boss.tone; // заиндевел или окаменел (escort.js)
     if (c && c.f > 0) { const v = (0.35 + 0.8 * Math.max(r, gg, b)) * c.f; for (let i = 0; i < 3; i++) tinted[i] = tinted[i] * (1 - c.f) + c.col[i] * v; }
     return tinted;
@@ -402,6 +403,8 @@
       for (let i = 0, j = n - 1; i < n; j = i++) R.line(X(j) - 0.3, Y(j) - 0.5, X(i) - 0.3, Y(i) - 0.5, 1.7 * s);
     }
   }
+  // Кирпичи — в том порядке, в каком их рисовать: пока босс разворачивается (boss.js rig), ближние к нам — поверх дальних
+  const layers = list => (list.some(k => k.deep && k.alive) ? list.slice().sort((a, b) => (a.deep || 0) - (b.deep || 0)) : list);
   function brick(g, k, t) {
     const s = appear(g, k);
     if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s))) return; // машину рисует gear-draw.js
@@ -1442,7 +1445,7 @@
       R.play(weedTape, due(weedTape, t, 1, Wt.floor + Wt.on), () => AK.Seabed.draw(false));
       AK.Escort.under(g, t);
       if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
-      for (const k of g.bricks) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
+      for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
       for (const e of g.explQ) if (e.k) armed(g, e, t);
       AK.Gear.over(g, t);
       AK.Events.over(g, t);

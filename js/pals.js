@@ -713,20 +713,23 @@
   // Рыбка в несколько штрихов: малёк или пленница босса (shoal.js). z — во сколько раз крупнее малька, col — край, бок, плавники
   Pals.mini = (q, z, [dark, body0, fin], a) => {
     const c = Math.cos(q.a), s = Math.sin(q.a), w = Math.sin(q.ph) * 3.2;
-    const P = (u, v) => [q.x + (c * u - s * v) * z, q.y + (s * u + c * v) * z];
+    // f — косинус поворота (1 — смотрит вправо, −1 — влево, 0 — прямо на нас): длина сжимается, у тела остаётся толщина
+    const f = q.f ?? 1, g = Math.sqrt(1 - f * f), P = (u, v) => [q.x + (c * u * f - s * v) * z, q.y + (s * u * f + c * v) * z];
     const [tx, ty] = P(-7, 0), [ax, ay] = P(-14, -5 + w), [bx, by] = P(-14, 5 + w);
     R.color(fin[0], fin[1], fin[2], 0.1 * a, 1); R.soft(q.x, q.y, 24 * z);
     R.color(fin[0], fin[1], fin[2], 0.75 * a); R.tri(tx, ty, ax, ay, bx, by);
     const [f0, f1] = P(0, 4), [f2, f3] = P(-4, 4), [f4, f5] = P(-4.5, 8 + w * 0.4); R.tri(f0, f1, f2, f3, f4, f5);
     const [g0, g1] = P(1, -4), [g2, g3] = P(-4, -4), [g4, g5] = P(-4.5, -8 + w * 0.4); R.tri(g0, g1, g2, g3, g4, g5);
     const body = [];
-    for (let i = 0; i < 12; i++) { const h = (i / 12) * TAU; body.push(...P(Math.cos(h) * 8.5, Math.sin(h) * 4.6 + w * 0.25 * (1 - Math.cos(h)) * 0.5)); }
+    for (let i = 0; i < 12; i++) { const h = (i / 12) * TAU; const u = Math.cos(h), v = Math.sin(h) * 4.6 + w * 0.125 * (1 - u), k = u * Math.hypot(8.5 * f, 4.1 * g); body.push(q.x + (c * k - s * v) * z, q.y + (s * k + c * v) * z); }
     R.color(dark[0], dark[1], dark[2], a); R.poly(body);
     for (let i = 0; i < body.length; i += 2) { body[i] = lerp(body[i], q.x - c, 0.24); body[i + 1] = lerp(body[i + 1], q.y - s, 0.24); }
     R.color(body0[0], body0[1], body0[2], a); R.poly(body);
     for (const u of [2.6, -2.6]) { const [m0, m1] = P(u, -3), [m2, m3] = P(u - 0.8, 3); R.color(1, 0.9, 0.75, 0.75 * a); R.line(m0, m1, m2, m3, 1.3 * z); }
-    const [ex, ey] = P(5, c < 0 ? 1.2 : -1.2);
-    R.color(1, 1, 1, a); R.disc(ex, ey, 1.9 * z); R.color(0.03, 0.03, 0.06, a); R.disc(ex + c * 0.5 * z, ey + s * 0.5 * z, 1.1 * z);
+    for (const d of g > 0.3 ? [-1, 1] : [0]) { // анфас видны оба глаза
+      const [ex, ey] = P(5, c < 0 ? 1.2 : -1.2), x = ex + d * c * 2.3 * g * z, y = ey + d * s * 2.3 * g * z;
+      R.color(1, 1, 1, a); R.disc(x, y, 1.9 * z); R.color(0.03, 0.03, 0.06, a); R.disc(x + c * f * 0.5 * z, y + s * f * 0.5 * z, 1.1 * z);
+    }
   };
   Pals.bubble = (q, t, alpha = 1) => {
     const k = q.pop ? q.pop / 0.25 : 0, a = (1 - k) * alpha, w = 0.06 * Math.sin(t * 5 + q.ph) + 0.12 * (q.wob || 0) * Math.sin(t * 26);

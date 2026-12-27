@@ -189,7 +189,7 @@
     AK.Draw.shard(q, q.x, q.y, q.a, z, a, t, q.lie ? 0 : 0.38, FILM); // в толще — под плёнкой воды
   }
 
-  // Малёк: каплевидное тельце с полосой, хвост виляет; dir — куда смотрит (при развороте сплющивается)
+  // Малёк: каплевидное тельце с полосой, хвост виляет; dir — куда смотрит. На развороте поворачивается к нам лицом
   function drawFry(f) {
     const s = 6.5 * f.s * AK.Pals.grow(AK.G), d = f.dir, tilt = clamp(f.vy / 160, -0.6, 0.6), w = Math.sin(time * (9 + Math.min(Math.hypot(f.vx, f.vy) / 14, 14)) + f.ph) * 0.32;
     const P = (u, v) => [f.x + u * s * d - v * s * tilt * d * 0.4, f.y + v * s + u * s * tilt];
@@ -197,9 +197,12 @@
     R.color(1, 0.74, 0.22, 0.95); R.color2(0.75, 0.32, 0.1, 0.9);
     R.quadG(ax, ay, bx, by, ex, ey, ex, ey); R.quadG(ax, ay, cx, cy, ex, ey, ex, ey);
     R.color(1, 0.62, 0.2, 0.85); R.tri(ex, ey, hx, hy, ix, iy);
+    const g = 1 - d * d;
+    if (g > 0.05) { R.color(0.92, 0.55, 0.17, 0.95 * Math.min(1, g * 2)); R.disc(f.x, f.y, 0.46 * s * g); }
     const [mx, my] = P(0.3, -0.36), [nx, ny] = P(0.3, 0.36);
     R.color(0.85, 0.97, 1, 0.75); R.line(mx, my, nx, ny, 1.5 * f.s);
-    const [ox, oy] = P(0.75, -0.08); R.color(0.02, 0.03, 0.06, 0.95); R.disc(ox, oy, 0.95 * f.s);
+    const [ox, oy] = P(0.75, -0.08); R.color(0.02, 0.03, 0.06, 0.95);
+    for (const w of g > 0.15 ? [-1, 1] : [0]) R.disc(ox + w * g * 0.26 * s, oy, 0.95 * f.s); // анфас видны оба глаза
   }
 
   const N = 11;
