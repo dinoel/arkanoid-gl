@@ -13,11 +13,22 @@ jobs:
   logic:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4] # все тесты, разложенные по четырём машинам: на одной медленной они не успевали за 10 минут
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node --test tests/*.test.cjs
+      - run: node --test --test-shard=${{ matrix.part }}/4 tests/*.test.cjs
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - name: необъявленные имена
         run: npx --yes eslint@9.39.1 -c tools/eslint.config.cjs js debug
   browser:
