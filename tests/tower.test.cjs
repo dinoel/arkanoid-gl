@@ -86,24 +86,25 @@ test('прицел не врёт: мяч ударяет заводного бо�
       wait(0.9 + 0.13 * (n % 5)); G.lives = 5;
       Object.assign(b, { x: 200 + (n * 97) % 330, y: 800, vx: 0, vy: -400, skip: null });
       // бросок по самой кромке не в счёт: там решает доля пикселя
-      const see = deg => { const q = {}, d = F.trace(G, b, deg * Math.PI / 180, q); return q.target?.mini ? { deg, d, legs: q.legs, end: q.path.slice(-2) } : null; };
+      const see = deg => { const q = {}, d = F.trace(G, b, deg * Math.PI / 180, q); return q.target?.mini ? { deg, d, legs: q.legs, end: q.path.slice(-2), when: q.toy.t } : null; };
       const good = [];
       for (let deg = -165; deg <= -15; deg += 3) {
         const at = see(deg), near = at && [see(deg - 0.6), see(deg + 0.6)];
         if (at && near.every(q => q && Math.abs(q.d - at.d) < 12)) good.push(at);
       }
       if (!good.length) continue;
-      const { deg, legs, end } = good[(n * 7) % good.length];
+      const { deg, legs, end, when } = good[(n * 7) % good.length];
       shots++;
       G.focus.ready = true; F.begin(G, 1); F.steer(G.focus.aim, deg * Math.PI / 180); F.release(G);
-      let off = Infinity, turns = 0, { vx, vy } = b;
+      let off = Infinity, late = 0, turns = 0, { vx, vy } = b;
       for (let i = 0; i < 300 && turns <= legs; i++) {
         const { x, y } = b;
         G.update(1 / 120);
-        if (Math.abs(b.vx * vy - b.vy * vx) > 0.02 * Math.hypot(b.vx, b.vy) * Math.hypot(vx, vy) || b.vx * vx + b.vy * vy < 0) { turns++; off = Math.hypot(x - end[0], y - end[1]); }
+        if (Math.abs(b.vx * vy - b.vy * vx) > 0.02 * Math.hypot(b.vx, b.vy) * Math.hypot(vx, vy) || b.vx * vx + b.vy * vy < 0) { turns++; off = Math.hypot(x - end[0], y - end[1]); late = Math.abs((i + 1) / 120 - when); }
         ({ vx, vy } = b);
       }
       if (off > 10) miss.push(Math.round(off));
+      else assert.ok(late < 0.05, `${T.m.bs.name}: тень босса на ${late.toFixed(2)} с не к месту`);
     }
     assert.ok(shots >= (floor === 3 ? 3 : 12), `${T.m.bs.name}: бросков ${shots}`);
     assert.ok(miss.length <= shots * 0.1, `${T.m.bs.name}: мимо ${miss.length} из ${shots}, на ${miss.join(', ')} px`);

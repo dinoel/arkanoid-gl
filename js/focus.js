@@ -205,7 +205,6 @@
   // Кирпич заводного босса движется, как хочет босс; где он будет через t с, знает репетиция (mini.js). Мяч и кирпич
   // сближаются, пока не встретятся; возвращает длину луча до встречи, а сам кирпич в этот миг — в ghost
   const ghost = { x: 0, y: 0, v: null, circle: 0, orient: 1 };
-  const future = k => ({ k, x: ghost.x, y: ghost.y, v: Array.from(ghost.v), circle: ghost.circle });
   function meet(k, x, y, dx, dy, r, from, d, speed) {
     const near = k.rad + r + 2;
     const gap = s => { k.mini.spot(k, (from + s) / speed, ghost); return Math.hypot(ghost.x - x - s * dx, ghost.y - y - s * dy) - near; };
@@ -248,8 +247,8 @@
         continue;
       }
       if (k.mini) { // заводной: где он будет, когда долетит мяч
-        const hit = meet(k, x, y, dx, dy, r, from, d, step / (G.STEP / substeps));
-        if (hit < d) { d = hit; target = k; if (preview) preview.toy = future(k); }
+        const speed = step / (G.STEP / substeps), hit = meet(k, x, y, dx, dy, r, from, d, speed);
+        if (hit < d) { d = hit; target = k; if (preview) preview.toy = { k, t: hit / speed }; }
         continue;
       }
       if (Math.abs((k.x - x) * dy - (k.y - y) * dx) > k.rad + r) continue;
@@ -351,9 +350,15 @@
     const x = path[path.length - 2], y = path[path.length - 1];
     const color = a.clear ? ICE : GOLD, reach = Math.min(AK.Tower.reach(G), AK.Echo.reach(G, a.target)), blind = a.distance > reach; // в темноте луч виден недалеко
     if (a.toy && !blind) { // заводной: где он будет, когда мяч долетит
-      const q = a.toy;
-      r.color(...color, 0.7, 1);
-      if (q.circle) r.ring(q.x, q.y, q.circle + 1.5, 0.1); else for (let i = 0, n = q.v.length; i < n; i += 2) r.line(q.v[i], q.v[i + 1], q.v[(i + 2) % n], q.v[(i + 3) % n], 1.6);
+      const { k: hit, t: when } = a.toy, m = hit.mini;
+      for (const k of m.parts) {
+        if (!k.alive || k.ghost) continue;
+        m.spot(k, when, ghost); m.shape(k, ghost);
+        const { x, y } = ghost;
+        r.color(...color, k === hit ? 0.75 : 0.26 * Math.min(1, Math.hypot(x - k.x, y - k.y) / 24), 1); // кто почти не сдвинется, тот и без тени на месте
+        if (k.circle) r.disc(x, y, k.circle * 1.1); else r.fan(ghost.v, x, y);
+        if (k === hit) { r.color(...color, 0.35, 1); r.soft(x, y, k.rad * 2.2); }
+      }
     }
     if (!blind) for (let i = 0; i < a.count; i++) outline(r, a.gaps[i], ICE, 0.53);
     if (a.blade && !blind) outline(r, a.blade, color, 1);
