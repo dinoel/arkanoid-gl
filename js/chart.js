@@ -13,7 +13,7 @@
     bumper: ['pinball', 'Bumpers'], fan: ['tailwind', 'Fan'], lava: ['foundry', 'Lava'], press: ['safe', 'Press'], maker: ['printers', 'Printer'], cannon: ['battery', 'Cannon'],
     phase: ['ghost', 'Ghost bricks'], regen: ['heart', 'Living bricks'], steel: ['armor', 'Steel'],
     saucer: ['saucer', 'Saucer'], jelly: ['kraken', 'Gold thief'], urchin: ['bomb', 'Bomber'], trilo: ['armor', 'Brick guard'],
-    waves: ['waves', 'Two walls'], night: ['eclipse', 'Night'],
+    waves: ['waves', 'Two walls'], night: ['eclipse', 'Night'], dark: ['lamp', 'Darkness'],
     bubbles: ['bubbles', 'Bubbles'], squall: ['squall', 'Squall'], chest: ['chest', 'Treasure'], tide: ['tide', 'High tide'], whale: ['whale', 'Whale'],
   };
   const icon = id => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.8" aria-hidden="true"><use href="#icon-${id}"/></svg>`;

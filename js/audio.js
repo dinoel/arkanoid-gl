@@ -250,6 +250,22 @@
     if (good) { bell(f, 0.2, pan, 1.9, 2.01, 1.3); bell(f * 2, 0.06, pan, 1.1, 3.5, 0.9); }
     else { bell(f * 0.5, 0.16, pan, 0.7, 1.41, 3); bell(f * 0.53, 0.12, pan, 0.6, 1.41, 3); }
   };
+  // Мяч задел лампу на стене: тихий стеклянный звон в тон музыке; dark — в темноте она от этого ещё и загорается
+  A.lamp = (pan, dark) => {
+    if (!A.ready || !gate('lamp', 0.12)) return;
+    const f = A.note(5);
+    bell(f, dark ? 0.09 : 0.05, pan, dark ? 1.3 : 0.6, 2.01, 0.7);
+    if (!dark) return;
+    noise({ f: 260, f2: 900, q: 0.6, a: 0.09, d: 0.4, vol: 0.13, ft: 'lowpass', pan });
+    bell(f * 1.5, 0.05, pan, 1.1, 2.01, 0.6, ctx.currentTime + 0.12);
+  };
+  // Свет гаснет: лампы одна за другой оседают вниз
+  A.dusk = () => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    [0, 0.22, 0.46].forEach((d, i) => tone({ t: t + d, f: 330 * 0.75 ** i, f2: 120 * 0.8 ** i, glide: 0.5, a: 0.02, d: 0.6, vol: 0.09, type: 'triangle', lp: 900, pan: (i - 1) * 0.5 }));
+    noise({ t: t + 0.1, f: 420, f2: 90, q: 0.6, a: 0.1, d: 1.1, vol: 0.09, ft: 'lowpass' });
+  };
   // Нашивка легла на место: мягкий хлопок ткани и три тихих низких колокольчика вверх; grand — новая ракетка, аккорд полнее
   A.patch = grand => {
     if (!A.ready || !gate('patch', 0.05)) return;

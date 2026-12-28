@@ -125,6 +125,7 @@
     G.flash = Math.max(G.flash, 0.14);
     api.shake(6);
     api.sfx('thunder', api.pan(s.x));
+    AK.Lamps.flash(G, 1); // молния освещает и тёмное поле
     if (k) api.hurt(k, dmg, k.x, k.y, 0, 260);
     if (s.help) return; // помощь до воды не доходит
     if (Wt.on) { Wt.splash(s.x, y, 0.8, 26); Wt.push(s.x, y, 1.2, 30); }

@@ -210,36 +210,6 @@
   // Поджечь мяч: n кирпичей в «Классике», t секунд в остальных режимах
   G.ignite = (b, n, t) => { if (G.sea) b.heat = Math.max(b.heat || 0, n); else b.burn = Math.max(b.burn || 0, t); };
 
-  // ---------- Прожекторы ----------
-  // Разноцветные прожекторы на стенах светят конусом в поле: только свет и украшение, мяч их не задевает.
-  // Под музыку ими управляет цветомузыка (lightshow.js): свои цвета и покачивание — когда музыки нет.
-  // У каждого уровня свой набор, но генератор отдельный, чтобы не сдвигать случайности самого уровня.
-  const SPOT_COLORS = [[1, 0.22, 0.28], [1, 0.55, 0.12], [1, 0.88, 0.25], [0.3, 1, 0.4],
-    [0.15, 0.85, 1], [0.3, 0.4, 1], [0.72, 0.3, 1], [1, 0.3, 0.75]];
-  function makeSpots(seed) {
-    const rng = U.rng(seed ^ 0x1a3b5c7d);
-    const cols = SPOT_COLORS.slice();
-    for (let i = cols.length - 1; i > 0; i--) { const j = rng.int(0, i); [cols[i], cols[j]] = [cols[j], cols[i]]; }
-    let ci = 0;
-    // side: 1 — левая стена, -1 — правая, 0 — верхняя. Целимся в случайную точку на дальней стороне поля.
-    const spot = (x, y, side) => {
-      const tx = side === 1 ? rng.range(W * 0.45, RX - 60) : side === -1 ? rng.range(L + 60, W * 0.55) : rng.range(L + 80, RX - 80);
-      const ty = side === 0 ? rng.range(H * 0.5, PADDLE_Y - 60) : rng.range(T + 120, PADDLE_Y - 60);
-      return {
-        x, y, side, row, col: cols[ci++ % cols.length], ang: Math.atan2(ty - y, tx - x),
-        half: rng.range(0.31, 0.45),                                        // полуугол конуса
-        amp: rng.range(0.04, 0.08), fr: rng.range(0.25, 0.4), ph: rng.range(0, TAU), // покачивание луча
-      };
-    };
-    // row — ряд сверху вниз: верхние прожекторы — -1, на боковых стенах — 0…3
-    const spots = [];
-    let row;
-    for (row = 0; row < 4; row++) { const y = T + 100 + row * 200; spots.push(spot(L, y, 1), spot(RX, y, -1)); }
-    row = -1;
-    spots.push(spot(L + (RX - L) * 0.3, T, 0), spot(L + (RX - L) * 0.7, T, 0));
-    return spots;
-  }
-
   function serve() {
     const p = G.paddle;
     const b = newBall(p.x, p.y, 0, 0);
@@ -287,7 +257,7 @@
     G.focus = lv.puzzle?.focus && !G.demo ? AK.Focus.create(G) : null;
     G.cav = null;
     markFood();
-    G.spots = makeSpots(lv.seedInt);
+    AK.Lamps.start(G);
     G.end = G.lost = null;
     G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = []; G.blasts = [];
     G.shots = []; G.food = [];
@@ -2002,6 +1972,7 @@
     if (G.mine) AK.Mine.step(G, dt, mineApi);
     if (G.puzzle && !AK.Tower.busy(G)) AK.Puzzle.step(G, dt, pzApi);
     AK.Seas.step(G, dt, mineApi);
+    AK.Lamps.step(G, dt);
     AK.Gear.step(G, dt);
     AK.Ufo.step(G, dt);
     AK.Events.step(G, dt);

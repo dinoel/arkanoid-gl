@@ -36,6 +36,7 @@
       api().sparks(q.x, q.y, 8, col, 320);
     }
     api().sfx('volt', api().pan(k.x), n);
+    AK.Lamps.flash(G, 0.6);
   };
 
   function step(G, g, dt) {

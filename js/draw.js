@@ -1,7 +1,7 @@
 'use strict';
 // Отрисовка сцены: сцена для глобального освещения (что светит и что заслоняет), сетка поля тяготения,
 // тени, кирпичи с фаской и освещением, трещины, обломки, ракетка, мячи со следом и маркерами вращения,
-// бонусы, лазеры, частицы, ударные волны, рамка поля, прожекторы с цветомузыкой, магнит ракетки, снаряды
+// бонусы, лазеры, частицы, ударные волны, рамка поля, лампы с цветомузыкой, магнит ракетки, снаряды
 // боссов (сами боссы — кирпичи, а их глаза, усы и перепонки рисует boss.js; рыбок — fish.js и fish-top.js, водоросли — seabed.js).
 (function (AK) {
   const { R, U, P } = AK;
@@ -115,7 +115,6 @@
   // луч останавливается на первой поверхности и забирает её свет, поэтому светить должен контур предмета.
   // На плоскости свет от точки спадает как 1/r, поэтому маленький мяч должен быть очень ярким.
   const E_BALL = 26, E_FIRE = 30, E_PADDLE = 1.6, E_CAP = 3, E_LASER = 6, E_SPARK = 3, E_EDGE = 0.6, E_HIT = 0.3;
-  const E_SPOT = 60; // прожекторы на стенах
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
     door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03, fan: 0.03, bumper: 0.1, gong: 0.03, grate: 0.02, chute: 0.03, tap: 0.1 };
@@ -142,6 +141,13 @@
     at[0] = x; at[1] = y;
     return at;
   }
+  // Мяч как лампа над кирпичами: в темноте (lamps.js) свет из-за спины первого ряда до второго не доходит, и стена была бы
+  // видна одной строкой
+  function torch(g, b, dark) {
+    const s = b.lamp || (b.lamp = { r: 7, ang: 0, half: Math.PI, soft: 1, col: [0, 0, 0], over: true }), fire = g.ablaze(b), e = 15 * dark;
+    s.x = b.x; s.y = b.y; s.col[0] = (fire ? 1.3 : 0.8) * e; s.col[1] = (fire ? 0.68 : 0.94) * e; s.col[2] = (fire ? 0.26 : 1.05) * e;
+    return s;
+  }
   function giScene(g, t, spots) {
     const { H, L, R: RX, T } = g;
     const c2 = g.lv.c2;
@@ -149,9 +155,9 @@
     const e = E_EDGE * (0.65 + 0.25 * Math.sin(t * 2)) * (1 - 0.7 * gloom);
     R.color(c2[0] * e, c2[1] * e, c2[2] * e, 1);
     R.rect(L - 4, T, 4, H - T); R.rect(RX, T, 4, H - T); R.rect(L - 4, T - 4, RX - L + 8, 4);
-    // прожекторы светят только в свой конус (см. gi.js); в список источников — раньше мячей, чтобы при
-    // мультиболе в растр уходили лишние мячи, а не прожекторы. Источник — чуть впереди линзы, целиком в поле.
-    for (const s of spots) R.giSpot(s.x, s.y, s.r, s.col[0], s.col[1], s.col[2], s.ang, s.half, s.soft);
+    // лампы (lamps.js) светят в свой конус (см. gi.js); в список источников — раньше мячей, чтобы при
+    // мультиболе в растр уходили лишние мячи, а не лампы
+    for (const s of spots) if (!s.over) { const k = s.gi || 1; R.giSpot(s.x, s.y, s.r, s.col[0] * k, s.col[1] * k, s.col[2] * k, s.ang, s.half, s.soft); }
     // кирпичи заслоняют свет и слабо светятся своим цветом; взрывные тлеют оранжевым; удар вспыхивает.
     // Стекло свет пропускает, растаявший призрак — тоже.
     for (const k of g.bricks) {
@@ -168,7 +174,7 @@
         const q = (0.5 + 0.12 * Math.sin(t * 2.2 + k.phase)) * s;
         R.color(GOLD[0] * q + f, GOLD[1] * q + f, GOLD[2] * q + f, 1);
       } else {
-        const se = SELF[k.kind] * s;
+        const se = SELF[k.kind] * s * (k.kind === 'crystal' ? 1 : 1 - 0.95 * R.dark) + 0.5 * (k.glow || 0) * R.dark;
         R.color(r * se + f, gg * se + f, b * se + f, 1);
       }
       R.poly(wo);
@@ -216,7 +222,7 @@
     }
     // мячи — главный источник; считаются аналитически, в растр — только если их слишком много.
     // Яркость задаётся в настройках; без света мяч остаётся непрозрачным диском и отбрасывает мягкую тень.
-    const kl = AK.S.ballLight;
+    const kl = AK.S.ballLight + 0.42 * R.dark; // в темноте он светит, что бы ни стояло в настройках
     for (const b of g.balls) {
       if (b.grip?.hide) continue; // в стволе пушки
       const fire = g.ablaze(b);
@@ -225,60 +231,6 @@
       if (R.giLight(x, y, b.r, er, eg, eb, true)) continue;
       R.color(er, eg, eb, 1);
       R.disc(x, y, b.r);
-    }
-  }
-
-  // ---------- Прожекторы ----------
-  // Корпус сидит на кромке стены; side: 1 — левая стена, -1 — правая, 0 — верхняя. Угол q.a, цвет q.c
-  // и яркость q.e раз в кадр считает цветомузыка (lightshow.js).
-  function spotBase(q, out) {
-    out[0] = q.x - (q.side === 0 ? 0 : q.side); out[1] = q.side === 0 ? q.y - 1 : q.y;
-    return out;
-  }
-  const sb = [0, 0];
-  const SPOT_LENS = 10; // линза — на таком расстоянии от крепления вдоль оси
-  // Источники света прожекторов в этом кадре — для каскадов (пол) и для верха кирпичей (renderer.js)
-  const lights = [];
-  function spotLights(g) {
-    g.spots.forEach((q, i) => {
-      const s = lights[i] || (lights[i] = { col: [0, 0, 0] });
-      const [x, y] = spotBase(q, sb), d = SPOT_LENS + 3, e = E_SPOT * q.e * (1 - 0.88 * gloom);
-      s.x = x + Math.cos(q.a) * d; s.y = y + Math.sin(q.a) * d; s.r = 3.5;
-      s.ang = q.a; s.half = q.half; s.soft = 0.3;
-      s.col[0] = q.c[0] * e; s.col[1] = q.c[1] * e; s.col[2] = q.c[2] * e;
-    });
-    lights.length = g.spots.length;
-    if (g.boss && g.boss.lights) for (const s of g.boss.lights()) lights.push(s); // взгляд Горгоны
-    return lights;
-  }
-  // дымка луча — на полу, под кирпичами; при глобальном освещении конус и так виден по полу, дымка слабее
-  function spotBeams(g) {
-    const k = (R.gi ? 0.07 : 0.12) * (1 - 0.88 * gloom);
-    for (const q of g.spots) {
-      const c = q.c, a = q.a, [x, y] = spotBase(q, sb);
-      R.color(c[0], c[1], c[2], k * q.e, 1); R.color2(c[0], c[1], c[2], 0, 1);
-      R.beam(x + Math.cos(a) * (SPOT_LENS + 1), y + Math.sin(a) * (SPOT_LENS + 1), a, q.half * 0.9, 460);
-    }
-  }
-  // Крепление на стене и тубус к линзе. Корпус не освещается светом поля — он у самой стены, за спиной
-  // своего же луча, и в темноте его было бы не разглядеть; тени на нём — от того же условного света, что у кирпичей.
-  function spotFixtures(g) {
-    const gi = R.gi;
-    R.lit(0);
-    for (const q of g.spots) {
-      const c = q.c, a = q.a, ca = Math.cos(a), sa = Math.sin(a), [x, y] = spotBase(q, sb);
-      const bx = x + ca * 2, by = y + sa * 2, lx = x + ca * SPOT_LENS, ly = y + sa * SPOT_LENS;
-      const s = -sa * LX + ca * LY >= 0 ? 1 : -1, nx = -sa * s, ny = ca * s; // бок тубуса, обращённый к свету
-      R.color(0.17, 0.18, 0.22, 1); R.disc(x, y, 5.5);
-      R.color(0.42, 0.45, 0.53, 1); R.ring(x, y, 5.5, 0.3);
-      R.color(0.27, 0.29, 0.35, 1); R.line(bx, by, lx, ly, 8);
-      R.color(0.55, 0.58, 0.66, 1); R.line(bx + nx * 2.6, by + ny * 2.6, lx + nx * 2.6, ly + ny * 2.6, 1.5);
-      R.color(0.1, 0.11, 0.13, 1); R.line(bx - nx * 3.2, by - ny * 3.2, lx - nx * 3.2, ly - ny * 3.2, 1.6);
-      R.color(c[0], c[1], c[2], (gi ? 0.45 : 0.6) * q.e, 1); R.soft(lx + ca * 3, ly + sa * 3, (gi ? 14 : 22) * (0.8 + 0.2 * q.e));
-      const lk = Math.min(1, 0.3 + 0.7 * q.e); // линза гаснет вместе с лучом
-      R.color(c[0] * lk, c[1] * lk, c[2] * lk, 1); R.line(lx - nx * 4.2, ly - ny * 4.2, lx + nx * 4.2, ly + ny * 4.2, 2.8);
-      R.color((1 - (1 - c[0]) * 0.3) * lk, (1 - (1 - c[1]) * 0.3) * lk, (1 - (1 - c[2]) * 0.3) * lk, 1);
-      R.line(lx - nx * 2.6, ly - ny * 2.6, lx + nx * 2.6, ly + ny * 2.6, 1.3);
     }
   }
 
@@ -1380,7 +1332,7 @@
       const g = AK.G;
       const [jx, jy] = shakeAt(t), amp = g.shake * (0.3 + 0.7 * g.pace); // в замедлении — слабее: иначе экран укачивает
       const sx = jx * amp, sy = jy * amp;
-      AK.Show.update(g, t + g.lag); // прожекторы — под музыку, а она не замедляется
+      AK.Show.update(g, t + g.lag); // лампы — под музыку, а она не замедляется
       // При входе в фокус фиксируем свет у мяча. Пока физика стоит, обновляем
       // карту раз в четыре кадра ради цветомузыки. У самого прицела полная частота.
       const aim = g.focus?.aim;
@@ -1389,12 +1341,16 @@
       const p = g.paddle, dt = clamp(t - prevT, 0, 0.05);
       lead = R.giLag * dt; prevT = t;
       padX = lead ? clamp(p.x + clamp(p.vx * lead, -24, 24), Math.min(p.x, g.L + p.hw + p.r), Math.max(p.x, g.R - p.hw - p.r)) : p.x;
-      // темнота Удильщика: прожекторы и рассеянный свет слабеют, поле освещают его фонарь и мячи
+      // темнота Удильщика: лампы и рассеянный свет слабеют, поле освещают его фонарь и мячи
       // В последнем море ночь: то же самое, пока там нет босса
       gloom = g.boss ? g.boss.dark : Math.max(AK.Events.gloom(g), g.sea?.night ? 0.85 * clamp((g.levelTime - 0.8) / 2.5, 0, 1) : 0);
-      for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom);
-      const spots = R.gi ? spotLights(g) : [];
-      if (updateGI) { giScene(g, t, spots); R.endGI(SKY); }
+      const night = AK.Lamps.gloom(g), dark = Math.max(night, g.boss ? 0.62 * g.boss.dark : 0); // настоящая темнота дальних морей (lamps.js) и та, что наводит Удильщик
+      R.dark = R.gi ? dark : 0;       // без расчёта света поле закрывает пелена
+      gloom *= 1 - night;
+      for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom) * (1 - 0.85 * dark);
+      const spots = R.gi ? AK.Lamps.lights(g, gloom) : [];
+      if (R.gi && dark > 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, dark)); // мяч светит и на верх кирпичей
+      if (updateGI) { giScene(g, t, spots); R.endGI(dark > 0 ? SKY.map(v => v * (1 - 0.8 * dark)) : SKY); }
       R.topLights(spots);
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
       if (g.mine) {
@@ -1406,7 +1362,8 @@
       if (Wt.on) wetSpots();
       frameNo++;
       R.play(gridTape, due(gridTape, t, 0, g.lv) || !!(g.focus && g.focus.gridDirty), () => gravityGrid(g, t));
-      spotBeams(g);
+      AK.Lamps.beams(g, t, gloom);
+      AK.Lamps.motes(g, t);
       if (!R.gi) shadows(g); // при глобальном освещении тени настоящие
       if (!R.gi && gloom > 0) { R.color(0, 0.01, 0.03, 0.62 * gloom); R.rect(g.L, g.T, g.R - g.L, g.H - g.T); }
       lureRings(g, t);
@@ -1421,9 +1378,11 @@
       AK.Gear.under(g, t); AK.Ufo.under(t);
       R.play(weedTape, due(weedTape, t, 1, Wt.floor + Wt.on), () => AK.Seabed.draw(false));
       AK.Escort.under(g, t);
+      AK.Lamps.draw(g, t);
       if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
       for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
       for (const e of g.explQ) if (e.k) armed(g, e, t);
+      AK.Lamps.over(g, t);
       AK.Gear.over(g, t);
       AK.Events.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);
@@ -1460,7 +1419,6 @@
       if (g.focus) AK.Focus.sight(g, t);
       if (g.mine) mineWarn(g, t);
       frame(g, t);
-      spotFixtures(g);
       R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g), AK.Ufo.rift(g));
     },
   };

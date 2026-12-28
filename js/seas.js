@@ -27,14 +27,17 @@
   const GEARS = {
     5: ['bumper'], 6: ['bumper'], 7: ['bumper'], 11: ['bumper'], 13: ['fan'], 15: ['fan', 'bumper'], 17: ['lava'], 19: ['lava', 'fan'],
     21: ['press'], 23: ['press', 'lava'], 25: ['maker'], 27: ['maker', 'press'], 29: ['cannon'], 31: ['cannon', 'maker'],
-    33: ['cannon'], 35: ['bumper', 'lava'], 37: ['cannon', 'fan'], 39: ['lava', 'cannon'],
+    33: ['cannon'], 35: ['bumper'], 37: ['cannon', 'fan'], 39: ['lava'],
   };
   // События посреди уровня (events.js). Машины и кирпичи к тринадцатому уровню уже не удивляют, поэтому дальше приходят они:
   // сначала каждое одно и там, где другой новинки нет, потом — по два и вместе с машинами
   const EVENTS = {
     14: ['bubbles'], 17: ['bubbles'], 18: ['squall'], 19: ['bubbles'], 22: ['chest'], 23: ['squall'], 25: ['chest'], 26: ['tide'], 27: ['bubbles', 'chest'],
-    29: ['tide'], 30: ['whale'], 31: ['squall', 'bubbles'], 33: ['whale'], 34: ['chest', 'tide'], 35: ['squall', 'whale'], 37: ['bubbles', 'tide'], 38: ['whale', 'chest'], 39: ['tide', 'squall'],
+    29: ['tide'], 30: ['whale'], 31: ['squall', 'bubbles'], 33: ['whale'], 34: ['chest'], 35: ['squall'], 37: ['bubbles', 'tide'], 38: ['whale'], 39: ['bubbles'],
   };
+  // Темнота (lamps.js) в двух последних морях, на втором и третьем уровнях: море → как там видно. Она и сама — затея, и
+  // немалая, поэтому остального на этих уровнях меньше
+  const NIGHTS = { 9: 'city', 10: 'glow' };
   const LEVELS = LIST.length * STAGES;
   // На втором круге морей — по два на уровень, у каждого уровня свои
   const again = n => { const k = AK.Events.KINDS, a = (n * 7 + (n >> 2)) % k.length; return [k[a], k[(a + 1 + (n % (k.length - 1))) % k.length]]; };
@@ -42,7 +45,7 @@
   const Seas = AK.Seas = { LIST, STAGES, LEVELS, only: null };
   const memo = new Map();
   // Что открыто на уровне level: sea — номер моря с единицы, stage — место в нём, kinds — кирпичи, more — во сколько раз чаще
-  // новые, gears — машины (null — какие выпадут), mobs, saucer, wave — вторая стена, night, boss, d — сложность для раскладок
+  // новые, gears — машины (null — какие выпадут), mobs, saucer, wave — вторая стена, night, boss, dark — темнота, d — сложность для раскладок
   Seas.at = level => {
     if (memo.has(level)) return memo.get(level);
     const n = level - 1, lap = Math.floor(n / LEVELS), i = Math.floor((n % LEVELS) / STAGES), stage = (n % STAGES) + 1, sea = LIST[i];
@@ -51,15 +54,17 @@
       kinds: new Set(past.flatMap(s => s.add)), more: lap ? {} : Object.fromEntries(sea.add.filter(k => k !== 'steel').map(k => [k, 2.2])), // лишняя сталь только отбивает мяч
       gears: lap ? null : GEARS[level] || [], mobs: new Set(past.flatMap(s => s.mobs || [])),
       saucer: (lap > 0 || i >= 2) && stage < STAGES, wave: stage === 2 && (lap > 0 || i >= 3), night: i === 9,
+      dark: (stage === 2 || stage === 3) && NIGHTS[i + 1] || null,
       events: stage === STAGES ? [] : lap ? again(n) : EVENTS[level] || [],
       hand: lap ? null : HAND[level] || null, d: lap ? 12 : Math.round(clamp(1.1 * i + 0.4 * (stage - 1), 0, 12)),
       speed: Math.min(660, 475 + 17 * (lap ? 10 : i) + 7 * (stage - 1)), // мяча, px/с
       slim: 1 - 0.027 * (lap ? 9 : i), // ракетка от моря к морю чуть уже
     };
     if (o.wave) o.gears = [];
-    // Не больше трёх затей на уровень: где машины и события уже набрали их, тарелки нет. На втором круге она — на уровнях с двумя
+    if (lap && o.dark) o.events = o.events.slice(0, 1);
+    // Не больше трёх затей на уровень: где машины и события уже набрали их, тарелки нет; нет её и в темноте. На втором круге она — на уровнях с двумя
     // стенами: там машин не бывает
-    if (lap ? !o.wave : o.gears.length + o.events.length > 2) o.saucer = false;
+    if (o.dark || (lap ? !o.wave : o.gears.length + o.events.length > 2)) o.saucer = false;
     o.back = stage < STAGES && level >= 5 ? 0.6 : 0; // какую долю кирпичей море потом вынесет ещё (more)
     memo.set(level, o);
     return o;
@@ -72,9 +77,9 @@
     const news = o.lap ? [] : o.events.filter(k => !Object.keys(EVENTS).some(l => l < level && EVENTS[l].includes(k)));
     const drawn = hand && new Set([...hand.make(), ...(hand.wave?.() || [])].map(s => s.kind));
     return [...new Set([
-      ...news,
+      ...news, ...(o.dark ? ['dark'] : []),
       ...(o.wave || hand?.wave ? ['waves'] : []), ...(o.gears || []), ...(o.lap ? [] : [...(o.saucer ? sea.mobs || [] : []), ...sea.add.filter(k => k !== 'crystal' && (!drawn || drawn.has(k)))]),
-      ...(o.night ? ['night'] : []), ...o.events, ...(o.saucer ? ['saucer'] : []),
+      ...(o.night && !o.dark ? ['night'] : []), ...o.events, ...(o.saucer ? ['saucer'] : []),
     ])].slice(0, 3);
   };
   // Уровень, с которого начинается море

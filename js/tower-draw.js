@@ -179,13 +179,7 @@
   };
 
   // ---------- Темнота ----------
-  // Сетка поверх поля: у каждой точки своя густота, у ламп, мяча и фонаря — проталины
-  const GX = 25, GY = 34, STEP = 30, X0 = -24, Y0 = 40, XY = new Float32Array(GX * GY * 2), INK = new Float32Array(GX * GY * 4), Q = new Int32Array((GX - 1) * (GY - 1) * 4);
-  for (let j = 0, q = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
-    const p = j * GX + i;
-    XY[p * 2] = X0 + i * (768 / (GX - 1)); XY[p * 2 + 1] = Y0 + j * STEP;
-    if (i < GX - 1 && j < GY - 1) { Q[q++] = p; Q[q++] = p + 1; Q[q++] = p + GX + 1; Q[q++] = p + GX; }
-  }
+  // У ламп, мяча и фонаря — проталины (lamps-draw.js)
   const holes = [];
   function dark(G, T, t) {
     const n = T.night;
@@ -198,17 +192,7 @@
     for (const s of G.shots) add(s.x, s.y, 60, 0.8);
     const m = T.m, lamp = m.core; // фонарь удильщика
     if (lamp.alive) add(lamp.x, lamp.y, 120 + 8 * Math.sin(t * 5), 0.95);
-    for (let p = 0; p < GX * GY; p++) {
-      const x = XY[p * 2], y = XY[p * 2 + 1];
-      let v = 1;
-      for (let i = 0; i < holes.length; i += 4) {
-        const dx = x - holes[i], dy = y - holes[i + 1], r = holes[i + 2], d = (dx * dx + dy * dy) / (r * r);
-        if (d < 1) v *= 1 - holes[i + 3] * (1 - d) * (1 - d);
-      }
-      const e = clamp((y - 40) / 60, 0, 1) * clamp((980 - y) / 120, 0, 1); // к небу и воде тает
-      INK[p * 4] = 0.004; INK[p * 4 + 1] = 0.008; INK[p * 4 + 2] = 0.03; INK[p * 4 + 3] = 0.965 * n * v * e;
-    }
-    R.mesh(XY, INK, Q, Q.length);
+    AK.Lamps.veil(holes, 0.965 * n);
   }
 
   // Свет для глобального освещения

@@ -86,7 +86,9 @@
     'Choose fish': 'Выбрать рыбок', 'YOUR FISH': 'ТВОИ РЫБКИ',
     Charges: 'Взрывчатка', Glass: 'Стекло', Armour: 'Броня', Bumpers: 'Бамперы', Fan: 'Вентилятор', Lava: 'Лава', Press: 'Пресс', Printer: 'Принтер', Cannon: 'Пушка',
     'Ghost bricks': 'Призраки', 'Living bricks': 'Живые кирпичи', Steel: 'Сталь', 'Gold thief': 'Вор золота', Bomber: 'Бомбист', 'Brick guard': 'Охранник',
-    'Two walls': 'Две стены', Night: 'Ночь',
+    'Two walls': 'Две стены', Night: 'Ночь', Darkness: 'Темнота',
+    'Touch a lantern with the ball: it lights up': 'Задень фонарь мячом — загорится',
+    DARKNESS: 'ТЕМНОТА', 'Bricks remember the light of the ball': 'Кирпичи помнят свет мяча',
     Bubbles: 'Пузыри', Squall: 'Шквал', Treasure: 'Сундук', 'High tide': 'Прилив', Whale: 'Кит',
     // события моря и удар краем ракетки
     // свита боссов

@@ -32,7 +32,7 @@ test('расписание: до 13-го уровня событий нет, а 
     events.forEach(k => seen.add(k));
   }
   assert.equal(seen.size, Events.KINDS.length);
-  for (let lv = 41; lv < 80; lv++) assert.equal(new Set(Seas.at(lv).events).size, lv % 4 ? 2 : 0, 'второй круг, уровень ' + lv);
+  for (let lv = 41; lv < 80; lv++) assert.equal(new Set(Seas.at(lv).events).size, lv % 4 ? (Seas.at(lv).dark ? 1 : 2) : 0, 'второй круг, уровень ' + lv);
 });
 
 test('на кораблях, в головоломках и в меню событий нет', () => {
@@ -180,7 +180,7 @@ test('хорошему игроку море приносит кирпичи д�
 });
 
 test('на поле что-то одно: ни тарелки, ни монстров, ни новых кирпичей, пока идёт событие, и наоборот', () => {
-  for (const level of [25, 33, 34]) {
+  for (const level of [25, 30, 33]) {
     const { AK, G } = at(null, { level }), was = { event: 0, saucer: 0 };
     run(G, 110, () => {
       const crew = AK.Ufo.about(G);

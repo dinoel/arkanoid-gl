@@ -1,35 +1,39 @@
 'use strict';
-// Цветомузыка: прожекторы на стенах играют музыку светом.
-// Цвет — от нот: у каждой высоты свой оттенок по квинтовому кругу, как у Скрябина (до — красный, соль —
-// оранжевый, ре — жёлтый, ля — зелёный…). Смена аккорда перекрашивает весь зал, мелодия переливается.
-// У прожекторов роли, свет от разных ролей складывается, как настоящий свет:
+// Цветомузыка: лампы на стенах (lamps.js) играют музыку светом.
+// Цвет — от нот: у каждой высоты своё место на квинтовом круге, как у Скрябина, но круг этот раскрашен в три цвета моря,
+// где идёт игра. Смена аккорда перекрашивает весь зал, мелодия переливается, а настроение у каждого моря своё.
+// У ламп роли, свет от разных ролей складывается, как настоящий свет:
 //  • все — неяркая заливка цветом аккорда, чтобы было из чего вспыхивать;
-//  • нижние два ряда — бас и бочка: горят цветом ноты баса, бочка бьёт по ним вспышкой;
-//  • верхние ряды — малый барабан: вспышка цветом, противоположным аккорду;
-//  • арпеджио — бегущий огонь: каждая нота зажигает следующий прожектор по кругу своим цветом;
-//  • мелодия — верхние прожекторы и первый ряд: светят цветом ноты, верхние поворачиваются за её высотой;
-//  • тарелки — короткие искры на случайных прожекторах; крэш и удар в начале секции — белая вспышка всех.
-// Лучи танцуют фигурами: веер в одну точку, крест, дождь, гребёнка по низу поля, решётка поперёк, все
-// на мяч. Фигура меняется к сильной доле: в дропе каждый такт, в спокойных частях реже, в конце нарастания —
-// каждую долю; последний такт нарастания мигает восьмыми и гаснет перед дропом. На каждую долю лучи кивают.
-// Без музыки — прежнее медленное покачивание своими цветами.
+//  • нижний ряд — бас и барабан: горит цветом ноты баса, барабан бьёт по нему вспышкой;
+//  • верхние — малый барабан: вспышка цветом с другой стороны круга;
+//  • арпеджио — бегущий огонь: каждая нота зажигает следующую лампу по кругу своим цветом;
+//  • мелодия — верхние лампы и первый ряд: светят цветом ноты;
+//  • тарелки — короткие искры на случайных лампах; удар в начале секции — вспышка всех.
+// Двигается каждая лампа по-своему. Прожекторы танцуют фигурами: веер в одну точку, крест, дождь, гребёнка по низу поля,
+// решётка, все на мяч; фигура меняется к сильной доле, в тихих частях реже. Раковины раскрываются на вступлении каждой доли,
+// фонари покачиваются под барабан, огонь в чашах дрожит, актинии тянут щупальца. Без музыки всё это — медленно и тихо.
 (function (AK) {
-  const { U } = AK;
+  const { U, Lamps } = AK;
   const { clamp } = U;
   const W = 720, FL = 16, FR = 704, FT = 72, FB = 870; // поле; FB — низ, куда светят фигуры
-  const WHITE = [1, 1, 1];
+  const WHITE = [1, 0.95, 0.88];
 
   const hue = m => ((((Math.round(m) % 12) + 12) % 12) * 7 % 12) / 12;
-  const noteCol = (m, s = 1, l = 0.55) => U.hsl(hue(m), s, l);
   const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
   const wrap = a => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
+  // Цвет места h (0…1) на круге из трёх цветов моря; первый, главный, занимает больше всех
+  const shade = h => {
+    const p = S.pal, u = (((h % 1) + 1) % 1) * 4, i = Math.floor(u), f = U.smooth(u - i), at = [p[0], p[1], p[0], p[2]];
+    return mix(at[i], at[(i + 1) % 4], f);
+  };
+  const noteCol = (m, white = 0) => mix(shade(hue(m)), WHITE, white);
 
-  // Фигуры: куда светит прожектор q (точка на поле). n — число прожекторов, q.ri — номер по кругу.
+  // Фигуры: куда светит прожектор q (точка на поле). n — число ламп, q.ri — номер по кругу.
   const FIGS = [
     () => [W / 2, 620],                                                                           // веер
     q => (q.side ? [q.side > 0 ? FR - 90 : FL + 90, Math.min(q.y + 300, FB)] : [q.x < W / 2 ? FR - 60 : FL + 60, FB]), // крест
     q => (q.side ? [q.x + q.side * 150, FB] : [q.x, FB]),                                          // дождь
-    (q, n) => [FL + 40 + (q.ri / (n - 1)) * (FR - FL - 80), FB],                                   // гребёнка
+    (q, n) => [FL + 40 + (q.ri / Math.max(1, n - 1)) * (FR - FL - 80), FB],                        // гребёнка
     q => (q.side ? [q.side > 0 ? FR : FL, q.y + 60] : [q.x < W / 2 ? FL + 20 : FR - 20, FT + 260]), // решётка
     (q, n, g) => { const b = g.balls[0]; return b ? [b.x, b.y] : [W / 2, 620]; },                  // на мяч
   ];
@@ -37,15 +41,15 @@
   const LIM = 1.3; // насколько луч может отклониться от перпендикуляра к своей стене, рад
 
   const S = {
-    t: 0, drive: 0, spots: null, n: 0, ci: 0, u: -1, fig: 0,
+    t: 0, drive: 0, spots: null, n: 0, ci: 0, u: -1, fig: 0, pal: Lamps.SEAS[0].slice(1),
     chord: [0.6, 0.6, 0.7], chordT: [0.6, 0.6, 0.7], chordH: 0,
-    bass: { e: 0, hold: 0, c: WHITE }, lead: { e: 0, hold: 0, c: WHITE, m: 67, mt: 67 },
-    kick: 0, snare: 0, stab: 0, pad: 0, flash: 0,
+    bass: { e: 0, hold: 0, c: WHITE }, lead: { e: 0, hold: 0, c: WHITE },
+    kick: 0, snare: 0, stab: 0, pad: 0, flash: 0, tap: 0,
     chase: new Float32Array(16), chaseC: [], spark: new Float32Array(16),
   };
 
-  // Новый набор прожекторов (новый уровень): номер по кругу — левая стена снизу вверх, верх слева направо,
-  // правая стена сверху вниз; перпендикуляр к своей стене
+  // Новый набор ламп (новый уровень): номер по кругу — левая стена снизу вверх, верх слева направо, правая стена сверху
+  // вниз; norm — перпендикуляр к своей стене
   function setup(spots) {
     const key = q => (q.side === 1 ? 3 - q.row : q.side === 0 ? (q.x < W / 2 ? 4 : 5) : 6 + q.row);
     spots.slice().sort((a, b) => key(a) - key(b)).forEach((q, i) => { q.ri = i; });
@@ -54,33 +58,33 @@
       q.af = q.a = q.ang; q.c = q.col.slice(); q.e = 1;
       S.chaseC[q.ri] = WHITE;
     }
+    if (spots.length) S.pal = spots[0].pal;
+    S.chordT = S.pal[0];
     S.spots = spots; S.n = spots.length;
   }
 
   function onNote(now, name, v, m, d) {
     switch (name) {
-      case 'kick': S.kick = Math.max(S.kick, v); break;
+      case 'kick': S.kick = Math.max(S.kick, v); S.tap = 1; break;
       case 'snare': S.snare = Math.max(S.snare, v); break;
       case 'hat': case 'perc': { const i = (Math.random() * S.n) | 0; S.spark[i] = Math.max(S.spark[i], 0.5 * v); break; }
       case 'crash': case 'impact': S.flash = Math.max(S.flash, v); break;
       case 'pad': S.pad = Math.max(S.pad, v); break;
       case 'stab': S.stab = Math.max(S.stab, 0.8 * v); break;
-      case 'chord': S.chordT = noteCol(m, 0.85); S.chordH = hue(m); break;
+      case 'chord': S.chordT = noteCol(m); S.chordH = hue(m); break;
       case 'bass': S.bass.e = Math.max(S.bass.e, v); S.bass.hold = now + d; S.bass.c = noteCol(m); break;
-      case 'lead': {
-        const L = S.lead;
-        L.e = Math.max(L.e, v); L.hold = now + d; L.c = noteCol(m, 1, 0.6); L.mt = m;
-        break;
-      }
-      case 'pluck': S.ci = (S.ci + 1) % S.n; S.chase[S.ci] = v; S.chaseC[S.ci] = noteCol(m, 1, 0.6); break;
+      case 'lead': { const o = S.lead; o.e = Math.max(o.e, v); o.hold = now + d; o.c = noteCol(m, 0.12); break; }
+      case 'pluck': S.ci = (S.ci + 1) % Math.max(1, S.n); S.chase[S.ci] = v; S.chaseC[S.ci] = noteCol(m, 0.1); break;
     }
   }
 
   // Угол, под которым прожектор q смотрит на точку (px, py), — не дальше LIM от перпендикуляра к стене
   const aim = (q, p) => q.norm + clamp(wrap(Math.atan2(p[1] - q.y, p[0] - q.x) - q.norm), -LIM, LIM);
+  // Дрожь живого огня, −1…1
+  const flame = (t, s) => 0.5 * Math.sin(t * 9.1 + s) + 0.3 * Math.sin(t * 17.3 + s * 2.1) + 0.2 * Math.sin(t * 31 + s * 3.7);
 
   AK.Show = {
-    // Раз в кадр: считает каждому прожектору угол q.a, цвет q.c и яркость q.e. t — время игры, с.
+    // Раз в кадр: считает каждой лампе угол q.a, цвет q.c, яркость q.e и раствор q.open. t — время игры, с.
     update(g, t) {
       const dt = clamp(t - S.t, 0, 0.1);
       S.t = t;
@@ -93,14 +97,14 @@
       for (let i = 0; i < S.n; i++) { S.chase[i] *= f(6); S.spark[i] *= f(16); }
       S.bass.e *= f(now < S.bass.hold ? 1.2 : 7);
       S.lead.e *= f(now < S.lead.hold ? 0.8 : 5);
-      S.lead.m += (S.lead.mt - S.lead.m) * (1 - f(14));
       S.chord = mix(S.chord, S.chordT, 1 - f(5));
+      S.tap = 0;
       if (now >= 0) M.lights(now, (name, v, m, d) => onNote(now, name, v, m, d));
       S.drive += ((clk ? 1 : 0) - S.drive) * (1 - f(2));
       const D = S.drive;
 
       // фигура и такт
-      const e = clk ? clk.e : 0.5, beat = clk ? clk.beat : 0;
+      const e = clk ? clk.e : 0.5, beat = clk ? clk.beat : 0, hit = clk ? Math.exp(-(beat - Math.floor(beat)) * 5) : 0;
       let follow = 12, nod = 0;
       if (clk) {
         const lastBars = clk.type === 'build' && clk.bar >= clk.len - 2;
@@ -112,38 +116,40 @@
           if (k === BALL_FIG && e < 0.75) k = (k + 1) % FIGS.length;
           S.fig = k;
         }
-        if (e < 0.4) follow = 3; // в тихих частях лучи переходят медленно
+        follow = e < 0.4 ? 2 : 5;
         nod = 0.07 * e * Math.exp(-(beat - Math.floor(beat)) * 9);
       }
 
-      const wash = 0.22 + 0.2 * e + 0.3 * S.pad;
-      const kickC = mix(S.bass.c, WHITE, 0.3), snareC = U.hsl(S.chordH + 0.5, 1, 0.6), sparkC = mix(S.chord, WHITE, 0.6);
-      const leadOff = clamp((S.lead.m - 67) / 12, -1, 1) * 0.45 * Math.min(1, S.lead.e * 2);
+      const wash = 0.3 + 0.2 * e + 0.3 * S.pad;
+      const kickC = mix(S.bass.c, WHITE, 0.3), snareC = shade(S.chordH + 0.5), sparkC = mix(S.chord, WHITE, 0.6);
       for (const q of S.spots) {
-        // движение; верхние прожекторы ещё и поворачиваются за высотой мелодии (выше нота — ближе к центру)
         const idle = q.ang + q.amp * Math.sin(t * q.fr + q.ph);
-        const target = clk ? aim(q, FIGS[S.fig](q, S.n, g)) : idle;
+        const target = clk && q.kind === 'beacon' ? aim(q, FIGS[S.fig](q, S.n, g)) : idle;
         q.af += (target - q.af) * (1 - f(clk ? follow : 25));
-        let a = q.af + nod * q.side;
-        if (q.row < 0) a -= leadOff * (q.x < W / 2 ? 1 : -1);
-        q.a = idle + (a - idle) * D;
+        q.a = idle + (q.af + nod * q.side - idle) * D;
+        if (S.tap && g.state !== 'over') q.sv += 0.5 * S.kick * (q.ri % 2 ? 1 : -1); // фонари качает барабан
+        const wide = 0.55 + 0.1 * Math.sin(t * 0.8 + q.ph) + D * (0.3 * hit * e + 0.25 * S.lead.e * (q.row <= 0 ? 1 : 0)) + 0.3 * q.flare;
+        q.open += (clamp(wide, 0, 1) - q.open) * (1 - f(10));
 
         // свет — сумма ролей
         let r = 0, gg = 0, b = 0;
         const add = (k, col) => { r += k * col[0]; gg += k * col[1]; b += k * col[2]; };
         add(wash, S.chord);
-        if (q.row >= 2) { add(0.85 * S.bass.e, S.bass.c); add(S.kick, kickC); }
-        else add(0.9 * S.snare, snareC);
-        if (q.row <= 0) add(0.95 * S.lead.e, S.lead.c);
-        add(1.1 * S.chase[q.ri], S.chaseC[q.ri]);
+        add(0.25, q.col);
+        if (q.row >= 2) { add(0.75 * S.bass.e, S.bass.c); add(0.9 * S.kick, kickC); }
+        else add(0.8 * S.snare, snareC);
+        if (q.row <= 0) add(0.9 * S.lead.e, S.lead.c);
+        add(S.chase[q.ri], S.chaseC[q.ri]);
         add(S.spark[q.ri], sparkC);
         add(0.5 * S.stab, S.chord);
-        add(1.3 * S.flash, WHITE);
+        add(1.2 * S.flash, WHITE);
         let em = Math.max(r, gg, b, 1e-3);
         const col = [r / em, gg / em, b / em];
-        em = Math.min(em, 2.2);
-        q.e = 1 + (em - 1) * D;
+        em = Math.min(em, 2);
         q.c = mix(q.col, col, D);
+        q.e = (1 + (em - 1) * D + 0.9 * q.flare) * q.on;
+        if (q.kind === 'lantern' || q.kind === 'brazier') q.e *= 0.94 + 0.1 * flame(t, q.seed);
+        else q.e *= 0.95 + 0.05 * Math.sin(t * 1.3 + q.ph);
       }
     },
   };

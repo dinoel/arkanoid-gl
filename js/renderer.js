@@ -11,6 +11,7 @@
   // Материалы кирпичей (FS_MAIN material): полированный камень, металл
   const MAT_STONE = 100, MAT_METAL = 500, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
+  const HAZE = 6; // дымка луча лампы (R.beam)
   const ROUND = "4.5"; // px: радиус скругления углов кирпича (не больше ширины фаски)
   const PILLOW = '4.5'; // px: ширина подушки у края
 
@@ -33,6 +34,7 @@
   in vec4 v_col; in vec3 v_uv; in vec4 v_lit; in vec3 v_edge;
   uniform sampler2D u_stone;
   uniform sampler2D u_light; uniform vec2 u_vy; uniform vec2 u_res; uniform vec3 u_amb; uniform float u_gi;
+  uniform float u_dark; // темнота (lamps.js): кирпич перестаёт светиться сам и виден только на свету
   // прожекторы для верха кирпичей: xy — источник (px поля со встряской), z — его радиус; xy — ось луча,
   // zw — косинусы внешнего и внутреннего края конуса; излучение
   uniform int u_ns; uniform vec3 u_sp[${MAX_TOP}]; uniform vec4 u_sd[${MAX_TOP}]; uniform vec3 u_sc[${MAX_TOP}];
@@ -101,7 +103,7 @@
       if (i >= u_ns) break;
       vec2 d = p - u_sp[i].xy;
       float D = max(length(d), 1e-3);
-      float cone = smoothstep(u_sd[i].z, u_sd[i].w, dot(d / D, u_sd[i].xy));
+      float cone = u_sd[i].z < -1.0 ? 1.0 : smoothstep(u_sd[i].z, u_sd[i].w, dot(d / D, u_sd[i].xy)); // ниже −1 — светит во все стороны
       if (cone <= 0.0) continue;
       float k = cone * ${TOP_K / Math.PI} * u_sp[i].z / sqrt(D * D + ${TOP_H * TOP_H}.0);
       if (n != vec2(0.0)) k *= clamp(0.7 - 0.6 * dot(n, d / D), 0.1, 1.3);
@@ -158,9 +160,21 @@
     glow *= k;
     return vec4(paint * (u_gi > 0.5 ? 1.0 : 0.65), 1.0) * k;
   }
+  // Дымка в луче лампы (R.beam): v_uv.xy — px от источника, ось луча — x; v_edge — полуугол, длина и сдвиг струй. Считается в
+  // каждой точке, поэтому края тают плавно; внутри медленно ходят струи, как свет в мутной воде.
+  vec4 haze() {
+    vec2 p = v_uv.xy;
+    float d = length(p), a = d > 0.01 ? atan(p.y, p.x) / v_edge.x : 0.0, u = 1.0 - d / v_edge.y;
+    if (u <= 0.0 || abs(a) >= 1.0) return vec4(0.0);
+    float k = 1.0 - a * a, q = a * v_edge.x * 9.0, s = v_edge.z;
+    k *= k * u * u * (0.55 + 0.9 * exp(-d / 70.0)) * smoothstep(0.0, 14.0, d);
+    k *= 1.0 + smoothstep(20.0, 120.0, d) * (0.2 * sin(q + s) + 0.14 * sin(q * 2.3 - s * 1.7 + 1.0));
+    return v_col * k;
+  }
   vec4 shape() {
     float m = v_uv.z;
     if (m < 0.5) return v_col;
+    if (abs(m - ${HAZE}.0) < 0.5) return haze();
     if (m > ${CELL - 0.5}) return cell();
     if (m > ${MAT_STONE - 0.5}) return material(m);
     float d = length(v_uv.xy);
@@ -208,7 +222,7 @@
       if (fc.y < 0.0) Lc = Lc * exp(fc.y * 7.0) + vec3(0.16, 0.42, 0.50) * min(-fc.y * 8.0, 1.0); // в глубине под полем — свой свет
       vec3 L = u_amb + Lc;
       L /= 1.0 + L * 0.06; // мягкий предел у самого источника
-      c.rgb *= mix(vec3(1.0), L, v_lit.x);
+      c.rgb *= mix(vec3(1.0 - 0.93 * u_dark * smoothstep(-0.05, 0.06, fc.y)), L, v_lit.x); // под водой темноты нет: рыбок видно
     }
     c.rgb += glow;
     o = c;
@@ -224,6 +238,7 @@
   in vec2 v_uv; out vec4 o;
   uniform float u_time; uniform vec3 u_c1; uniform vec3 u_c2; uniform vec2 u_shake;
   uniform sampler2D u_light; uniform vec2 u_res; uniform vec3 u_amb; uniform float u_gi;
+  uniform float u_dark; // темнота (lamps.js): картина гаснет, свет ложится на пол как прежде
   uniform vec2 u_vy; // доля холста по y → доля поля: на телефоне холст выше поля (R.field)
   // Под полем (deep.js): u_deep — y дна, есть ли глубина, насколько проступила картина; u_reef — картина дна, u_reefm — маска (tools/reef.cjs)
   uniform vec3 u_deep; uniform sampler2D u_reef, u_reefm;
@@ -245,6 +260,15 @@
   }
   uniform sampler2D u_sky; uniform vec4 u_skyr; // какая часть панорамы в текстуре: x, y, ширина, высота в долях
   uniform float u_skyl; // уровень мип-карты: панорама подробнее, чем нужно полю
+  // Свет на полу. Карта света мельче экрана в несколько раз, и простая линейная выборка оставляет в ней видимую клетку с
+  // изломами по краям; кубический сплайн — гладкий. Четыре линейные выборки вместо шестнадцати точечных.
+  vec3 smoothLight(vec2 uv) {
+    vec2 n = vec2(textureSize(u_light, 0)), p = uv * n - 0.5, i = floor(p), f = p - i, g = 1.0 - f;
+    vec2 a = g * g * g / 6.0, d = f * f * f / 6.0, b = 2.0 / 3.0 - 0.5 * f * f * (2.0 - f), c = 1.0 - a - b - d;
+    vec2 s0 = a + b, s1 = c + d, t0 = (i - 0.5 + b / s0) / n, t1 = (i + 1.5 + d / s1) / n;
+    return (texture(u_light, t0).rgb * s0.x + texture(u_light, vec2(t1.x, t0.y)).rgb * s1.x) * s0.y
+      + (texture(u_light, vec2(t0.x, t1.y)).rgb * s0.x + texture(u_light, t1).rgb * s1.x) * s1.y;
+  }
   // мягкое плечо: тёмные и средние тона как есть, яркие плавно упираются в потолок
   vec3 shoulder(vec3 col) {
     float l = lum(col), kn = 0.2, mx = 0.55;
@@ -260,7 +284,8 @@
     float s = h21(floor(p * 0.5));
     float tw = 0.6 + 0.4 * sin(u_time * 2.0 + s * 40.0);
     col += vec3(0.5, 0.8, 1.0) * step(0.9988, s) * tw * 0.38;
-    if (u_gi > 0.5) col += shoulder(texture(u_light, uv).rgb * (0.105 + 0.18 * art));
+    col *= 1.0 - 0.86 * u_dark;
+    if (u_gi > 0.5) col += shoulder(smoothLight(uv) * (0.105 + 0.18 * art));
     return col;
   }
   // ---- Корпус корабля пришельцев ----
@@ -394,7 +419,7 @@
     // пена — у кромки и там, где были всплески; шум рвёт её на клочья
     float nz = vn(wf * 0.18 + vec2(t * 0.6, -t * 0.4)) * 0.6 + vn(wf * 0.45 - t * 0.9) * 0.4;
     float fv = smoothstep(0.35, 0.75, (c0.g * 0.9 + exp(-d / 3.5)) * (0.55 + 0.9 * nz));
-    col = mix(col, vec3(0.8, 0.92, 1.0) * (Lw * 1.2 + 0.14), fv * 0.85);
+    col = mix(col, vec3(0.8, 0.92, 1.0) * (Lw * 1.2 + 0.14 * (1.0 - 0.8 * u_dark)), fv * 0.85);
     return col;
   }
   // Мокрый пол выше кромки: темнее и чуть синее; полоса, откуда вода ушла, сохнет постепенно
@@ -411,7 +436,7 @@
     q.x += sway * (0.013 * sin(t * 0.8 + up * 0.016 + w.x * 0.004) + 0.005 * sin(t * 1.9 + up * 0.045 + w.x * 0.02));
     vec3 art = textureLod(u_reef, q, 0.0).rgb, mk = textureLod(u_reefm, q, 0.0).rgb * u_deep.z;
     art = mix(vec3(0.010, 0.075, 0.125), art, u_deep.z);
-    vec3 c = art * 1.12;
+    vec3 c = art * 1.12 * (1.0 - 0.6 * u_dark);
     float ca = caustic(vec2(w.x * 1.5, up * (up < 60.0 ? 4.0 : 1.6)), t * 0.8);
     c *= 1.0 + mk.g * (ca * 2.6 - 0.22);
     c += art * mk.b * (0.35 + 0.35 * sin(t * 1.4 + w.x * 0.021 + up * 0.03));
@@ -577,6 +602,11 @@
   uniform float u_vh; // высота холста в px поля
   uniform int u_nw; uniform vec4 u_w[${MAX_WARP}]; // ударные волны: x, y (px поля), радиус и насколько сдвигает (px)
   uniform vec4 u_ra; uniform vec3 u_rb; // воронка тарелки (ufo.js): x, y, радиус, закрутка; втягивание, рябь (px) и её ход
+  // Шум −1…1, соседние точки всегда далеки друг от друга (interleaved gradient noise, Jimenez), края реже середины
+  float grain(vec2 p) {
+    float n = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) * 2.0 - 1.0;
+    return sign(n) * (1.0 - sqrt(1.0 - abs(n)));
+  }
   void main() {
     vec2 d = v_uv - 0.5, w = vec2(0.0);
     float ab = 0.0012 + u_ab * 0.006;
@@ -604,9 +634,12 @@
     c += u_flashCol * u_flash;
     float vig = smoothstep(1.05, 0.3, length(d * vec2(1.1, 0.95)));
     c *= mix(0.6, 1.0, vig);
-    c *= 0.97 + 0.03 * sin(gl_FragCoord.y * 3.14159);
+    c *= 0.97;
     c = c / (1.0 + max(c - 0.9, 0.0) * 0.6); // мягкое ограничение пересветов
-    o = vec4(c, 1.0);
+    // У экрана 256 ступеней яркости, и в темноте плавный свет ложился бы полосами. Крупинка в одну ступень, своя у каждой
+    // точки и каждого цвета, прячет границы между ними: на глаз переход сплошной.
+    vec3 g = vec3(grain(gl_FragCoord.xy), grain(gl_FragCoord.xy + vec2(47.0, 17.0)), grain(gl_FragCoord.xy + vec2(13.0, 71.0)));
+    o = vec4(c + g / 255.0, 1.0);
   }`;
 
   let gl, canvas;
@@ -976,6 +1009,7 @@
   // прошлый. Свет меняется плавно, на глаз разница почти не видна, а работы у видеокарты от него вдвое меньше. Сам
   // расчёт при этом разложен на два кадра поровну (GI.begin, GI.finish): кадры одинаковые, без рывков через один.
   R.gi = false; R.giOn = true; R.giAvailable = false; R.giDebug = -1; R.amb = [0.1, 0.105, 0.13]; R.giEvery = 1;
+  R.dark = 0; // насколько темно на поле, 0…1 (lamps.js)
   R.giLag = 0; // на сколько кадров свет, который сейчас считается, в среднем отстанет от рисунка (см. draw.js)
   let giTex = null, giPhase = 0; // giTex — карта света, посчитанная в прошлый раз (сменилось качество — её нет)
   R.toggleGI = () => { R.giOn = !R.giOn; return R.giOn && R.giAvailable; };
@@ -1080,6 +1114,7 @@
   // Прожектор: светит в конус с осью под углом ang (в координатах поля) и полууглом half; soft — доля
   // полуугла, на которой свет мягко гаснет к краю конуса.
   R.giSpot = function (x, y, r, er, eg, eb, ang, half, soft) {
+    if (half >= Math.PI) return R.giLight(x, y, r, er, eg, eb, false);
     const t = AK.GI.scene;
     return AK.GI.addLight((x + giShx) * t.w / W, (H - y - giShy) * t.h / H, r * t.w / W, er, eg, eb, false,
       Math.cos(ang), -Math.sin(ang), Math.cos(half), Math.cos(half * (1 - soft)));
@@ -1119,6 +1154,7 @@
     gl.uniform1i(pBg.u.u_reef, 7); gl.uniform1i(pBg.u.u_reefm, 12);
     bindTex(7, reef.tex[0]); bindTex(12, reef.tex[1]);
     gl.uniform3fv(pBg.u.u_amb, R.amb);
+    gl.uniform1f(pBg.u.u_dark, R.dark);
     const sh = shipU;
     gl.uniform4f(pBg.u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
     gl.uniform4f(pBg.u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
@@ -1138,6 +1174,7 @@
     bindTex(5, stoneTex);
     gl.uniform2f(pMain.u.u_res, canvas.width, canvas.height);
     gl.uniform3fv(pMain.u.u_amb, R.amb);
+    gl.uniform1f(pMain.u.u_dark, R.dark);
     gl.uniform1i(pMain.u.u_ns, top.n);
     if (top.n) {
       for (let i = 0; i < top.n; i++) { top.ps[i * 3] = top.p[i * 3] + shx; top.ps[i * 3 + 1] = top.p[i * 3 + 1] + shy; top.ps[i * 3 + 2] = top.p[i * 3 + 2]; }
@@ -1146,7 +1183,7 @@
   };
 
   // Прожекторы, которые светят на верх кирпичей в этом кадре (задаются до R.begin): x, y — источник в px поля,
-  // r — его радиус, ang — ось луча, half — полуугол конуса, soft — доля полуугла, на которой свет гаснет
+  // r — его радиус, ang — ось луча, half — полуугол конуса (π и больше — светит во все стороны), soft — доля полуугла, на которой свет гаснет
   // к краю (как у R.giSpot), col — излучение.
   const top = { n: 0, p: new Float32Array(MAX_TOP * 3), ps: new Float32Array(MAX_TOP * 3), d: new Float32Array(MAX_TOP * 4), c: new Float32Array(MAX_TOP * 3) };
   R.topLights = function (list) {
@@ -1154,7 +1191,7 @@
     for (let i = 0; i < top.n; i++) {
       const s = list[i];
       top.p.set([s.x, s.y, s.r], i * 3);
-      top.d.set([Math.cos(s.ang), Math.sin(s.ang), Math.cos(s.half), Math.cos(s.half * (1 - s.soft))], i * 4);
+      top.d.set(s.half < Math.PI ? [Math.cos(s.ang), Math.sin(s.ang), Math.cos(s.half), Math.cos(s.half * (1 - s.soft))] : [0, 0, -2, -1], i * 4);
       top.c.set(s.col, i * 3);
     }
   };
@@ -1537,19 +1574,14 @@
     around(nv - n - 1, n);
   };
 
-  // Луч прожектора: веер из (x,y) с осью под углом ang, полууглом half и длиной len. У вершины — color,
-  // на дальнем краю — color2; поперёк луча яркость спадает к краям веера до нуля.
-  R.beam = (x, y, ang, half, len, seg = 10) => {
-    ensure(seg * 3);
-    for (let i = 0; i < seg; i++) {
-      const s0 = -1 + (2 * i) / seg, s1 = -1 + (2 * (i + 1)) / seg;
-      const f0 = 1 - s0 * s0, f1 = 1 - s1 * s1, fa = (f0 + f1) * 0.5;
-      const a0 = ang + s0 * half, a1 = ang + s1 * half;
-      vert(x, y, cr * fa, cg * fa, cb * fa, ca * fa, 0, 0, 0);
-      vert(x + Math.cos(a0) * len, y + Math.sin(a0) * len, dr * f0, dg * f0, db * f0, da * f0, 0, 0, 0);
-      vert(x + Math.cos(a1) * len, y + Math.sin(a1) * len, dr * f1, dg * f1, db * f1, da * f1, 0, 0, 0);
-      face3();
-    }
+  // Дымка луча лампы из (x, y): ось под углом ang, полуугол half, длина len, color — цвет у источника; seed — сдвиг струй
+  R.beam = (x, y, ang, half, len, seed = 0) => {
+    ensure(4);
+    const c = Math.cos(ang), sn = Math.sin(ang), x0 = Math.min(0, Math.cos(half)) * len, h = Math.sin(Math.min(half, Math.PI / 2)) * len;
+    ce0 = half; ce1 = len; ce2 = seed;
+    for (const [u, v] of [[x0, -h], [len, -h], [len, h], [x0, h]]) vert(x + u * c - v * sn, y + u * sn + v * c, cr, cg, cb, ca, u, v, HAZE);
+    face4();
+    ce0 = ce1 = ce2 = 0;
   };
 
   R.line = (x0, y0, x1, y1, w) => {
