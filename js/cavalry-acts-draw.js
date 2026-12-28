@@ -88,17 +88,32 @@
 
   // ---------- Невод ----------
   const rope = (n, fn) => { for (let i = 0; i < n; i++) { const [x, y, w] = fn(i / (n - 1)); xs[i] = x; ys[i] = y; ws[i] = w; as[i] = 1; } strip(n); };
-  // Сеть между точками a и b: верхний канат и три нижних, между ними — ячейки
-  function mesh(ax, ay, bx, by, k, push, at0, glow, fade, t, light) {
-    const sag = 46 * k - 34 * push, deep = (q, m) => [lerp(ax, bx, q), lerp(ay, by, q) + (sag * m - 14 * push * Math.exp(-(((q - at0) * 5) ** 2))) * 4 * q * (1 - q) + 1.6 * Math.sin(t * 3 + q * 9 + m * 4)];
-    const cells = 9, rows = [0.04, 0.38, 0.72, 1.06];
-    const paint = (c, a) => R.color(lerp(c[0], CYAN[0], glow * 0.8) * light, lerp(c[1], CYAN[1], glow * 0.8) * light, lerp(c[2], CYAN[2], glow * 0.8) * light, a * fade);
+  // Сеть между a и b: верхний канат и три нижних, между ними — ячейки. hang — насколько она висит тряпкой на одном из них
+  // (free — упавший край: 0 — у a, 1 — у b), heat — вот-вот бросит пойманное обратно
+  function mesh({ a, b, k, push = 0, at: at0 = 0.5, glow = 0, hang = 0, free = 1, fade = 1, heat = 0 }, t, light) {
+    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l * (dx < 0 ? -1 : 1) * hang, ny = lerp(1, dx / l, hang), sag = lerp(46 * k - 34 * push, 40, hang);
+    const jolt = heat * 5 * Math.sin(t * 47), deep = (q, m) => {
+      const s = lerp(4 * q * (1 - q), Math.max(0, free ? q : 1 - q) ** 0.7, hang), off = (sag * (m - 0.5 * hang) - 14 * push * Math.exp(-(((q - at0) * 5) ** 2)) + jolt) * s, w = (1.6 + 5 * hang * q) * Math.sin(t * 3 + q * 9 + m * 4);
+      return [a.x + dx * q + nx * off + w * hang, a.y + dy * q + ny * off + w * (1 - hang)];
+    };
+    const cells = 9, rows = [0.04, 0.38, 0.72, 1.06], hue = (v, i) => lerp(lerp(v, CYAN[i], glow * 0.8), RED[i], heat * 0.75);
+    const paint = (c, o) => R.color(hue(c[0], 0) * light, hue(c[1], 1) * light, hue(c[2], 2) * light, o * fade);
     if (glow > 0.03) { const [x, y] = deep(at0, 0.8); R.color(...CYAN, 0.6 * glow * fade, 1); R.soft(x, y, 80); }
     paint([0.5, 0.36, 0.16], 0.85);
     for (let i = 0; i <= cells; i++) for (const d of [-1, 1]) rope(9, v => { const q = clamp((i + 0.5 + d * (v - 0.5) * 1.9) / (cells + 1), 0, 1), [x, y] = deep(q, lerp(rows[0], rows[3], v)); return [x, y, 1.15]; });
     paint(ROPE, 1);
     for (const [i, m] of rows.entries()) rope(22, q => { const [x, y] = deep(q, m); return [x, y, i === 0 || i === 3 ? 2.3 : 1.2]; });
     for (let i = 1; i < 8; i++) { const [x, y] = deep(i / 8, 1.06); paint([1, 0.55, 0.35], 1); R.disc(x, y + 3, 3.7); R.color(1, 1, 1, 0.6 * fade); R.disc(x - 1.1, y + 1.7, 1.1); } // поплавки
+    return deep;
+  }
+  function net(n, t, light) {
+    const heat = n.shake > 0 ? 0.75 + 0.25 * Math.sin(t * 22) : 0;
+    const deep = mesh({ ...n, heat, free: n.a.loose ? 0 : 1, a: { x: n.a.x - X.WING * n.cover, y: n.a.y - 2 + X.SKIRT * n.cover }, b: { x: n.b.x + X.WING * n.cover, y: n.b.y - 2 + X.SKIRT * n.cover } }, t, light((n.a.x + n.b.x) / 2, n.a.y));
+    for (const q of n.kept) { // пойманные выстрелы бьются в сети; перед броском краснеют
+      const [x, y] = deep(q.at, 0.7), c = CYAN.map((v, i) => lerp(v, RED[i], heat)), a = 0.5 * Math.sin(t * 9 + q.at * 20);
+      R.color(...c, 0.4, 1); R.soft(x, y, 30);
+      R.color(...c, 1, 0.25); rope(9, z => { const u = z * 2 - 1; return [x + 15 * u * Math.cos(a), y + 15 * u * Math.sin(a) + 6 * u * u, 4.2 * Math.sqrt(1 - u * u) + 0.2]; });
+    }
   }
   // Дракон — поверх своих всадников, голова — поверх шёлка
   X.dragons = (c, t, light) => {
@@ -108,22 +123,26 @@
       if (!u.wait && !u.ride && u.kind === 'l') { u.beat = C.phase(c); X.head(u, t); }
     }
   };
-  X.under = (G, c, t, light) => {
-    for (const n of c.nets) mesh(n.a.x, n.a.y - 2, n.b.x, n.b.y - 2, n.k, n.push, n.at, n.glow, 1, t, light((n.a.x + n.b.x) / 2, n.a.y));
-    for (const q of c.torn) { const y = 60 * q.t + 330 * q.t * q.t, in1 = 26 * q.t; mesh(q.ax + in1, q.ay + y, q.bx - in1, q.by + y, q.k * (1 - q.t * 1.4), 0, 0.5, 0, 1 - clamp((q.t - 0.8) / 0.5, 0, 1), t, 1); }
-    if (c.parade) beads(c.parade, t);
+  // Сети — поверх тех, кто их держит
+  X.webs = (c, t, light) => {
+    for (const n of c.nets) net(n, t, light);
+    for (const q of c.torn) { const y = 60 * q.t + 330 * q.t * q.t, in1 = 26 * q.t; mesh({ a: { x: q.ax + in1, y: q.ay + y }, b: { x: q.bx - in1, y: q.by + y }, k: q.k * (1 - q.t * 1.4), hang: q.hang * (1 - q.t * 0.6), fade: 1 - clamp((q.t - 0.8) / 0.5, 0, 1) }, t, 1); }
   };
-  // Нитка жемчуга над водой: бусины зажигаются за каждого освобождённого, последняя — жизнь
+  X.under = (c, t) => { if (c.parade) beads(c.parade, t); };
+  // Нитка жемчуга над водой: бусины зажигаются за каждого освобождённого. Голубая — жизнь, большая в конце — за всех
+  // до одного; упустил столько, что награды уже не взять, — она гаснет
   function beads(q, t) {
-    const n = Math.min(24, q.need), k = q.got / q.need * n;
-    R.color(0.7, 0.85, 1, 0.35); rope(24, s => [lerp(150, 570, s), 776 + 22 * Math.sin(s * Math.PI), 1.1]);
+    const n = 28, k = q.got / q.all * n, life = Math.round(q.need / q.all * n) - 1, line = s => [lerp(130, 590, s), 776 + 24 * Math.sin(s * Math.PI)];
+    R.color(0.7, 0.85, 1, 0.35); rope(24, s => [...line(s), 1.1]);
     for (let i = 0; i < n; i++) {
-      const s = i / (n - 1), x = lerp(150, 570, s), y = 776 + 22 * Math.sin(s * Math.PI), on = clamp(k - i, 0, 1), last = i === n - 1, r = last ? 12 : 6.2;
-      if (on > 0) { R.color(...(last ? CYAN : GOLD), 0.6 * on, 1); R.soft(x, y, r * 3.6); }
-      R.color(0.16, 0.22, 0.36, 0.8); R.disc(x, y, r);
-      if (on > 0) { R.color(...(last ? CYAN : [1, 0.86, 0.5]), on); R.disc(x, y, r * 0.9 * (0.5 + 0.5 * on)); }
+      const [x, y] = line(i / (n - 1)), end = i === n - 1, prize = end || i === life, on = clamp(k - i, 0, 1), r = end ? 13 : prize ? 11 : 5.6, c = end ? [1, 0.7, 0.86] : prize ? CYAN : [1, 0.86, 0.5];
+      const gone = prize && !on && q.lost > (end ? 0 : q.all - q.need);
+      if (on > 0) { R.color(...(prize ? c : GOLD), 0.6 * on, 1); R.soft(x, y, r * 3.6); }
+      R.color(0.16, 0.22, 0.36, gone ? 0.45 : 0.8); R.disc(x, y, r);
+      if (on > 0) { R.color(...c, on); R.disc(x, y, r * 0.9 * (0.5 + 0.5 * on)); }
+      if (gone) continue;
       R.color(1, 1, 1, 0.25 + 0.6 * on); R.disc(x - r * 0.3, y - r * 0.34, r * 0.24);
-      if (last && !on) { R.color(...CYAN, 0.35 + 0.25 * Math.sin(t * 4)); R.ring(x, y, r * 1.35, 0.12); }
+      if (prize && !on) { R.color(...c, 0.4 + 0.25 * Math.sin(t * 4 + i)); R.ring(x, y, r * 1.35, 0.12); }
     }
   }
 })(window.AK);

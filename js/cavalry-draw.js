@@ -326,7 +326,7 @@
   C.over = (G, t) => {
     const c = G.cav, beat = C.phase(c), coat = SQUAD[(c.act?.horses ?? Math.max(c.n, 0)) % 4];
     R.lit(0);
-    C.Acts.under(G, c, t, (x, y) => lerp(1, light(G, c, x, y), c.night));
+    C.Acts.under(c, t);
     const order = c.units.slice().sort((a, b) => (a.kind === 'g') - (b.kind === 'g') || (a.ride ? 1 : 0) - (b.ride ? 1 : 0) || a.y - b.y);
     for (const u of order) {
       if (u.wait) continue;
@@ -343,7 +343,8 @@
       else if (u.kind === 'g') { general(u, t, c); lance(u, t); } else if (u.ride || !C.Acts.headOf(u)) { horse(u, t, 1.12, u.g.coat === undefined ? coat : SQUAD[u.g.coat], beat, null); lance(u, t); }
       if (c.dizzy > 0) for (let i = 0; i < 3; i++) { const a = t * 4 + i * TAU / 3 + u.ph; R.color(1, 0.9, 0.45, 0.95, 0.4); R.disc(u.x + 17 * Math.cos(a), u.y - u.r - 20 + 5 * Math.sin(a), 2.6); }
     }
-    lum = 1; C.Acts.dragons(c, t, (x, y) => lerp(1, light(G, c, x, y), c.night));
+    const lit = (x, y) => lerp(1, light(G, c, x, y), c.night);
+    lum = 1; C.Acts.dragons(c, t, lit); C.Acts.webs(c, t, lit);
     for (const q of c.freed) gone(q, t, c);
     lum = 1;
   };

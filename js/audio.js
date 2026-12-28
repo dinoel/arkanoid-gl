@@ -796,10 +796,12 @@
   };
   // ---------- «Морская кавалерия» (cavalry.js) ----------
   // Всё — низко и мягко: выстрелов много, звонкие быстро утомили бы
-  A.shot = pan => {
+  A.shot = (light, pan) => { // light — частые выстрелы парада: короче и тише
     if (!A.ready || !gate('shot', 0.05)) return;
-    tone({ f: 420, f2: 150, glide: 0.09, d: 0.11, vol: 0.1, type: 'triangle', lp: 1500, pan });
-    noise({ ft: 'lowpass', f: 900, f2: 260, q: 0.7, a: 0.002, d: 0.07, vol: 0.06, pan });
+    if (light) { tone({ f: 380, f2: 190, glide: 0.06, d: 0.07, vol: 0.055, type: 'triangle', lp: 1300, pan }); return; }
+    tone({ f: 330, f2: 92, glide: 0.13, d: 0.19, vol: 0.13, type: 'triangle', lp: 1200, pan });
+    tone({ f: 104, f2: 58, glide: 0.12, d: 0.17, vol: 0.12, pan });
+    noise({ ft: 'lowpass', f: 760, f2: 200, q: 0.7, a: 0.002, d: 0.1, vol: 0.07, pan });
   };
   A.lance = (pearl, pan) => {
     if (!A.ready || !gate('lance' + pearl, 0.04)) return;

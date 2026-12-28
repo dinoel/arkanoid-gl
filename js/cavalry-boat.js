@@ -76,11 +76,11 @@
   // Выстрелы: серп и тающие за ним отголоски
   C.crescents = (list, t) => {
     for (const b of list) {
-      const v = Math.hypot(b.vx, C.BOLT), dx = b.vx / v, dy = -C.BOLT / v, l = 15 * Math.min(1, 0.55 + b.t * 5);
-      R.color(...CYAN, 0.3, 1); R.soft(b.x, b.y, 26);
-      for (let i = 3; i > 0; i--) { const s = Math.min(b.t * C.BOLT, i * 11), k = 1 - i * 0.2; R.color(...CYAN, 0.42 * k * k, 1); crescent(b.x - dx * s, b.y - dy * s, dx, dy, l * k, 3.4 * k, 0.5, 8); }
-      R.color(...CYAN, 0.75, 1); crescent(b.x, b.y, dx, dy, l + 2, 5.4);
-      R.color(0.92, 1, 1, 1, 0.3); crescent(b.x, b.y, dx, dy, l, 2.7 + 0.3 * Math.sin(t * 40 + b.x));
+      const v = Math.hypot(b.vx, C.BOLT), dx = b.vx / v, dy = -C.BOLT / v, big = b.r > 6 ? 1.5 : 0.9, l = 15 * big * Math.min(1, 0.55 + b.t * 5); // на параде серпы мелкие и частые
+      R.color(...CYAN, big > 1 ? 0.42 : 0.24, 1); R.soft(b.x, b.y, 26 * big);
+      for (let i = 3; i > 0; i--) { const s = Math.min(b.t * C.BOLT, i * 11 * big), k = 1 - i * 0.2; R.color(...CYAN, 0.42 * k * k, 1); crescent(b.x - dx * s, b.y - dy * s, dx, dy, l * k, 3.4 * big * k, 0.5, 8); }
+      R.color(...CYAN, 0.75, 1); crescent(b.x, b.y, dx, dy, l + 2, 5.4 * big);
+      R.color(0.92, 1, 1, 1, 0.3); crescent(b.x, b.y, dx, dy, l, (2.7 + 0.3 * Math.sin(t * 40 + b.x)) * big);
     }
   };
 })(window.AK);
