@@ -99,6 +99,7 @@
     }
   }
   function flow(g, t) {
+    if (g.bare && AK.GeodeDraw.lava(g, t)) return;
     if (!g.drops.length) return;
     R.lit(0);
     const D = g.drops;
@@ -412,7 +413,7 @@
   // ---------- Слои ----------
   Gear.under = (G, t) => {
     if (G.stones.length) { R.lit(0); for (const s of G.stones) stone(s); }
-    for (const g of G.gears) if (g.type === 'press') rails(g, t); else if (g.type === 'lava') pipe(g, t);
+    for (const g of G.gears) if (g.type === 'press') rails(g, t); else if (g.type === 'lava' && !g.bare) pipe(g, t);
   };
   // Кирпич — часть машины? Тогда рисуем сами (true); напечатанный наполовину — printing
   Gear.brick = (k, t, s) => {
@@ -426,7 +427,7 @@
   };
   Gear.over = (G, t) => {
     // раскалённые лавой: тот, что плавится, светлеет до оранжевого, прочный — только тлеет по краям
-    for (const k of G.bricks) if (k.alive && k.melt > 0.06 && !k.ghost) {
+    for (const k of G.bricks) if (k.alive && k.melt > 0.06 && !k.ghost && k.pz?.geo == null) {
       const m = k.melt / Gear.MELT, soft = k.hp <= 1 && !k.armor && !G.isFixed(k), w = k.world;
       R.color(0.9, 0.2 + 0.16 * m, 0.03, (soft ? 0.5 : 0.16) * m * (0.85 + 0.15 * Math.sin(t * 11 + k.phase))); R.poly(w);
       R.color(1, 0.34, 0.06, 0.55 * m);

@@ -533,5 +533,12 @@
       hint: 'No ball here: hold to shoot',
       hue: 0.52, spread: 0.1, speed: 520, look: 'cavalry', parts: [],
     },
+    {
+      // Одна огромная глыба, а в ней спит золотой морской конёк (geode.js)
+      title: 'The Geode', name: 'Someone sleeps inside',
+      focus: { id: 'geode', win: 'The seahorse swims free' },
+      hint: 'Break the boulder open. Cut a block loose and it falls whole',
+      hue: 0.72, spread: 0.1, speed: 540, look: 'geode', parts: [{ type: 'geode', x: 360, y: 336 }],
+    },
   ];
 })(window.AK);

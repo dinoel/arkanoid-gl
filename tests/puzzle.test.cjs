@@ -32,9 +32,9 @@ test('ручные уровни идут вперемешку с генерат�
   const { AK } = puzzle(0);
   const camp = puzzle(0, 11, 'game').AK, cseq = [];
   for (let l = 1; l <= 36; l++) cseq.push(camp.Boss.isLevel(l) ? 'B' : camp.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
-  assert.equal(camp.Levels.length, 21);
+  assert.equal(camp.Levels.length, 22);
   assert.equal(cseq.join(''), 'gHHB'.repeat(9), 'ручные уровни идут парами, боссы остались на местах');
-  assert.deepEqual(Array.from(camp.Levels, (_, i) => camp.Puzzle.levelOf(i)), [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30, 31, 34, 35, 38, 39, 42]);
+  assert.deepEqual(Array.from(camp.Levels, (_, i) => camp.Puzzle.levelOf(i)), [2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30, 31, 34, 35, 38, 39, 42, 43]);
   const seq = [];
   for (let l = 1; l <= 16; l++) seq.push(AK.Boss.isLevel(l) ? 'B' : AK.Puzzle.handIndex(l) >= 0 ? 'H' : 'g');
   assert.equal(seq.join(''), 'gHHBgHHBgHHBgggB');
@@ -54,12 +54,12 @@ for (const [name, levels] of [['маленькие', FIXTURES], ['кампани
     const groups = new Set([...G.bricks.filter(k => k.pz && k.pz.group).map(k => k.pz.group), ...G.puzzle.portals.filter(p => p.group).map(p => p.group)]);
     for (const k of G.bricks) for (const g of k.pz?.needs || '') groups.add(g);
     for (const g of groups) assert.ok(G.puzzle.code?.fires === g || G.bricks.some(k => k.pz && k.pz.fires === g), `${AK.Levels[i].title}: группу ${g} есть чем переключить`);
-    // кирпичи не налезают друг на друга
-    const still = G.bricks.filter(k => !k.motion);
+    // кирпичи не налезают друг на друга (статуя в жеоде — под кристаллами, её круги — одно тело; а куски глыбы лежат вплотную, углы их округлены до 0,1 px)
+    const still = G.bricks.filter(k => !k.motion && k.kind !== 'statue');
     for (let a = 0; a < still.length; a++) for (let b = a + 1; b < still.length; b++) {
       const A = still[a], B = still[b];
       if (Math.abs(A.x - B.x) > A.rad + B.rad || Math.abs(A.y - B.y) > A.rad + B.rad) continue;
-      assert.ok(!AK.P.overlap(A.world, B.world, 0), `${AK.Levels[i].title}: кирпичи у (${A.x | 0}, ${A.y | 0}) и (${B.x | 0}, ${B.y | 0}) налезают`);
+      assert.ok(!AK.P.overlap(A.world, B.world, G.geode ? -0.2 : 0), `${AK.Levels[i].title}: кирпичи у (${A.x | 0}, ${A.y | 0}) и (${B.x | 0}, ${B.y | 0}) налезают`);
     }
   }
 });

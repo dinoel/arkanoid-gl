@@ -237,9 +237,10 @@
   Wt.step = (dt, g) => {
     if (!Wt.on) return;
     time += dt;
-    if (g.state === 'clear') Wt.levelT = H + 40;
-    const vmax = g.state === 'clear' ? 160 : 40; // при сходе уровня вода уходит быстро
-    const to = g.state === 'clear' ? Wt.levelT : Math.max(YMAX, Wt.levelT - Wt.lift);
+    const ebb = g.state === 'clear' && !g.geode; // конёк из жеоды ещё нырнёт
+    if (ebb) Wt.levelT = H + 40;
+    const vmax = ebb ? 160 : 40; // при сходе уровня вода уходит быстро
+    const to = ebb ? Wt.levelT : Math.max(YMAX, Wt.levelT - Wt.lift);
     Wt.level += clamp((to - Wt.level) * (1 - Math.exp(-dt * 2.5)), -vmax * dt, vmax * dt);
     Wt.wet = Math.min(Wt.level, Wt.wet + 4 * dt); // полоса, откуда вода ушла, сохнет
     updateShore(dt);

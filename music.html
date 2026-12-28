@@ -54,16 +54,16 @@
 <div id="desk"><div>
   <div class="now"><button id="play" aria-label="Играть">▶</button><div><div id="title">Выберите пьесу</div><div id="who"></div></div></div>
   <div id="pulse"><span></span></div>
-  <div class="row" id="stages"><button data-stage="1">Уровень 1</button><button data-stage="2">Уровень 2</button><button data-stage="3">Уровень 3</button></div>
+  <div class="row" id="stages"><button data-stage="1">Уровень 1</button><button data-stage="2">Уровень 2</button><button data-stage="3">Уровень 3</button><button data-stage="4" hidden>Уровень 4</button></div>
   <div class="row"><button id="hot">Жаркая игра</button><button id="rage">Босс в ярости</button><button id="card">Карточка</button><button id="lose">Потерян мяч</button><button id="clear">Победа</button></div>
 </div></div>
 
 <script src="js/util.js?v=17820cd2"></script>
 <script src="js/music-bank.js?v=c95de38c"></script>
-<script src="js/score.js?v=89e9e5c9"></script>
+<script src="js/score.js?v=5327b081"></script>
 <script src="js/orchestra.js?v=6a62ebcf"></script>
-<script src="js/music.js?v=df6019fc"></script>
-<script src="js/audio.js?v=b9b2aea0"></script>
+<script src="js/music.js?v=8303bfbd"></script>
+<script src="js/audio.js?v=6b4d0f3b"></script>
 <script>
 'use strict';
 (function () {
@@ -72,7 +72,7 @@
     ['Лавовый берег', 'жар и восточный лад'], ['Железный риф', 'тяжёлая поступь, металл'], ['Заводная глубина', 'шестерёнки и часы'], ['Пушечный залив', 'погоня, барабаны'],
     ['Затонувший город', 'хор и орган под водой'], ['Ночной океан', 'главная тема во весь рост']];
   const BOSSES = ['Огненный змей', 'Корабль-призрак', 'Лунная медуза', 'Штормовой скат', 'Лавовый феникс', 'Железный колосс', 'Заводной наутилус', 'Пушечная горгона', 'Глубинный удильщик', 'Чёрное солнце'];
-  const OTHER = [['menu', 'Меню', 'главная тема'], ['puzzle', 'Головоломки', 'спокойно, думается'], ['ships', 'Падающие корабли', 'матросская песня'], ['win', 'Босс побеждён', 'играет один раз'], ['over', 'Конец игры', 'играет один раз']];
+  const OTHER = [['menu', 'Меню', 'главная тема'], ['puzzle', 'Головоломки', 'спокойно, думается'], ['ships', 'Падающие корабли', 'матросская песня'], ['geode', 'Спящий в камне', 'растёт с каждым уровнем'], ['awake', 'Конёк проснулся', 'играет один раз'], ['win', 'Босс побеждён', 'играет один раз'], ['over', 'Конец игры', 'играет один раз']];
   const WHO = { strings: 'струнные', trem: 'дрожащие струнные', violin: 'скрипка', horn: 'валторна', brass: 'трубы и тромбоны', flute: 'флейта', oboe: 'гобой', clarinet: 'кларнет', harmonica: 'губная гармоника',
     glass: 'стеклянная гармоника', organ: 'орган', bowed: 'смычок по металлу', harp: 'арфа', glock: 'колокольчики', chimes: 'музыка ветра', tubular: 'колокола', pizz: 'щипки струнных', spic: 'острые струнные',
     bass: 'контрабас', timpani: 'литавры', harpsi: 'клавесин', piano: 'рояль', marimba: 'маримба', kalimba: 'калимба', choir: 'хор', pad: 'тёплый фон', low: 'глубокий бас', syn: 'синтезатор',
@@ -101,7 +101,7 @@
   function paint() {
     const boss = /^boss/.test(piece || ''), once = piece && AK.Score[piece].once, sea = /^(sea|ships)/.test(piece || '');
     document.querySelectorAll('[data-piece]').forEach(b => b.classList.toggle('on', b.dataset.piece === piece));
-    document.querySelectorAll('[data-stage]').forEach(b => { b.classList.toggle('on', +b.dataset.stage === stage); b.disabled = !sea; });
+    document.querySelectorAll('[data-stage]').forEach(b => { b.classList.toggle('on', +b.dataset.stage === stage); b.disabled = !sea && piece !== 'geode'; if (b.dataset.stage === '4') b.hidden = piece !== 'geode'; });
     $('rage').disabled = !boss; $('card').disabled = !piece || once; $('hot').disabled = once; $('lose').disabled = !piece || once; $('clear').disabled = !sea && !boss;
     $('hot').classList.toggle('on', hot);
     $('play').textContent = playing ? '❚❚' : '▶'; $('play').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');

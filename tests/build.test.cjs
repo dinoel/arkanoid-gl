@@ -11,7 +11,7 @@ test('сборка для Poki: состав, адреса, имя, размер
   const text = name => list.find(f => f[0] === name)[1].toString('utf8');
   const html = text('index.html'), code = text('game.js');
   assert.equal(names[0], 'index.html');
-  for (const n of names) assert.match(n, /^(index\.html|game\.js|art\/(patch\/)?[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
+  for (const n of names) assert.match(n, /^(index\.html|game\.js|art\/((patch|geode)\/)?[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
   const outside = [...(html + code).matchAll(/https?:\/\/[^"'`\s)]+/g)].map(m => m[0]).filter(u => !u.startsWith('http://www.w3.org/'));
   assert.deepEqual(outside, ['https://game-cdn.poki.com/scripts/v2/poki-sdk.js'], 'наружу — только SDK');
   assert.doesNotMatch(html + code, /arkanoid/i);
@@ -30,7 +30,12 @@ test('сборка для Poki: состав, адреса, имя, размер
   // Прожекторы — тоже по одной картинке, своя у каждой пары морей: на уровень едет не больше 120 КБ (js/lamps-draw.js)
   const lamps = list.filter(f => f[0].startsWith('art/spot-'));
   assert.ok(lamps.length === 5 && lamps.every(f => f[1].length < 120e3), 'пять картинок прожекторов легче 120 КБ: ' + lamps.map(f => f[1].length));
-  const later = patches + lamps.reduce((n, f) => n + f[1].length, 0);
-  assert.ok(size - later < 5e6, 'архив без нашивок и прожекторов меньше 5 МБ, а он ' + (size - later));
+  // Глыба с коньком — картинки одного уровня: едут, когда открыт список головоломок
+  const geode = list.filter(f => f[0].startsWith('art/geode/')).map(f => f[0].slice(10)), stones = list.filter(f => f[0].startsWith('art/geode/')).reduce((n, f) => n + f[1].length, 0);
+  const wanted = fs.readFileSync(path.join(__dirname, '..', 'js', 'geode-gl.js'), 'utf8').match(/FILES = \[(.*?)\]/)[1].match(/[\w-]+\.\w+/g);
+  assert.deepEqual(geode.sort(), wanted.sort(), 'картинки глыбы: все, что просит код, и ни одной лишней');
+  assert.ok(stones < 1e6, 'картинки глыбы легче мегабайта, а они ' + stones);
+  const later = patches + stones + lamps.reduce((n, f) => n + f[1].length, 0);
+  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов и глыбы меньше 5 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });

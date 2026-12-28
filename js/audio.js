@@ -1000,6 +1000,90 @@
     [0, 4, 7].forEach((s, i) => tone({ t: t + i * 0.08, f: mtof(57 + s), d: 0.5, vol: 0.15, type: 'triangle' }));
   };
 
+  // ---- Жеода ----
+  // Камень: глухой удар и пара отскочивших крошек; чем меньше кусок, тем выше
+  A.rock = (pan, note) => {
+    if (!A.ready || !gate('rock', 0.03)) return;
+    const t = ctx.currentTime, k = 1 + ((note || 0) % 5) * 0.06;
+    tone({ f: 170 * k, f2: 62, glide: 0.09, d: 0.15, vol: 0.46, pan });
+    tone({ f: 430 * k, f2: 250, d: 0.05, vol: 0.12, type: 'triangle', pan });
+    noise({ ft: 'lowpass', f: 1300, f2: 300, q: 0.8, d: 0.09, vol: 0.28, pan });
+    for (let i = 0; i < 3; i++) noise({ t: t + 0.07 + i * 0.05 + Math.random() * 0.04, f: 900 + Math.random() * 700, q: 3, d: 0.025, vol: 0.09, pan: pan + (Math.random() - 0.5) * 0.3 });
+  };
+  // Кристалл поёт, как бокал: нота из аккорда музыки, без резкого верха
+  const goblet = (f, vol, pan, d, t) => { tone({ t, f, a: 0.012, d, vol, pan }); tone({ t, f: f * 2.01, a: 0.008, d: d * 0.6, vol: vol * 0.3, pan }); tone({ t, f: f * 0.5, a: 0.01, d: d * 0.5, vol: vol * 0.35, pan }); };
+  A.quartz = (pan, note) => {
+    if (!A.ready || !gate('quartz', 0.03)) return;
+    goblet(A.note(3 + (note || 0) % 7), 0.17, pan, 1.1);
+    noise({ f: 1500, q: 1.4, d: 0.025, vol: 0.16, pan });
+  };
+  A.quartzBreak = (pan, note) => {
+    if (!A.ready || !gate('quartzBreak', 0.03)) return;
+    const t = ctx.currentTime, n = 3 + (note || 0) % 7;
+    [0, 2, 4, 6].forEach((s, i) => goblet(A.note(n + s), 0.13 - i * 0.015, pan + (i - 1.5) * 0.12, 1.3, t + i * 0.07));
+    noise({ ft: 'lowpass', f: 2600, f2: 500, q: 0.7, a: 0.004, d: 0.22, vol: 0.2, pan });
+    tone({ f: 190, f2: 80, glide: 0.09, d: 0.13, vol: 0.32, pan });
+  };
+  // Мяч по золоту: тёплый гонг
+  A.gold = (pan, n) => {
+    if (!A.ready || !gate('gold', 0.05)) return;
+    bell(A.note(2 + (n || 0)), 0.17, pan, 1.9, 1.41, 0.7);
+    tone({ f: A.note(2 + (n || 0)) / 2, a: 0.01, d: 1.4, vol: 0.12, pan });
+  };
+  // Глыба скрипит на последней опоре
+  A.creak = pan => {
+    if (!A.ready || !gate('creak', 0.25)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 5; i++) { const f = 74 + Math.random() * 40; tone({ t: t + i * 0.09 + Math.random() * 0.03, f, f2: f * 1.35, glide: 0.08, a: 0.012, d: 0.09, vol: 0.13, type: 'sawtooth', lp: 520, pan }); }
+    noise({ ft: 'lowpass', f: 420, f2: 160, a: 0.12, d: 0.5, vol: 0.2, pan });
+  };
+  // Обвал: треск, низкий гул и камни вдогонку
+  A.rockFall = (pan, big) => {
+    if (!A.ready || !gate('rockFall', 0.08)) return;
+    const t = ctx.currentTime, v = 0.55 + 0.45 * big;
+    noise({ ft: 'lowpass', f: 2200, f2: 120, q: 0.7, d: 0.5, vol: 0.42 * v, pan });
+    tone({ f: 105, f2: 30, glide: 0.5, d: 0.9, vol: 0.4 * v, pan });
+    noise({ ft: 'lowpass', f: 260, f2: 90, a: 0.15, d: 1.1, vol: 0.4 * v, pan });
+    for (let i = 0; i < 4 + 5 * big; i++) { const at = 0.1 + Math.random() * 0.6; tone({ t: t + at, f: 130 + Math.random() * 90, f2: 60, glide: 0.06, d: 0.09, vol: 0.16 * v, pan: pan + (Math.random() - 0.5) * 0.5 }); noise({ t: t + at, f: 700 + Math.random() * 700, q: 2, d: 0.04, vol: 0.12 * v, pan }); }
+  };
+  // Глыбу разбили на лету: сухой треск и поющая россыпь
+  A.shatter = (pan, big) => {
+    if (!A.ready || !gate('shatter', 0.05)) return;
+    const t = ctx.currentTime;
+    A.rockFall(pan, big);
+    noise({ f: 1700, f2: 700, q: 0.8, d: 0.16, vol: 0.4, pan });
+    [0, 3, 1, 5, 7].forEach((s, i) => goblet(A.note(5 + s), 0.08, pan + (Math.random() - 0.5) * 0.6, 0.9, t + 0.04 + i * 0.06));
+  };
+  // Глыба ушла в море
+  A.plunge = (pan, big) => {
+    if (!A.ready || !gate('plunge', 0.08)) return;
+    const t = ctx.currentTime, v = 0.55 + 0.45 * big;
+    tone({ f: 88, f2: 26, glide: 0.35, d: 1.0, vol: 0.44 * v, pan });
+    noise({ ft: 'lowpass', f: 2300, f2: 160, q: 0.6, a: 0.006, d: 1.0, vol: 0.4 * v, pan });
+    noise({ t: t + 0.18, ft: 'lowpass', f: 1500, f2: 500, q: 0.6, a: 0.16, d: 1.2, vol: 0.14 * v, pan });
+    for (let i = 0; i < 6; i++) { const f = 130 + Math.random() * 170; tone({ t: t + 0.5 + i * 0.1 + Math.random() * 0.06, f, f2: f * 1.8, a: 0.01, d: 0.09, vol: 0.06, pan }); }
+  };
+  // Сердце в камне: тук-тук, громче с каждым проломом
+  A.heart = (pan, free) => {
+    if (!A.ready) return;
+    const t = ctx.currentTime, v = 0.2 + 0.2 * free;
+    [[0, 1], [0.21, 0.62]].forEach(([at, k]) => { tone({ t: t + at, f: 74, f2: 40, glide: 0.09, a: 0.008, d: 0.2, vol: v * k, pan }); tone({ t: t + at, f: 148, f2: 82, glide: 0.07, d: 0.09, vol: 0.18 * v * k, type: 'triangle', pan }); });
+  };
+  // Последний кристалл разбит: камень раскрывается, вступает тема пробуждения
+  A.unstone = () => {
+    if (!A.ready) return;
+    AK.Music.event('awake');
+    noise({ ft: 'lowpass', f: 120, f2: 700, a: 0.9, d: 1.1, vol: 0.3 });
+    tone({ f: 48, f2: 74, glide: 1.4, a: 0.7, d: 1.2, vol: 0.26 });
+  };
+  // Открыл глаз: мягкая вспышка
+  A.awake = () => {
+    if (!A.ready) return;
+    const t = ctx.currentTime, root = AK.Music.majorRoot();
+    [0, 7, 12, 16, 19, 24].forEach((s, i) => goblet(mtof(root + s), 0.08, (i - 2.5) / 4, 2.2, t + i * 0.055));
+    noise({ ft: 'bandpass', f: 500, f2: 1500, q: 0.6, a: 0.35, d: 0.9, vol: 0.08 });
+  };
+
   // Что слышно прямо сейчас: часы звука за вычетом задержки вывода (по ним цветомузыка попадает в такт)
   A.now = () => (ctx ? ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) : 0);
 

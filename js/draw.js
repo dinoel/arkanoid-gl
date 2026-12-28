@@ -117,7 +117,8 @@
   const E_BALL = 26, E_FIRE = 30, E_PADDLE = 1.6, E_CAP = 3, E_LASER = 6, E_SPARK = 3, E_EDGE = 0.6, E_HIT = 0.3;
   const E_SHOT = 4;  // снаряды босса
   const SELF = { normal: 0.25, strong: 0.14, explosive: 0, steel: 0, glass: 0, armor: 0.2, regen: 0.3, crystal: 0.7, phase: 0.2, // собственное свечение кирпичей
-    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03, fan: 0.03, bumper: 0.1, gong: 0.03, grate: 0.02, chute: 0.03, tap: 0.1 };
+    door: 0.05, switch: 0, gate: 0.3, mirror: 0.12, key: 0.35, heart: 0.6, forge: 0.1, maker: 0.12, pusher: 0, ram: 0.05, cannon: 0.03, fan: 0.03, bumper: 0.1, gong: 0.03, grate: 0.02, chute: 0.03, tap: 0.1,
+    basalt: 0.02, agate: 0.05, quartz: 0.35, statue: 0.6 };
   const AMB = R.amb.slice(); let gloom = 0;
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
@@ -158,6 +159,7 @@
     // лампы (lamps.js) светят в свой конус (см. gi.js); в список источников — раньше мячей, чтобы при
     // мультиболе в растр уходили лишние мячи, а не лампы
     for (const s of spots) if (!s.over) { const k = s.gi || 1; R.giSpot(s.x, s.y, s.r, s.col[0] * k, s.col[1] * k, s.col[2] * k, s.ang, s.half, s.soft); }
+    if (g.geode) AK.GeodeDraw.gi(g, t); // статуя: куски лягут поверх и заслонят её
     // кирпичи заслоняют свет и слабо светятся своим цветом; взрывные тлеют оранжевым; удар вспыхивает.
     // Стекло свет пропускает, растаявший призрак — тоже.
     for (const k of g.bricks) {
@@ -166,7 +168,8 @@
       if (s <= 0) continue;
       const wo = s !== 1 ? scaled(k.world, k.n, k.x, k.y, s, tmpO) : k.world;
       const [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color, f = k.kind === 'bumper' ? 0 : k.flash * E_HIT * (1 - 0.6 * R.solo); // бампер вспыхивает своим цветом (gear-draw.js)
-      if (k.kind === 'explosive') {
+      if (g.geode) R.color(...AK.GeodeDraw.glow(g, k, t), 1);
+      else if (k.kind === 'explosive') {
         const q = AK.Charge.light(k, t, 0) * s;
         R.color(q + f, q * 0.42 + f, q * 0.1 + f, 1);
       } else if (k.food) {
@@ -183,6 +186,7 @@
     AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t); AK.Escort.gi(g, t);
     if (g.tower) AK.Tower.gi(g, t);
     if (g.cav) AK.Cavalry.gi(g, t);
+    if (g.geode) AK.GeodeDraw.gi2(g, t);
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -643,7 +647,9 @@
     R.lit(0);
   }
   function debris(g, t) {
+    const own = AK.GeodeDraw.debris(g, t, filmOver); // осколки глыбы — со своим рисунком
     for (const d of g.debris) {
+      if (own && d.k.pz?.geo != null) continue;
       shard(d, d.x, d.y, d.a, 1, 1, t, d.inW ? filmOver(d.x, d.y, 70) : 0);
       if (d.hot > 0) { // раскалён взрывом: от жёлтого до тёмно-красного
         const q = Math.min(1, d.hot);
@@ -1355,6 +1361,7 @@
       if (R.gi && R.dark > 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, Math.max(dark, 0.3 * R.solo))); // мяч светит и на верх кирпичей
       if (updateGI) { giScene(g, t, spots); R.endGI(R.dark > 0 ? SKY.map(v => v * (1 - 0.8 * R.dark)) : SKY); }
       R.topLights(spots);
+      if (g.geode) AK.GeodeDraw.prepare(g, t);
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
       if (g.mine) {
         const m = g.mine, [a, b] = AK.Mine.hulls(m);
@@ -1383,10 +1390,12 @@
       AK.Escort.under(g, t);
       AK.Lamps.draw(g, t);
       if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
-      for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
-      for (const e of g.explQ) if (e.k) armed(g, e, t);
+      if (g.geode) AK.GeodeDraw.under(g, t); // глыба со всеми кусками и статуей
+      else for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
+      for (const e of g.explQ) if (e.k && !g.geode) armed(g, e, t);
       AK.Lamps.over(g, t);
       AK.Gear.over(g, t);
+      if (g.geode) AK.GeodeDraw.over(g, t);
       AK.Events.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно

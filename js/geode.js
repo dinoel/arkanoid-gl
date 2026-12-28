@@ -1,0 +1,447 @@
+'use strict';
+// «Жеода»: одна огромная глыба под потолком, а внутри неё спит золотой морской конёк. Глыба сложена из сотни кусков
+// неправильной формы (чертёж — geode-art.js): снаружи базальт, под ним полосатый агат, в середине кристаллы.
+//   Удар — кусок: базальт раскалывается сразу, агат — со второго удара, кристаллы у самого конька — с третьего (прицельный
+//     бьёт за два).
+//   Доли. Базальт с агатом поделены трещинами на семь долей. Доля держится за середину, немного за соседок, а верхние —
+//     ещё и за корни в потолке. Каждый удар по доле расшатывает её — трещина вокруг светится ярче, — а по краю трещины
+//     сильнее всего. Осталось мало — она трещит, отрывается и падает целиком: поднимает волну и уровень
+//     воды, оглушает ракетку, если та внизу. Мяч может разбить её на лету — это очки за каждый кусок.
+//   Кусок, от которого не осталось дороги до корней или до конька, падает тоже.
+//   Лава. В нескольких кусках агата — карманы с лавой (вид explosive): удар, треск, взрыв — и из дыры льётся лава. Упала доля
+//     с целым карманом — лава бежит из места отрыва.
+//   Жемчужина — в одной из долей (звезда уровня): выбить её надо мячом, вместе с упавшей долей она тонет.
+//   Конёк. Где кристалл разбит, статуя открыта: мяч отскакивает от неё со звоном. Разбиты почти все — остальное
+//     осыпается само, конёк просыпается и уплывает (wake).
+// Состояние — G.geode; уровень включает всё это через look: 'geode'. Рисунок — geode-draw.js и geode-gl.js.
+(function (AK) {
+  const { U, P } = AK, { clamp, TAU, smooth } = U;
+  const ART = AK.GeodeArt, N = ART.cells.length;
+  const KIND = ['basalt', 'agate', 'quartz'], HP = [1, 2, 2], TIGHT = 3;  // TIGHT — кристалл, что держит самого конька
+  const POCKETS = [2, 4, 5, 6];            // доли, в которых спрятана лава
+  const PEARL = 3;                         // доля с жемчужиной
+  const CORE = 1, SIDE = 0.3, ROOT = 2.2;  // насколько крепко держат px общего края: с серединой, с соседней долей, с корнями
+  const WEAK = 0.4;                        // осталась такая доля опоры — отрывается
+  const EDGE = 0.17, MID = 0.11;           // на столько расшатывает долю удар по краю трещины и в середину
+  const CREAK = 0.75;                      // с, трещит перед тем, как упасть
+  const FALL_G = 430, SINK_G = 70, SINK_V = 95; // px/s²: падает величаво; в воде тонет не быстрее SINK_V
+  const RISE = 1.6;                        // px воды за каждый упавший кусок
+  const KEEP = 3;                          // столько последних кристаллов осыпаются сами
+  const POUR = 5;                          // с, льётся лава из кармана
+  const WAKE = 10.5;                       // с, от последнего кристалла до экрана победы
+  const rnd = U.rng(20261228);             // свои случайные числа: только для красоты
+  const Z = AK.Geode = { KEEP, WAKE, FALL_G };
+  let api = null;
+  Z.init = a => { api = a; };
+
+  // ---------- Чертёж ----------
+  const area = v => Math.abs(P.signedArea(v));
+  const CELLS = ART.cells.map(([layer, lobe, gold, tone, pts], i) => { const [x, y] = P.centroid(pts); return { i, layer, lobe, gold, tone, x, y, pts, area: area(pts), near: [], root: 0, stat: false }; });
+  for (let i = 0; i < ART.near.length; i += 3) { const [a, b, l] = ART.near.slice(i, i + 3); CELLS[a].near.push([b, l]); CELLS[b].near.push([a, l]); }
+  // Корни: куски, что ближе всего к потолку; длина — сколько px по горизонтали корень их держит
+  for (const c of CELLS) { let y = 1e9, a = 1e9, b = -1e9; for (let i = 0; i < c.pts.length; i += 2) { y = Math.min(y, c.pts[i + 1]); a = Math.min(a, c.pts[i]); b = Math.max(b, c.pts[i]); } if (y < 118 && c.layer === 0) c.root = b - a; }
+  // Статуя: круги вдоль хребта, голова и мордочка — для мяча
+  const [SX, SY] = ART.statue;
+  const PARTS = [[-28, -112, 24], [-58, -96, 13], [-78, -84, 9], [6, -100, 20]];
+  for (let i = 0, s = 0, at = 0; i < ART.bone.length; i++) {
+    const [x, y, , , r] = ART.bone[i], p = ART.bone[Math.max(0, i - 1)];
+    s += Math.hypot(x - p[0], y - p[1]);
+    if (s < at || y > 122 || (x < 0 && y > 80)) continue;
+    PARTS.push([x, y, r * 0.86]); at = s + r * 1.05;
+  }
+  PARTS.push([-4, 112, 32]); // завитый хвост — один круг
+  const inside = (x, y, v) => { let hit = false; for (let i = 0, j = v.length - 2; i < v.length; j = i, i += 2) if (v[i + 1] > y !== v[j + 1] > y && x < (v[j] - v[i]) * (y - v[i + 1]) / (v[j + 1] - v[i + 1]) + v[i]) hit = !hit; return hit; };
+  const COVER = PARTS.map(([x, y]) => CELLS.find(c => inside(x + SX, y + SY, c.pts))?.i ?? -1);
+  // Кристаллы, что касаются конька, держатся за него
+  for (const c of CELLS) if (c.layer === 2) c.stat = PARTS.some(([x, y, r]) => P.circleVsPoly(x + SX, y + SY, r, c.pts, Math.sign(P.signedArea(c.pts))));
+  const deep = (l, layer) => CELLS.filter(c => c.lobe === l && c.layer === layer).sort((a, b) => Math.hypot(a.x - ART.cx, a.y - ART.cy) - Math.hypot(b.x - ART.cx, b.y - ART.cy));
+  const HOT = POCKETS.map(l => { const q = deep(l, 1); return q[q.length >> 1].i; }), STAR = deep(PEARL, 1)[1].i;
+  Object.assign(Z, { CELLS, PARTS, COVER, HOT, STAR, N });
+
+  // Кирпичи уровня (puzzle.js build)
+  Z.specs = () => {
+    const out = CELLS.map(c => {
+      const hot = HOT.includes(c.i), star = c.i === STAR, kind = hot ? 'explosive' : star ? 'crystal' : KIND[c.layer];
+      return { x: c.x, y: c.y, local: P.centered(c.pts), ang: 0, kind, hp: hot ? 1 : c.stat ? TIGHT : HP[c.layer], motion: null, key: [c.x | 0, c.y | 0], t: c.layer / 2,
+        food: c.gold > 0.05 && !hot && !star, pz: star ? { geo: c.i, star: true } : { geo: c.i } };
+    });
+    PARTS.forEach(([x, y, r], i) => out.push({ x: x + SX, y: y + SY, local: P.ngon(18, r), circle: r, ang: 0, kind: 'statue', hp: 1, motion: null, key: [i, 95], t: 1, pz: { part: i } }));
+    return out;
+  };
+  Z.color = (kind, pz) => (kind === 'statue' ? [1, 0.72, 0.28] : kind === 'explosive' ? [1, 0.42, 0.1] : kind === 'crystal' ? [1, 0.9, 0.95] : CELLS[pz.geo].tone);
+
+  // ---------- Состояние ----------
+  Z.start = G => {
+    const cells = [], parts = [];
+    for (const k of G.bricks) { if (k.pz?.geo != null) cells[k.pz.geo] = k; else if (k.kind === 'statue') { parts[k.pz.part] = k; k.ghost = true; k.vis = 0; } }
+    const g = {
+      cells, parts, falls: [], chips: [], t: 0, beat: 0, thud: 0, pulse: 0, free: 0, warm: 0,
+      skin: new Float32Array(N).fill(1),           // 1 — кусок ещё под коркой; меньше — корка с него осыпалась
+      peel: new Uint8Array(N),                     // корка осыпается
+      fresh: new Float32Array(N),                  // только что треснул или открылся
+      lobes: [], crumbs: [], spill: [], quartz: cells.filter(k => k.kind === 'quartz').length, wake: null, taught: false, gem: 0, dirty: true, stage: 1,
+      show: 0, dim: 0, haze: 0, masked: false, // geode-draw.js: сколько статуи видно, приглушён ли общий свет, сила лучей, готова ли маска
+    };
+    for (let l = 0; l < ART.lobes; l++) g.lobes.push({ l, hold0: 0, area0: 0, load: 1, wear: 0, creak: 0, gone: false, heat: 0 });
+    G.geode = g;
+    for (const q of g.lobes) { const m = measure(g, q.l); q.hold0 = m.hold; q.area0 = m.area; }
+  };
+  const alive = (g, i) => g.cells[i].alive;
+  // Чем держится доля l: px опоры и сколько в ней осталось камня
+  function measure(g, l) {
+    let hold = 0, sum = 0;
+    for (const c of CELLS) if (c.lobe === l && alive(g, c.i)) {
+      sum += c.area; hold += c.root * ROOT;
+      for (const [j, len] of c.near) if (CELLS[j].lobe !== l && alive(g, j)) hold += len * (CELLS[j].lobe < 0 ? CORE : SIDE);
+    }
+    return { hold, area: sum };
+  }
+  // Сколько кристаллов ещё держит конька
+  const quartz = g => { let n = 0; for (const k of g.cells) if (k.alive && k.kind === 'quartz') n++; return n; };
+  Z.left = G => (G.geode.wake ? 0 : Math.max(0, quartz(G.geode) - KEEP));
+
+  // ---------- Обвалы ----------
+  // Что ни за что не держится — падает; ослабшая доля начинает трещать
+  function settle(G) {
+    const g = G.geode, seen = new Uint8Array(N), q = [];
+    for (const c of CELLS) if (alive(g, c.i) && (c.root > 0 || c.stat)) { seen[c.i] = 1; q.push(c.i); }
+    for (const i of q) for (const [j] of CELLS[i].near) if (!seen[j] && alive(g, j)) { seen[j] = 1; q.push(j); }
+    for (let i = 0; i < N; i++) if (!seen[i] && alive(g, i)) { // остров
+      const isle = [i]; seen[i] = 1;
+      for (const a of isle) for (const [j] of CELLS[a].near) if (!seen[j] && alive(g, j)) { seen[j] = 1; isle.push(j); }
+      drop(G, isle);
+    }
+    for (const b of g.lobes) {
+      if (b.gone || b.creak > 0) continue;
+      const m = measure(g, b.l);
+      if (!m.area) { b.gone = true; continue; }
+      b.load = m.hold / b.hold0 * (1 - b.wear) / Math.sqrt(m.area / b.area0);
+      if (b.load < WEAK) { b.creak = CREAK; api.sfx('creak', api.pan(center(g, b.l)[0])); api.shake(3); }
+    }
+  }
+  const center = Z.center = (g, l) => { let x = 0, y = 0, n = 0; for (const c of CELLS) if (c.lobe === l && alive(g, c.i)) { x += c.x; y += c.y; n++; } return n ? [x / n, y / n] : [ART.cx, ART.cy]; };
+
+  // Куски ids отрываются и дальше падают вместе, как одно твёрдое тело
+  function drop(G, ids, quiet) {
+    const g = G.geode, list = ids.map(i => ({ i, k: g.cells[i], a: CELLS[i].area }));
+    let m = 0, x = 0, y = 0, star = null;
+    for (const c of list) { m += c.a; x += c.k.x * c.a; y += c.k.y * c.a; }
+    x /= m; y /= m;
+    const b = { cells: list, x, y, x0: x, y0: y, a: 0, vx: 0, vy: 0, w: 0, m, r: 0, t: 0, n: list.length, wet: 0, deep: 0, over: false, hot: 0, gem: null };
+    for (const c of list) {
+      c.dx = c.k.x - x; c.dy = c.k.y - y; c.poly = c.k.world.slice(); c.star = c.k === G.focus?.gem;
+      b.r = Math.max(b.r, Math.hypot(c.dx, c.dy) + c.k.rad);
+      c.k.alive = false; c.k.fell = true;
+      if (c.star) star = c;
+      dust(c.k, 0.5);
+    }
+    const out = (x - ART.cx) / ART.rx;
+    b.vx = out * 46; b.w = (out || 0.2) * (0.35 + 0.25 * rnd()); b.hot = 1; b.gem = star;
+    g.falls.push(b);
+    g.dirty = true;
+    if (G.focus) G.focus.gridDirty = true;
+    bare(g, ids);
+    if (quiet) return b;
+    api.shake(3 + Math.min(9, list.length)); api.sfx('rockFall', api.pan(x), Math.min(1, list.length / 10));
+    if (list.length > 2) {
+      if (G.focus) AK.Focus.charge(G, { kind: 'rock' }); // прицелиться по падающей — всегда можно
+      if (!g.taught && !G.demo) { g.taught = true; if (G.focus) G.focus.slow = 0.7; AK.UI.banner(AK.T('A BOULDER FALLS'), AK.T('Smash it in the air: points for every piece'), 2.4); }
+    }
+    return b;
+  }
+  // Пропали куски ids — с соседей осыпается корка
+  function bare(g, ids) { for (const i of ids) for (const [j] of CELLS[i].near) if (g.skin[j] >= 1 && CELLS[j].layer > 0) g.peel[j] = 1; }
+  // Щебень: мелкие кусочки камня из точек (sx, sy) его картинки; только для красоты
+  function dust(k, q = 1) {
+    const c = CELLS[k.pz.geo], list = AK.G.geode.chips;
+    for (let i = 0, n = Math.round(7 * q); i < n; i++) {
+      const a = rnd.range(0, TAU), r = k.rad * rnd.range(0.2, 0.75), x = Math.cos(a) * r, y = Math.sin(a) * r;
+      list.push({ x: k.x + x, y: k.y + y, sx: c.x + x, sy: c.y + y, vx: Math.cos(a) * rnd.range(20, 110) + (k.vx || 0) * 0.5, vy: Math.sin(a) * 90 - rnd.range(30, 150), a: rnd.range(0, TAU), w: rnd.range(-9, 9), r: rnd.range(1.7, 4.2), t: 0, max: rnd.range(0.8, 1.6), layer: c.layer });
+    }
+    if (list.length > 150) list.splice(0, list.length - 150);
+  }
+
+  // Где кусок c тела b в пространстве (и в будущем, через dt с, пока тело ещё в воздухе)
+  const spot = { x: 0, y: 0, a: 0, ca: 1, sa: 0 }, poly = [];
+  function at(b, dt = 0) { spot.x = b.x + b.vx * dt; spot.y = b.y + b.vy * dt + FALL_G * dt * dt / 2; spot.a = b.a + b.w * dt; spot.ca = Math.cos(spot.a); spot.sa = Math.sin(spot.a); return spot; }
+  function shape(b, c, s) {
+    const v = c.poly;
+    poly.length = v.length;
+    for (let i = 0; i < v.length; i += 2) { const x = v[i] - b.x0, y = v[i + 1] - b.y0; poly[i] = s.x + x * s.ca - y * s.sa; poly[i + 1] = s.y + x * s.sa + y * s.ca; }
+    return poly;
+  }
+  // Задел ли круг (x, y, r) тело b через dt с
+  function touch(b, x, y, r, dt) {
+    const s = at(b, dt);
+    if (Math.hypot(x - s.x, y - s.y) > b.r + r) return null;
+    for (const c of b.cells) {
+      const cx = s.x + c.dx * s.ca - c.dy * s.sa, cy = s.y + c.dx * s.sa + c.dy * s.ca;
+      if (Math.hypot(x - cx, y - cy) > c.k.rad + r) continue;
+      const h = P.circleVsPoly(x, y, r, shape(b, c, s), c.k.orient);
+      if (h) { h.cell = c; return h; }
+    }
+    return null;
+  }
+  // Луч прицела: на каком расстоянии от (x, y) по (dx, dy) мяч, летящий со скоростью speed, встретит падающую глыбу
+  Z.aim = (G, x, y, r, dx, dy, from, d, speed) => {
+    let best = null, end = d;
+    for (const b of G.geode.falls) {
+      if (b.wet || b.over) continue;
+      for (let s = from; s < end; s += 6) if (touch(b, x + (s - from) * dx, y + (s - from) * dy, r, s / speed)) { end = s; best = b; break; }
+    }
+    Z.met = end;
+    return best;
+  };
+
+  // Мяч разбил падающую глыбу: рассыпается вся
+  function shatter(G, b, ball, h) {
+    const g = G.geode, s = at(b), pts = 60 * b.n;
+    b.over = true;
+    for (const c of b.cells) {
+      const { k } = c;
+      k.x = s.x + c.dx * s.ca - c.dy * s.sa; k.y = s.y + c.dx * s.sa + c.dy * s.ca; k.ang = s.a;
+      k.vx = b.vx + (c.dx * s.ca - c.dy * s.sa) * 1.6; k.vy = b.vy * 0.4 - 60; k.w = b.w;
+      if (c.star) take(G, k);
+      api.debris(k, 0, 0, { x: h.px, y: h.py });
+      if (k.kind === 'explosive') api.explode(k.x, k.y, 'brick', 0);
+    }
+    G.score += pts; api.popup(s.x, pts, b.n, [1, 0.8, 0.35], s.y);
+    api.wave(s.x, s.y, 120 + b.r, false); api.shake(6 + b.n * 0.5); api.sfx('shatter', api.pan(s.x), Math.min(1, b.n / 10));
+    api.sparks(h.px, h.py, 30, [1, 0.85, 0.5], 460);
+    api.dust(s.x, s.y, 40 + b.r, [0.5, 0.46, 0.5]);
+    g.smashed = (g.smashed || 0) + 1;
+  }
+  // Жемчужина у игрока
+  function take(G, k) {
+    const f = G.focus;
+    if (!f || f.gem !== k || k.got) return;
+    k.got = true; G.geode.gem = 1;
+    api.sparks(k.x, k.y, 40, [1, 0.95, 0.9], 420); api.sfx('chime', api.pan(k.x));
+    AK.Focus.charge(G, k);
+  }
+  Z.gem = G => !!G.focus.gem?.got;
+
+  // Мяч и падающие глыбы (game.js updateBall): true — ударился
+  Z.ball = (G, b) => {
+    for (const f of G.geode.falls) {
+      if (f.over || f.wet > 0.2) continue;
+      const h = touch(f, b.x, b.y, b.r, 0);
+      if (!h) continue;
+      b.x += h.nx * h.pen; b.y += h.ny * h.pen;
+      const s = at(f), rx = h.px - s.x, ry = h.py - s.y;
+      P.resolve(b, b.r, h.nx, h.ny, f.vx - f.w * ry, f.vy + f.w * rx, 0.97, 0.2, 0.4);
+      b.precise = false;
+      shatter(G, f, b, h);
+      return true;
+    }
+    return false;
+  };
+
+  // ---------- Удары ----------
+  // Удар расшатал долю
+  function wear(g, i) {
+    const c = CELLS[i], b = g.lobes[c.lobe];
+    if (b) b.wear = Math.min(1, b.wear + (c.near.some(([j]) => CELLS[j].lobe !== c.lobe) ? EDGE : MID));
+    g.dirty = true;
+  }
+  // Кусок треснул, но держится
+  Z.hurt = (G, k) => {
+    const g = G.geode, i = k.pz.geo;
+    wear(g, i);
+    g.fresh[i] = 1; if (g.skin[i] >= 1 && CELLS[i].layer > 0) g.peel[i] = 1;
+    dust(k, 0.5);
+    api.sfx(k.kind === 'quartz' ? 'quartz' : 'rock', api.pan(k.x), k.note);
+  };
+  // Кусок разбит (destroyBrick)
+  Z.broken = (G, k) => {
+    const g = G.geode, i = k.pz.geo;
+    wear(g, i);
+    bare(g, [i]);
+    if (k === G.focus?.gem) take(G, k);
+    if (k.kind === 'quartz') { api.sfx('quartzBreak', api.pan(k.x), k.note); for (let n = 0; n < 10; n++) { const a = rnd.range(0, TAU); g.crumbs.push(spark(k.x + Math.cos(a) * 12, k.y + Math.sin(a) * 12, Math.cos(a), Math.sin(a))); } }
+    dust(k);
+  };
+  // Осколок света: вылетает из разбитого кристалла и медленно гаснет
+  const spark = (x, y, dx, dy) => ({ x, y, vx: dx * rnd.range(30, 140), vy: dy * rnd.range(30, 140) - 30, t: 0, max: rnd.range(0.9, 2.2), ph: rnd.range(0, TAU), s: rnd.range(1.2, 2.6) });
+  // Карман с лавой рванул: из дыры льётся
+  Z.burst = (G, k) => {
+    const g = G.geode;
+    bare(g, [k.pz.geo]); g.dirty = true;
+    flood(G, k, k.x, k.y - k.rad * 0.6);
+    api.sfx('forgeBreak', api.pan(k.x));
+  };
+  // Из камня k в точке (x, y) льётся лава
+  function flood(G, k, x, y) {
+    const l = { type: 'lava', bare: true, k: { alive: false, x: k.x, y: k.y, world: k.world, pz: {} }, x, y, q: 0.85, t: 0, heat: 1, pour: POUR, acc: 0, tick: 0, drops: [], seed: rnd.range(0, TAU), wet: 0 };
+    G.gears.push(l); G.geode.spill.push(l);
+  }
+  // Доля оторвалась вместе с карманом hot: лава бежит из места отрыва, из ближайшего камня, что остался
+  function wound(G, hot) {
+    const g = G.geode, h = CELLS[hot], far = c => Math.hypot(c.x - h.x, c.y - h.y);
+    let c = null;
+    for (const q of CELLS) if (alive(g, q.i) && (!c || far(q) < far(c))) c = q;
+    if (!c) return;
+    const k = g.cells[c.i], d = far(c) || 1, r = Math.min(k.rad * 0.6, d);
+    flood(G, k, c.x + (h.x - c.x) / d * r, c.y + (h.y - c.y) / d * r);
+    api.sfx('ignite', api.pan(c.x));
+  }
+  // Под аммонитом лежит бонус
+  Z.shell = k => k.pz?.geo != null && ART.shells.includes(k.pz.geo);
+  // Музыка полнеет с каждым шагом к коньку
+  Z.tune = G => { const g = G.geode, s = Math.min(4, 1 + Math.floor(4 * (1 - Z.left(G) / Math.max(1, g.quartz - KEEP)))); g.stage = s; AK.A.scene('geode', { stage: s }); };
+  // Мяч ударил статую: поёт золото
+  Z.ring = (G, k, b) => {
+    const g = G.geode;
+    if (k.pz.cool > 0) return;
+    k.pz.cool = 0.12; k.pz.ring = 1; g.warm = 1; G.score += 20;
+    api.sparks(k.x, k.y, 8, [1, 0.8, 0.35], 260);
+    api.sfx('gold', api.pan(k.x), k.pz.part % 8);
+    if (b) g.touch = [b.x, b.y, 1];
+  };
+
+  // ---------- Шаг ----------
+  Z.step = (G, dt) => {
+    const g = G.geode;
+    g.t += dt;
+    if (g.wake) waking(G, dt);
+    // сердце бьётся тем чаще, чем меньше камня вокруг
+    const free = 1 - Math.max(0, quartz(g) - KEEP) / (g.quartz - KEEP);
+    g.free += (free - g.free) * (1 - Math.exp(-dt * 1.5));
+    // бьётся в долю музыки. Свет — по тому, что слышно сейчас, а удар — по тому, что звучит в этот миг из оркестра: он
+    // выйдет из динамика с той же задержкой
+    const A = AK.A, clk = A.ready && A.playing && A.musicOn ? AK.Music.clock(A.now()) : null, was = g.thud, every = g.free > 0.5 ? 1 : 2;
+    if (clk && clk.piece === 'geode') { g.beat = clk.beat / every % 1; g.thud = (AK.Music.clock(A.ctx.currentTime) || clk).beat / every % 1; }
+    else g.thud = g.beat = (g.beat + dt / U.lerp(1.9, 0.94, g.free)) % 1;
+    if (g.thud < was - 0.5 && !G.demo && G.state === 'play') api.sfx('heart', 0, g.free);
+    g.pulse = Math.exp(-g.beat * 7) + 0.6 * Math.exp(-Math.abs(g.beat - 0.22) * 12);
+    g.warm = Math.max(0, g.warm - dt * 1.2);
+    if (g.touch && (g.touch[2] -= dt * 1.6) <= 0) g.touch = null;
+    for (let i = 0; i < N; i++) {
+      if (g.fresh[i] > 0) g.fresh[i] = Math.max(0, g.fresh[i] - dt * 2);
+      if (g.peel[i] && g.skin[i] > 0) { // корка осыпается за полсекунды
+        if (g.skin[i] >= 1) { dust(g.cells[i], 0.7); g.fresh[i] = 1; }
+        g.skin[i] = Math.max(0, g.skin[i] - dt * 2.2);
+      }
+    }
+    if (g.dirty && !g.wake) { g.dirty = false; settle(G); if (!G.demo && Math.min(4, 1 + Math.floor(4 * free)) !== g.stage) Z.tune(G); }
+    for (const b of g.lobes) {
+      const want = b.gone ? 0 : b.creak > 0 ? 1 : clamp((1.15 - b.load) * 1.1, 0, 0.75);
+      b.heat += (want - b.heat) * (1 - Math.exp(-dt * 5));
+      if (b.gone || b.creak <= 0) continue;
+      b.creak -= dt;
+      if (rnd() < dt * 40) { const c = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)); if (c.length) dust(g.cells[rnd.pick(c).i], 0.2); }
+      if (b.creak <= 0) { b.gone = true; const ids = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)).map(q => q.i); if (ids.length) { const hot = ids.find(i => HOT.includes(i)); drop(G, ids); lick(G, ids); if (hot != null) wound(G, hot); } }
+    }
+    for (const k of g.parts) {
+      if (k.pz.ring > 0) k.pz.ring = Math.max(0, k.pz.ring - dt * 1.6);
+      if (!k.ghost) { k.vis = Math.min(1, k.vis + dt * 2); continue; }
+      const c = COVER[k.pz.part];
+      if (g.wake || (c >= 0 && alive(g, c)) || G.balls.some(b => !b.stuck && P.circleVsCircle(b.x, b.y, b.r + 3, k.x, k.y, k.circle))) continue;
+      k.ghost = false; k.pz.ring = 1; g.warm = 1; G.score += 100;
+      if (G.focus) G.focus.gridDirty = true;
+      api.sfx('gold', api.pan(k.x), k.pz.part % 8);
+    }
+    for (const b of g.falls) if (!b.over) falling(G, b, dt);
+    if (g.falls.some(b => b.over)) g.falls = g.falls.filter(b => !b.over);
+    if (g.spill.length) {
+      for (const l of g.spill) {
+        if (l.pour > 0.5 && !g.cells.some(k => k.alive && Math.hypot(k.x - l.x, k.y - l.y + 14) < k.rad * 1.5)) l.pour = 0.5; // камень, из которого текло, отвалился
+        if (l.pour <= 0 && !l.drops.length) l.over = true;
+      }
+      if (g.spill.some(l => l.over)) { G.gears = G.gears.filter(l => !l.over); g.spill = g.spill.filter(l => !l.over); }
+    }
+    for (const c of g.chips) { c.t += dt; c.vy += 760 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.a += c.w * dt; if (c.y > G.surfAt(clamp(c.x, G.L, G.R))) c.t = c.max; }
+    if (g.chips.length) g.chips = g.chips.filter(c => c.t < c.max);
+    for (const c of g.crumbs) { c.t += dt; c.vx *= Math.exp(-dt * 1.8); c.vy = c.vy * Math.exp(-dt * 1.8) - 14 * dt; c.x += c.vx * dt; c.y += c.vy * dt; }
+    if (g.crumbs.length) g.crumbs = g.crumbs.filter(c => c.t < c.max);
+  };
+  // Из разорванной трещины плещет лава: пара капель
+  function lick(G, ids) {
+    const xs = ids.flatMap(i => CELLS[i].near.filter(([j]) => CELLS[j].lobe !== CELLS[i].lobe && alive(G.geode, j)).map(() => CELLS[i]));
+    for (let n = 0; n < Math.min(4, xs.length); n++) { const c = rnd.pick(xs); for (let m = 0; m < 5; m++) api.goo(c.x + rnd.range(-14, 14), c.y + rnd.range(-14, 14), rnd.range(-90, 90), rnd.range(-160, 20), rnd.range(2, 4), [1, 0.42, 0.08]); }
+  }
+  function falling(G, b, dt) {
+    const g = G.geode, p = G.paddle, Wt = AK.Water;
+    b.t += dt; b.hot = Math.max(0, b.hot - dt * 0.7);
+    if (!b.wet) b.vy += FALL_G * dt;
+    else { b.wet += dt; b.vy += SINK_G * dt; const k = Math.exp(-dt * 2.6); b.vx *= k; b.w *= k; if (b.vy > SINK_V) b.vy += (SINK_V - b.vy) * (1 - Math.exp(-dt * 5)); }
+    b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
+    if (b.x - b.r * 0.6 < G.L) { b.x = G.L + b.r * 0.6; b.vx = Math.abs(b.vx) * 0.3; }
+    if (b.x + b.r * 0.6 > G.R) { b.x = G.R - b.r * 0.6; b.vx = -Math.abs(b.vx) * 0.3; }
+    const low = b.y + b.r * 0.62, shore = G.surfAt(b.x);
+    if (!b.wet && low > shore) { // плюхнулась
+      b.wet = dt; b.vy *= 0.3; b.vx *= 0.5;
+      const big = Math.min(1, b.n / 9);
+      if (big > 0.3) api.slam(b.x); else if (Wt.on) Wt.splash(b.x, shore, 0.8, b.r);
+      if (big > 0.6) for (const d of [-1, 1]) if (Wt.on) Wt.splash(b.x + d * b.r * 0.8, shore, 1, 22);
+      if (Wt.on) { Wt.push(b.x, shore, 3 + 4 * big, b.r); Wt.add(RISE * b.n); }
+      api.sfx('plunge', api.pan(b.x), big);
+      if (b.gem && G.focus && !b.gem.k.got) { G.focus.gem.lost = true; if (!G.demo) AK.UI.banner(AK.T('THE PEARL SANK'), AK.T('One star is lost: smash the boulder before it falls into the sea'), 2.6); }
+    }
+    // ракетка под глыбой
+    if (!b.hit && !g.wake && b.n > 1 && b.wet < 0.35 && touch(b, clamp(b.x, p.x - p.hw, p.x + p.hw), p.y, p.r + 2, 0)) { b.hit = true; api.stun({ x: b.x, y: p.y - p.r, col: [0.6, 0.6, 0.7] }); }
+    if (b.y - b.r > G.H + AK.Deep.depth) b.over = true;
+  }
+
+  // ---------- Пробуждение ----------
+  // Последний кристалл разбит. Остатки кристаллов лопаются, доли одна за другой падают в море, конёк открывает глаза,
+  // распрямляет хвост, делает круг по полю и ныряет. T — вехи, с.
+  const T = Z.T = { eye: 1.7, up: 2.7, swim: 4.1, dive: 0 };
+  Z.wake = G => {
+    const g = G.geode;
+    g.wake = { t: 0, next: 0, order: [], eye: 0, up: 0, trail: [], in: false };
+    for (const k of g.cells) if (k.alive && k.kind === 'quartz') api.destroy(k, (k.x - SX) * 3, (k.y - SY) * 3, 600, true);
+    // сначала нижние доли, корни сдаются последними
+    g.wake.order = g.lobes.filter(b => !b.gone).sort((a, b) => center(g, b.l)[1] - center(g, a.l)[1]);
+    api.wave(SX, SY, 420, false);
+  };
+  function waking(G, dt) {
+    const g = G.geode, w = g.wake, was = w.t;
+    w.t += dt;
+    const past = x => was < x && w.t >= x;
+    if (w.t > 0.35 + w.next * 0.32 && w.next < w.order.length) {
+      const b = w.order[w.next++]; b.gone = true;
+      const ids = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)).map(q => q.i);
+      if (ids.length) { drop(G, ids, true); api.sfx('rockFall', api.pan(center(g, b.l)[0]), 0.5); api.shake(4); }
+    }
+    w.eye = smooth(clamp((w.t - T.eye) / 0.5, 0, 1)); w.up = smooth(clamp((w.t - T.up) / 1.5, 0, 1));
+    if (past(T.eye)) { api.sfx('awake'); api.wave(SX, SY, 300, true); }
+    for (const k of g.parts) k.ghost = true;
+    if (w.t > T.swim && (w.drip = (w.drip || 0) + dt) > 0.02) { // за ним сыплются искры
+      w.drip = 0;
+      const a = rnd.range(0, TAU), q = Z.path(w.t, rnd.range(60, 380));
+      g.crumbs.push(spark(q.x + rnd.range(-22, 22), q.y + rnd.range(-22, 22), Math.cos(a) * 0.4, Math.sin(a) * 0.4));
+    }
+    const s = Z.path(w.t);
+    const wet = s.y > G.surfAt(clamp(s.x, G.L, G.R));
+    if (wet !== w.in) { w.in = wet; if (w.t > T.swim) { api.slam(s.x); api.sfx('splash', 0.8, api.pan(s.x)); } }
+  }
+  // Путь конька: от того места, где он спал, вверх, кругом по полю и в море. Плывёт, вытянувшись вдоль пути, головой вперёд,
+  // брюшком внутрь круга, — поэтому ему ни разу не надо разворачиваться боком. TRACK — точки через STEP px и направление в них
+  const NECK = [SX + ART.bone[0][0], SY + ART.bone[0][1]], STEP = 5, TRACK = [], V = 410;
+  (() => {
+    const L = [NECK, [NECK[0] - 1, NECK[1] - 36], [348, 158], [262, 142], [160, 214], [116, 366], [176, 530], [324, 604], [490, 546], [566, 396], [506, 248], [380, 200], [270, 288], [244, 470], [286, 670], [322, 880], [330, 1090], [332, 1420]];
+    let px = L[0][0], py = L[0][1], left = 0;
+    TRACK.push([px, py, -Math.PI / 2]);
+    for (let i = 0; i + 1 < L.length; i++) for (let k = 1; k <= 60; k++) {
+      const f = k / 60, [a, b, c, d] = [L[Math.max(0, i - 1)], L[i], L[i + 1], L[Math.min(L.length - 1, i + 2)]];
+      const [x, y] = [0, 1].map(n => 0.5 * (2 * b[n] + (c[n] - a[n]) * f + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * f * f + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * f ** 3));
+      const l = Math.hypot(x - px, y - py), dir = Math.atan2(y - py, x - px);
+      while (left + l >= STEP * TRACK.length) { const q = (STEP * TRACK.length - left) / l, was = TRACK[TRACK.length - 1][2]; TRACK.push([px + (x - px) * q, py + (y - py) * q, was + Math.atan2(Math.sin(dir - was), Math.cos(dir - was))]); }
+      left += l; px = x; py = y;
+    }
+  })();
+  const gone = t => { const q = Math.max(0, t - T.swim); return 16 * smooth(clamp((t - T.up) / 1.4, 0, 1)) + V * (q < 1.6 ? q * q / 3.2 : q - 0.8); };
+  T.dive = (() => { let t = T.swim; while (t < WAKE && TRACK[Math.min(TRACK.length - 1, (gone(t) / STEP) | 0)][1] < 800) t += 0.05; return t; })();
+  // Где на пути точка тела, что отстаёт от шеи на back px, в момент t пробуждения: x, y, a — куда плывёт, d — сколько шея уже проплыла
+  const pos = { x: 0, y: 0, a: 0, d: 0, go: 0 };
+  Z.path = (t, back = 0) => {
+    const d = gone(t), q = (d - back) / STEP;
+    pos.d = d; pos.go = smooth(clamp((t - T.swim) / 1.2, 0, 1));
+    if (q <= 0) { pos.x = NECK[0]; pos.y = NECK[1] - q * STEP; pos.a = -Math.PI / 2; return pos; }
+    const i = Math.min(TRACK.length - 2, q | 0), f = Math.min(1, q - i), a = TRACK[i], b = TRACK[i + 1];
+    pos.x = U.lerp(a[0], b[0], f); pos.y = U.lerp(a[1], b[1], f); pos.a = U.lerp(a[2], b[2], f);
+    return pos;
+  };
+  Z.TRACK = TRACK;
+})(window.AK);

@@ -67,6 +67,8 @@
   // ?wave=3 — «Морская кавалерия» с третьего выхода, так же
   const act = ask('wave', lastWave + 1);
   if (act) wave = act - 1;
+  // ?puzzle=geode — откроет список головоломок на этой (имена — focus.id в levels.js)
+  const riddle = AK.Levels.findIndex(lv => lv.focus.id === new URLSearchParams(location.search).get('puzzle'));
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
@@ -129,7 +131,7 @@
       T(f.ready ? 'Hold to change course' : 'Bounce the ball to recharge'));
     set('hint', hint, v => { $('focusHint').textContent = v; });
     const { got, count } = AK.Focus.gem(G); // в башне кристаллов несколько: рядом — сколько уже
-    set('gem', got + count, () => { $('starGem').textContent = (got ? '★ ' : '☆ ') + T('Crystal') + count; $('starGem').classList.toggle('lit', got); });
+    set('gem', !!G.geode + ' ' + got + count, () => { $('starGem').textContent = (got ? '★ ' : '☆ ') + T(G.geode ? 'Pearl' : 'Crystal') + count; $('starGem').classList.toggle('lit', got); });
     set('clean', f.clean, v => { $('starClean').textContent = (v ? '★ ' : '× ') + T('No misses'); $('starClean').classList.toggle('lit', v); });
     set('strokes', f.strokes, v => { $('strokes').textContent = T(G.cav ? 'Fired · {0}' : 'Shots · {0}', v); });
     if (f.result) set('result', f.result, recordPuzzle);
@@ -814,7 +816,7 @@
       mirrors: '#b8dcff', fuse: '#ff7d5c', express: '#9be37a', bells: '#ffe27a',
       wormholes: '#b79bff', tides: '#4fb4ff', dipper: '#fff1c2', kraken: '#4fe0b6',
       foundry: '#ff8a3c', safe: '#a9c1e8', printers: '#5cf0d2', battery: '#ffb547', tailwind: '#8fe6ff', pinball: '#ff7ad0',
-      clocktower: '#ffc35c', echo: '#7fb6ff', cavalry: '#6ff0d8',
+      clocktower: '#ffc35c', echo: '#7fb6ff', cavalry: '#6ff0d8', geode: '#d3a4ff',
     };
     list.replaceChildren();
     AK.Levels.forEach(({ title, name, floors, focus: { id } }, i) => {
@@ -828,7 +830,7 @@
       b.dataset.i = i;
       list.append(b);
       if (id === 'echo') b.className = 'side'; // рядом с башней
-      if (id === 'cavalry') b.className = 'full'; // совсем другая игра: своя строка
+      if (id === 'cavalry' || id === 'geode') b.className = 'full'; // каждая — на всю строку
       if (floors) b.className = 'tower'; // большая — на две трети ширины
       // начатые — ещё и с кнопкой «Продолжить»
       const from = floors ? AK.Tower.from : id === 'cavalry' ? wave : null;
@@ -841,6 +843,7 @@
       list.append(c);
     });
     picker.showModal();
+    AK.R.geodeArt(true); // картинки жеоды (900 КБ) — заранее, пока выбирают
     list.querySelector(`[data-i="${puzzleIndex}"]`).focus();
   }
   function closePuzzles() {
@@ -972,7 +975,7 @@
   // Кто здесь впервые, попадает сразу на первый уровень; остальных — и по ссылке на уровень — ждёт меню. SDK готовится дольше
   // игры, и ждать его незачем.
   AK.Poki.init().then(() => { layout(); if (!AK.S.lang && AK.I18n.detect() !== AK.I18n.lang) useLang(); });
-  if (load('coached') || loadRun()?.level > 1 || duel || storey) showOverlay('menu');
+  if (load('coached') || loadRun()?.level > 1 || duel || storey || riddle >= 0) showOverlay('menu');
   else begin('classic');
   AK.Poki.loaded();
 
@@ -1044,7 +1047,8 @@
     if (playing) AK.UI.intensity();
   }
   requestAnimationFrame(frame);
-  if (storey || act) openPuzzles();
+  if (storey || act || riddle >= 0) openPuzzles();
+  if (riddle >= 0) { puzzleIndex = riddle; list.querySelector(`[data-i="${riddle}"]`).focus(); }
   // Для тестов и съёмки: начать заданную игру без меню и рекламы
   AK.play = (m, run) => { touched = true; begin(m, run); };
   AK.playPuzzle = i => { puzzleIndex = i; AK.play('puzzle'); };

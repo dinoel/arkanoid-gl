@@ -21,6 +21,7 @@ function value(G, b, p) {
   if (!k || k.pair != null) return 0;
   if (G.tower) return floor(G, b, p, k);
   if (id === 'battery') return aimGun(G, b, p);
+  if (id === 'geode') return k.kind === 'boulder' ? 5 : k === f.gem ? 4 : { quartz: 3, explosive: 2, agate: 1, basalt: 0.5 }[k.kind] || 0;
   if (id === 'pinball') return juggle(G, b, p);
   if (p.chain) { const n = p.chain.filter(c => c.k.kind === 'heart' || c.k.pz?.star).length; return n ? 2 + n : 0; }
   if (k === f.gem) return 4;

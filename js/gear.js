@@ -23,7 +23,8 @@
   const LAVA_G = 640, LAVA_DRAG = 2.35;    // скорость падения выходит на LAVA_G / LAVA_DRAG ≈ 270 px/s
   const MELT = 3;                          // капля·с: столько лавы плавит обычный кирпич
   const BURN = 3.5, HEATED = 2;            // с: столько горит мяч, задевший лаву; в «Классике» — сколько кирпичей прожжёт
-  const CRUST = 0.24, CRUST_MAX = 3.4;     // с корки от одной капли и всего
+  const CRUST = 0.24, CRUST_MAX = 3.4;     // с корки от одной капли и всего; в жеоде струи широкие и сразу две — там корка тоньше
+  const THIN = 0.13, THIN_MAX = 1.4;
   const BRIM = 0.7;                        // с: столько капля сидит в ямке между кирпичами, а потом переливается через край
   const TICK = 1 / 60;                     // лава — вязкая, ей хватает шага вдвое длиннее обычного
   const STONES = 26;
@@ -205,7 +206,7 @@
       if (d.free > 0.2) d.dir = 0;
       // ямка полна: капля переливается и течёт поверх кирпичей, пока они не кончатся
       d.still = d.free < 0.1 && d.vx * d.vx + d.vy * d.vy < 2500 ? d.still + dt : 0;
-      if (d.still > BRIM && !G.puzzle) { d.over = 0.15; d.vx *= 0.3; }
+      if (d.still > BRIM && (!G.puzzle || G.geode)) { d.over = 0.15; d.vx *= 0.3; }
       if (d.over > 0) d.over -= dt;
       const over = d.over > 0;
       for (const k of COLS[colOf(d.x)]) {
@@ -240,7 +241,7 @@
   }
   function crust(G, d) {
     const p = G.paddle, was = p.crust;
-    p.crust = Math.min(CRUST_MAX, p.crust + CRUST);
+    p.crust = Math.min(G.geode ? THIN_MAX : CRUST_MAX, p.crust + (G.geode ? THIN : CRUST));
     api.sparks(d.x, p.y - p.r, 3, [1, 0.55, 0.15], 200, 0, -1, 1.2);
     if (Math.random() < 0.4) api.puff(d.x, p.y - p.r - 6, STEAM, rand(12, 20), 0.6, 2);
     api.sfx(was < 0.8 && p.crust >= 0.8 ? 'petrify' : 'steam', api.pan(d.x));

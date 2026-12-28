@@ -31,6 +31,7 @@
     const f = G.focus, code = G.puzzle.code;
     if (G.cav) return 'wave';
     if (G.tower) return 'floor';
+    if (G.geode) return 'geode';
     if (code && !code.done) return code.order ? 'bells' : 'stars';
     if (f.keys.length && !G.puzzle.flip.a) return 'keys';
     if (f.lamp && !G.puzzle.flip[f.lamp.pz.fires]) return 'switch';
@@ -41,6 +42,7 @@
     const f = G.focus, code = G.puzzle.code;
     if (stage === 'wave') return AK.Cavalry.stage(G);
     if (stage === 'floor') return Math.min(G.tower.n + 1, G.tower.floors.length) + '/' + G.tower.floors.length;
+    if (stage === 'geode') return Math.round(100 * (1 - G.goal / (G.geode.quartz - AK.Geode.KEEP))) + '%';
     if (stage === 'switch') return '↗';
     if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.order || code.lamps).length;
     if (stage === 'lamps') return [...f.gate.pz.needs].filter(g => AK.Puzzle.flipped(G, g)).length + '/' + f.gate.pz.needs.length;
@@ -52,7 +54,7 @@
     if (f.result) return;
     f.ready = true;
     if (source.kind === 'key' || source.kind === 'heart') AK.A.chime?.(source.x / 450 - 0.8);
-    if (source === f.gem) AK.UI.banner(AK.T('★ CRYSTAL'), AK.T('Finish the level to keep the star'), 1.8);
+    if (source === f.gem) AK.UI.banner(AK.T(G.geode ? '★ PEARL' : '★ CRYSTAL'), AK.T('Finish the level to keep the star'), 1.8);
   }
 
   // Короткое замедление даёт время поймать момент поворота в тесном проходе.
@@ -120,7 +122,7 @@
 
   // Кристалл: взят ли. В башне их по одному на этаж — нужны все; count — сколько уже
   function gem(G) {
-    if (!G.tower) return { got: G.cav ? G.cav.shell.got : !G.focus.gem.alive, count: '' };
+    if (!G.tower) return { got: G.cav ? G.cav.shell.got : G.geode ? AK.Geode.gem(G) : !G.focus.gem.alive, count: '' };
     const [n, all] = AK.Tower.gemsOf(G);
     return { got: n === all, count: ' ' + n + '/' + all };
   }
@@ -300,6 +302,10 @@
         if (blown < GALE && AK.Fan.turn(G, tip, G.STEP / substeps)) { dx = tip.vx / speed; dy = tip.vy / speed; limit = step; blown++; } else limit = AK.Fan.reach(G, x, y, dx, dy, step);
       }
       cast(G, x, y, b.r, dx, dy, from, step, substeps, last, skip, preview, limit, gone, fire);
+      if (G.geode?.falls.length) { // падающая глыба: где она будет, когда долетит мяч
+        const f = AK.Geode.aim(G, x, y, b.r, dx, dy, from, seen.d, speed);
+        if (f) { seen.d = AK.Geode.met; seen.target = { kind: 'boulder', x: 0, y: 0, rad: 0, body: f }; }
+      }
       const { d, target: k } = seen, ex = x + (d - from) * dx, ey = y + (d - from) * dy;
       if (path) path.push(x, y, ex, ey);
       if (preview && G.focus.timed && limit !== step) openings(G, preview, x, y, b.r, dx, dy, from, d, k);
@@ -407,7 +413,7 @@
     r.lit(0);
     if (f.result && G.tower) return;
     if (f.result) {
-      if (G.puzzle.echo) return; // там светает само (echo.js)
+      if (G.puzzle.echo || G.geode) return; // там светает само (echo.js, geode.js)
       const a = -G.clearT * 3.2, p = f.lantern;
       for (const s of [0, Math.PI]) {
         const u = a + s;

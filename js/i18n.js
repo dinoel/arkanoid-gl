@@ -224,6 +224,11 @@
     'THE GENERAL': 'ГЕНЕРАЛ', 'Only a pearl can burst the bubble. Then shoot!': 'Пузырь пробивает только жемчужина. Потом — огонь!',
     'THE DRUM IS SILENT': 'БАРАБАН СМОЛК', 'The ranks lose their step': 'Строй сбился с шага', 'THE BUBBLE IS BROKEN': 'ПУЗЫРЬ ЛОПНУЛ', 'Shoot!': 'Огонь!', 'FULL SALVO': 'ОБЩИЙ ЗАЛП', 'Hide where nobody rears up': 'Прячься там, где никто не встал на дыбы',
     'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}': 'СЧЁТ {0} · УДАРЫ {1} · ЛУЧШАЯ ИГРА {2} / {3}',
+    // Жеода (geode.js)
+    'The Geode': 'Жеода', 'Someone sleeps inside': 'Внутри кто-то спит', 'The seahorse swims free': 'Конёк на свободе', GEODE: 'ЖЕОДА', Pearl: 'Жемчужина',
+    'Break the boulder open. Cut a block loose and it falls whole': 'Расколи глыбу. Подруби кусок — и он упадёт целиком',
+    'A BOULDER FALLS': 'ГЛЫБА ПАДАЕТ', 'Smash it in the air: points for every piece': 'Разбей её на лету: очки за каждый кусок',
+    '★ PEARL': '★ ЖЕМЧУЖИНА', 'THE PEARL SANK': 'ЖЕМЧУЖИНА УТОНУЛА', 'One star is lost: smash the boulder before it falls into the sea': 'Одной звезды не будет: глыбу с ней надо разбить на лету',
     // Эхо (echo.js)
     Echo: 'Эхо', 'See with your ears': 'Смотри ушами', 'The whale wakes up': 'Кит проснулся',
     'You see only what sound can reach. Strike a gong and aim while it rings': 'Видно только то, куда дошёл звук. Ударь в гонг и целься, пока он звучит',

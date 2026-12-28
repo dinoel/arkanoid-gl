@@ -1,6 +1,6 @@
 'use strict';
 // node tests/browser-puzzle.cjs — головоломки в настоящем браузере: меню выбора на телефоне и компьютере, каждая из
-// двадцати одной рисуется (все, где есть мяч, — вместе с прицелом) без ошибок WebGL, звуки колоколов играют, после победы предлагается следующая.
+// двадцати двух рисуется (все, где есть мяч, — вместе с прицелом) без ошибок WebGL, звуки колоколов играют, после победы предлагается следующая.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -16,7 +16,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   await evaluate("localStorage.setItem('brick-tide.coached', 'true')"); // не в первый раз: открывается меню
   await tab.send('Page.navigate', { url: base + '/index.html' }); await sleep(100); await ready('/index.html');
   const count = await evaluate('AK.Levels.length');
-  assert.equal(count, 21);
+  assert.equal(count, 22);
 
   // ---- Меню выбора ----
   await click('goPuzzle');
@@ -28,7 +28,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     await click('goPuzzle');
     const r = await evaluate(`(() => {
       const box = e => e.getBoundingClientRect(), all = [...puzzleList.children], d = box(puzzlePicker);
-      return { n: all.length, columns: getComputedStyle(puzzleList).gridTemplateColumns.split(' ').length, inside: d.left >= 0 && d.right <= innerWidth && d.bottom <= innerHeight,
+      return { n: all.length, columns: all.filter(b => box(b).top === box(all[0]).top).length, inside: d.left >= 0 && d.right <= innerWidth && d.bottom <= innerHeight,
         last: box(all[all.length - 1]).bottom <= d.bottom, wide: all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent),
         icons: all.filter(b => !b.matches('.more') && !document.querySelector(b.querySelector('use').getAttribute('href'))).length, small: Math.min(...all.map(b => box(b).width)) };
     })()`);
@@ -77,7 +77,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
       return { title: G.lv.title, errors, stage: Focus.objective(G), done: Focus.progress(G, Focus.objective(G)) };
     })()`);
     assert.deepEqual(r.errors, [], r.title + ': ошибок WebGL нет');
-    assert.match(r.done, /^(\d+\/\d+|↗)$/, r.title);
+    assert.match(r.done, /^(\d+\/\d+|\d+%|↗)$/, r.title);
     titles.push(r.title);
   }
   assert.equal(new Set(titles).size, count);
@@ -133,7 +133,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   })()`);
   assert.deepEqual(done, ['THE CLOCK STRIKES TWELVE', 'NEXT PUZZLE', '★★☆', 'null'], 'башня пройдена: чекпойнт забыт');
   assert.deepEqual(await win(19), ['THE WHALE WAKES UP', 'NEXT PUZZLE']);
-  // ---- «Морская кавалерия»: каждый выход рисуется, проигрыш говорит отчего, а после победы следующей нет ----
+  // ---- «Морская кавалерия»: каждый выход рисуется, проигрыш говорит отчего, проигрыш и победа ----
   const parade = await evaluate(`(() => {
     AK.playPuzzle(20);
     const { G, Draw } = AK, c = G.cav, gl = document.getElementById('gl').getContext('webgl2'), errors = [], acts = [], shown = () => !document.getElementById('overlay').classList.contains('hidden');
@@ -156,10 +156,27 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     AK.Cavalry.from = 0; AK.playPuzzle(20); const { G } = AK; G.cav.phase = 'done';
     for (let k = 0; k < 900 && document.getElementById('overlay').classList.contains('hidden'); k++) G.update(1 / 60);
     return [overTitle.textContent, againText.textContent, overScore.textContent];
-  })()`), ['THE PARADE IS OVER', 'TRY AGAIN', '★★☆'], 'после последней следующей нет');
+  })()`), ['THE PARADE IS OVER', 'NEXT PUZZLE', '★★☆']);
+  // ---- «Жеода»: картинки приехали, глыба рисуется целой, треснувшей, падающей и с лавой, а конёк — всю дорогу до моря; следующей головоломки нет ----
+  await evaluate('AK.playPuzzle(21); AK.R.geodeArt()');
+  for (let i = 0; i < 100 && !await evaluate('AK.R.geodeReady'); i++) await sleep(100);
+  const stone = await evaluate(`(() => {
+    const { G, Draw, Geode: Z } = AK, g = G.geode, gl = document.getElementById('gl').getContext('webgl2'), errors = [], shown = () => !document.getElementById('overlay').classList.contains('hidden');
+    const run = secs => { for (let i = 0; i < secs * 60 && !shown(); i++) { G.lives = 3; for (const b of G.balls) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1 }); if (G.state === 'serve') G.state = 'play'; G.update(1 / 60); if (i % 20 === 0) Draw.frame(G, i / 60); } for (let e; (e = gl.getError());) errors.push(e); };
+    const kill = i => { while (g.cells[i].alive) G.destroyBrick(g.cells[i], 0, 0, 300); };
+    while (gl.getError()) {}
+    run(0.5);
+    for (const c of Z.CELLS.filter(q => q.lobe === 6).slice(0, 4)) { kill(c.i); run(0.1); }
+    G.destroyBrick(g.cells[Z.HOT[1]], 0, 0, 300); run(2.5);
+    const spill = g.spill.length + g.falls.length;
+    for (const c of Z.CELLS.filter(q => q.layer === 2)) if (Z.left(G) > 0) kill(c.i);
+    run(14);
+    return { ready: AK.R.geodeReady, errors, spill: spill > 0, gem: starGem.textContent.slice(2), end: [overTitle.textContent, againText.textContent, overScore.textContent.length] };
+  })()`);
+  assert.deepEqual(stone, { ready: true, errors: [], spill: true, gem: 'Pearl', end: ['THE SEAHORSE SWIMS FREE', 'TRY AGAIN', 3] });
   await sleep(800);
   await click('overMenu');
-  assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\d?\/63$/);
+  assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\d?\/66$/);
   assert.equal(await evaluate("localStorage.getItem('brick-tide.wave')"), '0');
   // ---- Ссылка ?floor=3: список открыт, «Продолжить» ведёт на третий этаж, а сохранённый этаж не тронут ----
   await tab.send('Page.navigate', { url: base + '/index.html?floor=3' }); await sleep(200); await ready('/index.html');
@@ -171,6 +188,11 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   assert.deepEqual(await evaluate("[puzzlePicker.open, puzzleList.querySelector('.more').textContent, localStorage.getItem('brick-tide.wave')]"), [true, 'CONTINUEWave 3', '0']);
   await evaluate("puzzleList.querySelector('.more').click()"); await sleep(300);
   assert.equal(await evaluate('AK.G.cav.n'), 1);
+  // ---- ?puzzle=geode — список открыт на жеоде ----
+  await tab.send('Page.navigate', { url: base + '/index.html?puzzle=geode' }); await sleep(200); await ready('/index.html');
+  assert.deepEqual(await evaluate('[puzzlePicker.open, document.activeElement.dataset.i]'), [true, '21']);
+  await evaluate('document.activeElement.click()'); await sleep(300);
+  assert.equal(await evaluate('!!AK.G.geode'), true);
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   console.log('Puzzle browser test passed:', titles.join(', '));
 }).catch(e => { console.error(e); process.exitCode = 1; });

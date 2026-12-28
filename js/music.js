@@ -105,15 +105,15 @@
       if (Math.max(...sec[s].mel.concat(sec[s].ctr).map(n => n.s + n.d)) > bars * bar) throw new Error(name + ' ' + s + ': melody is longer than the chords');
     }
     const band = p.band.map(([set, kind, pat, v, lv, o], i) => ({ id: i + set, set, kind, pat, v, lv, o: o || {} }));
-    const lead = p.lead.map(voicesOf), n = p.n && { set: p.n[0], up: p.n[1], v: p.n[2], lv: p.n[3] };
-    const sets = new Set([...band.filter(b => b.kind !== 'drum').map(b => b.set), ...lead.flat().map(v => v.set), 'hits']);
+    const lead = p.lead.map(voicesOf), grow = p.grow && p.grow.map(voicesOf), n = p.n && { set: p.n[0], up: p.n[1], v: p.n[2], lv: p.n[3] };
+    const sets = new Set([...band.filter(b => b.kind !== 'drum').map(b => b.set), ...lead.concat(grow || []).flat().map(v => v.set), 'hits']);
     for (const s in sec) if (sec[s].lead) for (const v of sec[s].lead) sets.add(v.set);
     if (n) sets.add(n.set);
     if (p.bell) sets.add(p.bell[0]);
     if ((p.fx || []).some(f => /^waves/.test(f[0]))) sets.add('waves');
     // вступить можно, когда готово то, без чего пьеса не пьеса: ударные, первый голос и тихие партии
     const core = new Set(['hits', ...lead[0].map(v => v.set), ...band.filter(b => b.kind !== 'drum' && b.lv <= 1).map(b => b.set)]);
-    return (cache[name] = { name, p, bar, spb: bar / 4, key, sec, band, lead, n, form: p.form.split(''), sets: [...sets], core: [...core], up: p.up || 0 });
+    return (cache[name] = { name, p, bar, spb: bar / 4, key, sec, band, lead, grow, n, form: p.form.split(''), sets: [...sets], core: [...core], up: p.up || 0 });
   };
 
   // ---------- Аккорды в голоса ----------
@@ -153,7 +153,7 @@
       sec: 0, bar: 0, step: 0, pass: 0, nextT: t, on: new Set(), e: 0, voic: {}, intro: c.p.once ? 0 : c.p.boss ? 4 : 2, total: 0, mel: 0, voices: c.lead[0], lastBass: null,
     };
     // каждый уровень моря начинает со своего куска и своего голоса
-    if (!c.p.once && !c.p.boss) { const i = (cur.stage - 1) % 3; cur.mel = i; if (i) { const at = c.form.map((s, k) => (/[AB]/.test(s) ? k : -1)).filter(k => k >= 0); cur.sec = at[i % at.length]; } }
+    if (!c.p.once && !c.p.boss && !c.grow) { const i = (cur.stage - 1) % 3; cur.mel = i; if (i) { const at = c.form.map((s, k) => (/[AB]/.test(s) ? k : -1)).filter(k => k >= 0); cur.sec = at[i % at.length]; } }
     O.water(cur.calm ? 0.55 : 0, 0.05);
     energy();
   }
@@ -161,7 +161,7 @@
   function energy() {
     const s = cur, p = s.c.p;
     const base = p.once ? 4 : p.boss ? (s.mad ? 3.3 : 2.1) : [1.35, 1.35, 1.95, 2.5, 2.9][Math.min(4, s.stage)];
-    s.e = s.full ? 4.5 : s.calm ? 0 : U.clamp(base + (p.once ? 0 : (inten - 0.35) * 1.9) + section(s).e, 0, 4.5);
+    s.e = s.full ? 4.5 : s.calm ? 0 : U.clamp((p.heat ? p.heat[Math.min(4, s.stage) - 1] : base) + (p.once ? 0 : (inten - 0.35) * (p.heat ? 0.5 : 1.9)) + section(s).e, 0, 4.5);
   }
   const sym = s => (s.intro ? s.c.form.find(x => x !== 'C') : s.c.form[s.sec]).toUpperCase();
   const section = s => s.c.sec[sym(s)];
@@ -193,7 +193,7 @@
         s.on = new Set(c.band.filter(b => b.lv <= s.e + (s.on.has(b.id) ? 0.15 : 0) && !(s.intro && s.intro - s.bar > 2 && b.lv > 0)).map(b => b.id));
         s.wasCalm = s.calm;
       }
-      s.voices = S.lead && melodic(s) ? S.lead : c.lead[s.mel % c.lead.length];
+      s.voices = S.lead && melodic(s) ? S.lead : c.grow ? c.grow[Math.min(4, s.stage) - 1] : c.lead[s.mel % c.lead.length];
     }
     heard.push({ t: t0, s, S, sym: sym(s), bar: s.bar, st, up: s.up, e: s.e, on: s.on, mel: melodic(s) });
     if (heard.length > 256) heard.shift();
@@ -344,6 +344,8 @@
     if (!ctx || !AK.A.musicOn || !cur) return;
     const t = ctx.currentTime;
     if (name === 'over') { finale('over', t + 0.5); return; }
+    if (name === 'awake') { finale('awake', t + 0.1, { name: 'puzzle', calm: true }); return; }
+    if (name === 'solved' && cur.name === 'awake' && !cur.leaving && !cur.done) return; // у жеоды своя концовка, она ещё звучит
     if (name === 'solved') { finale('win', t + 0.2, { name: 'puzzle', calm: true }); return; }
     if (!AK.A.playing) return;
     if (name === 'lose') O.dip();
@@ -370,7 +372,7 @@
   // помещаются; при долгой сетка тактов не сдвигается: пропущенные шаги молчат, и музыка вступает ровно в долю
   const AHEAD = 0.3;
   // Что понадобится следом: босс этого моря и концовки
-  const later = (c, next) => [next, c.p.boss || c.name === 'puzzle' || c.name === 'cavalry' ? 'win' : null, c.p.once || c.name === 'menu' ? null : 'over'].filter(Boolean).flatMap(n => compile(n).core);
+  const later = (c, next) => [next, c.p.boss || c.name === 'puzzle' || c.name === 'cavalry' ? 'win' : c.name === 'geode' ? 'awake' : null, c.p.once || c.name === 'menu' ? null : 'over'].filter(Boolean).flatMap(n => compile(n).core);
   function tick() {
     const A = AK.A, now = ctx.currentTime;
     const on = !!(A.musicOn && (A.playing || A.menuMusic || now < until));

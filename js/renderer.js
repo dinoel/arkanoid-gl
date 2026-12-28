@@ -718,13 +718,13 @@
   // Программы сначала все отдаём драйверу и ни о чём не спрашиваем: тогда он собирает их разом на своих потоках.
   // Спросить, что вышло, — значит ждать, пока он закончит, поэтому это делает R.settle или первое обращение к u.
   let making = [], parallel = null; // программы, про которые ещё не спрашивали
-  function program(vs, fs) {
+  function program(vs, fs, own) { // own — соберётся и проверится сама (geode-gl.js): игра её не ждёт
     const p = gl.createProgram(), sh = [compile(gl.VERTEX_SHADER, vs), compile(gl.FRAGMENT_SHADER, fs)];
     for (const s of sh) gl.attachShader(p, s);
     gl.linkProgram(p);
     let u = null;
     const pr = { p, get u() { return u || (u = made(p, sh)); } };
-    making.push(pr);
+    if (!own) making.push(pr);
     return pr;
   }
   function made(p, sh) {
@@ -844,6 +844,7 @@
     initReef();
     initBlast();
     initSpots();
+    initGeode();
     initShades();
     R.ok = true;
   }
@@ -989,6 +990,33 @@
     blast.draw(view, R.gi ? 1 : 0, R.amb);
     gl.useProgram(pMain.p);
   };
+
+  // Глыба с коньком (geode-gl.js): картинки и программы нужны одному уровню, поэтому приезжают, когда он близко.
+  // R.geodeReady — всё у видеокарты; до этого глыба нарисована простыми кусками
+  let geode = null, geodeOn = false;
+  R.geodeReady = false;
+  function initGeode() { geode = null; R.geodeReady = false; if (geodeOn) { geodeOn = false; R.geodeArt(); } }
+  R.geodeArt = (later = false) => { // later — пока только скачать
+    if (geodeOn || !R.ok || location.protocol === 'file:') return;
+    if (later) { AK.GeodeGL.fetch().catch(() => {}); return; }
+    geodeOn = true;
+    const mine = geode = AK.GeodeGL.painter(gl, program, full, VS_FULL, hdr);
+    mine.load().then(() => { if (geode === mine) R.geodeReady = true; }).catch(e => {
+      if (geode !== mine || gl.isContextLost()) return;
+      console.warn('No geode pictures:', e.message); geode = null; geodeOn = false;
+    });
+  };
+  R.geodeState = () => geode.state;
+  R.geodeData = () => geode.data;
+  // До R.begin: какие куски где, маска и лучи
+  R.geodePrepare = (dirty, src, t) => { geode.prepare(dirty, src, t); };
+  // Дальше — среди обычных примитивов: накопленное уходит на экран раньше
+  R.geodeFrame = art => {
+    flush();
+    geode.frame({ view, w: canvas.width, h: canvas.height, vy: [(V1 - V0) / H, 1 - V1 / H], gi: R.gi ? 1 : 0, top: { n: top.n, p: top.ps, d: top.d, c: top.c } }, art);
+    gl.useProgram(pMain.p);
+  };
+  R.geodeDraw = (mode, n) => { flush(); geode.draw(mode, n); gl.useProgram(pMain.p); };
 
   R.resize = function (pw, ph) {
     if (!R.ok) return;

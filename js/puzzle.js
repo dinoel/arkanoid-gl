@@ -52,7 +52,7 @@
     '^': { kind: 'gate', pass: 'up' }, v: { kind: 'gate', pass: 'down' }, '<': { kind: 'gate', pass: 'left' }, '>': { kind: 'gate', pass: 'right' },
   };
   const MERGE = 'SDdv^<>';       // одинаковые соседи сливаются в одну длинную деталь
-  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, chute: 1, grate: 1, tap: 1, pusher: 1, ram: 1, cannon: 1, fan: 1, bumper: 1, gong: 1 };
+  const FIXED = { steel: 1, door: 1, switch: 1, gate: 1, mirror: 1, chute: 1, grate: 1, tap: 1, pusher: 1, ram: 1, cannon: 1, fan: 1, bumper: 1, gong: 1, statue: 1 };
   const MACHINE = { lava: 'tap', press: 'pusher', maker: 'maker', cannon: 'cannon', fan: 'fan', bumper: 'bumper' }; // какой это кирпич
   const ROUND = { maker: 30, cannon: 28, fan: 28, bumper: 25 };                                                  // радиус круглых
 
@@ -72,6 +72,7 @@
       case 'chute': return mix([0.6, 0.64, 0.72], gc, 0.25);
       case 'tap': return [0.46, 0.4, 0.42];
       case 'gong': return [0.72, 0.46, 0.18];
+      case 'statue': case 'basalt': case 'agate': case 'quartz': return AK.Geode.color(kind, pz);
       default: return AK.LevelGen.colorFor(kind, hue);
     }
   }
@@ -184,6 +185,8 @@
       } else if (p.type === 'rock') { // камень: выпуклый многоугольник, углы pts — прямо в поле
         const [cx, cy] = P.centroid(p.pts);
         out.push(spec({ kind: 'steel' }, cx, cy, P.centered(p.pts), { key: [cx | 0, cy | 0], t: 0.5 }));
+      } else if (p.type === 'geode') { // глыба из сотни кусков (geode.js)
+        out.push(...AK.Geode.specs());
       } else if (p.type === 'star') {
         out.push(spec({ kind: 'switch', sky: p.sky, links: p.links, lit: !!p.lit }, x, y, P.ngon(10, p.r || 17, Math.PI / 10), { key: [p.sky, 96], t: 0.5 }));
       }
@@ -193,7 +196,7 @@
     const bricks = out.map(s => {
       const note = U.clamp(Math.round((1 - (s.y - T) / 448) * 9), 0, 9);
       const phOff = s.kind === 'phase' ? (Math.abs(s.x - 360) / 360) * 1.8 : 0;
-      return Object.assign(s, { color: colorOf(s.kind, hue + (s.t || 0) * spread, s.pz), note, phOff });
+      return Object.assign(s, { color: s.pz?.geo != null ? AK.Geode.color(s.kind, s.pz) : colorOf(s.kind, hue + (s.t || 0) * spread, s.pz), note, phOff });
     });
     return {
       bricks, gen: 'puzzle', seedInt, title: def.title, name: def.name, hint: def.hint,
@@ -252,6 +255,7 @@
       if (TURNS[k.kind]) k.pz.shown = k.ang;
       if (k.kind === 'door') { k.ghost = doorOpen(G, k); k.vis = k.ghost ? 0 : 1; }
     }
+    if (lv.puzzle.look === 'geode') AK.Geode.start(G);
     G.puzzle.wires = AK.Wires.lay(G); // провода от ламп и ключей (wires.js)
     G.puzzle.echo = lv.puzzle.look === 'echo' ? AK.Echo.start(G) : null; // темнота, где видно только услышанное (echo.js)
   }
@@ -430,6 +434,7 @@
   // Мяч (или лазер) ударил неразбиваемую деталь
   function hit(G, k, api, b) {
     if (k.kind === 'gong') { AK.Echo.gong(G, k, api); return; }
+    if (k.kind === 'statue') { AK.Geode.ring(G, k, b); return; }
     if (k.kind !== 'switch') return;
     const pz = G.puzzle, g = k.pz.fires;
     if (k.pz.bell != null || k.pz.sky != null) {
@@ -494,8 +499,9 @@
   function destroyed(G, k, api) {
     if (G.focus) {
       G.focus.gridDirty = true;
-      if (k.kind === 'key' || k.kind === 'heart' || k.kind === 'crystal') AK.Focus.charge(G, k);
+      if (k.kind === 'key' || k.kind === 'heart' || (k.kind === 'crystal' && !G.geode)) AK.Focus.charge(G, k);
     }
+    if (G.geode && k.pz?.geo != null) AK.Geode.broken(G, k);
     if (k.pz?.regrow) G.puzzle.grow.push({ k, t: k.pz.regrow });
     if (k.kind !== 'key' || !k.pz || !k.pz.fires) return;
     const g = k.pz.fires;
@@ -526,6 +532,7 @@
   }
   // Сколько ещё бить до конца уровня: сердца или все бьющиеся
   function remaining(G) {
+    if (G.geode) return AK.Geode.left(G);
     let n = 0;
     for (const k of G.bricks) {
       if (!k.alive) continue;
