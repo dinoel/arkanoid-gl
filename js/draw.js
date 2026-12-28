@@ -197,7 +197,7 @@
     R.poly(capsule(padX, p.y, p.hw, p.r, cap));
     const ce = E_CAP * (0.45 + 0.15 * Math.sin(t * 5) + p.flash * 0.5) * (p.stone > 0 ? 0.1 : 1);
     R.color(ce, ce * 0.32, ce * 0.06, 1);
-    R.disc(padX - p.hw, p.y, p.r); R.disc(padX + p.hw, p.y, p.r);
+    if (!g.cav) { R.disc(padX - p.hw, p.y, p.r); R.disc(padX + p.hw, p.y, p.r); } // у катера кавалерии сопел нет
     for (const z of g.lasers) { R.color(E_LASER, E_LASER * 0.4, E_LASER * 0.4, 1); R.line(z.x, z.y, z.x, z.y + 18, 4); }
     if (g.boss) g.boss.gi(t);
     for (const s of g.shots) { const c = s.col, e = E_SHOT; R.color(c[0] * e, c[1] * e, c[2] * e, 1); R.disc(s.x, s.y, s.r * 0.8); }
@@ -750,12 +750,12 @@
     return Wt.on && p.y + p.r > Wt.shoreAt(p.x) - MEN ? [p.x, p.y, p.hw, p.r, MEN, hullV(p)] : null;
   }
   function paddleWater(g) {
-    const p = g.paddle, v = hullV(p), ext = p.hw + p.r, N = 2;
+    const p = g.paddle, v = hullV(p), ext = p.hw + p.r, N = 2, half = g.cav ? AK.Cavalry.keel : hullHalf; // у катера кавалерии днище своё
     if (waterline(p, p.x, v) > p.y + p.r) return;
     R.lit(R.gi ? 0.6 : 0);
     for (let x = p.x - ext; x < p.x + ext - 0.01; x += N) {
       const xa = x, xb = Math.min(x + N, p.x + ext), xm = (xa + xb) / 2;
-      const ha = hullHalf(p, xa), hb = hullHalf(p, xb), hm = hullHalf(p, xm);
+      const ha = half(p, xa), hb = half(p, xb), hm = half(p, xm);
       const ya = waterline(p, xa, v), yb = waterline(p, xb, v), ym = (ya + yb) / 2;
       // под водой: от ватерлинии до днища
       const ba = p.y + ha, bb = p.y + hb, ta = Math.min(Math.max(ya, p.y - ha), ba), tb = Math.min(Math.max(yb, p.y - hb), bb);
@@ -1468,7 +1468,7 @@
       AK.Deep.draw(g, t, true);
       AK.Pals.draw(g, t);
       magnetFx(g, t);
-      paddle(g, t);
+      if (g.cav) AK.Cavalry.boat(g, t); else paddle(g, t);
       if (Wt.on) paddleWater(g);
       if (g.cav) AK.Cavalry.top(g, t);
       shots(g, t);

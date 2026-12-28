@@ -7,12 +7,12 @@ const bot = require('./cavalry-bot.cjs');
 
 const DT = 1 / 60;
 // Уровень на выходе act; ракетка стоит на pad, огонь выключен; сам по себе никто не нападает, если quiet
-function start({ act = 0, seed = 3, pad = 60, quiet = true, music = null } = {}) {
+function start({ act = 0, seed = 3, pad = 60, quiet = true, big = false, music = null } = {}) {
   const AK = game(seed), G = AK.G, heard = [], shown = [];
   for (const n of ['drum', 'clang', 'freed', 'pearl', 'burst', 'hush', 'shot', 'unbubble', 'bubble']) AK.A[n] = (...a) => heard.push([n, ...a]);
   AK.UI.banner = t => shown.push(t);
   if (music) { Object.assign(AK.A, { ready: true, playing: true, musicOn: true, now: () => 0 }); AK.Music = { clock: music }; }
-  G.newGame(seed, false, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'cavalry')), 'puzzle');
+  G.big = big; G.newGame(seed, false, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'cavalry')), 'puzzle');
   const c = G.cav, run = (secs, stop) => { for (let i = 0; i < Math.round(secs * 60); i++) { if (quiet) c.lull = 9; G.update(DT); if (stop?.()) return true; } return false; };
   G.input.x = pad; G.input.held = false;
   if (act) c.n = act - 1;
@@ -59,7 +59,7 @@ test('строй въезжает за край поля не выглядыва
     t.run(2);
     t.run(38, () => {
       for (const g of c.groups) seen.add(g.figs[g.at % g.figs.length]);
-      for (const u of c.units) assert.ok(u.x > G.L + 10 && u.x < G.R - 10 && u.y > G.T + 10 && u.y < 520, `${act}: ${u.kind} (${u.x | 0}, ${u.y | 0})`);
+      for (const u of c.units) assert.ok(u.x > G.L + 10 && u.x < G.R - 10 && u.y > G.T + 10 && u.y < 580, `${act}: ${u.kind} (${u.x | 0}, ${u.y | 0})`);
     });
     assert.ok(seen.size >= 3, [...seen].join());
   }
@@ -117,12 +117,12 @@ test('рыба-ёж: от выстрела раздувается, лопает�
   assert.ok(far.alive);
 });
 
-test('без барабанщика строй сбит: восемь долей никто не бросает, черепахи открыты', () => {
+test('без барабанщика строй сбит: шесть долей никто не бросает, черепахи открыты', () => {
   const t = start({ act: 1, quiet: false }), { c } = t, d = of(c, 'd')[0];
   t.c.lull = 0; c.foes = [];
   for (let i = 0; i < 2; i++) { bolt(c, d.x, d.y + 30); hold(t, d, 0.1); }
-  assert.ok(!d.alive); assert.equal(c.dizzy, 8); assert.ok(t.shown.includes('THE DRUM IS SILENT'));
-  t.run(3.5, () => { assert.equal(c.foes.length, 0); assert.ok(c.dizzy > 5 || of(c, 't').every(u => u.open > 0.5)); });
+  assert.ok(!d.alive); assert.equal(c.dizzy, 6); assert.ok(t.shown.includes('THE DRUM IS SILENT'));
+  t.run(2.9, () => { assert.equal(c.foes.length, 0); assert.ok(c.dizzy > 4 || of(c, 't').every(u => u.open > 0.5)); });
   assert.ok(t.run(8, () => c.foes.length > 0), 'потом нападают снова');
 });
 
@@ -140,7 +140,7 @@ test('генерал: пузырь лопается только от жемчу
   assert.ok(t.run(3, () => c.phase === 'done')); assert.equal(t.C.left(t.G), 0);
 });
 
-test('генерал без пузыря дразнить себя не даёт: не добил за десять долей — пузырь снова цел', () => {
+test('генерал без пузыря дразнить себя не даёт: не добил за восемь долей — пузырь снова цел', () => {
   const t = start({ act: 3, quiet: false }), g = of(t.c, 'g')[0];
   t.c.lull = 0; foe(t.c, 'pearl', g.x, g.y + 80, 0, -640, true);
   assert.ok(t.run(0.5, () => !g.bubble)); assert.equal(g.stage, 0);
@@ -183,15 +183,70 @@ test('шаг идёт по музыке: доли догоняют такт ма
   assert.ok(t.heard.filter(h => h[0] === 'drum').length >= 3, 'музыки нет — барабан слышно');
 });
 
-test('уровень проходится: обычный игрок — почти всегда, ловкий — и на три звезды', () => {
-  const usual = [1, 2, 3, 4].map(s => bot.play(s, 'usual'));
-  assert.ok(usual.filter(r => r.won).length >= 3, JSON.stringify(usual.map(r => [r.won, r.lost])));
-  for (const r of usual.filter(q => q.won)) assert.ok(r.time > 70 && r.time < 170, `${r.time} с`);
-  // ловкому безупречная игра удаётся примерно раз из трёх (node tests/cavalry-bot.cjs), поэтому пробует несколько раз
+test('залп всем строем: просвет не там, где катер, до него успеть можно, и туда ничего не падает', () => {
+  for (const [act, big] of [[1, false], [2, true]]) {
+    const t = start({ act, quiet: false, big }), { G, c, C } = t, p = G.paddle;
+    G.lives = 99; G.input.x = 360;
+    assert.ok(t.run(30, () => c.gap !== null), 'залп был');
+    const gap = c.gap, from = p.x, body = p.hw + p.r;
+    assert.ok(Math.abs(gap - from) > 140 && Math.abs(gap - from) < 300, `${gap} от ${from}`);
+    assert.ok(gap - body > G.L && gap + body < G.R);
+    assert.equal(c.mark.x, gap, 'первый просвет светится'); assert.ok(t.shown.includes('FULL SALVO'));
+    const who = c.units.map(u => u.kind + u.arm); assert.ok(who.filter(w => w === 'l3').length >= 3, `${act}: ${who} у ${gap}`);
+    G.input.x = gap; const lives = G.lives, seen = new Set();
+    t.run(1.4, () => { c.foes.forEach(f => f.from === 'salvo' && seen.add(f)); });
+    assert.ok(seen.size >= 3, `${seen.size}`);
+    for (const f of seen) assert.ok(f.vx === 0 && Math.abs(f.x - gap) > C.GAP - 13 && C.GAP - 13 > body + f.r, `${f.x} у ${gap}`);
+    t.run(0.8, () => c.salvo === 2); assert.equal(G.lives, lives, 'в просвете цел');
+    if (act === 2) { assert.ok(t.run(3, () => c.salvo === 2 && c.gap !== null), 'второй залп подряд'); assert.ok((c.gap - gap) * (gap - 360) < 0 && Math.abs(c.gap - gap) > 140, `просвет — в другую сторону: ${gap} → ${c.gap}`); }
+  }
+});
+
+test('меткие копья: первое — туда, где катер стоит, второе — туда, куда он едет; о стену копьё ломается', () => {
+  const t = start({ quiet: false }), { G, c } = t, p = G.paddle; G.lives = 99; G.input.x = 360; c.lull = 0;
+  const land = f => f.x + f.vx * (p.y - f.y) / f.vy, sharp = [];
+  t.run(12, () => { for (const f of c.foes) if (f.from === 'sharp' && !f.mark) { f.mark = true; if (f.kind === 'lance') sharp.push(Math.abs(land(f) - p.x)); } });
+  assert.ok(sharp.length >= 4 && sharp.filter(d => d < 60).length > sharp.length * 0.7, sharp.map(Math.round).join());
+  const w = start(), f = foe(w.c, 'lance', 40, 400, -260, 300);
+  assert.ok(w.run(0.5, () => f.dead)); assert.ok(f.y < 480);
+});
+
+test('между копьями генерала катер проходит — и крупный, телефонный', () => {
+  const t = start({ act: 3, quiet: false, big: true }), { G, c } = t, g = of(c, 'g')[0], p = G.paddle; G.lives = 99;
+  for (const stage of [0, 1, 2]) {
+    Object.assign(g, { stage, bubble: 0, bare: 8, arm: 1 }); c.units = [g]; c.foes = []; c.lull = 0;
+    assert.ok(t.run(5, () => c.foes.some(f => f.from === 'fan')));
+    const at = c.foes.filter(f => f.from === 'fan').map(f => f.x + f.vx * (p.y - f.y) / f.vy).sort((a, b) => a - b);
+    assert.equal(at.length, 4 + stage);
+    for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] > 2 * (p.hw + p.r + 8) + 20, `${at.map(Math.round)}`);
+  }
+});
+
+test('строй подступает к воде и ходит тем быстрее, чем меньше его осталось', () => {
+  const t = start(), { c } = t, g = c.groups[0], pace = () => { const s = g.s; t.run(1); return g.s - s; };
+  c.more = null; const slow = pace(); assert.ok(g.low < 5);
+  c.units = c.units.slice(0, 2); assert.ok(pace() > slow * 1.5);
+  t.run(16); assert.ok(g.low > 40 && g.low <= 130, `${g.low}`);
+});
+
+test('отбивает лук на палубе: жемчужина до борта не долетает', () => {
+  const t = start(), { G, c } = t, p = G.paddle, f = foe(c, 'pearl', p.x, 780, 0, 235);
+  assert.ok(t.run(1, () => f.up)); assert.ok(f.y < p.y - 2 * p.r - f.r, `${p.y - f.y}`);
+});
+
+test('трудность: новичок не проходит, ловкий — чаще да, чем нет, мастер берёт три звезды', () => {
+  // на телефоне: там катер крупнее. Подробнее — node tests/cavalry-bot.cjs
+  const many = (skill, n) => Array.from({ length: n }, (_, i) => bot.play(i + 1, skill, 3, true)), say = a => JSON.stringify(a.map(r => [r.won, r.time, r.lost]));
+  const fresh = many('new', 4), deft = many('deft', 8);
+  assert.equal(fresh.filter(r => r.won).length, 0, say(fresh));
+  assert.ok(fresh.filter(r => r.lost[2] > 1).length >= 3, 'но первый выход одолеет: ' + say(fresh));
+  assert.ok(deft.filter(r => r.won).length >= 4, say(deft));
+  for (const r of deft.filter(q => q.won)) assert.ok(r.time > 80 && r.time < 190, `${r.time} с`);
+  // мастеру безупречная игра удаётся примерно через раз, поэтому пробует несколько раз
   const tries = [];
-  while (tries.length < 4 && !tries.some(r => r.won && r.gem && !r.lost.length)) tries.push(bot.play(tries.length + 1, 'deft'));
+  while (tries.length < 6 && !tries.some(r => r.won && r.gem && !r.lost.length)) tries.push(bot.play(tries.length + 1, 'ace', 3, true));
   const best = tries[tries.length - 1], { G, AK } = best;
-  assert.ok(best.won && best.gem && !best.lost.length, JSON.stringify(tries.map(r => [r.won, r.gem, r.lost])));
+  assert.ok(best.won && best.gem && !best.lost.length, say(tries));
   let over = null; AK.UI.gameOver = (...a) => { over = a; };
   for (let i = 0; i < 900 && !over; i++) G.update(DT);
   assert.equal(G.focus.result.stars, 3); assert.equal(over[2]?.stars ?? G.focus.result.stars, 3);

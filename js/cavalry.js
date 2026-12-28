@@ -1,33 +1,40 @@
 'use strict';
 // «Морская кавалерия»: головоломка без мяча — игра в игре. Эскадрон морских коньков под барабан перестраивается из
-// фигуры в фигуру (карусель, волна, восьмёрка, звезда), а ракетка стреляет. Всё важное происходит в такт: на третью
+// фигуры в фигуру (карусель, волна, восьмёрка, звезда), а катер (он здесь вместо ракетки) стреляет. Всё важное происходит в такт: на третью
 // долю всадники встают на дыбы, на четвёртую — бросают. От красных копий уворачиваются (их можно и сбить), золотые
-// жемчужины отбивают ракеткой: отбитая пробивает всех на пути. По одному всадники срываются в атаку по дуге.
+// жемчужины отбивают: отбитая пробивает всех на пути. По одному всадники срываются в атаку по дуге.
 // Черепахи закрыты и открываются только на четвёртую долю, рыба-ёж надувается и лопается вместе с соседями, без
 // барабанщика строй сбивается с шага. Четыре выхода: карусель, щиты, ночной дозор и генерал в пузыре, который
-// пробивает только жемчуг. Кристалл — в раковине наверху: она ждёт жемчужину и приоткрывается, когда та на поле.
-// Состояние — G.cav; уровень включает всё это через look: 'cavalry'. Рисунок — в cavalry-draw.js.
+// пробивает только жемчуг. Со второго выхода бывает и общий залп: спастись можно только в просвете строя. Кристалл — в раковине наверху: она ждёт жемчужину и приоткрывается, когда та на поле.
+// Состояние — G.cav; уровень включает всё это через look: 'cavalry'. Рисунок — в cavalry-draw.js и cavalry-boat.js.
 (function (AK) {
   const { U } = AK, { clamp, TAU } = U;
   const BPM = 104;                       // доли в минуту: темп марша (score.js), к нему подстраивается и шаг
   const CD = 0.24, FLYING = 3;           // с между выстрелами; столько выстрелов в полёте сразу — мазать невыгодно
   const BOLT = 860, UP = 640;            // px/с: выстрел, отбитая жемчужина
-  const LANCE = 330, PEARL = 235;        // px/с: копьё, жемчужина
-  const SAFE = 1.8;                      // с после попадания ракетка неуязвима
+  const PEARL = 235;                     // px/с: жемчужина (копьё — у каждого выхода своё)
+  const SAFE = 1.8;                      // с после попадания катер неуязвим
   const BURST = 118;                     // px, кого заденет рыба-ёж
-  const DIZZY = 8, OPEN = 10;            // долей: строй без барабана; генерал без пузыря
+  const DIZZY = 6, OPEN = 8;             // долей: строй без барабана; генерал без пузыря
   const THROUGH = 5;                     // стольких пробивает отбитая жемчужина
-  const LULL = 7;                        // долей с начала выхода никто не нападает: идёт надпись
+  const LULL = 5;                        // долей с начала выхода никто не нападает: идёт надпись
   const RAGE = 3;                        // столько последних всадников нападают без перерыва
+  const HASTE = 0.9;                     // настолько быстрее ходит строй, когда почти никого не осталось
+  const DROP = 45, LOWEST = 130;         // px: на столько строй опускается с каждой новой фигурой; ниже этого — нет
+  const GAP = 108;                       // px: полуширина просвета в залпе всем строем (катер — 73 в каждую сторону)
+  const MARK = 3.2;                      // с: сколько светится просвет первого залпа
+  const FAN = 178;                       // px: насколько разойдутся у воды соседние копья генерала — между ними проходит катер
+  const AIM = 260;                       // px/с: сильнее меткое копьё вбок не летит
+  const LIFT = 1.2;                      // в радиусах ракетки: лук на палубе — удары приходятся на него, а не на борт
   const KIND = {
     l: { name: 'lancer', r: 21, hp: 1, pts: 100 },
     p: { name: 'puffer', r: 23, hp: 1, pts: 150 },
     t: { name: 'turtle', r: 30, hp: 2, pts: 200 },
     d: { name: 'drummer', r: 27, hp: 2, pts: 500 },
-    g: { name: 'general', r: 54, hp: 42, pts: 3000 },
+    g: { name: 'general', r: 54, hp: 51, pts: 3000 },
   };
   const RED = [1, 0.24, 0.3], GOLD = [1, 0.78, 0.3], CYAN = [0.45, 0.92, 1];
-  const C = AK.Cavalry = { KIND, BPM, SHELL: [612, 116], RED, GOLD, CYAN };
+  const C = AK.Cavalry = { KIND, BPM, BOLT, GAP, MARK, SHELL: [612, 116], RED, GOLD, CYAN };
   let api = null;
   C.init = a => { api = a; };
 
@@ -46,44 +53,46 @@
   };
   const TURN = 16;                       // долей: сколько держится фигура
   const SWING = 10, REST = 0.26, WAVE = 0.03; // разворот всадника: резвость; насколько к нам повёрнут, стоя, рад; с между соседями
-  // Выходы. who — кто и в каком порядке, figs — фигуры группы по кругу; volley — бросков за такт, pearls — раз в сколько
-  // бросков летит жемчужина, charge — раз в сколько тактов атака, more — второй отряд: въезжает, когда от первого
-  // осталось FEW
+  // Выходы. who — кто и в каком порядке, figs — фигуры группы по кругу; volley — бросков за такт (warm — на столько
+  // меньше, пока не въехал второй отряд), quick — бросают ещё и на вторую долю, pearls — раз в сколько бросков летит
+  // жемчужина, lance — скорость копья, px/с; charge — раз в сколько тактов атака, ride — её резвость, pair — атакуют
+  // парой; salvo — раз в сколько тактов залп всем строем, twice — сразу за ним второй, с просветом с другой стороны;
+  // more — второй отряд: въезжает, когда от первого осталось FEW
   const FEW = 5;
   const ACTS = C.ACTS = [
     {
       title: 'THE CAROUSEL', sub: 'Dodge the red lances. Bounce the gold pearls back',
-      volley: 2, pearls: 4, charge: 2,
+      volley: 3, warm: 1, pearls: 5, charge: 2, pair: false, salvo: 0, twice: false, quick: false, lance: 390, ride: 1.4,
       groups: [
         { who: 'llllllll', figs: ['ring', 'wave', 'star'], k: 1, dir: 1, y: 330 },
         { who: 'llllll', figs: ['ring', 'wedge', 'ring'], k: 0.5, dir: -1, y: 190 },
       ],
-      more: [{ who: 'lllllllll', figs: ['eight', 'star', 'wave'], k: 1, dir: -1, y: 300 }],
+      more: [{ who: 'lllllllllll', figs: ['eight', 'star', 'wave'], k: 1, dir: -1, y: 300 }],
     },
     {
       title: 'THE SHIELDS', sub: 'Turtles open on the fourth beat. A puffer bursts and takes the others along',
-      volley: 2, pearls: 3, charge: 2,
+      volley: 4, pearls: 6, charge: 2, pair: true, salvo: 4, twice: true, quick: true, lance: 480, ride: 1.55,
       groups: [
         { who: 'lllpllllpll', figs: ['eight', 'ring', 'wave'], k: 1, dir: -1, y: 300 },
         { who: 'd', figs: ['drum'], k: 1, dir: 1 },
         { who: 'tttt', figs: ['wall'], k: 1, dir: 1 },
       ],
-      more: [{ who: 'llplllpll', figs: ['wave', 'ring', 'eight'], k: 1, dir: 1, y: 270 }],
+      more: [{ who: 'llllpllplll', figs: ['wave', 'ring', 'eight'], k: 1, dir: 1, y: 270 }],
     },
     {
       title: 'THE NIGHT WATCH', sub: 'They light up when the drum beats', night: true,
-      volley: 3, pearls: 3, charge: 1,
+      volley: 4, pearls: 5, charge: 2, pair: true, salvo: 4, twice: true, quick: true, lance: 515, ride: 1.6,
       groups: [
         { who: 'llllplllll', figs: ['wave', 'eight', 'star'], k: 1, dir: 1, y: 340 },
         { who: 'lllll', figs: ['wedge', 'wave', 'ring'], k: 0.48, dir: -1, y: 216 },
         { who: 'd', figs: ['drum'], k: 1, dir: -1 },
         { who: 'tt', figs: ['wall'], k: 1, dir: -1 },
       ],
-      more: [{ who: 'lllplll', figs: ['star', 'ring', 'eight'], k: 0.9, dir: 1, y: 290 }, { who: 'tt', figs: ['wall'], k: 1, dir: 1 }],
+      more: [{ who: 'llllplllll', figs: ['star', 'ring', 'eight'], k: 0.9, dir: 1, y: 290 }, { who: 'lllll', figs: ['ring', 'wedge', 'wave'], k: 0.45, dir: -1, y: 200 }, { who: 'tt', figs: ['wall'], k: 1, dir: 1 }],
     },
     {
       title: 'THE GENERAL', sub: 'Only a pearl can burst the bubble. Then shoot!',
-      volley: 1, pearls: 1, charge: 3,
+      volley: 2, pearls: 3, charge: 2, pair: true, salvo: 4, twice: true, quick: true, lance: 515, ride: 1.6,
       groups: [
         { who: 'g', figs: ['lord'], k: 1, dir: 1 },
         { who: 'llllll', figs: ['halo'], k: 1, dir: 1 },
@@ -95,8 +104,8 @@
   // ---------- Начало ----------
   C.start = G => {
     G.cav = {
-      n: -1, act: null, units: [], bolts: [], foes: [], freed: [], groups: [], beat: 0, bar: 0, rate: 1, rest: 2.5, phase: 'rest', cool: 0, safe: 0,
-      thrown: 0, dizzy: 0, night: 0, hum: 0, recoil: 0, kills: 0, shots: 0, hits: 0, glow: 0, over: null,
+      n: -1, act: null, units: [], bolts: [], foes: [], freed: [], groups: [], beat: 0, bar: 0, bars: 0, gap: null, gapAt: 0, mark: null, most: 0, rate: 1, rest: 2.5, phase: 'rest', cool: 0, safe: 0,
+      thrown: 0, dizzy: 0, salvo: 0, seenSalvo: false, night: 0, hum: 0, recoil: 0, kills: 0, shots: 0, hits: 0, glow: 0, over: null,
       shell: { x: C.SHELL[0], y: C.SHELL[1], open: 0, got: false, ring: 0, pop: 0 }, rng: U.rng(U.seedFrom(G.seed, 'cavalry')),
     };
     G.balls = [];
@@ -108,15 +117,16 @@
       wait: 0.3 * i, ride: null, arm: 0, ph: c.rng() * TAU, alive: true };
   };
   function join(c, spec) {
-    const g = { ...spec, s: 0, from: null, at: 0 };
+    const g = { ...spec, s: 0, from: null, at: 0, low: 0 };
     c.groups.push(g);
     [...spec.who].forEach((kind, i) => c.units.push(unit(c, kind, g, i, spec.who.length)));
     return g;
   }
   function begin(G, c) {
     c.act = ACTS[++c.n];
-    c.groups = []; c.units = []; c.thrown = 0; c.dizzy = 0; c.lull = LULL; c.more = c.act.more || null; c.phase = 'fight';
+    c.groups = []; c.units = []; c.thrown = 0; c.dizzy = 0; c.salvo = 0; c.lull = LULL; c.more = c.act.more || null; c.phase = 'fight';
     for (const g of c.act.groups) join(c, g);
+    c.most = c.units.length;
     const lord = c.units.find(u => u.kind === 'g');
     if (lord) { lord.bubble = 1; lord.stage = 0; lord.bare = 0; }
     if (!G.demo) AK.UI.banner(AK.T(c.act.title), AK.T(c.act.sub), 3.2);
@@ -152,38 +162,70 @@
     if (c.dizzy > 0) { if (--c.dizzy === 0) api.sfx('horn', 1); return; }
     if (c.lull > 0) { c.lull--; return; }
     const riders = c.units.filter(u => u.kind === 'l' && fit(u)), lord = c.units.find(u => u.kind === 'g');
-    if (k === 2) { // встают на дыбы: кто бросит
-      const n = Math.min(riders.length, c.act.volley + (riders.length > 9 ? 1 : 0));
-      for (let i = 0; i < n; i++) { const u = c.rng.pick(riders.filter(q => !q.arm)); if (u) { u.arm = ++c.thrown % c.act.pearls === 0 ? 2 : 1; } }
-      if (lord && !lord.wait) lord.arm = lord.bubble > 0 ? 2 : 1;
-      if (n || lord) api.sfx('rear');
-    } else if (k === 3) {
-      for (const u of c.units) if (u.arm && fit(u)) loose(G, c, u); else u.arm = 0;
-    } else if (k === 0) {
-      const last = c.units.length <= RAGE && !lord && !c.more, every = last ? 1 : c.act.charge;
-      if (c.bar % every === 0) { const u = c.rng.pick(riders); if (u) charge(G, c, u); if (last && riders.length > 1 && c.bar % 2) { const w = riders.find(q => !q.ride); if (w) charge(G, c, w); } }
-    }
+    if (k === 0) { const every = c.act.salvo, n = every && riders.length > FEW ? ++c.bars % every : -1; c.salvo = n === 0 ? 1 : n === 1 && c.act.twice && c.salvo === 1 ? 2 : 0; }
+    // встают на дыбы: кто бросит. Первый метит точно в катер, второй — туда, куда катер едет, остальные — куда придётся
+    const rear = n => {
+      n = Math.min(riders.length, n);
+      for (let i = 0; i < n; i++) { const u = c.rng.pick(riders.filter(q => !q.arm)); if (u) { u.arm = ++c.thrown % c.act.pearls === 0 ? 2 : 1; u.sharp = i < 2 ? i + 1 : 0; } }
+      if (n || lord?.arm) api.sfx('rear');
+    };
+    const throwAll = () => { for (const u of c.units) if (u.arm && fit(u)) loose(G, c, u); else u.arm = 0; c.gap = null; };
+    if (c.salvo) { if (k === 1) salvo(G, c, riders); else if (k === 3) throwAll(); } // залп видно на долю раньше: до просвета надо доехать
+    else if (k === 2) { if (lord && !lord.wait) lord.arm = lord.bubble > 0 ? 2 : 1; rear(c.act.volley + (riders.length > 9 ? 1 : 0) - (c.more && c.act.warm || 0)); }
+    else if (k === 3) throwAll();
+    else if (k === 0) {
+      const last = c.units.length <= RAGE && !lord && !c.more, every = last || lord?.stage > 0 ? 1 : c.act.charge;
+      if (c.bar % every === 0) {
+        const u = c.rng.pick(riders); if (u) charge(G, c, u);
+        const w = (c.act.pair || last && c.bar % 2) && riders.filter(q => !q.ride); if (w && w.length) charge(G, c, c.rng.pick(w), 190);
+      } else if (c.act.quick) rear(c.act.volley - 1);
+    } else if (c.act.quick || lord?.arm) throwAll();
+    if (k === 0 && !c.salvo && lord?.bare > 1) { lord.arm = 4; api.sfx('rear'); } // а генерал без пузыря бьёт и на вторую долю
     if (lord && lord.bare > 0 && --lord.bare === 0) raise(c, lord);
   }
 
-  // Бросок: копьё падает почти отвесно, с небольшим упреждением, жемчужина — медленно и прямо
+  // Залп: бросают все, кроме тех, кто над просветом — туда и надо успеть. Просвет не там, где катер, но и не дальше
+  // чем в полполя от него
+  function salvo(G, c, riders) {
+    const p = G.paddle, side = i => c.salvo === 2 ? -Math.sign(c.gapAt - 360) || 1 : p.x < 250 ? 1 : p.x > 470 ? -1 : i % 2 ? 1 : -1;
+    const over = (u, x) => Math.abs(u.x + u.vx * 1.1 - x) < GAP;
+    let x = 0, least = Infinity;
+    for (let i = 0; i < 8; i++) { // из восьми мест — то, над которым всадников меньше: залп гуще
+      const at = clamp(p.x + side(i) * c.rng.range(170, 290), G.L + GAP, G.R - GAP), n = riders.filter(u => over(u, at)).length;
+      if (n < least) { least = n; x = at; }
+    }
+    c.gap = c.gapAt = x; // в первый раз просвет ещё и светится на воде (mark)
+    for (const u of riders) if (!over(u, x)) u.arm = 3;
+    if (!c.seenSalvo && !G.demo) { c.seenSalvo = true; c.mark = { x, t: 0 }; AK.UI.banner(AK.T('FULL SALVO'), AK.T('Hide where nobody rears up'), 2); }
+    api.sfx('horn', 1);
+  }
+  // Бросок: меткие копья летят туда, где катер сейчас и где вот-вот будет, остальные падают почти отвесно, жемчужина — медленно и прямо.
+  // В залпе (arm 3) — строго отвесно и мимо просвета
   function loose(G, c, u) {
-    const p = G.paddle, kind = u.arm === 2 ? 'pearl' : 'lance', v = kind === 'pearl' ? PEARL : LANCE;
-    const shot = (x, y, vx, vy, k) => c.foes.push({ kind: k, x, y, vx, vy, t: 0, r: k === 'pearl' ? 12 : 8, up: false, through: 0, seen: new Set() });
+    const p = G.paddle, kind = u.arm === 2 ? 'pearl' : 'lance', v = kind === 'pearl' ? PEARL : c.act.lance;
+    const shot = (x, y, vx, vy, k, from) => c.foes.push({ kind: k, from, x, y, vx, vy, t: 0, r: k === 'pearl' ? 12 : 8, up: false, through: 0, seen: new Set() });
+    const all = u.arm === 3, jab = u.arm === 4;
     u.arm = 0; u.rear = 1;
-    if (u.kind === 'g') { // генерал: жемчужина посередине, копья веером по бокам
-      const pearl = kind === 'pearl';
-      for (const d of pearl ? [-1, 0, 1] : [-1.5, -0.5, 0.5, 1.5]) shot(u.x + d * 26, u.y + 46, d * 92, (d ? LANCE : PEARL) * (1 - 0.06 * Math.abs(d)), pearl && !d ? 'pearl' : 'lance');
+    if (u.kind === 'g') { // генерал: жемчужина посередине, копья веером по бокам; с каждой третью — шире и быстрее
+      if (jab) { // короткий выпад: три копья подряд, все — в катер
+        for (let i = 0; i < 3; i++) { const y = u.y + 40 - 46 * i; shot(u.x, y, clamp((p.x - u.x) / ((p.y - y) / v), -AIM, AIM), v, 'lance', 'jab'); }
+        api.sfx('lance', false, api.pan(u.x)); return;
+      }
+      const pearl = kind === 'pearl', n = u.stage + (pearl ? 2 : 4), w = c.act.lance * (1 + 0.06 * u.stage);
+      for (let i = 0; i < n; i++) { const d = pearl ? (i % 2 ? 1 : -1) * (1 + (i >> 1)) : i - (n - 1) / 2; shot(u.x + d * 26, u.y + 46, d * FAN * w / (p.y - u.y - 46), w * (1 - 0.05 * Math.abs(d)), 'lance', 'fan'); }
+      if (pearl) shot(u.x, u.y + 46, 0, PEARL, 'pearl');
     } else {
-      const lead = clamp((p.x - u.x) / ((p.y - u.y) / v), -1, 1), aim = clamp((p.x - u.x) * 0.22, -70, 70);
-      shot(u.x + Math.cos(u.yaw) * 8, u.y + 18, kind === 'pearl' ? aim * 0.6 : aim + lead * 12, v, kind);
+      const x = u.x + Math.cos(u.yaw) * 8, y = u.y + 18, dx = clamp(p.x + (u.sharp > 1 ? 0.55 * p.vx : 0), 74, 646) - x;
+      if (all) { if (Math.abs(x - c.gap) > GAP - 12) shot(x, y, 0, v, 'lance', 'salvo'); } // успел заехать в просвет — не бросает
+      else shot(x, y, u.sharp && kind === 'lance' ? clamp(dx / ((p.y - y) / v), -AIM, AIM) : clamp(dx * 0.22, -70, 70) * (kind === 'pearl' ? 0.6 : 1), v, kind, u.sharp ? 'sharp' : 'rank');
     }
     api.sfx('lance', kind === 'pearl', api.pan(u.x));
   }
 
-  // Атака: всадник уходит вбок, проносится над водой там, где была ракетка, и с другой стороны возвращается в строй
-  function charge(G, c, u) {
-    const p = G.paddle, side = u.x < p.x ? -1 : 1, x = clamp(p.x + c.rng.range(-40, 40), 90, 630), low = p.y - 12;
+  // Атака: всадник уходит вбок, проносится над водой там, где был катер, и с другой стороны возвращается в строй.
+  // Второй в паре целит на off px ближе к стене: уходить — к середине
+  function charge(G, c, u, off = 0) {
+    const p = G.paddle, side = u.x < p.x ? -1 : 1, x = clamp(p.x + c.rng.range(-40, 40) + (p.x > 360 ? off : -off), 90, 630), low = p.y - 12;
     u.arm = 0;
     u.ride = { t: -1, way: [[u.x, u.y], [clamp(u.x + side * 110, 50, 670), Math.max(u.y - 24, 110)], [clamp(x + side * 190, 44, 676), 560], [clamp(x + side * 84, 40, 680), 806], [x, low],
       [clamp(x - side * 120, 40, 680), 800], [clamp(x - side * 230, 36, 684), 590], [clamp(x - side * 210, 40, 680), 380], null] };
@@ -197,7 +239,7 @@
 
   // ---------- Строй ----------
   function place(g, u) {
-    const f = i => FIG[g.figs[i % g.figs.length]](u.i / u.n, u.n, g.s, g), now = f(g.at);
+    const f = i => { const q = FIG[g.figs[i % g.figs.length]](u.i / u.n, u.n, g.s, g); q[1] += g.low; return q; }, now = f(g.at);
     const k = g.from == null ? 1 : U.smooth(clamp((g.s - g.since) / 3 - (u.i / u.n) * 0.35, 0, 1));
     if (k >= 1) return now;
     const old = f(g.from);
@@ -205,8 +247,10 @@
   }
   function march(G, c, dt) {
     const step = dt * BPM / 60, slow = c.dizzy > 0 ? 0.25 : 1;
+    const haste = 1 + HASTE * (1 - clamp(c.units.length / (c.most || 1), 0, 1));
     for (const g of c.groups) {
-      g.s += step * slow;
+      g.s += step * slow * haste;
+      if (g.figs.length > 1) g.low += (Math.min(LOWEST, DROP * g.at) - g.low) * (1 - Math.exp(-dt * 1.2)); // подступает к воде
       const at = Math.floor(g.s / TURN);
       if (at !== g.at && g.figs.length > 1) { g.from = g.at; g.at = at; g.since = g.s; }
     }
@@ -218,7 +262,7 @@
       if (u.wait > 0) { u.wait = Math.max(0, u.wait - step); if (u.wait > 0) continue; }
       let [tx, ty] = place(u.g, u), k = 34, d = 11;
       if (u.ride) {
-        u.ride.t += step * (u.ride.t < 0 ? 1 : 1.35);
+        u.ride.t += step * (u.ride.t < 0 ? 1 : c.act.ride);
         if (u.ride.t >= u.ride.way.length - 1) u.ride = null;
         else if (u.ride.t >= 0) { [tx, ty] = C.along(u.ride.way, u.ride.t, [tx, ty]); k = 420; d = 40; }
         else { tx = u.x + 3 * Math.sin(c.beat * 40); ty = u.y; }
@@ -286,7 +330,7 @@
       if (s > u.stage) {
         u.stage = s; raise(c, u);
         const g = c.groups[1], has = c.units.filter(q => q.g === g).length;
-        if (has < 7) { join(c, { who: 'lll' + (s > 1 ? 'p' : ''), figs: ['wedge', 'wave'], k: 1, dir: s % 2 ? -1 : 1, y: 348 }); join(c, { who: 'tt', figs: ['wall'], k: 1, dir: 1 }); }
+        if (has < 7) { join(c, { who: 'lllll' + (s > 1 ? 'pl' : ''), figs: ['wedge', 'wave'], k: 1, dir: s % 2 ? -1 : 1, y: 348 }); join(c, { who: 'tt', figs: ['wall'], k: 1, dir: 1 }); }
         api.sfx('horn', 2);
       }
     }
@@ -340,6 +384,7 @@
         const b = a + clamp(d, -0.9 * dt, 0.9 * dt); f.vx = UP * Math.cos(b); f.vy = UP * Math.sin(b);
       }
       f.x += f.vx * dt; f.y += f.vy * dt;
+      if (f.kind === 'lance' && (f.x < G.L + f.r || f.x > G.R - f.r)) { f.dead = true; api.sparks(f.x, f.y, 6, RED, 170); continue; } // копьё о стену ломается
       if (f.x < G.L + f.r) { f.x = G.L + f.r; f.vx = Math.abs(f.vx); } else if (f.x > G.R - f.r) { f.x = G.R - f.r; f.vx = -Math.abs(f.vx); }
       if (f.up) {
         if (f.y < G.T) { f.dead = true; api.sparks(f.x, G.T + 4, 8, GOLD, 220); continue; }
@@ -352,12 +397,12 @@
         }
         continue;
       }
-      if (AK.P.circleVsCapsule(f.x, f.y, f.r, p.x, p.y, p.hw, p.r)) {
+      if (AK.P.circleVsCapsule(f.x, f.y, f.r, p.x, p.y - LIFT * p.r, p.hw, p.r)) {
         if (f.kind === 'pearl') {
           const a = clamp((f.x - p.x) / (p.hw + p.r), -1, 1) * 0.95;
-          f.up = true; f.vx = UP * Math.sin(a); f.vy = -UP * Math.cos(a); f.y = p.y - p.r - f.r - 1; p.flash = 1;
+          f.up = true; f.vx = UP * Math.sin(a); f.vy = -UP * Math.cos(a); f.y = p.y - LIFT * p.r - p.r - f.r - 1; p.flash = 1;
           api.sparks(f.x, f.y, 12, GOLD, 260); api.sfx('pearl', api.pan(f.x));
-        } else { f.dead = true; if (hurt(G, c, 'lance')) return; }
+        } else { f.dead = true; c.by = f.from; if (hurt(G, c, 'lance')) return; }
         continue;
       }
       if (f.y > (W.on ? W.shoreAt(f.x) + 6 : G.H - 20)) {
@@ -368,7 +413,7 @@
     c.foes = c.foes.filter(f => !f.dead);
     for (const u of c.units) if (u.alive && u.ride && AK.P.circleVsCapsule(u.x, u.y, u.r * 0.8, p.x, p.y, p.hw, p.r)) {
       if (c.safe > 0) continue;
-      free(G, c, u, 'bolt');
+      free(G, c, u, 'bolt'); c.by = 'rider';
       if (hurt(G, c, 'rider')) return;
     }
     c.units = c.units.filter(u => u.alive);
@@ -388,11 +433,12 @@
     c.safe = Math.max(0, c.safe - dt); c.glow *= Math.exp(-dt * 4.2);
     const night = c.act?.night && c.phase === 'fight' ? 1 : 0;
     c.night += (night - c.night) * (1 - Math.exp(-dt * 1.6));
+    if (c.mark && (c.mark.t += dt) > MARK) c.mark = null;
     const s = c.shell, want = s.got || c.foes.some(f => f.up) ? 1 : c.foes.some(f => f.kind === 'pearl') ? 0.55 : 0;
     if (drum(G, c, dt)) onBeat(G, c);
     s.open += (want - s.open) * (1 - Math.exp(-dt * 9)); s.pop = Math.max(0, s.pop - dt * 1.6); s.ring = Math.max(0, s.ring - dt * 4);
     if (c.phase === 'rest' && (c.rest -= dt * BPM / 60) <= 0) begin(G, c);
-    if (c.phase === 'fight' && c.more && c.units.filter(u => u.kind !== 't').length <= FEW) { for (const g of c.more) join(c, g); c.more = null; api.sfx('horn', c.n + 1); }
+    if (c.phase === 'fight' && c.more && c.units.filter(u => u.kind !== 't').length <= FEW) { for (const g of c.more) join(c, g); c.more = null; c.most = c.units.length; api.sfx('horn', c.n + 1); }
     march(G, c, dt);
     shoot(G, c, dt);
     bolts(G, c, dt);

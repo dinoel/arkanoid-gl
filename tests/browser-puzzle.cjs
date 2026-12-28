@@ -136,7 +136,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     const lost = why('lance');
     return { errors, acts, lost };
   })()`);
-  assert.deepEqual(parade, { errors: [], acts: ['1/4', '2/4', '3/4', '4/4'], lost: ['GAME OVER', 'A lance hit the paddle', 'TRY AGAIN'] });
+  assert.deepEqual(parade, { errors: [], acts: ['1/4', '2/4', '3/4', '4/4'], lost: ['GAME OVER', 'A lance hit the boat', 'TRY AGAIN'] });
   assert.deepEqual(await evaluate(`(() => {
     AK.playPuzzle(20); const { G } = AK; G.cav.phase = 'done';
     for (let k = 0; k < 900 && document.getElementById('overlay').classList.contains('hidden'); k++) G.update(1 / 60);

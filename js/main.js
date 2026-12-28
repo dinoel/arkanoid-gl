@@ -165,7 +165,7 @@
       playing = A.playing = false;
       // что случилось — и сколько оставалось
       const left = !m && !G.challenge && !G.boss && G.goal > 0;
-      const why = { crush: T('A brick hit the paddle'), lance: T('A lance hit the paddle'), rider: T('A rider ran into the paddle') };
+      const why = { crush: T('A brick hit the paddle'), lance: T('A lance hit the boat'), rider: T('A rider ran into the boat') };
       $('overWhy').textContent = result ? '' : why[G.end.why] || T('The last ball fell into the sea');
       $('overLeft').textContent = left ? T('Bricks left: {0}', G.goal) : '';
       overAt = performance.now();

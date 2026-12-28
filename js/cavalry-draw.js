@@ -2,7 +2,7 @@
 // Как выглядит «Морская кавалерия» (правила — в cavalry.js): коньки со шлемами и плюмажами, черепахи-щитоносцы,
 // рыба-ёж, барабанщик и генерал, гирлянда фонарей, которая показывает такт, раковина с кристаллом, выстрелы.
 // Ни одной прямой: копья чуть изогнуты, плащи и плюмажи колышутся. Ночью видно то, что светится само или освещено:
-// на каждую долю барабана вспыхивают гривы, а вблизи светят выстрелы, жемчуг и ракетка.
+// на каждую долю барабана вспыхивают гривы, а вблизи светят выстрелы, жемчуг и катер.
 (function (AK) {
   const { U, R } = AK, C = AK.Cavalry, { clamp, lerp, TAU } = U;
   const N = 40, xs = new Float32Array(N), ys = new Float32Array(N), ws = new Float32Array(N), as = new Float32Array(N);
@@ -343,25 +343,16 @@
     for (const q of c.freed) gone(q, t, c);
     lum = 1;
   };
-  // Поверх ракетки: дуло, вспышка, защита после удара; выстрелы и всё, что падает
+  // Поверх катера (cavalry-boat.js): выстрелы и всё, что падает, защита после удара
   C.top = (G, t) => {
-    const c = G.cav, p = G.paddle, q = p.r / 11, y = p.y - p.r - 3 * q + 5 * c.recoil;
+    const c = G.cav, p = G.paddle;
     R.lit(0);
-    for (const b of c.bolts) {
-      R.color(...CYAN, 0.45, 1); R.soft(b.x, b.y, 24);
-      AK.Rays.bolt(b.x, b.y, b.vx / BOLTV, -1, t, { col: CYAN, l: 40, w: 7.4, seed: b.x });
-      R.color(1, 1, 1, 1); R.disc(b.x, b.y, 4.2);
-    }
+    if (c.mark) C.haven(c.mark, p);
+    C.crescents(c.bolts, t);
     for (const f of c.foes) foe(f, t);
     if (G.state === 'over') return;
-    at(p.x, y, clamp(p.vx / 4200, -0.2, 0.2), q);
-    R.color(0.05, 0.1, 0.2, 1); oval(0, 0, 13, 8.6); R.color(0.42, 0.62, 0.8, 1); oval(0, -1, 11, 6.8);
-    R.color(0.06, 0.12, 0.22, 1); oval(0, -9, 6.2, 10); R.color(0.72, 0.92, 1, 1); oval(-0.6, -9, 4.4, 8.6);
-    R.color(0.1, 0.5, 0.75, 1); oval(0, -16.5, 4.6, 2.4); R.color(...CYAN, 0.9, 0.6); oval(0, -17, 3.2, 1.5);
-    if (c.recoil > 0) { R.color(...CYAN, c.recoil, 1); R.soft(p.x, y - 20 * q, 34 * c.recoil + 8); }
-    if (c.safe > 0) { const a = Math.min(1, c.safe * 1.6) * (0.55 + 0.45 * Math.sin(t * 16)); R.color(...CYAN, 0.16 * a, 1); R.oval(p.x, p.y, p.hw + 30, 0, 0, 34); R.color(...CYAN, 0.2 * a, 1); R.soft(p.x, p.y, 110); }
+    if (c.safe > 0) { const a = Math.min(1, c.safe * 1.6) * (0.55 + 0.45 * Math.sin(t * 16)); C.shield(p, a); }
   };
-  const BOLTV = 860;
   // Свет на стены и воду
   C.gi = (G, t) => {
     const c = G.cav;
