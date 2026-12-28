@@ -198,7 +198,13 @@
   Lamps.draw = (g, t) => {
     if (!g.spots) return;
     R.lit(0);
-    for (const q of g.spots) { Lamps.place(q); R.zoom(q.x, q.y, Lamps.SIZE, () => DRAW[q.kind](q, g, t)); }
+    for (const q of g.spots) {
+      const own = Lamps.KINDS[q.kind].own, c = q.c;
+      Lamps.place(q);
+      if (own) q.c = mix(c, q.col, own); // огонь остаётся огнём, когда луч уже зелёный
+      R.zoom(q.x, q.y, Lamps.SIZE, () => DRAW[q.kind](q, g, t));
+      q.c = c;
+    }
   };
 
   // ---------- Свет ламп ----------
@@ -207,11 +213,12 @@
   Lamps.lights = (g, gloom) => {
     lights.length = 0;
     for (const q of g.spots) {
-      const K = Lamps.KINDS[q.kind], e = K.e * q.e * (1 - 0.88 * gloom) * (q.burn > 0 ? 1 + 1.3 * R.dark : 1), s = q.light || (q.light = { col: [0, 0, 0] });
+      const K = Lamps.KINDS[q.kind], wide = K.round ? R.dark : 0, s = q.light || (q.light = { col: [0, 0, 0] });
+      const e = lerp(K.e, K.round || K.e, wide) * q.e * (1 - 0.72 * gloom) * (q.burn > 0 ? 1 + 1.3 * R.dark : 1);
       Lamps.place(q);
       if (e < 0.4) continue;
-      s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = K.gi; s.half = q.kind === 'shell' ? K.half * lerp(0.75, 1.05, q.open) : K.half; s.soft = K.soft;
-      for (let i = 0; i < 3; i++) s.col[i] = q.c[i] ** 1.7 * e; // сам свет гуще, чем лампа: иначе у лампы пол выгорает добела
+      s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = lerp(Lamps.GI, 1.2, wide); s.half = lerp(K.half * lerp(0.85, 1.1, q.open), Lamps.FULL, wide); s.soft = lerp(Lamps.SOFT, 1, wide);
+      for (let i = 0; i < 3; i++) s.col[i] = q.c[i] ** 1.5 * e; // сам свет гуще, чем лампа: иначе у лампы пол выгорает добела
       lights.push(s);
     }
     if (g.boss && g.boss.lights) for (const s of g.boss.lights()) lights.push(s); // взгляд Горгоны
@@ -219,7 +226,7 @@
   };
   // Дымка луча — на полу, под кирпичами
   Lamps.beams = (g, t, gloom) => {
-    const k = (R.gi ? 0.17 : 0.24) * (1 - 0.88 * gloom);
+    const k = (R.gi ? 0.17 : 0.24) * (1 + 0.25 * gloom); // в полутьме луч только виднее
     const dark = Lamps.gloom(g);
     if (dark > 0.02) for (const b of g.balls) if (!b.grip?.hide) { // мяч в темноте — с ореолом, как фонарь ныряльщика
       const c = g.ablaze(b) ? [1, 0.45, 0.15] : [0.2, 0.62, 0.85];
@@ -228,9 +235,9 @@
     for (const q of g.spots) {
       const K = Lamps.KINDS[q.kind];
       if (q.e < 0.03) continue;
-      if (!K.haze) { const h = k * Math.min(1.4, q.e); col(q.c, 0.42 * h, 1, 1); R.soft(q.bx, q.by, 210); col(q.c, 0.3 * h, 1, 1); R.soft(q.bx, q.by, 90); continue; } // во все стороны — просто ореол
-      col(q.c, k * K.haze * q.e, 1, 1);
-      R.beam(q.bx, q.by, q.a, K.half * 0.98, q.kind === 'beacon' ? 560 : 250, t * 0.5 + q.seed);
+      if (K.round && dark > 0.02) { const h = k * dark * Math.min(1.4, q.e); col(q.c, 0.42 * h, 1, 1); R.soft(q.bx, q.by, 210); col(q.c, 0.3 * h, 1, 1); R.soft(q.bx, q.by, 90); }
+      col(q.c, k * q.e * (q.burn > 0 ? 1 + 0.8 * dark : 1), 1, 1);
+      R.beam(q.bx, q.by, q.a, K.half * lerp(0.85, 1.1, q.open), 560, t * 0.5 + q.seed);
     }
   };
 

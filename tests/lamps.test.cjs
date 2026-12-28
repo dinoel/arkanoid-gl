@@ -1,8 +1,11 @@
 'use strict';
-// node --test tests/lamps.test.cjs — лампы на стенах и темнота дальних морей (lamps.js): где лампы стоят, чем отвечают на
-// мяч, когда гаснет свет и что его возвращает. Как это выглядит, проверяет браузер (browser-smoke.cjs).
+// node --test tests/lamps.test.cjs — лампы на стенах и темнота дальних морей (lamps.js): где лампы стоят, как играют музыку
+// (lightshow.js), чем отвечают на мяч, когда гаснет свет и что его возвращает. Как это выглядит, проверяет браузер (browser-smoke.cjs).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
 const { game, frames } = require('./headless.cjs');
 
 const DARK = { 34: 'city', 35: 'city', 38: 'glow', 39: 'glow' };
@@ -23,9 +26,9 @@ const near = (a, b, d, text) => assert.ok(Math.abs(a - b) <= d, `${text}: ${a}, 
 test('лампы есть везде, у каждого моря свои, и кирпич их не закрывает', () => {
   const AK = game(3), G = AK.G, kinds = new Set();
   const look = (name, still = true) => {
-    assert.ok(G.spots.length >= 4 && G.spots.length <= 8, `${name}: ламп ${G.spots.length}`);
+    assert.ok(G.spots.length >= 5 && G.spots.length <= 10, `${name}: ламп ${G.spots.length}`);
     for (const q of G.spots) {
-      assert.ok(q.bx > 16 && q.bx < 704 && q.by > 72 && q.by < 800, `${name}: лампа не на поле (${q.bx}, ${q.by})`);
+      assert.ok(q.bx > 16 && q.bx < 704 && q.by > 72 && q.by < 850, `${name}: лампа не на поле (${q.bx}, ${q.by})`);
       for (const c of [q.col, ...q.pal]) assert.ok(c.length === 3 && c.every(v => v >= 0 && v <= 1), name + ': цвет ' + c);
       const k = G.bricks.find(k => k.alive && !k.motion && (k.circle ? Math.hypot(k.x - q.bx, k.y - q.by) < k.circle : AK.P.circleVsPoly(q.bx, q.by, 2, k.world, k.orient)));
       assert.ok(!k || !still, `${name}: лампу закрыл ${k?.kind}`);
@@ -42,6 +45,30 @@ test('лампы есть везде, у каждого моря свои, и к
   AK.Levels.forEach((_, i) => { G.newGame(3, false, i + 1, 'puzzle'); look('головоломка ' + (i + 1)); });
   G.newGame(3, false, 1, 'mine'); look('корабль', false); // он едет вниз мимо ламп
   G.newGame(3, true, 5, 'classic'); look('меню');
+});
+
+test('светомузыка: в каждом море все лампы водят лучами и меняют цвет, а без музыки горят цветами моря', () => {
+  const AK = game(4), G = AK.G, dt = 1 / 30;
+  let now = 0, last = 0, on = true;
+  Object.assign(AK, { A: { ...AK.A, ready: true, playing: true, musicOn: true, now: () => now }, Music: {
+    clock: t => (on ? { beat: t * 2, e: 0.7, type: 'verse', bar: Math.floor(t / 2) % 8, len: 8 } : null),
+    // аккорд раз в такт, бас и барабан, мелодия и арпеджио
+    lights(t, fn) { for (let i = Math.floor(last * 4) + 1; on && i <= Math.floor(t * 4); i++) { const c = [57, 65, 60, 67][Math.floor(i / 8) % 4]; if (i % 8 === 0) fn('chord', 1, c, 2); if (i % 4 === 0) { fn('bass', 0.8, c - 24, 0.9); fn('kick', 0.7); } if (i % 4 === 2) fn('snare', 0.8); if (i % 2) fn('lead', 0.7, c + (i % 5) * 3, 0.4); fn('pluck', 0.6, c + 12 + i % 7, 0.2); } last = t; },
+  } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/lightshow.js'), 'utf8'), { window: { AK } });
+  for (let sea = 1; sea <= 10; sea++) {
+    G.newGame(5, false, sea * 4 - 3, 'classic');
+    const seen = G.spots.map(() => ({ lo: 9, hi: -9, main: new Set(), top: 0 }));
+    on = true;
+    for (let i = 0; i < 30 * 40; i++) {
+      now += dt; AK.Show.update(G, now);
+      if (i > 60) G.spots.forEach((q, j) => { const o = seen[j]; o.lo = Math.min(o.lo, q.a); o.hi = Math.max(o.hi, q.a); o.top = Math.max(o.top, q.e); o.main.add(q.c.indexOf(Math.max(...q.c))); });
+    }
+    seen.forEach((o, j) => assert.ok(o.hi - o.lo > 0.5 && o.main.size > 1 && o.top > 0.9, `море ${sea}, лампа ${G.spots[j].kind} ${j}: луч ходит на ${(o.hi - o.lo).toFixed(2)} рад, цветов ${o.main.size}, ярче всего ${o.top.toFixed(2)}`));
+    on = false;
+    for (let i = 0; i < 30 * 8; i++) { now += dt; AK.Show.update(G, now); }
+    for (const q of G.spots) { assert.ok(Math.abs(q.a - q.ang) < 0.15, 'в покое стоит'); q.c.forEach((v, i) => near(v, q.col[i], 0.02, 'цвет моря ' + sea)); }
+  }
 });
 
 test('мяч качает лампу и зажигает ярче, а сам летит как летел', () => {

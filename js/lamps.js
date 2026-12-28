@@ -12,18 +12,19 @@
   const W = 720, L = 13, RX = 707, T = 72;
 
   // ---------- Виды и краски ----------
-  // half — полуугол света (от FULL — во все стороны), soft — какая его доля гаснет к краю, e — яркость, src — радиус
-  // источника, out — на сколько px он отстоит от стены (у висящей сверху лампы — down), haze — дымка луча,
-  // gi — во сколько раз сильнее светит на пол, чем на верх кирпичей: рядом с лампой кирпич и так горит
-  const FULL = Math.PI, SIZE = 1.3;
+  // Любая лампа — прежде всего луч: он и играет музыку (lightshow.js). half — полуугол луча, e — яркость, src — радиус
+  // источника, out — на сколько px он отстоит от стены (у висящей сверху лампы — down), own — насколько сама лампа
+  // держится своего цвета, когда луч уже перекрасила музыка. round — светит и во все стороны, но только в темноте: там
+  // зажжённая лампа — костёр, а не прожектор
+  const FULL = Math.PI, SIZE = 1.3, SOFT = 0.6, GI = 1.5;
   const KINDS = {
-    shell: { half: 1.3, soft: 0.95, e: 46, src: 4, out: 15, down: 15, haze: 0.6, gi: 2 },
-    lantern: { half: FULL, soft: 1, e: 25, src: 5, out: 19, down: 34, haze: 0, gi: 1.15 },
-    beacon: { half: 0.4, soft: 0.65, e: 78, src: 4, out: 22, down: 24, haze: 1, gi: 1.5 },
-    brazier: { half: 1.45, soft: 0.9, e: 44, src: 5, out: 17, down: 30, haze: 0.35, gi: 2 },
-    bloom: { half: FULL, soft: 1, e: 22, src: 4, out: 14, down: 14, haze: 0, gi: 1.35 },
+    shell: { half: 0.42, e: 74, src: 4, out: 15, down: 15, own: 0 },
+    lantern: { half: 0.37, e: 78, src: 4, out: 19, down: 34, own: 0.35, round: 25 },
+    beacon: { half: 0.36, e: 80, src: 4, out: 22, down: 24, own: 0 },
+    brazier: { half: 0.46, e: 70, src: 5, out: 17, down: 30, own: 0.6 },
+    bloom: { half: 0.4, e: 74, src: 4, out: 14, down: 14, own: 0.25, round: 22 },
   };
-  // Три цвета на море: между ними и переливается музыка. Первый — главный
+  // Три цвета на море: ими лампы горят, пока молчит музыка; она красит лучи во все цвета нот. Первый — главный
   const SEAS = [
     ['shell', [1, 0.42, 0.24], [1, 0.72, 0.3], [1, 0.3, 0.5]],          // Угольное мелководье
     ['lantern', [0.3, 1, 0.55], [1, 0.62, 0.26], [0.22, 0.72, 1]],      // Гавань призраков
@@ -38,7 +39,7 @@
   ];
   const SHIPS = ['beacon', [0.55, 0.85, 1], [0.25, 0.6, 1], [0.7, 1, 0.9]], MENU = SEAS[0];
 
-  const Lamps = AK.Lamps = { KINDS, SEAS, FULL, SIZE };
+  const Lamps = AK.Lamps = { KINDS, SEAS, FULL, SIZE, SOFT, GI };
   // В головоломке лампа — по её сюжету, а краски — от её кирпичей
   const PUZZLES = {
     lighthouse: 'beacon', mirrors: 'beacon', safe: 'beacon', fuse: 'brazier', foundry: 'brazier', clocktower: 'brazier',
@@ -50,15 +51,15 @@
   Lamps.style = G => (G.sea ? SEAS[G.sea.sea - 1] : G.mine ? SHIPS : G.lv?.puzzle ? own(G.lv) : MENU);
 
   // ---------- Где стоят ----------
-  // По три на боковых стенах и две сверху. Место, где лампу закрыл бы неподвижный кирпич, не годится: ищем рядом, а не нашлось —
+  // По четыре на боковых стенах и две сверху. Место, где лампу закрыл бы неподвижный кирпич, не годится: ищем рядом, а не нашлось —
   // лампы нет
-  // Крепятся чуть за краем поля, чтобы в самом поле места занимать меньше
-  const ROWS = [192, 425, 660], TOPS = [0.29, 0.71], TRY = [0, 34, -34, 68, -68, 100, -100];
+  // (от вентилятора и других круглых машин — подальше, они лампу заслоняют). Крепятся чуть за краем поля, чтобы в самом поле места занимать меньше
+  const ROWS = [172, 372, 572, 757], TOPS = [0.29, 0.71], TRY = [0, 34, -34, 68, -68, 100, -100], FAR = [134, -134, 168, -168], LOW = 800;
   Lamps.make = (G, seed) => {
     const rng = U.rng(seed ^ 0x1a3b5c7d), [kind, ...pal] = Lamps.style(G), K = KINDS[kind], list = [];
-    const taken = (x, y) => G.bricks.some(k => k.alive && !k.motion && Math.hypot(k.x - x, k.y - y) < k.rad + 6 && (k.circle || AK.P.circleVsPoly(x, y, 7, k.world, k.orient)));
+    const taken = (x, y) => G.bricks.some(k => k.alive && !k.motion && Math.hypot(k.x - x, k.y - y) < k.rad + (k.gear && k.circle ? 46 : 6) && (k.circle || AK.P.circleVsPoly(x, y, 7, k.world, k.orient)));
     const add = (x, y, side, row) => {
-      const at = TRY.map(d => (side ? [x, y + d] : [x + d, y])).find(([a, b]) => !taken(a + side * K.out * SIZE, side ? b : b + K.down * SIZE));
+      const at = (side ? TRY : [...TRY, ...FAR]).map(d => (side ? [x, y + d] : [x + d, y])).find(([a, b]) => b < LOW && !taken(a + side * K.out * SIZE, side ? b : b + K.down * SIZE));
       if (!at) return;
       const [px, py] = at;
       list.push({
@@ -68,7 +69,7 @@
         sw: 0, sv: 0, flare: 0, on: 1, burn: 0, touch: false, a: 0, c: pal[0], e: 1, open: 0.6, bx: 0, by: 0,
       });
     };
-    ROWS.forEach((y, row) => { add(L, y + rng.range(-14, 14), 1, row); add(RX, y + rng.range(-14, 14), -1, row); });
+    ROWS.forEach((y, row) => { add(L, y + rng.range(-10, 10), 1, row); add(RX, y + rng.range(-10, 10), -1, row); });
     for (const u of TOPS) add(L + (RX - L) * u + rng.range(-12, 12), T - 8, 0, -1);
     for (const q of list) { q.a = q.ang; place(q); }
     return list;

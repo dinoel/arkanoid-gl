@@ -91,6 +91,10 @@ withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, r
   await evaluate("document.getElementById('help').close(); document.getElementById('goMine').click()");
   await sleep(100);
   assert.ok(await evaluate("!!AK.G.mine && !AK.G.demo"), 'shipwreck starts from the menu');
+  // У лампы любого вида есть луч, и ни одно число в нём не потеряно: одно «не число» заливает чёрным весь кадр
+  const rays = await evaluate(`Object.keys(AK.Lamps.KINDS).map(kind => { const spots = AK.Lamps.make(AK.G, 5).map(q => ({ ...q, kind })), list = [0, 0.8].flatMap(dark => { const was = AK.R.dark; AK.R.dark = dark; const l = AK.Lamps.lights({ spots }, 0.3).map(s => [s.x, s.y, s.r, s.ang, s.half, s.soft, s.gi, ...s.col]); AK.R.dark = was; return l; });
+    return { kind, n: list.length, lamps: spots.length, ok: list.every(s => s.every(Number.isFinite)), half: list[0][4] }; })`);
+  for (const r of rays) assert.ok(r.ok && r.n === 2 * r.lamps && r.half > 0.2 && r.half < 0.6, 'луч лампы ' + JSON.stringify(r));
   // Под программным WebGL страница после старта может подвиснуть на десятки секунд, и планировщик музыки
   // догоняет время не сразу: ждём, пока пойдут часы песни, и проверяем в тот же момент
   const game = await evaluate(`new Promise(resolve => {
