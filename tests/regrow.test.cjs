@@ -17,9 +17,12 @@ function duel(kind, { level = 4, seed = 5, big = true } = {}) {
   return { AK, G, bs, e: G.escort, c: bs.core, run };
 }
 const solid = k => k.alive && !k.ghost;
+// Удильщик не даёт сбить первый щит, пока не покажет все три приёма (hunt.js)
+const shown = ({ bs, run }) => assert.ok(!bs.unshown?.() || run(50, () => !bs.unshown() && !bs.lure().kind), 'показал всё');
 // Щит сбит, и оглушение прошло: сердце открыто
-function open({ G, bs, c, e, run }) {
-  e.seen = 9;
+function open(d) {
+  const { G, bs, c, e, run } = d;
+  shown(d); e.seen = 9;
   while (e.shield.on) G.damageBrick(c, 1, c.x, c.y, 0, -500, 0.2, 0, 1, null);
   run(6, () => !bs.daze);
 }
@@ -39,7 +42,7 @@ test('с новым актом босс собирает своё тело за�
     if (bs.worth) bs.drop(bs.low); else c.hp = bs.coreHp = bs.least;
     assert.ok(run(4, () => e.act === 2), kind + ': второй акт');
     G.powerups.length = 0;
-    run(3);
+    run(3, () => { if (bs.lure?.()) bs.cool = 9; return false; }); // удильщик не бросается: в броске фонарь отстаёт от тела
     assert.ok(flesh(bs) > 0.93, `${kind} ${big}: вернулось ${flesh(bs)}`);
     assert.ok(bs.parts.every(k => !k.alive || !k.again || k.veil || !k.ghost || kind === 'galleon' || kind === 'nautilus'), kind + ': кирпичи встали на места');
     for (const k of bs.parts) if (k.alive && k !== c) assert.ok(Number.isFinite(k.x + k.y) && Math.hypot(k.x - c.x, k.y - c.y) < 420, `${kind}: кирпич у тела (${Math.round(k.x - c.x)}, ${Math.round(k.y - c.y)})`);
@@ -67,7 +70,7 @@ test('тело разбито — щита нет, и голому сердцу 
       assert.ok(run(6, () => e.act === act && !e.leave && bs.parts.every(k => !k.alive || !k.again || !k.ghost || k.veil)), `${kind}: акт ${act}`);
       strip(d);
       assert.ok(run(0.3, () => e.bare), `${kind}: сердце открыто`);
-      assert.ok(!e.shield.on && bs.daze > 0 && !bs.dying, kind);
+      assert.ok(!e.shield.on && !bs.dying && run(3, () => bs.daze > 0), kind); // удильщик сперва доведёт начатое
       assert.ok(run(12, () => solid(c)), kind + ': до сердца можно достать');
       G.damageBrick(c, 1, c.x, c.y, 0, -500, 0.2, 0, 1, null); hits++;
       if (act < 3) assert.ok(c.alive && !bs.dying, `${kind}: акт ${act} — ещё не конец`);

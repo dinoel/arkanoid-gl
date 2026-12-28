@@ -86,7 +86,7 @@
   function crack(G, e, n) {
     const bs = G.boss, c = bs.core, s = e.shield;
     if (!s.on) return false;
-    s.hp = Math.max(0, s.hp - n); s.hit = 1;
+    s.hp = Math.max(!e.bare && bs.unshown?.() ? 1 : 0, s.hp - n); s.hit = 1; // последнее деление держится, пока босс не покажет все приёмы
     if (s.hp > 0) return false;
     s.on = false; bs.ward = false;
     if (bs.worth) { bs.regrace(); bs.hold = null; }
@@ -165,7 +165,8 @@
     if (e.shield.on) crack(G, e, ALL); else Escort.wound(G, n, x, y);
     daze(G, s);
   }
-  const daze = (G, s) => { const bs = G.boss; if (!bs.dying) { bs.daze = Math.max(bs.daze, s); bs.diving = false; } };
+  // Кто охотится (hunt.js), тот сперва закончит начатое, а оглушение отбудет потом
+  const daze = (G, s) => { const bs = G.boss; if (!bs.dying && !bs.stoic?.(s)) { bs.daze = Math.max(bs.daze, s); bs.diving = false; } };
   const ray = (e, x0, y0, x1, y1, col, max = 0.45, w = 5) => { e.fx.push({ ray: true, x0, y0, x1, y1, col, t: 0, max, w }); };
   const later = (e, t, f) => { e.soon.push({ t, f }); };
 
@@ -596,7 +597,7 @@
         const bs = G.boss;
         e.glow.push({ x: k.x, y: k.y, t: GLARE + 1.5 });
         bs.glare = Math.min(9, bs.glare + GLARE);
-        bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1); // что задумал, то сорвано (hunt.js)
+        if (!bs.lure()?.lamp(G, k)) { bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1); } // начатый приём он доведёт, но слабее (hunt.js)
         daze(G, 0.9); G.flash = Math.max(G.flash, 0.1);
         api.wave(k.x, k.y, 200); api.sfx('ignite', api.pan(k.x));
       },

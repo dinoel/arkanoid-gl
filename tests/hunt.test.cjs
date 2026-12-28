@@ -63,29 +63,111 @@ test('оглушённый сразу после укуса не висит на
   order('lunge');
   const low = () => bs.parts.some(k => k.alive && !k.ghost && k.y + k.rad > G.paddle.y - 110);
   assert.ok(run(4, () => h.phase === 'stuck') && low(), 'внизу');
-  bs.daze = 2.4;
+  if (!bs.stoic(2.4)) { bs.daze = 2.4; bs.diving = false; } // как в escort.js
   assert.ok(run(0.5, () => !low()), 'поднялся');
   assert.ok(bs.daze > 1.5 && !h.kind);
 });
 
-test('водоворот затягивает мяч, который летел мимо, и выплёвывает его', () => {
+test('водоворот: мяч внутри кольца затягивает и глотает, а снаружи он летит, как летел', () => {
   const { G, bs, h, run, order } = hunt();
   order('suck');
   assert.ok(run(2, () => h.phase === 'pull'));
-  const b = free(G, bs.maw.x + 190 * h.face, bs.maw.y + 190, 500 * h.face, 60);
-  assert.ok(run(2.6, () => b.grip), 'проглотил');
+  run(0.2);
+  const b = free(G, bs.maw.x + 203 * h.face, 690, -148 * h.face, -478);
+  assert.ok(run(3.5, () => b.grip), 'проглотил');
   assert.ok(run(3, () => !b.grip), 'выплюнул');
   assert.ok(b.vy > 0 && Math.hypot(b.vx, b.vy) > 200);
+  b.free = false; order('suck');
+  assert.ok(run(2, () => h.phase === 'pull'));
+  run(0.5);
+  // один и тот же полёт наискосок: под самым кольцом и внутри него
+  const way = y => { free(G, bs.maw.x - 60, bs.maw.y + y, 340, -340); run(0.15); b.free = false; return Math.atan2(b.vx, -b.vy); };
+  const out = way(365), into = way(200);
+  assert.ok(run(5, () => !h.kind && h.pull < 0.01)); run(0.5);
+  const calm = way(365);
+  assert.ok(Math.abs(out - calm) < 0.02, `снаружи летит, как в тихой воде: ${out.toFixed(2)} и ${calm.toFixed(2)}`); assert.ok(Math.abs(into - calm) > 0.3, 'внутри закрутило');
 });
 
-test('разбитый фонарик срывает водоворот, и мяч летит дальше', () => {
+test('водоворот — первый приём, и длится он четыре секунды', () => {
+  const { h, run } = hunt();
+  assert.ok(run(10, () => h.kind)); assert.equal(h.kind, 'suck');
+  let t = 0;
+  run(8, () => { t += 1 / 60; return !h.kind; });
+  assert.ok(t > 4.2 && t < 5.4, t.toFixed(1));
+});
+
+// Фонарик свиты разбит
+const lamp = G => { const k = G.escort.list.find(k => k.alive && !k.ghost); assert.ok(k, 'фонарик есть'); G.destroyBrick(k, 0, 0, 300); };
+const lamps = (G, run) => assert.ok(run(12, () => G.escort.list.filter(k => k.alive && k.esc.here).length > 3));
+
+test('один фонарик приём не срывает, а ослабляет; оглушение приходит следом', () => {
   const { G, bs, h, run, order } = hunt();
-  assert.ok(run(12, () => G.escort.list.some(k => k.alive && k.esc.here)));
+  lamps(G, run); order('suck');
+  assert.ok(run(2, () => h.pull > 0.9));
+  lamp(G); run(0.5);
+  assert.ok(h.kind === 'suck' && h.pull < 0.6 && h.pull > 0.4, 'тянет вполсилы: ' + h.pull);
+  assert.equal(bs.daze, 0, 'ещё не оглушён');
+  assert.ok(run(5, () => !h.kind)); assert.ok(bs.daze > 0.5, 'а теперь — да');
+  order('lunge'); lamp(G); G.input.x = G.paddle.x;
+  assert.ok(run(4, () => h.phase === 'stuck'), 'бросился'); assert.equal(h.miss, 1, 'но мимо'); assert.ok(!(G.paddle.bit > 0));
+  order('fry'); lamp(G);
+  assert.ok(run(3, () => h.phase === 'spill')); run(0.4);
+  const fry = G.shots.filter(s => s.kind === 'fry'); assert.ok(fry.length > 1 && fry.every(s => !s.home), 'мальки врассыпную');
+});
+
+test('два фонарика за один водоворот его срывают', () => {
+  const { G, bs, h, run, order } = hunt();
+  lamps(G, run); order('suck');
+  assert.ok(run(2, () => h.pull > 0.9));
+  lamp(G); run(0.3); lamp(G);
+  assert.equal(h.kind, null); assert.ok(bs.daze > 1.5);
+  assert.ok(run(1, () => h.pull < 0.1), 'вода успокоилась');
+});
+
+test('горящий мяч в пасть срывает водоворот и гаснет, обычный — нет', () => {
+  const { G, bs, h, run, order } = hunt();
   order('suck');
-  assert.ok(run(2, () => h.pull > 0.8));
-  G.destroyBrick(G.escort.list.find(k => k.alive && !k.ghost), 0, 0, 300);
-  assert.ok(run(0.6, () => !h.kind && h.pull < 0.3), 'сорван');
-  assert.ok(bs.daze > 0);
+  assert.ok(run(2, () => h.phase === 'pull')); run(0.4);
+  const b = free(G, bs.maw.x, bs.maw.y + 90, 0, -400); G.ignite(b, 3, 5);
+  assert.ok(run(1.5, () => !h.kind), 'сорван');
+  assert.ok(!b.grip && !G.lit(b) && bs.daze > 1.4);
+  run(0.3); assert.ok(b.vy > 0 || b.y > bs.maw.y, 'мяч отлетел');
+});
+
+test('бросок срывает только попадание в горящий глаз', () => {
+  for (const [dx, off] of [[0, true], [150, false]]) {
+    const { G, bs, h, run, order } = hunt();
+    lamps(G, run); order('lunge'); run(0.7);
+    const e = bs.parts.find(k => k.boss === 'lamp');
+    const b = free(G, e.x + dx, e.y, 0, -5);
+    run(0.05, () => { if (dx) Object.assign(b, { x: e.x + dx, y: e.y }); return false; });
+    assert.equal(h.kind === null, off, `мяч в ${dx} px от глаза`); assert.equal(bs.daze > 1, off);
+  }
+});
+
+test('стайку мальков срывает мяч в открытую пасть, пока он целится', () => {
+  const { G, bs, h, run, order } = hunt();
+  order('fry');
+  assert.ok(run(2, () => bs.charge > 0.4));
+  free(G, bs.maw.x, bs.maw.y + 20, 0, -300);
+  assert.ok(run(0.2, () => !h.kind), 'сорвано'); run(0.5);
+  assert.ok(!bs.charging && bs.daze > 0.5 && !G.shots.some(s => s.kind === 'fry'));
+});
+
+test('щит не лопнет, пока удильщик не покажет все три приёма, но вечно он этого не ждёт', () => {
+  for (const idle of [false, true]) {
+    const { G, bs, h, run } = hunt(), e = G.escort, c = bs.core, seen = new Set();
+    let n = 0;
+    const down = run(80, () => {
+      if (h.kind) seen.add(h.kind);
+      if (idle) bs.cool = 5; // так ничего и не показал
+      if (n++ % 20 === 0 && e.seen > 0 && e.shield.on) G.damageBrick(c, 1, c.x, c.y, 0, 0, 0, 0, -1, null);
+      return !e.shield.on;
+    });
+    assert.ok(down, 'лопнул');
+    assert.equal(seen.size, idle ? 0 : 3, [...seen].join(' '));
+    assert.ok(idle ? n > 40 * 60 && n < 55 * 60 : n < 35 * 60, (n / 60).toFixed(0) + ' с');
+  }
 });
 
 test('со второго акта бросков подряд больше', () => {

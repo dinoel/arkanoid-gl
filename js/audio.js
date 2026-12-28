@@ -889,6 +889,13 @@
     tone({ f: 1250, f2: 520, d: 0.28, vol: 0.11, type: 'triangle', pan });
     bell(990, 0.07, pan, 0.6, 1.5, 2.2);
   };
+  // Щит сбит: двигатель захлёбывается
+  A.ufoHurt = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 4; i++) tone({ t: t + i * 0.13, f: 420 - i * 60, f2: 210 - i * 24, d: 0.16, vol: 0.09 - 0.012 * i, type: 'sawtooth', lp: 1100, pan });
+    noise({ ft: 'lowpass', f: 700, f2: 180, q: 0.8, d: 0.5, vol: 0.14, pan });
+  };
   // Воронка затягивает её обратно: звук сползает вниз и схлопывается
   A.ufoGo = pan => {
     if (!A.ready) return;

@@ -68,7 +68,9 @@ test('с добычей ждёт тарелку, та прилетает, коп
   assert.ok(run(5, () => u.phase === 'hover'));
   G.food = []; G.powerups = [];
   for (const k of G.bricks) if (Math.hypot(k.x - u.x, k.y - u.y) < 170) k.alive = false; // повисла где-то среди кирпичей — путь к ней открыт
-  b.free = true; Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: 3 });
+  b.free = true; Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: 3, seen: 1e9 }); // seen: увернуться ей не дано
+  assert.ok(run(0.5, () => u.bare > 0), 'щит сбит'); assert.equal(G.loot.gold, 5); run(0.4);
+  Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: 0 });
   assert.ok(run(0.5, () => u.phase === 'fall'));
   assert.equal(G.food.length, 5); assert.ok(G.powerups.some(p => p.type === 'life'), 'и бонус');
   assert.equal(JSON.stringify(G.loot), '{"gold":0,"caps":[]}');

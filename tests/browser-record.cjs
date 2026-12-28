@@ -26,7 +26,10 @@ withBrowser('record', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   assert.ok(box.labels.includes('Скачать файл'), box.labels.join());
   await shot('record');
 
-  const file = await evaluate("AK.Recorder.file(AK.Recorder.summary()).then(async f => ({ name: f.name, text: await f.text() }))");
+  const save = () => evaluate("AK.Recorder.file(AK.Recorder.summary()).then(async f => ({ name: f.name, text: await f.text() }))");
+  let file = await save();
+  // Паузу самописец замечает раз в полсекунды — дождаться, пока запишет
+  for (let i = 0; i < 40 && !read(file.text).head.events.some(e => e[1] === 'pause'); i++) { await sleep(250); file = await save(); }
   assert.match(file.name, /^brick-tide-\d{4}-\d\d-\d\d-\d{4}\.txt$/);
   const { text, head, cols } = read(file.text), n = head.frames;
   assert.match(text, /Кадров в секунду/);

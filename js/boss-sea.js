@@ -91,7 +91,7 @@
     let gape = null; // первый контур пасти: по нему она анфас становится круглой
     let hunt = null, gone = 0; // охота (hunt.js); насколько погашен фонарь
     const jaws = () => bs.parts.some(k => k.alive && (k.boss === 'jaw' || k.boss === 'tooth'));
-    bs.bound = () => { if (!bs.nobar) hunt = AK.Hunt(bs, q, maw, SZ, { teeth: () => teeth, fed: () => !!prey, mouth: jaws }); };
+    bs.bound = () => { if (!bs.nobar) hunt = AK.Hunt(bs, q, maw, SZ, { teeth: () => teeth, fed: () => !!prey, mouth: jaws, eye: () => q.at(40, -42, pd, EYE_W) }); };
     bs.scare = g => { if (hunt) hunt.scare(g); };
     bs.lure = () => hunt; // что он задумал: для тестов и замеров
     bs.mouth = () => jaw;
@@ -176,6 +176,7 @@
           const dx = maw.x - b.x, dy = maw.y - b.y, d = Math.hypot(dx, dy) || 1;
           if (!hunt && ch > 0.2 && d < PULL_R) { const e = PULL * ch * (1 - d / PULL_R) * dt / d; b.vx += dx * e; b.vy += dy * e; } // тянет в пасть
           if (d < Math.max(MAW_R * SZ, hunt ? hunt.eats() : 0) && jaw > 0.38 && full <= 0 && !bs.sated && teeth >= 3 && Math.abs(q.f) > 0.7) {
+            if (hunt?.burnt(g, b)) { full = 1; break; }
             prey = b; chew = 0; way = [0, 1, bs.rng.range(-0.4, 0.4)];
             bs.api.grab(b, maw); bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 2);
             bs.api.sfx('chomp', pan(maw.x)); bs.api.shake(5);

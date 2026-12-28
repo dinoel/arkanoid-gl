@@ -19,9 +19,12 @@ function duel(kind, { level = 4, seed = 5, big = true } = {}) {
 const smash = (G, k) => G.damageBrick(k, 1, k.x, k.y, 0, -500, 0.2, 0, 1, null);
 const solid = k => k.alive && !k.ghost;
 const life = bs => bs.frac();
+// Удильщик не даёт сбить первый щит, пока не покажет все три приёма (hunt.js)
+const shown = ({ bs, run }) => assert.ok(!bs.unshown?.() || run(50, () => !bs.unshown() && !bs.lure().kind), 'показал всё');
 // Щит сбит, и оглушение прошло: сердце открыто
-function open({ G, bs, c, e, run }) {
-  e.seen = 9;
+function open(d) {
+  const { G, bs, c, e, run } = d;
+  shown(d); e.seen = 9;
   while (e.shield.on) G.damageBrick(c, 1, c.x, c.y, 0, -500, 0.2, 0, 1, null);
   run(6, () => !bs.daze);
 }
@@ -84,7 +87,8 @@ test('уровень не кончается, пока жив босс, а с н
 
 test('вся свита разбита — щит лопнул, босс оглушён: почти не движется и не стреляет; потом приходит новая', () => {
   for (const kind of ['serpent', 'galleon', 'jelly', 'manta', 'colossus', 'nautilus', 'gorgon', 'angler', 'sun']) {
-    const { G, bs, e, run } = duel(kind), before = e.wave;
+    const d = duel(kind), { G, bs, e, run } = d, before = e.wave;
+    shown(d);
     for (const k of [...e.list]) if (k.alive) { k.kind = 'normal'; G.destroyBrick(k, 0, 0, 300); }
     assert.ok(run(4, () => bs.daze > 1.2), kind + ': оглушён');
     assert.ok(!e.shield.on, kind + ': щит лопнул');

@@ -27,7 +27,7 @@
 > bricks that crack and fall apart into pieces. Bricks swing on chains, circle in orbits and bend the path of the ball
 > with their gravity. Catch the falling pieces for points: every piece you miss raises the water and lifts your paddle
 > closer to the bricks. Furnaces pour lava, pistons shove whole rows, printers build new bricks and a cannon fires your
-> ball right through the wall. Flying saucers drop monsters: hit one with a burning ball and it sinks to the sea floor.
+> ball right through the wall. Flying saucers drop monsters: knock the shield off one with a burning ball, hit it again and it sinks to the sea floor.
 > Every fourth level is a boss fight. There are two more modes: Ships, where you break through
 > the hull of a descending alien ship before it reaches you, and Puzzles: twelve
 > hand-made levels where you aim every shot through mirrors, portals, a moving train, ringing bells and a kraken's jaws.

@@ -1,5 +1,5 @@
 'use strict';
-// node --test tests/ufo.test.cjs — летающая тарелка и монстры (ufo.js): прилёт и отлёт, щит, горящий мяч, обломки на дне,
+// node --test tests/ufo.test.cjs — летающая тарелка и монстры (ufo.js): прилёт и отлёт, щит, нырок от горящего мяча, обломки на дне,
 // чем монстров сбивают и что от них мячу. Рисунок и звук проверяет browser-crew.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -98,16 +98,22 @@ test('тарелка прилетает с третьего моря, а у бо
   for (const lv of [9, 10, 11, 13, 33, 42]) { G.newGame(3, false, lv, 'classic'); assert.ok(G.ufo, 'уровень ' + lv); }
 });
 
-test('обычный мяч отскакивает от щита, горящий — сбивает', () => {
+// Тарелка висит, мяч летит в неё снизу; lit — горящий. Увернуться ей не даёт dull
+const shoot = (G, b, u, lit) => { b.free = true; Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: lit ? 3 : 0, seen: 0 }); };
+const dull = b => { b.seen = 1e9; };
+
+test('тарелку сбивают в два шага: горящий мяч — щит, а потом любой мяч — её саму', () => {
   const { G, b, park, u } = sky({ water: true });
   until(G, 5, park, () => u.phase === 'hover');
-  b.free = true;
-  Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500 });
+  shoot(G, b, u, false);
   frames(G, 0.4);
-  assert.equal(u.phase, 'hover', 'цела'); assert.ok(b.vy > 0, 'отскочил');
+  assert.ok(u.phase === 'hover' && !u.bare, 'обычному не по зубам'); assert.ok(b.vy > 0, 'отскочил');
+  shoot(G, b, u, true); dull(b);
+  assert.ok(frames(G, 0.5, () => u.bare > 0), 'щит сбит'); assert.equal(u.phase, 'hover', 'но висит');
+  assert.ok(b.vy > 0, 'отскочил');
+  b.free = false; frames(G, 0.5, park);
   const score = G.score;
-  b.burn = 3;
-  Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500 });
+  shoot(G, b, u, false);
   assert.ok(frames(G, 0.5, () => u.phase === 'fall'), 'сбита');
   assert.ok(G.score >= score + 2500);
   b.free = false;
@@ -115,6 +121,51 @@ test('обычный мяч отскакивает от щита, горящий
   assert.ok(until(G, 20, park, () => G.wrecks.length === 1), 'легла на дно');
   assert.ok(until(G, 3, park, () => !G.mobs.length) || !G.mobs.length, 'монстры лопнули вместе с ней');
   until(G, 70, park, () => { assert.equal(u.phase, 'gone'); return false; });
+});
+
+test('щит возвращается через четыре секунды, а до того она не улетает и никого не высаживает', () => {
+  const { G, b, park, u } = sky();
+  until(G, 5, park, () => u.phase === 'hover');
+  shoot(G, b, u, true); dull(b);
+  assert.ok(frames(G, 0.5, () => u.bare > 0));
+  b.free = false;
+  let t = 0; const mobs = G.mobs.length;
+  assert.ok(until(G, 6, park, () => { t += 1 / 60; assert.equal(u.phase, 'hover'); assert.ok(G.mobs.length <= mobs); return !u.bare; }));
+  assert.ok(t > 3.8 && t < 4.2, t.toFixed(1));
+  shoot(G, b, u, false); frames(G, 0.4);
+  assert.ok(u.phase === 'hover' && !u.bare && b.vy > 0, 'снова не по зубам');
+});
+
+test('от горящего мяча тарелка уворачивается в шести случаях из десяти: ныряет в воронку и выныривает в другом месте', () => {
+  let n = 0, dived = 0;
+  for (const seed of [1, 2, 3]) {
+    const { AK, G, b, park, u } = sky({ seed, lv: 9 });
+    G.bricks.forEach((k, i) => { k.alive = i < 14; k.x = 30; k.y = 100; }); // путь свободен
+    const idle = () => { park(); G.mobs = []; u.left = 0; u.wait = Math.min(u.wait, 0.5); };
+    for (let i = 0; i < 30; i++) {
+      assert.ok(frames(G, 30, () => { idle(); return u.phase === 'hover' && !u.bare && u.t > 0.3 && u.t < 3; }));
+      const at = [u.x, u.y];
+      b.free = true; Object.assign(b, { x: u.x, y: u.y + 260, vx: 0, vy: -480, burn: 3, seen: 0 });
+      if (b.y > 850) { b.free = false; frames(G, 1, idle); continue; }
+      n++;
+      assert.ok(frames(G, 1, () => u.bare > 0 || u.jump), 'либо попал, либо нырнула');
+      if (u.bare) { b.free = false; b.burn = 0; frames(G, 5, idle); continue; }
+      dived++;
+      assert.ok(AK.Ufo.rift(G), 'через воронку');
+      assert.ok(frames(G, 1.2, () => { assert.ok(!u.bare, 'мяч её не задел'); return u.phase === 'in'; }));
+      assert.ok(Math.hypot(u.x - at[0], u.y - at[1]) > 90, 'в другом месте');
+      b.free = false; b.burn = 0;
+      assert.ok(frames(G, 2, () => { idle(); return u.phase === 'hover' && !u.jump; }), 'вернулась');
+    }
+  }
+  assert.ok(n > 50 && dived / n > 0.45 && dived / n < 0.75, `${dived} из ${n}`);
+});
+
+test('отбитая бомба сбивает тарелку сразу, и со щитом', () => {
+  const { AK, G, park, u } = sky();
+  until(G, 5, park, () => u.phase === 'hover');
+  assert.ok(AK.Ufo.bombed(G, { x: u.x, y: u.y + 20, r: 12, vx: 0, vy: -300 }));
+  assert.equal(u.phase, 'fall');
 });
 
 test('сбитые тарелки лежат на дне и на следующих уровнях, и в сохранённой игре', () => {
@@ -134,7 +185,7 @@ test('сбитые тарелки лежат на дне и на следующ�
   for (const bad of [undefined, null, 5, 'x', [[1]], [['a', 'b']], [[NaN, 1]], {}]) { G.wrecks = []; AK.Ufo.restore(G, bad); assert.ok(G.wrecks.every(w => Number.isFinite(w.x + w.ang)), JSON.stringify(bad)); }
 });
 
-test('монстры: мяч отскакивает и сбивает, панцирнику нужно два удара, первый сбитый роняет огонь', () => {
+test('монстры: мяч отскакивает и сбивает, панцирнику нужно два удара, первый сбитый роняет бонус — какой придётся', () => {
   const { AK, G, b, park } = sky();
   for (const [type, hits] of [['jelly', 1], ['urchin', 1], ['trilo', 2]]) {
     const m = AK.Ufo.spawn(G, type, 360, 700);
@@ -150,7 +201,10 @@ test('монстры: мяч отскакивает и сбивает, панц�
     }
     assert.equal(n, hits, type);
   }
-  assert.ok(G.powerups.length && G.powerups[0].type === 'fire', 'огонь');
+  assert.ok(G.powerups.length, 'бонус');
+  const types = new Set();
+  for (let seed = 1; seed < 13; seed++) { const s = sky({ seed }); s.AK.Ufo.kill(s.G, s.AK.Ufo.spawn(s.G, 'urchin', 360, 600), 0, 0); types.add(s.G.powerups[0]?.type); }
+  assert.ok(types.size > 3 && !types.has(undefined), [...types].join(' '));
 });
 
 test('горящий мяч проходит монстра насквозь; лазер и взрыв тоже его берут', () => {

@@ -7,7 +7,7 @@ const gearStage = require('./gear-stage.cjs');
 
 withBrowser('crew', '/index.html', async page => {
   const { tab, evaluate, ready, sleep } = page;
-  const sounds = ['ufoCome', 'ufoHum', 'ufoShield', 'ufoGo', 'ufoDown', 'mobOut', 'mobDie', 'mobSip', 'mobGive', 'guardOn', 'heal', 'bombHeat', 'bombDrop', 'bombKick', 'slam'];
+  const sounds = ['ufoCome', 'ufoHum', 'ufoShield', 'ufoGo', 'ufoHurt', 'ufoDown', 'mobOut', 'mobDie', 'mobSip', 'mobGive', 'guardOn', 'heal', 'bombHeat', 'bombDrop', 'bombKick', 'slam'];
   const go = await gearStage(page, sounds, async () => {
     const ufo = await evaluate(`(() => { const G = AK.G; level([], true); const u = G.ufo, b = G.balls[0]; let mobs = 0;
       run(10, () => { away(); mobs = Math.max(mobs, G.mobs.length); });
@@ -16,11 +16,12 @@ withBrowser('crew', '/index.html', async page => {
       run(3, () => { if (b.vy > -300 || b.y < m.y) Object.assign(b, { stuck: false, x: m.x, y: m.y + 60, vx: 0, vy: -500 }); return m.dead; }); run(0.3, away);
       G.mobs = []; // при толпе тарелка не прилетает
       run(40, () => { away(); if (u.phase === 'wait') u.wait = Math.min(u.wait, 0.5); return u.phase === 'hover'; });
-      G.powerups = []; G.pw.fire = b.heat = b.burn = 0; // пойманный «огонь» сбил бы её и обычным мячом
-      Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500 }); run(0.3); const shield = u.phase === 'hover';
-      Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: 3 }); run(0.3); const down = u.phase === 'fall';
-      run(14, away); return { mobs, shield, down, wrecks: G.wrecks.length }; })()`);
-    assert.ok(ufo.mobs >= 2 && ufo.shield && ufo.down && ufo.wrecks === 1, JSON.stringify(ufo));
+      G.powerups = []; G.pw.fire = b.heat = b.burn = 0; // пойманный «огонь» сбил бы щит и обычным мячом
+      Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500 }); run(0.3); const shield = u.phase === 'hover' && !u.bare;
+      Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: 3, seen: 1e9 }); run(0.5); const bare = u.bare > 0;
+      Object.assign(b, { x: u.x, y: u.y + 80, vx: 0, vy: -500, burn: 0 }); run(0.3); const down = u.phase === 'fall';
+      run(14, away); return { mobs, shield, bare, down, wrecks: G.wrecks.length }; })()`);
+    assert.ok(ufo.mobs >= 2 && ufo.shield && ufo.bare && ufo.down && ufo.wrecks === 1, JSON.stringify(ufo));
 
     // чем заняты монстры (crew.js): медуза обирает кирпич и сдаёт золото тарелке, панцирник чинит, бомба ежа отбита вверх
     const crew = await evaluate(`(() => { const G = AK.G, out = {}; level([], true); const u = G.ufo; u.wait = 1e9; G.pw.fire = 0;

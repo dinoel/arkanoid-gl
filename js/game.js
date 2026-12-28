@@ -901,7 +901,7 @@
     // кирпичи
     let fireOn = lit(b);
     for (const k of G.bricks) {
-      if (!k.alive || k.ghost || (b.pass && k.m?.hand === b.pass.hand)) continue; // брошенный мяч не задевает бросившую руку
+      if (!k.alive || k.ghost || (b.pass && spared(b.pass, k))) continue;
       const rr = k.rad + b.r;
       if (Math.abs(b.x - k.x) > rr || Math.abs(b.y - k.y) > rr) continue;
       const h = k.circle ? P.circleVsCircle(b.x, b.y, b.r, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r, k.world, k.orient);
@@ -956,6 +956,9 @@
       }
     }
   }
+
+  // Мимо каких кирпичей мяч пролетает: брошенный — мимо руки, что его бросила; кружащий в водовороте (swim) — мимо всего босса
+  const spared = (pass, k) => k.m?.hand === pass.hand || (pass.swim && !!k.boss);
 
   // Огненный мяч «Классики» прожёг кирпич: заряда стало меньше. Горит ли ещё
   function cool(b) {
@@ -1728,12 +1731,12 @@
     sparks, puff,
     // Ракетку оглушило не снарядом: кулаком Колосса, солнечным лучом
     stun(x, col) { if (G.state === 'play' && !(G.paddle.stun > STUN * 0.8)) stunPaddle({ x, y: G.paddle.y - G.paddle.r, col }); },
-    // Укусил: оглушена и какое-то время короче, щепки летят
-    bite(x, col) {
+    // Укусил: оглушена и какое-то время короче, щепки летят. soft — ослеплённый: только оглушил
+    bite(x, col, soft) {
       const p = G.paddle;
       if (G.state !== 'play') return;
       stunPaddle({ x, y: p.y - p.r, col });
-      p.bit = BITTEN;
+      if (!soft) p.bit = BITTEN;
       for (let i = 0; i < 14; i++) gearApi.crumb(x + rand(-34, 34), p.y - p.r, i % 3 ? [0.8, 0.86, 0.9] : col);
     },
     // Что-то тяжёлое ударило по воде в точке x: столбы брызг и волна в обе стороны
@@ -1746,7 +1749,7 @@
       sfx('slam', pan(x));
     },
     // Мяч пойман и держится в точке at { x, y }, а потом брошен со скоростью (vx, vy). hand — кто держит: кирпичи с таким
-    // m.hand брошенный мяч какое-то время не задевает
+    // m.hand брошенный мяч какое-то время не задевает (spared)
     grab(b, at, hand = at) { at.hand = hand; b.grip = at; b.pass = null; },
     toss(b, vx, vy) { const hand = b.grip.hand; b.grip = null; b.pass = { hand, t: 0.45 }; b.vx = vx; b.vy = vy; b.w = 0; },
     speed: () => targetSpeed(),
@@ -2122,7 +2125,7 @@
     let best = 0;
     for (const b of G.balls) {
       const v = b.stuck || b.bub || b.grip ? 0 : Math.hypot(b.vx, b.vy), lead = low ? LEAD_LAST : LEAD, len = v * lead;
-      const close = k => k.alive && !k.ghost && Math.hypot(k.x - b.x, k.y - b.y) < len + k.rad + b.r && !(b.pass && k.m?.hand === b.pass.hand);
+      const close = k => k.alive && !k.ghost && Math.hypot(k.x - b.x, k.y - b.y) < len + k.rad + b.r && !(b.pass && spared(b.pass, k));
       if (!len || !G.bricks.some(k => (k.kind === 'explosive' || (low && !k.boss === !bs)) && close(k))) continue;
       const list = G.bricks.filter(close), n = Math.ceil(len / 4), fire = lit(b) || b.pierce > 0;
       path: for (let i = 1; i <= n; i++) {
