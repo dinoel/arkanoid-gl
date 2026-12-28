@@ -251,6 +251,7 @@
   uniform float u_time; uniform vec3 u_c1; uniform vec3 u_c2; uniform vec2 u_shake;
   uniform sampler2D u_light; uniform vec2 u_res; uniform vec3 u_amb; uniform float u_gi;
   uniform float u_dark; // темнота (lamps.js): картина гаснет, свет ложится на пол как прежде
+  uniform float u_solo; // светят одни прожекторы: картину видно только там, куда они попали
   uniform vec2 u_vy; // доля холста по y → доля поля: на телефоне холст выше поля (R.field)
   // Под полем (deep.js): u_deep — y дна, есть ли глубина, насколько проступила картина; u_reef — картина дна, u_reefm — маска (tools/reef.cjs)
   uniform vec3 u_deep; uniform sampler2D u_reef, u_reefm;
@@ -297,7 +298,7 @@
     float tw = 0.6 + 0.4 * sin(u_time * 2.0 + s * 40.0);
     col += vec3(0.5, 0.8, 1.0) * step(0.9988, s) * tw * 0.38;
     col *= 1.0 - 0.86 * u_dark;
-    if (u_gi > 0.5) col += shoulder(smoothLight(uv) * (0.105 + 0.18 * art));
+    if (u_gi > 0.5) col += shoulder(smoothLight(uv) * (mix(0.105, 0.045, u_solo) + (0.18 + 0.4 * u_solo) * art));
     return col;
   }
   // ---- Корпус корабля пришельцев ----
@@ -1056,6 +1057,7 @@
   // расчёт при этом разложен на два кадра поровну (GI.begin, GI.finish): кадры одинаковые, без рывков через один.
   R.gi = false; R.giOn = true; R.giAvailable = false; R.giDebug = -1; R.amb = [0.1, 0.105, 0.13]; R.giEvery = 1;
   R.dark = 0; // насколько темно на поле, 0…1 (lamps.js)
+  R.solo = 0; // насколько погашен общий свет, 0…1: светят одни прожекторы
   R.giLag = 0; // на сколько кадров свет, который сейчас считается, в среднем отстанет от рисунка (см. draw.js)
   let giTex = null, giPhase = 0; // giTex — карта света, посчитанная в прошлый раз (сменилось качество — её нет)
   R.toggleGI = () => { R.giOn = !R.giOn; return R.giOn && R.giAvailable; };
@@ -1200,7 +1202,7 @@
     gl.uniform1i(pBg.u.u_reef, 7); gl.uniform1i(pBg.u.u_reefm, 12);
     bindTex(7, reef.tex[0]); bindTex(12, reef.tex[1]);
     gl.uniform3fv(pBg.u.u_amb, R.amb);
-    gl.uniform1f(pBg.u.u_dark, R.dark);
+    gl.uniform1f(pBg.u.u_dark, R.dark); gl.uniform1f(pBg.u.u_solo, R.solo);
     const sh = shipU;
     gl.uniform4f(pBg.u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
     gl.uniform4f(pBg.u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);

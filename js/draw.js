@@ -222,7 +222,7 @@
     }
     // мячи — главный источник; считаются аналитически, в растр — только если их слишком много.
     // Яркость задаётся в настройках; без света мяч остаётся непрозрачным диском и отбрасывает мягкую тень.
-    const kl = AK.S.ballLight + 0.42 * R.dark; // в темноте он светит, что бы ни стояло в настройках
+    const kl = AK.S.ballLight + 0.42 * R.dark * (1 - 0.65 * R.solo); // в темноте он светит, что бы ни стояло в настройках
     for (const b of g.balls) {
       if (b.grip?.hide) continue; // в стволе пушки
       const fire = g.ablaze(b);
@@ -1345,12 +1345,13 @@
       // В последнем море ночь: то же самое, пока там нет босса
       gloom = g.boss ? g.boss.dark : Math.max(AK.Events.gloom(g), g.sea?.night ? 0.85 * clamp((g.levelTime - 0.8) / 2.5, 0, 1) : 0);
       const night = AK.Lamps.gloom(g), dark = Math.max(night, g.boss ? 0.62 * g.boss.dark : 0); // настоящая темнота дальних морей (lamps.js) и та, что наводит Удильщик
-      R.dark = R.gi ? dark : 0;       // без расчёта света поле закрывает пелена
+      R.solo = R.gi ? (g.solo || 0) * (1 - night) : 0; // общий свет погашен, светят одни прожекторы
+      R.dark = R.gi ? Math.max(dark, 0.84 * R.solo) : 0; // без расчёта света поле закрывает пелена
       gloom *= 1 - night;
-      for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom) * (1 - 0.85 * dark);
+      for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom) * (1 - 0.85 * dark) * (1 - 0.5 * R.solo);
       const spots = R.gi ? AK.Lamps.lights(g, gloom) : [];
-      if (R.gi && dark > 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, dark)); // мяч светит и на верх кирпичей
-      if (updateGI) { giScene(g, t, spots); R.endGI(dark > 0 ? SKY.map(v => v * (1 - 0.8 * dark)) : SKY); }
+      if (R.gi && R.dark > 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, Math.max(dark, 0.3 * R.solo))); // мяч светит и на верх кирпичей
+      if (updateGI) { giScene(g, t, spots); R.endGI(R.dark > 0 ? SKY.map(v => v * (1 - 0.8 * R.dark)) : SKY); }
       R.topLights(spots);
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
       if (g.mine) {

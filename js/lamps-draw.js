@@ -17,7 +17,7 @@
   function spot(q, cut) {
     const c = q.c, e = q.e, side = q.side || (q.x < 360 ? 1 : -1), norm = q.side > 0 ? 0 : q.side ? Math.PI : Math.PI / 2;
     const lean = side * wrap(q.a - norm) * (q.side ? 1 : -1), f = MID + clamp(lean / TURN, -MID, MID), up = q.side ? side : -side;
-    const shade = 1.05 * (1 - 0.7 * R.dark), k = 0.95 * e / (1 + 0.45 * e), u = Lamps.UNIT; // k — огонь: в разгар музыки ярче, но не добела
+    const shade = 1.05 * (1 - 0.7 * R.dark) * (1 + 0.6 * R.solo), k = 0.95 * e / (1 + 0.45 * e), u = Lamps.UNIT; // k — огонь: в разгар музыки ярче, но не добела
     if (!R.spotReady) { // картинка ещё не загрузилась
       if (cut) return;
       R.color(0.05, 0.06, 0.08, 1); R.disc((q.hx + q.bx) / 2, (q.hy + q.by) / 2, 0.8 * u); col(mix(c, WHITE, 0.4), 0.3 + 0.8 * e); R.disc(q.bx, q.by, 0.55 * u);
@@ -41,15 +41,15 @@
 
   // ---------- Свет ламп ----------
   // Источники в этом кадре — для каскадов (пол) и для верха кирпичей (renderer.js)
-  const lights = [];
+  const lights = [], SOLO = Lamps.SOLO = { low: 0.55, gain: 1.25, wide: 0.35 };
   Lamps.lights = (g, gloom) => {
     lights.length = 0;
     for (const q of g.spots) {
-      const K = Lamps.KINDS[q.kind], wide = K.flood ? R.dark : 0, s = q.light || (q.light = { col: [0, 0, 0] });
-      const e = lerp(K.e, K.flood || K.e, wide) * q.e * (1 - 0.72 * gloom) * (q.burn > 0 ? 1 + 1.3 * R.dark : 1);
+      const K = Lamps.KINDS[q.kind], solo = R.solo, wide = K.flood ? R.dark * (1 - solo) : 0, s = q.light || (q.light = { col: [0, 0, 0] });
+      const e = lerp(K.e, K.flood || K.e, wide) * lerp(q.e, SOLO.low + SOLO.gain * q.e, solo) * (1 - 0.72 * gloom) * (q.burn > 0 ? 1 + 1.3 * R.dark : 1);
       Lamps.place(q);
       if (e < 0.4) continue;
-      s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = lerp(Lamps.GI, 1.2, wide); s.half = lerp(K.half * lerp(0.85, 1.1, q.open), Lamps.FLOOD, wide); s.soft = lerp(Lamps.SOFT, 1, wide);
+      s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = lerp(Lamps.GI, 1.2, wide) * (1 - 0.15 * solo); s.half = lerp(K.half * lerp(0.85, 1.1, q.open) * (1 + SOLO.wide * solo), Lamps.FLOOD, wide); s.soft = lerp(Lamps.SOFT, 1, wide);
       for (let i = 0; i < 3; i++) s.col[i] = q.c[i] ** 1.5 * e; // сам свет гуще, чем лампа: иначе у лампы пол выгорает добела
       lights.push(s);
     }

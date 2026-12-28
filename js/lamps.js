@@ -39,7 +39,7 @@
   ];
   const SHIPS = ['signal', [0.55, 0.85, 1], [0.25, 0.6, 1], [0.7, 1, 0.9]], MENU = SEAS[0];
 
-  const Lamps = AK.Lamps = { KINDS, SEAS, FLOOD, SOFT, GI };
+  const Lamps = AK.Lamps = { KINDS, SEAS, FLOOD, SOFT, GI, solo: false };
   // В головоломке лампа — по её сюжету, а краски — от её кирпичей
   const PUZZLES = {
     lighthouse: 'beacon', mirrors: 'beacon', bells: 'beacon', tailwind: 'beacon', express: 'beacon', safe: 'signal', fuse: 'signal', battery: 'signal', foundry: 'signal',
@@ -90,7 +90,15 @@
   const BURN = 15, NAP = 5, LAST_BREATH = 2.5;               // сколько горит зажжённый прожектор в городе и в океане и за сколько до конца замигает
   const KEEP = 4.2, SEE = 190, BLAZE = 300;          // glow: сколько кирпич помнит свет, с; докуда достаёт мяч и взрыв, px
   const FEW = 8;                                     // осталось кирпичей меньше — темнота редеет, чтобы не искать их на ощупь
+  // Концерт (Lamps.solo, ссылка ?light=spots): в начале уровня общий свет гаснет, и до его конца светят одни прожекторы. G.solo — насколько
+  // погас, 0…1. В «Эхе» комната темна по-своему
+  const HOUSE = 1.2;                                 // сколько в начале уровня горит общий свет, с
+  function house(G, dt) {
+    const want = Lamps.solo && !G.demo && !G.puzzle?.echo && G.state !== 'clear' && G.state !== 'over' && G.levelTime > HOUSE ? 1 : 0;
+    G.solo = clamp((G.solo || 0) + clamp(want - (G.solo || 0), -dt / 0.8, dt / 1.6), 0, 1);
+  }
   Lamps.start = G => {
+    G.solo = 0;
     const kind = G.sea?.dark && !G.boss && !G.demo ? G.sea.dark : null;
     G.dark = kind ? { kind, k: 0, flash: 0, t: 0, said: false } : null;
     G.spots = Lamps.make(G, G.lv.seedInt);
@@ -134,6 +142,7 @@
   Lamps.step = (G, dt) => {
     const d = G.dark, wind = G.event?.kind === 'squall' ? G.event.k || 0 : 0, windy = G.sea?.boss === 'manta' ? 0.35 : 0;
     if (d) darken(G, d, dt);
+    house(G, dt);
     for (const q of G.spots) {
       const gust = (wind + windy) * (3.2 * Math.sin(G.levelTime * 1.7 + q.x * 0.004) + 2 * Math.sin(G.levelTime * 3.9 + q.y));
       q.sv += (-PULL * q.sw - DRAG * q.sv + gust) * dt;

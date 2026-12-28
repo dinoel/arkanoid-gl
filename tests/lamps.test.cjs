@@ -59,6 +59,22 @@ test('прожекторы не мешают: куда бы ни поверну�
   assert.ok(2.2 * AK.Lamps.UNIT < 35, 'стекло с ободом — не выше кирпича');
 });
 
+test('концерт (?light=spots): общий свет гаснет после начала уровня и загорается в конце; без ссылки не гаснет никогда', () => {
+  const AK = game(3), G = AK.G, run = s => { for (let i = 0; i < s * 60; i++) G.update(1 / 60); };
+  G.newGame(3, false, 1, 'classic'); run(5);
+  assert.equal(G.solo, 0);
+  AK.Lamps.solo = true;
+  G.newGame(3, false, 1, 'classic'); run(0.8);
+  assert.equal(G.solo, 0, 'сначала видно весь уровень');
+  run(4);
+  assert.equal(G.solo, 1);
+  G.state = 'clear';
+  for (let i = 0; i < 60; i++) AK.Lamps.step(G, 1 / 60);
+  assert.equal(G.solo, 0, 'уровень пройден — свет в зале');
+  G.newGame(3, false, AK.Puzzle.levelOf(AK.Levels.filter(l => l.focus).findIndex(l => l.look === 'echo')), 'puzzle'); run(4);
+  assert.ok(G.puzzle.echo && G.solo === 0, 'в «Эхе» своя темнота');
+});
+
 test('у каждого вида есть картинка с кадрами', () => {
   const AK = game(1), seen = new Set();
   for (const [kind, K] of Object.entries(AK.Lamps.KINDS)) {

@@ -70,6 +70,8 @@
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
+  // ?light=spots — концерт: общий свет гаснет, светят одни прожекторы (lamps.js)
+  AK.Lamps.solo = new URLSearchParams(location.search).get('light') === 'spots';
   const duel = jump || event ? { seed: randomSeed(), level: jump || 14, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   // ?fish=jet,puffer — эти две рыбки (shoal.js ROLES), без карточки перед уровнем
   const crew = (new URLSearchParams(location.search).get('fish') || '').split(',').filter(r => AK.Shoal.ROLES[r]).slice(0, AK.Shoal.PAIR);
