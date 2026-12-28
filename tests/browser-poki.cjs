@@ -45,7 +45,7 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   // ---- Пауза и реклама ----
   await key('KeyP');
   assert.deepEqual(await log(), ['stop']);
-  await evaluate('poki.ad = 700');
+  await evaluate('poki.ad = 60000'); // закончим сами: по часам она на медленной машине кончалась раньше, чем нажата «пауза»
   await press('resume');
   await until('poki.showing', 'реклама пошла');
   const time = await game('levelTime');
@@ -53,6 +53,8 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   await until("poki.showing && AK.A.ctx.state === 'suspended'", 'в рекламе звука нет'); // засыпает не сразу
   await key('KeyP'); await key('Space'); await click(400, 300);
   assert.equal(await game('levelTime'), time, 'игра стоит');
+  assert.ok(await evaluate('poki.showing'), 'реклама ещё идёт');
+  await evaluate('poki.skip()');
   await until('!AK.G.paused', 'после рекламы игра идёт');
   await until("AK.A.ctx.state === 'running'", 'звук вернулся');
   assert.deepEqual(await log(), ['commercial', 'commercial end', 'start']);

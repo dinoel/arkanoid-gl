@@ -1,12 +1,13 @@
 // Подставной SDK Poki для проверок в браузере: записывает события в window.poki.log. Реклама идёт poki.ad мс
-// (0 — рекламы нет), poki.watched — досмотрена ли реклама за награду. На телефоне рисует кнопку Poki, как портал.
+// (0 — рекламы нет) или до poki.skip(), poki.watched — досмотрена ли реклама за награду. На телефоне рисует кнопку Poki,
+// как портал.
 (() => {
   const poki = window.poki = { log: [], ad: 0, watched: true };
   const log = (...a) => poki.log.push(a.join(' '));
   const wait = ms => new Promise(r => setTimeout(r, ms));
   async function show(name, onStart, result) {
     log(name);
-    if (poki.ad) { onStart?.(); poki.showing = true; await wait(poki.ad); poki.showing = false; }
+    if (poki.ad) { onStart?.(); poki.showing = true; await Promise.race([wait(poki.ad), new Promise(r => { poki.skip = r; })]); poki.showing = false; }
     log(name + ' end');
     return result();
   }
