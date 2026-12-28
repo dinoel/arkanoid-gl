@@ -1072,7 +1072,7 @@
     if (glow > 0) {
       R.lit(0);
       const r = Math.hypot(p[0], p[1]) * s;
-      R.color(col[0], col[1] * 0.85, col[2] * 0.5, 0.32 * glow * a, 1); R.soft(x, y, r * 3.2);
+      R.color(col[0], col[1] * 0.85, col[2] * 0.5, 0.32 * glow * a * (1 - 0.65 * R.solo), 1); R.soft(x, y, r * 3.2); // золото, щит и рыбка у головы босса вместе с лучом выгорали бы
       R.lit(gi ? 0.4 : 0, 0, 0, 1);
     }
     let best = -2, bx = ax, by = ay;

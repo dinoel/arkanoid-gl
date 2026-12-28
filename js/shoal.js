@@ -132,7 +132,7 @@
         R.color(1, 0.35, 0.3, 0.5 * a * (0.6 + 0.4 * Math.sin(t * 6 - i)), 1); R.disc(x, y, 1.8);
       }
     }
-    R.color(...g, 0.16 * a, 1); R.soft(c.x, c.y, 70);
+    R.color(...g, 0.16 * a * (1 - 0.6 * R.solo), 1); R.soft(c.x, c.y, 70);
     // в пузыре рыбка время от времени разворачивается: f — косинус поворота, через анфас
     const sway = c.free ? 0 : 0.35 * Math.sin(t * 1.3), f = c.out ? 1 : Math.tanh(5 * Math.sin(t * 0.5));
     AK.Pals.mini({ x: c.x, y: c.y, a: c.out ? Math.atan2(c.vy, c.vx) : f * sway, f, ph: c.ph }, 1.9, Shoal.colors(c.role), a);

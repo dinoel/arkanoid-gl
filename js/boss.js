@@ -659,7 +659,7 @@
           const bx = k.x + ox * w, by = k.y + oy * w;
           const mx = bx + ox * len * 0.55 - ca * m.a * 0.9, my = by + oy * len * 0.55 - sa * m.a * 0.9;
           const tx = bx + ox * len * 0.8 - ca * m.a * (2.4 + 0.4 * fl), ty = by + oy * len * 0.8 - sa * m.a * (2.4 + 0.4 * fl);
-          tongue(bx + ca * m.a * 0.6, by + sa * m.a * 0.6, bx - ca * m.a * 0.7, by - sa * m.a * 0.7, mx, my, tx, ty, mane, [1, 0.9, 0.5], 0.75);
+          tongue(bx + ca * m.a * 0.6, by + sa * m.a * 0.6, bx - ca * m.a * 0.7, by - sa * m.a * 0.7, mx, my, tx, ty, mane, [1, 0.9, 0.5], 0.75 * (1 - 0.3 * R.solo));
         }
       }
       // хвост — огненная кисть, языки мерцают
@@ -699,16 +699,17 @@
           }
           for (let i = 0; i + 3 < w.length; i += 2) {
             const f = 1 - i / w.length;
-            R.color(1, 0.8, 0.35, 0.7 * f, 1); R.line(w[i], w[i + 1], w[i + 2], w[i + 3], 1.6 * f + 0.4);
+            R.color(1, 0.8, 0.35, 0.7 * f * (1 - 0.5 * R.solo), 1); R.line(w[i], w[i + 1], w[i + 2], w[i + 3], 1.6 * f + 0.4);
           }
         }
-        // огненная грива за головой
+        // огненная грива за головой; под прожекторами — тише: на шее сходятся восемь языков
         R.lit(0);
+        const dim = 1 - 0.6 * R.solo;
         for (const sd of [-1, 1]) {
           for (let i = 0; i < 4; i++) {
             const fl = Math.sin(t * 7 + i * 1.9 + sd), b0 = at(h, -2 - i * 5, (15 - i) * sd, [0, 0]), b1 = at(h, -9 - i * 5, (13 - i) * sd, [0, 0]);
             const m = at(h, -16 - i * 6, (25 + i * 2 + 2 * fl) * sd, [0, 0]), tp2 = at(h, -34 - i * 7 + 3 * fl, (31 + i * 4 + 3 * fl) * sd, [0, 0]);
-            tongue(b0[0], b0[1], b1[0], b1[1], m[0], m[1], tp2[0], tp2[1], mane, [1, 0.85, 0.4], 0.8 * s);
+            tongue(b0[0], b0[1], b1[0], b1[1], m[0], m[1], tp2[0], tp2[1], mane, [1, 0.85, 0.4], 0.8 * s * dim);
           }
         }
         for (const sd of [-1, 1]) { at(h, 7, 9.5 * sd, pb); eye(pb[0], pb[1], 5.4 * s * SZ, bs, bs.eyeCol); }

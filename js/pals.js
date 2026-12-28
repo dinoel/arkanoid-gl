@@ -742,7 +742,7 @@
       const h = (i / n) * TAU, x = q.x + Math.cos(h) * r * (1 + w), y = q.y + Math.sin(h) * r * (1 - w);
       if (i) {
         U.film(1.2 + 0.9 * Math.sin(h * 2 + t * 0.9 + q.ph), FILM);
-        R.color(0.45 + 0.6 * FILM[0], 0.75 + 0.4 * FILM[1], 0.9 + 0.4 * FILM[2], 0.8 * a * fade, 1);
+        R.color(0.45 + 0.6 * FILM[0], 0.75 + 0.4 * FILM[1], 0.9 + 0.4 * FILM[2], 0.8 * a * fade * (1 - 0.35 * R.solo), 1);
         R.line(x0, y0, x, y, 1.8);
       }
       x0 = x; y0 = y;

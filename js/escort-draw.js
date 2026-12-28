@@ -169,26 +169,27 @@
     const s = e.shield, c = G.boss.core, f = s.f;
     if (f < 0.02 || !c.alive || c.ghost) return;
     const r = c.rad + 15 + 26 * (1 - f) * (s.on ? -0.6 : 1), h = s.hit, n = s.max, [cr, cg, cb] = BLUE;
+    const bright = f * (1 - 0.4 * R.solo), dim = f * (1 - 0.5 * R.solo); // под прожекторами пузырь и нити прозрачнее: видно, что внутри
     if (s.on) for (const k of e.list) {
       if (!seen(k) || !k.esc?.here) continue;
       const dx = c.x - k.x, dy = c.y - k.y, d = Math.hypot(dx, dy) || 1, x0 = k.x + (dx / d) * k.rad, y0 = k.y + (dy / d) * k.rad, x1 = c.x - (dx / d) * r, y1 = c.y - (dy / d) * r;
       const sag = Math.min(26, d * 0.1);
-      AK.Rays.cord(x0, y0, x1, y1, t, { col: BLUE, a: (0.3 + 0.08 * Math.sin(t * 3 + k.phase * 5)) * f, w: 1.6, glow: 5, amp: 5, sag, seed: k.phase * 9 });
+      AK.Rays.cord(x0, y0, x1, y1, t, { col: BLUE, a: (0.3 + 0.08 * Math.sin(t * 3 + k.phase * 5)) * dim, w: 1.6, glow: 5, amp: 5, sag, seed: k.phase * 9 });
       const u = (t * 0.55 + k.esc.i * 0.37) % 1, x = lerp(x0, x1, u), y = lerp(y0, y1, u) + sag * 4 * u * (1 - u); // по нити бежит огонёк
       R.color(0.7, 0.92, 1, 0.75 * f * Math.sin(u * Math.PI), 1); R.soft(x, y, 10);
     }
-    R.color(0.1, 0.42, 0.85, (0.2 + 0.25 * h) * f, 1); R.disc(c.x, c.y, r); // сам пузырь
-    R.color(cr, cg, cb, (0.16 + 0.3 * h) * f, 1); R.soft(c.x, c.y, r * 1.9);
+    R.color(0.1, 0.42, 0.85, (0.2 + 0.25 * h) * dim, 1); R.disc(c.x, c.y, r); // сам пузырь
+    R.color(cr, cg, cb, (0.16 + 0.3 * h) * dim, 1); R.soft(c.x, c.y, r * 1.9);
     R.color(cr, cg, cb, (0.3 + 0.5 * h) * f, 1); R.ring(c.x, c.y, r, 0.05);
     const gap = 0.13, a0 = t * 0.5 - Math.PI / 2, one = TAU / n;
     for (let i = 0; i < n; i++) {
       const on = s.on ? i < s.hp : false, from = a0 + i * one + gap / 2, to = a0 + (i + 1) * one - gap / 2, m = Math.max(2, Math.ceil((to - from) / 0.22));
-      if (!on && s.on) { R.color(cr, cg, cb, 0.16 * f, 1); } else R.color(lerp(0.62, 1, h), lerp(0.88, 1, h), 1, 0.95 * f, 1);
+      if (!on && s.on) { R.color(cr, cg, cb, 0.16 * f, 1); } else R.color(lerp(0.62, 1, h), lerp(0.88, 1, h), 1, 0.95 * bright, 1);
       const w = on ? 5.5 + 2.5 * h : 1.6, q0 = r + 6;
       for (let j = 0; j < m; j++) { const a = lerp(from, to, j / m), b = lerp(from, to, (j + 1) / m); R.line(c.x + Math.cos(a) * q0, c.y + Math.sin(a) * q0, c.x + Math.cos(b) * q0, c.y + Math.sin(b) * q0, w); }
     }
     // блик, как на мыльном пузыре
-    R.color(1, 1, 1, 0.5 * f, 1);
+    R.color(1, 1, 1, 0.5 * dim, 1);
     for (let j = 0; j < 5; j++) { const a = -2.5 + j * 0.16; R.line(c.x + Math.cos(a) * r * 0.86, c.y + Math.sin(a) * r * 0.86, c.x + Math.cos(a + 0.17) * r * 0.86, c.y + Math.sin(a + 0.17) * r * 0.86, 2.6 - Math.abs(j - 2) * 0.7); }
   }
   function fx(e, t) {
