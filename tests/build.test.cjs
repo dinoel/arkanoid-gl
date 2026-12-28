@@ -27,6 +27,10 @@ test('сборка для Poki: состав, адреса, имя, размер
   // Нашивки — отдельно: их грузит только страница «Нашивки» и плашка, по одной картинке (проверяет browser-badges.cjs)
   const patches = list.filter(f => f[0].startsWith('art/patch/')).reduce((n, f) => n + f[1].length, 0);
   assert.ok(patches < 1.1e6, 'картинки нашивок меньше 1,1 МБ, а они ' + patches);
-  assert.ok(size - patches < 5e6, 'архив без нашивок меньше 5 МБ, а он ' + (size - patches));
+  // Прожекторы — тоже по одной картинке, своя у каждой пары морей: на уровень едет не больше 120 КБ (js/lamps-draw.js)
+  const lamps = list.filter(f => f[0].startsWith('art/spot-'));
+  assert.ok(lamps.length === 5 && lamps.every(f => f[1].length < 120e3), 'пять картинок прожекторов легче 120 КБ: ' + lamps.map(f => f[1].length));
+  const later = patches + lamps.reduce((n, f) => n + f[1].length, 0);
+  assert.ok(size - later < 5e6, 'архив без нашивок и прожекторов меньше 5 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });

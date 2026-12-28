@@ -1419,6 +1419,7 @@
       if (g.focus) AK.Focus.sight(g, t);
       if (g.mine) mineWarn(g, t);
       frame(g, t);
+      if (!R.deep) AK.Lamps.rim(g);
       R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g), AK.Ufo.rift(g));
     },
   };

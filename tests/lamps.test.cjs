@@ -1,5 +1,5 @@
 'use strict';
-// node --test tests/lamps.test.cjs — лампы на стенах и темнота дальних морей (lamps.js): где лампы стоят, как играют музыку
+// node --test tests/lamps.test.cjs — прожекторы вокруг поля и темнота дальних морей (lamps.js): где они стоят, как играют музыку
 // (lightshow.js), чем отвечают на мяч, когда гаснет свет и что его возвращает. Как это выглядит, проверяет браузер (browser-smoke.cjs).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -45,6 +45,30 @@ test('лампы есть везде, у каждого моря свои, и к
   AK.Levels.forEach((_, i) => { G.newGame(3, false, i + 1, 'puzzle'); look('головоломка ' + (i + 1)); });
   G.newGame(3, false, 1, 'mine'); look('корабль', false); // он едет вниз мимо ламп
   G.newGame(3, true, 5, 'classic'); look('меню');
+});
+
+test('прожекторы не мешают: куда бы ни повернулись, на поле выглядывает почти одно стекло', () => {
+  const AK = game(3), G = AK.G;
+  G.newGame(3, false, 1, 'classic');
+  for (const q of G.spots) for (let k = -1.4; k <= 1.4; k += 0.1) {
+    q.a = (q.side > 0 ? 0 : q.side ? Math.PI : Math.PI / 2) + k; AK.Lamps.place(q);
+    const deep = q.side > 0 ? q.bx - 13 : q.side ? 707 - q.bx : q.by - 72; // далеко ли от рамки середина стекла
+    assert.ok(deep > -10 && deep < 26, `стекло в ${deep.toFixed(1)} px от рамки`);
+    assert.ok(q.side ? Math.abs(q.by - q.y) < 2.3 * AK.Lamps.UNIT : Math.abs(q.bx - q.x) < 2.3 * AK.Lamps.UNIT, 'не съехал вдоль стены');
+  }
+  assert.ok(2.2 * AK.Lamps.UNIT < 35, 'стекло с ободом — не выше кирпича');
+});
+
+test('у каждого вида есть картинка с кадрами', () => {
+  const AK = game(1), seen = new Set();
+  for (const [kind, K] of Object.entries(AK.Lamps.KINDS)) {
+    const b = fs.readFileSync(path.join(__dirname, '..', K.art)), at = b.indexOf('VP8X') + 12;
+    assert.ok(at > 12 && (b[at - 4] & 16), kind + ': прозрачность есть');
+    assert.deepEqual([b.readUIntLE(at, 3) + 1, b.readUIntLE(at + 3, 3) + 1], [1024, 768], kind + ': 8 × 6 клеток по 128');
+    assert.ok(b.length < 120e3, `${kind}: ${b.length} байт`);
+    seen.add(K.art);
+  }
+  assert.equal(seen.size, 5);
 });
 
 test('светомузыка: в каждом море все лампы водят лучами и меняют цвет, а без музыки горят цветами моря', () => {
@@ -134,7 +158,7 @@ test('последние кирпичи видно и в темноте', () => 
   assert.ok(AK.Lamps.gloom(G) < 0.8, 'посветлело: ' + AK.Lamps.gloom(G));
 });
 
-test('«Затонувший город»: мяч зажигает фонарь, тот горит и гаснет', () => {
+test('«Затонувший город»: мяч зажигает прожектор, тот горит и гаснет', () => {
   const { AK, G, b, run } = at(34, { dark: true }), q = G.spots[4], rung = [];
   AK.A.lamp = (pan, dark) => rung.push(dark);
   assert.equal(AK.Lamps.lit(G), 0);

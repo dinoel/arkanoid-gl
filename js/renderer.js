@@ -12,6 +12,7 @@
   const MAT_STONE = 100, MAT_METAL = 500, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
   const HAZE = 6; // дымка луча лампы (R.beam)
+  const SPOT = 7; // прожектор: кадры картинки (R.spot)
   const ROUND = "4.5"; // px: радиус скругления углов кирпича (не больше ширины фаски)
   const PILLOW = '4.5'; // px: ширина подушки у края
 
@@ -32,7 +33,7 @@
   const FS_MAIN = `#version 300 es
   precision highp float;
   in vec4 v_col; in vec3 v_uv; in vec4 v_lit; in vec3 v_edge;
-  uniform sampler2D u_stone;
+  uniform sampler2D u_stone, u_spot;
   uniform sampler2D u_light; uniform vec2 u_vy; uniform vec2 u_res; uniform vec3 u_amb; uniform float u_gi;
   uniform float u_dark; // темнота (lamps.js): кирпич перестаёт светиться сам и виден только на свету
   // прожекторы для верха кирпичей: xy — источник (px поля со встряской), z — его радиус; xy — ось луча,
@@ -105,7 +106,7 @@
       float D = max(length(d), 1e-3);
       float cone = u_sd[i].z < -1.0 ? 1.0 : smoothstep(u_sd[i].z, u_sd[i].w, dot(d / D, u_sd[i].xy)); // ниже −1 — светит во все стороны
       if (cone <= 0.0) continue;
-      float k = cone * ${TOP_K / Math.PI} * u_sp[i].z / sqrt(D * D + ${TOP_H * TOP_H}.0);
+      float k = cone * ${TOP_K / Math.PI} * u_sp[i].z / sqrt(D * D + ${TOP_H * TOP_H}.0) * (0.45 + 0.55 * smoothstep(0.0, 110.0, D)); // вплотную к лампе свет скользит вдоль грани
       if (n != vec2(0.0)) k *= clamp(0.7 - 0.6 * dot(n, d / D), 0.1, 1.3);
       s += u_sc[i] * k;
     }
@@ -171,10 +172,21 @@
     k *= 1.0 + smoothstep(20.0, 120.0, d) * (0.2 * sin(q + s) + 0.14 * sin(q * 2.3 - s * 1.7 + 1.0));
     return v_col * k;
   }
+  // Прожектор (R.spot): в картинке 8 × 6 клеток, сверху корпус, на три ряда ниже — тот же кадр, где горит только лампа. v_edge.x —
+  // кадр, между соседними переход плавный; v_edge.y — насколько светел корпус; v_col — цвет лампы. Где ярко, добела
+  vec4 spot() {
+    float n = floor(v_edge.x), k = v_edge.x - n;
+    vec2 a = (vec2(mod(n, 8.0), floor(n / 8.0)) + v_uv.xy) / vec2(8.0, 6.0), b = (vec2(mod(n + 1.0, 8.0), floor((n + 1.0) / 8.0)) + v_uv.xy) / vec2(8.0, 6.0);
+    vec4 body = mix(texture(u_spot, a), texture(u_spot, b), k);
+    vec3 fire = mix(texture(u_spot, a + vec2(0.0, 0.5)).rgb, texture(u_spot, b + vec2(0.0, 0.5)).rgb, k) * 1.5;
+    float e = max(v_col.r, max(v_col.g, v_col.b)), w = clamp((max(fire.r, max(fire.g, fire.b)) * e - 0.6) * 0.6, 0.0, 0.62);
+    return vec4(body.rgb * v_edge.y + fire * mix(v_col.rgb, vec3(e), w), body.a);
+  }
   vec4 shape() {
     float m = v_uv.z;
     if (m < 0.5) return v_col;
     if (abs(m - ${HAZE}.0) < 0.5) return haze();
+    if (abs(m - ${SPOT}.0) < 0.5) return spot();
     if (m > ${CELL - 0.5}) return cell();
     if (m > ${MAT_STONE - 0.5}) return material(m);
     float d = length(v_uv.xy);
@@ -808,6 +820,7 @@
     initSky();
     initReef();
     initBlast();
+    initSpots();
     R.ok = true;
   }
 
@@ -902,6 +915,39 @@
   }
   R.reefReady = () => !!reef.img && reef.img.every(i => i.complete && i.naturalWidth > 0);
 
+  // Прожекторы (lamps-draw.js): у каждого вида своя картинка, а на уровне вид один, поэтому у видеокарты всегда только она. Файл читается
+  // в стороне от игры. R.spotReady — картинка уже там
+  let lampTex = null, lampArt = '';
+  const lampFile = {};
+  R.spotReady = false;
+  function initSpots() {
+    lampTex = gl.createTexture(); lampArt = ''; R.spotReady = false;
+    bindTex(13, lampTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_MAX_LOD, 2],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameterf(gl.TEXTURE_2D, k, v);
+  }
+  R.spotArt = async (src, later = false) => { // later — пока только скачать
+    if (src === lampArt || later && lampFile[src] || !R.ok || location.protocol === 'file:') return;
+    if (!later) { lampArt = src; R.spotReady = false; }
+    const tex = lampTex; // пока файл читался, могли смениться уровень и контекст
+    try {
+      lampFile[src] = lampFile[src] || fetch(src).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); });
+      if (later) return void await lampFile[src];
+      const img = await createImageBitmap(await lampFile[src], { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' });
+      if (tex === lampTex && src === lampArt && !gl.isContextLost()) {
+        bindTex(13, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        R.spotReady = true;
+      }
+      img.close();
+    } catch (e) {
+      delete lampFile[src]; console.warn('No spotlight picture:', e.message);
+      setTimeout(() => { if (src === lampArt && !R.spotReady) lampArt = ''; }, 8000); // связь моргнула — попробуем ещё раз
+    }
+  };
+
   // Кадры взрывов (blast.js). R.blastReady — картинка у видеокарты; до этого взрывы рисуются пятнами.
   let blast = null;
   R.blastReady = false;
@@ -983,7 +1029,7 @@
     stoneParams();
     stoneTex = t.tex;
     gl.useProgram(pMain.p);
-    gl.uniform1i(pMain.u.u_stone, 5);
+    gl.uniform1i(pMain.u.u_stone, 5); gl.uniform1i(pMain.u.u_spot, 13);
     bindTex(5, stoneTex);
   }
   // Своя текстура камня вместо запечённой (каналы — как у FS_STONE; сторона — степень двойки)
@@ -1171,7 +1217,7 @@
     fieldY(pMain.u.u_vy);
     gl.uniform1f(pMain.u.u_gi, gi);
     gl.uniform1i(pMain.u.u_light, 3);
-    bindTex(5, stoneTex);
+    bindTex(5, stoneTex); bindTex(13, lampTex);
     gl.uniform2f(pMain.u.u_res, canvas.width, canvas.height);
     gl.uniform3fv(pMain.u.u_amb, R.amb);
     gl.uniform1f(pMain.u.u_dark, R.dark);
@@ -1586,6 +1632,32 @@
     face3();
     ce0 = ce1 = ce2 = 0;
   };
+
+  // Прожектор на шарнире (x, y), луч под углом ang; up — −1, если он зеркальный (на правой стене); unit — px в мерке модели; f — кадр; ahead — на
+  // сколько мерок середина кадра впереди шарнира; (r, g, b) — свет лампы, shade — насколько светел корпус
+  R.spot = (x, y, ang, up, unit, f, ahead, r, g, b, shade, cut) => { // cut — [nx, ny, d]: рисуем только там, где nx·x + ny·y > d
+    const c = Math.cos(ang) * unit, s = Math.sin(ang) * unit;
+    let n = 0;
+    const put = (px, py, u, v) => { edge[n++] = px; edge[n++] = py; edge[n++] = u; edge[n++] = v; };
+    for (let i = 0; i < 4; i++) {
+      const u = i === 1 || i === 2 ? 1 : 0, v = i > 1 ? 1 : 0, p = ahead + (u - 0.5) * SPOT_W, q = (v - 0.5) * SPOT_W * up;
+      box[i * 4] = x + p * c - q * s; box[i * 4 + 1] = y + p * s + q * c; box[i * 4 + 2] = u; box[i * 4 + 3] = v;
+    }
+    for (let i = 0; i < 16; i += 4) {
+      const j = (i + 4) % 16, a = cut ? cut[0] * box[i] + cut[1] * box[i + 1] - cut[2] : 1, d = cut ? cut[0] * box[j] + cut[1] * box[j + 1] - cut[2] : 1;
+      if (a > 0) put(box[i], box[i + 1], box[i + 2], box[i + 3]);
+      if (a > 0 !== d > 0) { const k = a / (a - d), m = o => box[i + o] + (box[j + o] - box[i + o]) * k; put(m(0), m(1), m(2), m(3)); }
+    }
+    ce0 = f; ce1 = shade;
+    for (let i = 4; i + 4 < n; i += 8) { // веером от первой вершины; нечётный хвост — треугольник
+      ensure(4);
+      for (const o of [0, i, i + 4, i + 8 < n ? i + 8 : i + 4]) vert(edge[o], edge[o + 1], r, g, b, 1, edge[o + 2], edge[o + 3], SPOT);
+      face4();
+    }
+    ce0 = ce1 = 0;
+  };
+  const box = new Float32Array(16), edge = new Float32Array(32);
+  const SPOT_W = 3.6; // сторона кадра, мерок
 
   R.line = (x0, y0, x1, y1, w) => {
     let dx = x1 - x0, dy = y1 - y0;

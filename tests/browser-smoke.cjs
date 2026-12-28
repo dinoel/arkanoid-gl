@@ -109,6 +109,9 @@ withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, r
   })`);
   assert.ok(game.ready && game.clock && game.energy > 0.7, 'game audio and intensity ' + JSON.stringify([game.ready, game.piece, game.energy]));
   assert.ok(game.spots.length && game.spots.every(s => Number.isFinite(s.e) && Number.isFinite(s.a) && s.c.every(Number.isFinite)), 'finite animated spotlights');
+  // Картинка прожекторов этого уровня дошла до видеокарты
+  const art = await evaluate(`new Promise(resolve => { const t0 = performance.now(), src = AK.Lamps.KINDS[AK.G.spots[0].kind].art; (function poll() { if (!AK.R.spotReady && performance.now() - t0 < 60000) return void setTimeout(poll, 50); resolve({ src, ready: AK.R.spotReady, got: performance.getEntriesByType('resource').some(r => r.name.includes(src)) }); })(); })`);
+  assert.ok(art.ready && art.got, 'spotlight picture ' + JSON.stringify(art));
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   const shot = await tab.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(out, 'game-lights.png'), Buffer.from(shot.data, 'base64'));
