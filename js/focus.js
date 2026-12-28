@@ -42,7 +42,7 @@
     const f = G.focus, code = G.puzzle.code;
     if (stage === 'wave') return AK.Cavalry.stage(G);
     if (stage === 'floor') return Math.min(G.tower.n + 1, G.tower.floors.length) + '/' + G.tower.floors.length;
-    if (stage === 'geode') return Math.round(100 * (1 - G.goal / (G.geode.quartz - AK.Geode.KEEP))) + '%';
+    if (stage === 'geode') return Math.round(100 * AK.Geode.done(G)) + '%';
     if (stage === 'switch') return '↗';
     if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.order || code.lamps).length;
     if (stage === 'lamps') return [...f.gate.pz.needs].filter(g => AK.Puzzle.flipped(G, g)).length + '/' + f.gate.pz.needs.length;

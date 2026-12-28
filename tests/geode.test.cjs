@@ -161,8 +161,22 @@ test('доля упала вместе с карманом — лава бежи
   assert.ok(g.cells.some(k => k.alive && Math.hypot(k.x - s.x, k.y - s.y) < k.rad), 'источник — на камне, что остался');
 });
 
+test('счётчик растёт от каждого куска, а сто процентов — только когда конёк проснулся', () => {
+  const { G, g, Z, secs, kill } = start();
+  assert.equal(Z.done(G), 0);
+  let was = 0;
+  for (const c of Z.CELLS.filter(q => q.layer !== 2).slice(0, 12)) if (g.cells[c.i].alive) {
+    kill(c.i); secs(0.05);
+    assert.ok(Z.done(G) > was, 'корка тоже считается'); was = Z.done(G);
+  }
+  for (const c of Z.CELLS.filter(q => q.layer === 2)) if (Z.left(G) > 0) { kill(c.i); if (!g.wake) assert.ok(Z.done(G) >= was && Z.done(G) < 1); was = Z.done(G); }
+  secs(0.2);
+  assert.ok(g.wake && Z.done(G) === 1);
+});
+
 test('музыка полнеет с каждым шагом: этапы от первого до четвёртого по одному разу', () => {
   const { g, Z, secs, kill, scenes } = start();
+  for (const c of Z.CELLS.filter(q => q.layer !== 2)) if (g.cells[c.i].alive) { kill(c.i); secs(0.05); }
   for (const c of Z.CELLS.filter(q => q.layer === 2)) { if (Z.left({ geode: g }) <= 1) break; kill(c.i); secs(0.05); }
   assert.deepEqual(scenes, [['geode', 1], ['geode', 2], ['geode', 3], ['geode', 4]]);
 });

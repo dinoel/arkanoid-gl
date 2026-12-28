@@ -99,6 +99,14 @@
   // Сколько кристаллов ещё держит конька
   const quartz = g => { let n = 0; for (const k of g.cells) if (k.alive && k.kind === 'quartz') n++; return n; };
   Z.left = G => (G.geode.wake ? 0 : Math.max(0, quartz(G.geode) - KEEP));
+  // Сколько сделано, 0…1: растёт от каждого куска. Кристаллы весят больше: уровень кончается, когда кончились они
+  Z.done = G => {
+    const g = G.geode;
+    if (g.wake) return 1;
+    let rock = 0;
+    for (const k of g.cells) if (!k.alive && k.kind !== 'quartz') rock++;
+    return Math.min(0.99, 0.4 * rock / (N - g.quartz) + 0.6 * (1 - Z.left(G) / (g.quartz - KEEP)));
+  };
 
   // ---------- Обвалы ----------
   // Что ни за что не держится — падает; ослабшая доля начинает трещать
@@ -287,8 +295,9 @@
   }
   // Под аммонитом лежит бонус
   Z.shell = k => k.pz?.geo != null && ART.shells.includes(k.pz.geo);
-  // Музыка полнеет с каждым шагом к коньку
-  Z.tune = G => { const g = G.geode, s = Math.min(4, 1 + Math.floor(4 * (1 - Z.left(G) / Math.max(1, g.quartz - KEEP)))); g.stage = s; AK.A.scene('geode', { stage: s }); };
+  // Музыка полнеет, чем больше разбито
+  const stage = G => Math.min(4, 1 + Math.floor(4 * Z.done(G)));
+  Z.tune = G => { AK.A.scene('geode', { stage: G.geode.stage = stage(G) }); };
   // Мяч ударил статую: поёт золото
   Z.ring = (G, k, b) => {
     const g = G.geode;
@@ -323,7 +332,7 @@
         g.skin[i] = Math.max(0, g.skin[i] - dt * 2.2);
       }
     }
-    if (g.dirty && !g.wake) { g.dirty = false; settle(G); if (!G.demo && Math.min(4, 1 + Math.floor(4 * free)) !== g.stage) Z.tune(G); }
+    if (g.dirty && !g.wake) { g.dirty = false; settle(G); if (!G.demo && stage(G) !== g.stage) Z.tune(G); }
     for (const b of g.lobes) {
       const want = b.gone ? 0 : b.creak > 0 ? 1 : clamp((1.15 - b.load) * 1.1, 0, 0.75);
       b.heat += (want - b.heat) * (1 - Math.exp(-dt * 5));
