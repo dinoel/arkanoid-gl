@@ -39,7 +39,7 @@
   ];
   const SHIPS = ['signal', [0.55, 0.85, 1], [0.25, 0.6, 1], [0.7, 1, 0.9]], MENU = SEAS[0];
 
-  const Lamps = AK.Lamps = { KINDS, SEAS, FLOOD, SOFT, GI, solo: false };
+  const Lamps = AK.Lamps = { KINDS, SEAS, FLOOD, SOFT, GI };
   // В головоломке лампа — по её сюжету, а краски — от её кирпичей
   const PUZZLES = {
     lighthouse: 'beacon', mirrors: 'beacon', bells: 'beacon', tailwind: 'beacon', express: 'beacon', safe: 'signal', fuse: 'signal', battery: 'signal', foundry: 'signal',
@@ -90,11 +90,11 @@
   const BURN = 15, NAP = 5, LAST_BREATH = 2.5;               // сколько горит зажжённый прожектор в городе и в океане и за сколько до конца замигает
   const KEEP = 4.2, SEE = 190, BLAZE = 300;          // glow: сколько кирпич помнит свет, с; докуда достаёт мяч и взрыв, px
   const FEW = 8;                                     // осталось кирпичей меньше — темнота редеет, чтобы не искать их на ощупь
-  // Концерт (Lamps.solo, ссылка ?light=spots): в начале уровня общий свет гаснет, и до его конца светят одни прожекторы. G.solo — насколько
-  // погас, 0…1. В «Эхе» комната темна по-своему
+  // Бой с боссом — как концерт: общий свет гаснет, и до конца боя светят одни прожекторы, а от босса в их лучах ложатся тени (shadows.js).
+  // G.solo — насколько погас, 0…1. У маленьких боссов «Часовой башни» свет свой
   const HOUSE = 1.2;                                 // сколько в начале уровня горит общий свет, с
   function house(G, dt) {
-    const want = Lamps.solo && !G.demo && !G.puzzle?.echo && G.state !== 'clear' && G.state !== 'over' && G.levelTime > HOUSE ? 1 : 0;
+    const want = G.boss && !G.demo && !G.puzzle && G.state !== 'clear' && G.state !== 'over' && G.levelTime > HOUSE ? 1 : 0;
     G.solo = clamp((G.solo || 0) + clamp(want - (G.solo || 0), -dt / 0.8, dt / 1.6), 0, 1);
   }
   Lamps.start = G => {

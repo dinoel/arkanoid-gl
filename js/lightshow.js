@@ -34,6 +34,7 @@
     (q, n, g) => { const b = g.balls[0]; return b ? [b.x, b.y] : [W / 2, 620]; },                  // на мяч
   ];
   const BALL_FIG = 5;
+  const LEAD = [0.75, 0.4], KEY = [1, 0.95, 0.86]; // насколько верхние прожекторы и верхние боковые заняты боссом и какой свет у верхних
   const LIM = 1.3; // насколько луч может отклониться от перпендикуляра к своей стене, рад
 
   const S = {
@@ -116,6 +117,7 @@
       const wash = 0.26 + 0.2 * e + 0.3 * S.pad;
       const kickC = mix(S.bass.c, WHITE, 0.3), snareC = U.hsl(S.chordH + 0.5, 1, 0.6), sparkC = mix(S.chord, WHITE, 0.6);
       const leadOff = clamp((S.lead.m - 67) / 12, -1, 1) * 0.45 * Math.min(1, S.lead.e * 2);
+      const star = g.solo > 0 && g.boss && !g.boss.dying && g.boss.core; // общий свет погашен: верхние прожекторы ведут босса, как артиста на сцене, а боковые на его высоте к нему тянутся
       for (const q of S.spots) {
         const idle = q.ang + q.amp * Math.sin(t * q.fr + q.ph);
         const target = clk ? aim(q, FIGS[S.fig](q, S.n, g)) : idle;
@@ -123,6 +125,7 @@
         let a = q.af + nod * q.side;
         if (q.row < 0) a -= leadOff * (q.x < W / 2 ? 1 : -1); // выше нота — ближе к середине
         q.a = idle + (a - idle) * D + 0.4 * q.sw; // толкнули лампу — качнулся и луч
+        if (star && q.row < 1) q.a += wrap(aim(q, [star.x, star.y]) - q.a) * LEAD[q.row + 1] * g.solo;
         if (S.tap && g.state !== 'over') q.sv += 0.5 * S.kick * (q.ri % 2 ? 1 : -1); // прожекторы качает барабан
         const wide = 0.55 + 0.1 * Math.sin(t * 0.8 + q.ph) + D * (0.3 * hit * e + 0.25 * S.lead.e * (q.row <= 0 ? 1 : 0)) + 0.3 * q.flare;
         q.open += (clamp(wide, 0, 1) - q.open) * (1 - f(10));
@@ -142,6 +145,7 @@
         const col = [r / em, gg / em, b / em];
         em = Math.min(em, 2.2);
         q.c = mix(q.col, col, D);
+        if (star && q.row < 0) q.c = mix(q.c, KEY, 0.6 * g.solo); // и светят почти белым: видно его собственные краски
         q.e = (1 + (em - 1) * D + 0.9 * q.flare) * q.on;
         q.e *= 0.95 + 0.05 * Math.sin(t * 1.3 + q.ph);
       }

@@ -41,15 +41,16 @@
 
   // ---------- Свет ламп ----------
   // Источники в этом кадре — для каскадов (пол) и для верха кирпичей (renderer.js)
-  const lights = [], SOLO = Lamps.SOLO = { low: 0.55, gain: 1.25, wide: 0.35 };
+  const lights = [], SOLO = Lamps.SOLO = { low: 0.8, gain: 0.85, wide: 0.35 };
   Lamps.lights = (g, gloom) => {
     lights.length = 0;
+    for (const q of g.spots) Lamps.place(q);
+    R.shades(R.solo > 0.01 && g.boss ? AK.Shadows.cast(g.spots, g.bricks) : 0);
     for (const q of g.spots) {
       const K = Lamps.KINDS[q.kind], solo = R.solo, wide = K.flood ? R.dark * (1 - solo) : 0, s = q.light || (q.light = { col: [0, 0, 0] });
       const e = lerp(K.e, K.flood || K.e, wide) * lerp(q.e, SOLO.low + SOLO.gain * q.e, solo) * (1 - 0.72 * gloom) * (q.burn > 0 ? 1 + 1.3 * R.dark : 1);
-      Lamps.place(q);
       if (e < 0.4) continue;
-      s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = lerp(Lamps.GI, 1.2, wide) * (1 - 0.15 * solo); s.half = lerp(K.half * lerp(0.85, 1.1, q.open) * (1 + SOLO.wide * solo), Lamps.FLOOD, wide); s.soft = lerp(Lamps.SOFT, 1, wide);
+      s.sha = q.sha; s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = lerp(Lamps.GI, 1.2, wide) * (1 - 0.15 * solo); s.half = lerp(K.half * lerp(0.85, 1.1, q.open) * (1 + SOLO.wide * solo), Lamps.FLOOD, wide); s.soft = lerp(Lamps.SOFT, 1, wide);
       for (let i = 0; i < 3; i++) s.col[i] = q.c[i] ** 1.5 * e; // сам свет гуще, чем лампа: иначе у лампы пол выгорает добела
       lights.push(s);
     }
@@ -68,8 +69,9 @@
       const K = Lamps.KINDS[q.kind];
       if (q.e < 0.03) continue;
       if (K.flood && dark > 0.02) { const h = k * dark * Math.min(1.4, q.e); col(q.c, 0.42 * h, 1, 1); R.soft(q.bx, q.by, 210); col(q.c, 0.3 * h, 1, 1); R.soft(q.bx, q.by, 90); }
-      col(q.c, k * q.e * (q.burn > 0 ? 1 + 0.8 * dark : 1), 1, 1);
-      R.beam(q.bx, q.by, q.a, K.half * lerp(0.85, 1.1, q.open), 480, t * 0.5 + q.seed);
+      const lead = q.row < 0 ? R.solo : 0; // верхние в бою ведут босса: их лучи достают до моря, и видно, как он их перекрывает (у корабля и без того светлая стена)
+      col(q.c, k * lerp(q.e, 0.7 + 0.45 * q.e, R.solo) * (1 + (g.mine ? 0.8 : 1.7) * lead) * (q.burn > 0 ? 1 + 0.8 * dark : 1), 1, 1);
+      R.beam(q.bx, q.by, q.a, K.half * lerp(0.85, 1.1, q.open) * (1 + 0.25 * lead), 480 + 180 * R.solo + 320 * lead, t * 0.5 + q.seed, R.shaded ? q.sha : -1);
     }
   };
 

@@ -59,20 +59,62 @@ test('прожекторы не мешают: куда бы ни поверну�
   assert.ok(2.2 * AK.Lamps.UNIT < 35, 'стекло с ободом — не выше кирпича');
 });
 
-test('концерт (?light=spots): общий свет гаснет после начала уровня и загорается в конце; без ссылки не гаснет никогда', () => {
+test('общий свет гаснет только в бою с боссом: после начала уровня и до конца боя', () => {
   const AK = game(3), G = AK.G, run = s => { for (let i = 0; i < s * 60; i++) G.update(1 / 60); };
   G.newGame(3, false, 1, 'classic'); run(5);
-  assert.equal(G.solo, 0);
-  AK.Lamps.solo = true;
-  G.newGame(3, false, 1, 'classic'); run(0.8);
-  assert.equal(G.solo, 0, 'сначала видно весь уровень');
+  assert.equal(G.solo, 0, 'на обычном уровне свет горит');
+  G.newGame(3, false, 4, 'classic');
+  assert.ok(G.boss); run(0.8);
+  assert.equal(G.solo, 0, 'сначала видно всё поле');
   run(4);
   assert.equal(G.solo, 1);
   G.state = 'clear';
   for (let i = 0; i < 60; i++) AK.Lamps.step(G, 1 / 60);
-  assert.equal(G.solo, 0, 'уровень пройден — свет в зале');
-  G.newGame(3, false, AK.Puzzle.levelOf(AK.Levels.filter(l => l.focus).findIndex(l => l.look === 'echo')), 'puzzle'); run(4);
-  assert.ok(G.puzzle.echo && G.solo === 0, 'в «Эхе» своя темнота');
+  assert.equal(G.solo, 0, 'босс побеждён — свет в зале');
+  G.newGame(3, false, AK.Puzzle.levelOf(AK.Levels.filter(l => l.focus).findIndex(l => l.focus.id === 'clocktower')), 'puzzle'); run(4);
+  assert.ok(G.boss && G.solo === 0, 'у маленьких боссов «Часовой башни» свет свой');
+});
+
+test('тени: за кирпичом темно, перед ним и сбоку — нет; стекло и то, чего ещё нет, света не держат', () => {
+  const AK = game(1), S = AK.Shadows, lamp = { bx: 360, by: 70, a: Math.PI / 2 };
+  const box = (x, y, w, h, more) => ({ alive: true, n: 4, x, y, rad: Math.hypot(w, h) / 2, world: [x - w / 2, y - h / 2, x + w / 2, y - h / 2, x + w / 2, y + h / 2, x - w / 2, y + h / 2], ...more });
+  const dark = (bricks, x, y, q = lamp) => { S.cast([q], bricks); return S.at(q, x, y); };
+  const k = box(360, 300, 90, 40);
+  assert.ok(dark([k], 360, 500) > 0.99, 'за кирпичом');
+  assert.equal(dark([k], 360, 200), 0, 'перед ним');
+  assert.equal(dark([k], 520, 500), 0, 'в стороне');
+  const edge = dark([k], 360 + 45 * (500 - 70) / (280 - 70), 500);
+  assert.ok(edge > 0.25 && edge < 0.75, `край тени мягкий: ${edge}`);
+  assert.ok(Math.abs(S.data[S.COLS] - (280 - 70)) < 1, 'упёрлась в ближнюю грань, а не в дальнюю');
+  // чем дальше от кирпича, тем тень шире и край у неё размытее
+  const width = y => { let n = 0; S.cast([lamp], [k]); for (let x = 100; x < 620; x++) if (S.at(lamp, x, y) > 0.5) n++; return n; };
+  assert.ok(width(700) > 1.4 * width(420));
+  for (const more of [{ kind: 'glass' }, { ghost: true }, { alive: false }, { show: 0.2 }, { vis: 0.1 }]) assert.equal(dark([{ ...k, ...more }], 360, 500), 0, JSON.stringify(more));
+  assert.equal(dark([box(360, 30, 90, 40)], 360, 500), 0, 'кирпич позади лампы ей не мешает');
+  // лампа вплотную к кирпичу и кирпич наполовину позади неё: числа остаются числами
+  dark([box(360, 78, 60, 40), box(330, 66, 200, 30)], 360, 500);
+  assert.ok(S.data.every(Number.isFinite));
+  const side = { bx: 20, by: 300, a: 0 };
+  assert.ok(dark([box(200, 300, 40, 60)], 600, 300, side) > 0.99, 'боковая лампа — так же');
+});
+
+test('в бою прожекторы ведут босса, и каждый из десяти отбрасывает тень', () => {
+  for (let sea = 1; sea <= 10; sea++) {
+    const AK = game(7), G = AK.G;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/lightshow.js'), 'utf8'), { window: { AK } });
+    G.newGame(7, false, sea * 4, 'classic');
+    for (let i = 0; i < 60 * 8; i++) { G.update(1 / 60); AK.Show.update(G, i / 60); }
+    const c = G.boss.core, tops = G.spots.filter(q => q.row < 0), n = AK.Shadows.cast(G.spots, G.bricks);
+    assert.equal(n, Math.min(G.spots.length, AK.Shadows.ROWS));
+    assert.ok(G.spots.length <= AK.Shadows.ROWS, 'полоски теней хватает всем');
+    for (const q of tops) {
+      const to = Math.atan2(c.y - q.by, c.x - q.bx), off = Math.abs(Math.atan2(Math.sin(q.a - to), Math.cos(q.a - to)));
+      assert.ok(off < 0.45, `${G.boss.kind}: луч в стороне на ${off.toFixed(2)}`);
+    }
+    let k = 0;
+    for (let x = 30; x < 700; x += 10) for (const q of G.spots) k = Math.max(k, AK.Shadows.at(q, x, 760));
+    assert.ok(k > 0.5, `${G.boss.kind}: тени нет`);
+  }
 });
 
 test('у каждого вида есть картинка с кадрами', () => {

@@ -86,7 +86,7 @@
     const q = rig(bs.z), tr = bs.turn = { yaw: rng() < 0.5 ? 0 : Math.PI, yt: 0, yv: 0 };
     tr.yt = tr.yaw;
     let dir = tr.yaw ? -1 : 1, nose = 0.12, jaw = 0.2, snap = 0, lx = null, ly = 0, lvx = 0, lvy = 0, cx = null, cy = 0;
-    let prey = null, chew = 0, full = 0, way = [0, 1], teeth = 9, blink = 0, tw = 0;
+    let prey = null, chew = 0, full = 0, way = [0, 1], teeth = 9, blink = 0, tw = 0, soft = 1;
     let gape = null; // первый контур пасти: по нему она анфас становится круглой
     bs.mouth = () => jaw;
     bs.glare = 0; // с: сколько ещё светит разбитый фонарик (escort.js)
@@ -287,10 +287,11 @@
       // фонарь
       if (c.alive && c.show > 0) {
         const s = c.show * SZ, pu = 0.88 + 0.12 * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 17), x = c.x, y = c.y;
-        R.color(glow[0], glow[1], glow[2], 0.3 * pu * c.show, 1); R.soft(x, y, 92 * s);
+        soft += ((bs.ward ? 0.22 : 1) - soft) * 0.08; // под щитом и так светло: иначе вместо глаза белый ком
+        R.color(glow[0], glow[1], glow[2], 0.3 * pu * c.show * soft, 1); R.soft(x, y, 92 * s);
         for (let i = 0; i < 8; i++) { // лучи-реснички
           const u = (i / 8) * TAU + t * 0.25, l = (30 + 7 * Math.sin(t * 2 + i * 2.1)) * s;
-          R.color(0.7, 1, 0.95, 0.3 * pu, 1); R.line(x + Math.cos(u) * 19 * s, y + Math.sin(u) * 19 * s, x + Math.cos(u) * l, y + Math.sin(u) * l, 1.4);
+          R.color(0.7, 1, 0.95, 0.3 * pu * soft, 1); R.line(x + Math.cos(u) * 19 * s, y + Math.sin(u) * 19 * s, x + Math.cos(u) * l, y + Math.sin(u) * l, 1.4);
         }
         const pull = 1.25 * Math.tanh(lvx * 0.005);
         for (let i = -2; i <= 2; i++) { // бахрома под фонарём
@@ -302,8 +303,8 @@
           strand(v, glow, 0.5 * c.show, 1.2);
           R.color(0.9, 1, 1, c.show, 1); R.disc(v[10], v[11], 2);
         }
-        eye(x, y, 12.5 * s, bs, glow);
-        R.color(1, 1, 1, 0.5 * c.show, 1); R.ring(x, y, 16.5 * s, 0.1);
+        eye(x, y, 12.5 * s, bs, glow, soft);
+        R.color(1, 1, 1, 0.5 * c.show * soft, 1); R.ring(x, y, 16.5 * s, 0.1);
       }
       hpBar(bs);
     };

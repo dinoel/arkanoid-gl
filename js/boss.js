@@ -482,10 +482,10 @@
   // ---------- Рисование ----------
   // Глаз: тёмная впадина, светящаяся радужка и зрачок-щель, который смотрит на look. Заряд раскаляет радужку
   // и расширяет зрачок, удар — белая вспышка.
-  function eye(x, y, r, bs, col) {
+  function eye(x, y, r, bs, col, halo = 1) {
     const ch = bs.charge, lx = bs.look[0] * r * 0.3, ly = bs.look[1] * r * 0.3;
     R.lit(0);
-    R.color(col[0], col[1], col[2], 0.3 + 0.45 * ch, 1); R.soft(x, y, r * (2.4 + 1.6 * ch));
+    R.color(col[0], col[1], col[2], (0.3 + 0.45 * ch) * halo, 1); R.soft(x, y, r * (2.4 + 1.6 * ch));
     R.color(0.03, 0.01, 0.04, 1); R.disc(x, y, r);
     const ic = lighter(col, 0.15 + 0.55 * ch);
     R.color(ic[0], ic[1], ic[2], 1, 1); R.disc(x + lx * 0.5, y + ly * 0.5, r * 0.8);

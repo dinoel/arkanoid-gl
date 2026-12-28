@@ -7,6 +7,7 @@
   const MAX_TOP = 12; // прожекторов, которые светят на верх кирпичей
   const MAX_WARP = 4;  // ударных волн, которые преломляют картину
   const TOP_H = 60;   // на сколько px лампы выше верха кирпичей
+  const LIM_TOP = '1.0', LIM_RISE = '3.0'; // когда светят одни прожекторы: самый яркий свет на кирпиче и насколько поднят слабый
   const TOP_K = 0.7;  // доля света на верх: светлый кирпич не должен пересвечиваться до белого
   // Материалы кирпичей (FS_MAIN material): полированный камень, металл
   const MAT_STONE = 100, MAT_METAL = 500, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
@@ -39,6 +40,11 @@
   // прожекторы для верха кирпичей: xy — источник (px поля со встряской), z — его радиус; xy — ось луча,
   // zw — косинусы внешнего и внутреннего края конуса; излучение
   uniform int u_ns; uniform vec3 u_sp[${MAX_TOP}]; uniform vec4 u_sd[${MAX_TOP}]; uniform vec3 u_sc[${MAX_TOP}];
+  // тени в лучах (shadows.js): строка u_sha — прожектор, поперёк — тангенс угла от оси луча; r — где луч упёрся (px вдоль оси),
+  // g — насколько он там перекрыт. u_sr — строка источника (меньше нуля — теней нет)
+  uniform sampler2D u_sha; uniform float u_sr[${MAX_TOP}];
+  uniform float u_solo; // светят одни прожекторы
+  vec2 wall(float row, float l, float y) { return texture(u_sha, vec2(y / (l * ${2 * AK.Shadows.SPAN}) + 0.5, row)).rg; }
   out vec4 o;
   float lum(vec3 c) { return dot(c, vec3(0.3, 0.5, 0.2)); }
 
@@ -108,6 +114,11 @@
       if (cone <= 0.0) continue;
       float k = cone * ${TOP_K / Math.PI} * u_sp[i].z / sqrt(D * D + ${TOP_H * TOP_H}.0) * (0.45 + 0.55 * smoothstep(0.0, 110.0, D)); // вплотную к лампе свет скользит вдоль грани
       if (n != vec2(0.0)) k *= clamp(0.7 - 0.6 * dot(n, d / D), 0.1, 1.3);
+      if (u_sr[i] >= 0.0) { // чем глубже за краем, обращённым к лампе, тем темнее: у тела есть светлый бок и тёмный
+        float l = dot(d, u_sd[i].xy);
+        vec2 w = wall(u_sr[i], max(l, 1.0), u_sd[i].x * d.y - u_sd[i].y * d.x);
+        k *= 1.0 - 0.72 * w.g * (1.0 - exp(-max(l - w.r - 8.0, 0.0) / 60.0));
+      }
       s += u_sc[i] * k;
     }
     return s;
@@ -170,6 +181,11 @@
     float k = 1.0 - a * a, q = a * v_edge.x * 9.0, s = v_edge.z;
     k *= k * u * u * (1.0 + 0.6 * n) * (0.55 + 0.9 * exp(-d / 70.0)) * smoothstep(0.0, 14.0, d);
     k *= 1.0 + smoothstep(20.0, 120.0, d) * (0.2 * sin(q + s) + 0.14 * sin(q * 2.3 - s * 1.7 + 1.0));
+    float row = floor((v_uv.z - ${HAZE}.0) * 32.0 + 0.5); // R.beam: номер полоски теней плюс один
+    if (row > 0.5) { // за кирпичом в луче темно; край тени чуть колышется, как всё в воде
+      vec2 w = wall((row - 0.5) / ${AK.Shadows.ROWS}.0, max(p.x, 1.0), p.y + 0.007 * p.x * sin(p.x * 0.03 - s * 2.4));
+      k *= 1.0 - 0.92 * w.g * smoothstep(-6.0, 14.0, p.x - w.r);
+    }
     return v_col * k;
   }
   // Прожектор (R.spot): в картинке 8 × 6 клеток, сверху корпус, на три ряда ниже — тот же кадр, где горит только лампа. v_edge.x —
@@ -234,6 +250,10 @@
       if (fc.y < 0.0) Lc = Lc * exp(fc.y * 7.0) + vec3(0.16, 0.42, 0.50) * min(-fc.y * 8.0, 1.0); // в глубине под полем — свой свет
       vec3 L = u_amb + Lc;
       L /= 1.0 + L * 0.06; // мягкий предел у самого источника
+      if (u_solo > 0.0) { // в темноте лучи ярче, и там, где их сошлось несколько, камень выгорал бы: у света — потолок, цвет его тот же
+        float m = max(L.r, max(L.g, L.b));
+        L *= mix(1.0, ${LIM_TOP} * (1.0 - exp(-m * ${LIM_RISE})) / max(m, 1e-4), u_solo);
+      }
       c.rgb *= mix(vec3(1.0 - 0.93 * u_dark * smoothstep(-0.05, 0.06, fc.y)), L, v_lit.x); // под водой темноты нет: рыбок видно
     }
     c.rgb += glow;
@@ -282,6 +302,8 @@
     return (texture(u_light, t0).rgb * s0.x + texture(u_light, vec2(t1.x, t0.y)).rgb * s1.x) * s0.y
       + (texture(u_light, vec2(t0.x, t1.y)).rgb * s0.x + texture(u_light, t1).rgb * s1.x) * s1.y;
   }
+  // Одни прожекторы светят ярче, и у самой лампы облака выгорали бы пятном — там свет придерживаем
+  vec3 shine(vec3 l, float k) { return l / (1.0 + u_solo * k * max(l.r, max(l.g, l.b))); }
   // мягкое плечо: тёмные и средние тона как есть, яркие плавно упираются в потолок
   vec3 shoulder(vec3 col) {
     float l = lum(col), kn = 0.2, mx = 0.55;
@@ -298,7 +320,7 @@
     float tw = 0.6 + 0.4 * sin(u_time * 2.0 + s * 40.0);
     col += vec3(0.5, 0.8, 1.0) * step(0.9988, s) * tw * 0.38;
     col *= 1.0 - 0.86 * u_dark;
-    if (u_gi > 0.5) col += shoulder(smoothLight(uv) * (mix(0.105, 0.045, u_solo) + (0.18 + 0.4 * u_solo) * art));
+    if (u_gi > 0.5) col += shoulder(shine(smoothLight(uv), 0.8) * (mix(0.105, 0.045, u_solo) + (0.18 + 0.44 * u_solo) * art));
     return col;
   }
   // ---- Корпус корабля пришельцев ----
@@ -364,7 +386,7 @@
       alb = mix(vec3(0.025,0.046,0.085), vec3(0.37,0.16,0.06), slat * step(5.0, db) * step(db, 15.0));
       em += lampC * alive * (1.0 - smoothstep(0.5, 2.0, abs(db - 2.5))) * 0.66;
     }
-    vec3 col = u_gi > 0.5 ? shoulder(alb * (u_amb + texture(u_light, uv).rgb) * 1.6) : alb * 0.75;
+    vec3 col = u_gi > 0.5 ? shoulder(alb * (u_amb + shine(texture(u_light, uv).rgb, 0.25)) * 1.6) : alb * 0.75;
     col = col * (alive > 0.5 ? 1.0 : 0.6) + em;
     float m = smoothstep(ty - 1.0, ty + 1.0, p.y) * (1.0 - smoothstep(bot - 1.0, bot + 1.0, p.y));
     return vec4(col, m);
@@ -822,6 +844,7 @@
     initReef();
     initBlast();
     initSpots();
+    initShades();
     R.ok = true;
   }
 
@@ -1030,7 +1053,7 @@
     stoneParams();
     stoneTex = t.tex;
     gl.useProgram(pMain.p);
-    gl.uniform1i(pMain.u.u_stone, 5); gl.uniform1i(pMain.u.u_spot, 13);
+    gl.uniform1i(pMain.u.u_stone, 5); gl.uniform1i(pMain.u.u_spot, 13); gl.uniform1i(pMain.u.u_sha, 14);
     bindTex(5, stoneTex);
   }
   // Своя текстура камня вместо запечённой (каналы — как у FS_STONE; сторона — степень двойки)
@@ -1219,21 +1242,22 @@
     fieldY(pMain.u.u_vy);
     gl.uniform1f(pMain.u.u_gi, gi);
     gl.uniform1i(pMain.u.u_light, 3);
-    bindTex(5, stoneTex); bindTex(13, lampTex);
+    bindTex(5, stoneTex); bindTex(13, lampTex); bindTex(14, shadeTex);
+    gl.uniform1f(pMain.u.u_solo, gi ? R.solo : 0);
     gl.uniform2f(pMain.u.u_res, canvas.width, canvas.height);
     gl.uniform3fv(pMain.u.u_amb, R.amb);
     gl.uniform1f(pMain.u.u_dark, R.dark);
     gl.uniform1i(pMain.u.u_ns, top.n);
     if (top.n) {
       for (let i = 0; i < top.n; i++) { top.ps[i * 3] = top.p[i * 3] + shx; top.ps[i * 3 + 1] = top.p[i * 3 + 1] + shy; top.ps[i * 3 + 2] = top.p[i * 3 + 2]; }
-      gl.uniform3fv(pMain.u.u_sp, top.ps); gl.uniform4fv(pMain.u.u_sd, top.d); gl.uniform3fv(pMain.u.u_sc, top.c);
+      gl.uniform3fv(pMain.u.u_sp, top.ps); gl.uniform4fv(pMain.u.u_sd, top.d); gl.uniform3fv(pMain.u.u_sc, top.c); gl.uniform1fv(pMain.u.u_sr, top.r);
     }
   };
 
   // Прожекторы, которые светят на верх кирпичей в этом кадре (задаются до R.begin): x, y — источник в px поля,
   // r — его радиус, ang — ось луча, half — полуугол конуса (π и больше — светит во все стороны), soft — доля полуугла, на которой свет гаснет
   // к краю (как у R.giSpot), col — излучение.
-  const top = { n: 0, p: new Float32Array(MAX_TOP * 3), ps: new Float32Array(MAX_TOP * 3), d: new Float32Array(MAX_TOP * 4), c: new Float32Array(MAX_TOP * 3) };
+  const top = { n: 0, p: new Float32Array(MAX_TOP * 3), ps: new Float32Array(MAX_TOP * 3), d: new Float32Array(MAX_TOP * 4), c: new Float32Array(MAX_TOP * 3), r: new Float32Array(MAX_TOP) };
   R.topLights = function (list) {
     top.n = Math.min(list.length, MAX_TOP);
     for (let i = 0; i < top.n; i++) {
@@ -1241,8 +1265,22 @@
       top.p.set([s.x, s.y, s.r], i * 3);
       top.d.set(s.half < Math.PI ? [Math.cos(s.ang), Math.sin(s.ang), Math.cos(s.half), Math.cos(s.half * (1 - s.soft))] : [0, 0, -2, -1], i * 4);
       top.c.set(s.col, i * 3);
+      top.r[i] = R.shaded && s.sha >= 0 ? (s.sha + 0.5) / AK.Shadows.ROWS : -1;
     }
   };
+  // Тени прожекторов в этом кадре (до R.topLights): n полосок из AK.Shadows.data, 0 — теней нет
+  let shadeTex = null;
+  R.shades = n => {
+    R.shaded = n > 0;
+    if (n) { bindTex(14, shadeTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AK.Shadows.COLS, n, gl.RG, gl.FLOAT, AK.Shadows.data); }
+  };
+  function initShades() {
+    shadeTex = gl.createTexture(); R.shaded = false;
+    bindTex(14, shadeTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, AK.Shadows.COLS, AK.Shadows.ROWS, 0, gl.RG, gl.FLOAT, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  }
 
   // Вода в этом кадре (задаётся до R.begin): w — AK.Water или null. Рябь и пена уходят в текстуру RG16F
   // на четвёртом блоке. hull — ракетка в воде: [x, y, полудлина, радиус, высота мениска, ход] или null.
@@ -1624,13 +1662,14 @@
 
   // Дымка луча лампы из (x, y): ось под углом ang, полуугол half (острый), длина len, color — цвет у источника; seed — сдвиг
   // струй. Рисуется треугольником: у четырёхугольника вдвое больше точек, и половина из них пустые
-  R.beam = (x, y, ang, half, len, seed = 0) => {
+  R.beam = (x, y, ang, half, len, seed = 0, row = -1) => { // row — полоска теней (shadows.js)
     ensure(3);
     const c = Math.cos(ang), sn = Math.sin(ang), tg = Math.tan(half), h = tg * len;
     ce0 = tg; ce1 = len; ce2 = seed;
-    vert(x, y, cr, cg, cb, ca, 0, 0, HAZE);
-    vert(x + len * c + h * sn, y + len * sn - h * c, cr, cg, cb, ca, len, -h, HAZE);
-    vert(x + len * c - h * sn, y + len * sn + h * c, cr, cg, cb, ca, len, h, HAZE);
+    const m = HAZE + (row + 1) / 32;
+    vert(x, y, cr, cg, cb, ca, 0, 0, m);
+    vert(x + len * c + h * sn, y + len * sn - h * c, cr, cg, cb, ca, len, -h, m);
+    vert(x + len * c - h * sn, y + len * sn + h * c, cr, cg, cb, ca, len, h, m);
     face3();
     ce0 = ce1 = ce2 = 0;
   };

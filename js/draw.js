@@ -165,7 +165,7 @@
       const s = appear(g, k);
       if (s <= 0) continue;
       const wo = s !== 1 ? scaled(k.world, k.n, k.x, k.y, s, tmpO) : k.world;
-      const [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color, f = k.kind === 'bumper' ? 0 : k.flash * E_HIT; // бампер вспыхивает своим цветом (gear-draw.js)
+      const [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.color, f = k.kind === 'bumper' ? 0 : k.flash * E_HIT * (1 - 0.6 * R.solo); // бампер вспыхивает своим цветом (gear-draw.js)
       if (k.kind === 'explosive') {
         const q = AK.Charge.light(k, t, 0) * s;
         R.color(q + f, q * 0.42 + f, q * 0.1 + f, 1);
@@ -284,7 +284,8 @@
     if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
     const f = TOUGH[k.kind] ? 0.7 + 0.3 * (Math.max(0, k.hp) / k.maxHp)
       : k.kind === 'steel' ? 0.62 + 0.38 * (k.mass / k.mass0) : 1; // сталь тускнеет, теряя массу
-    const far = k.deep ? 1 + 0.42 * clamp(k.deep / 100, -1, 0.2) : 1; // босс в развороте: дальний бок темнее
+    let far = k.deep ? 1 + 0.42 * clamp(k.deep / 100, -1, 0.2) : 1; // босс в развороте: дальний бок темнее
+    if (k.boss && R.solo > 0) far *= 1 + 1.3 * R.solo * clamp(1 - Math.max(r, gg, b) / 0.62, 0, 1); // под одними прожекторами тёмный камень сливался бы с залом
     tinted[0] = r * f * far; tinted[1] = gg * f * far; tinted[2] = b * f * far;
     const c = k.boss && AK.G.boss && AK.G.boss.tone; // заиндевел или окаменел (escort.js)
     if (c && c.f > 0) { const v = (0.35 + 0.8 * Math.max(r, gg, b)) * c.f; for (let i = 0; i < 3; i++) tinted[i] = tinted[i] * (1 - c.f) + c.col[i] * v; }
@@ -510,7 +511,7 @@
       }
     }
     // удар: кирпич вспыхивает своим цветом, а не белым, — рядом мяч, и он белый
-    if (k.flash > 0) { const c = k.color, f = k.flash; R.color(0.3 + 0.7 * c[0], 0.3 + 0.7 * c[1], 0.3 + 0.7 * c[2], f * 0.24 * fade, 1); R.poly(wo); }
+    if (k.flash > 0) { const c = k.color, f = k.flash; R.color(0.3 + 0.7 * c[0], 0.3 + 0.7 * c[1], 0.3 + 0.7 * c[2], f * 0.24 * fade * (1 - 0.5 * R.solo), 1); R.poly(wo); }
   }
 
   // Запущенный заряд (game.js arm) дрожит и раздувается, вокруг сжимается кольцо. Дрожь — по часам экрана: в замедлении
@@ -530,7 +531,7 @@
 
   // Разозлившийся босс светится изнутри красным
   function furyGlow(bs, t) {
-    const a = bs.fury * (0.8 + 0.2 * Math.sin(t * 7));
+    const a = bs.fury * (0.8 + 0.2 * Math.sin(t * 7)) * (1 - 0.75 * R.solo); // в темноте красный ореол казался бы сплошным свечением
     R.lit(0);
     // не прибавлением света: у корабля, повернувшегося носом, все кирпичи в одной точке — вышло бы белое пятно
     for (const k of bs.parts) if (k.alive && k.show > 0.9) { R.color(1, 0.1, 0.02, 0.3 * a); R.soft(k.x, k.y, k.rad * 2.6); }
@@ -1348,7 +1349,7 @@
       R.solo = R.gi ? (g.solo || 0) * (1 - night) : 0; // общий свет погашен, светят одни прожекторы
       R.dark = R.gi ? Math.max(dark, 0.84 * R.solo) : 0; // без расчёта света поле закрывает пелена
       gloom *= 1 - night;
-      for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom) * (1 - 0.85 * dark) * (1 - 0.5 * R.solo);
+      for (let i = 0; i < 3; i++) R.amb[i] = AMB[i] * (1 - 0.6 * gloom) * (1 - 0.85 * dark) * (1 - 0.25 * R.solo);
       const spots = R.gi ? AK.Lamps.lights(g, gloom) : [];
       if (R.gi && R.dark > 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, Math.max(dark, 0.3 * R.solo))); // мяч светит и на верх кирпичей
       if (updateGI) { giScene(g, t, spots); R.endGI(R.dark > 0 ? SKY.map(v => v * (1 - 0.8 * R.dark)) : SKY); }
