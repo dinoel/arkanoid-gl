@@ -71,11 +71,11 @@ test('игра просит музыку по месту: море и урове
   seen.length = 0;
   G.newGame(7, false, 1, 'mine'); G.newGame(7, false, GAME.Puzzle.levelOf(0), 'puzzle'); G.newGame(7, true);
   assert.deepEqual(seen.map(x => x[0]), ['ships', 'puzzle'], 'игра за заставкой меню музыку не просит');
-  // «Морская кавалерия»: свой марш, и с каждым выходом оркестр полнее
+  // «Морская кавалерия»: свой марш, и с каждой парой выходов оркестр полнее
   seen.length = 0;
   G.newGame(7, false, GAME.Puzzle.levelOf(GAME.Levels.findIndex(l => l.look === 'cavalry')), 'puzzle');
-  for (let i = 0; i < 4; i++) { G.cav.units = []; G.cav.more = null; G.cav.phase = 'rest'; G.cav.rest = 0; G.update(1 / 60); }
-  assert.deepEqual(seen.map(x => x.slice(0, 2)), [['cavalry', undefined], ['cavalry', 1], ['cavalry', 2], ['cavalry', 3], ['cavalry', 4]]);
+  for (let i = 0; i < 8; i++) { G.cav.units = []; G.cav.more = null; G.cav.phase = 'rest'; G.cav.rest = 0; G.update(1 / 60); }
+  assert.deepEqual(seen.map(x => x.slice(0, 2)), [['cavalry', undefined], ...[1, 1, 2, 2, 3, 3, 4, 4].map(n => ['cavalry', n])]);
   assert.equal(S.of('нет такого'), 0);
 });
 

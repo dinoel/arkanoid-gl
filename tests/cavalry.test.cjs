@@ -6,7 +6,7 @@ const { game } = require('./headless.cjs');
 const bot = require('./cavalry-bot.cjs');
 
 const DT = 1 / 60;
-// Уровень на выходе act; ракетка стоит на pad, огонь выключен; сам по себе никто не нападает, если quiet
+// Уровень на выходе act (номер или название); ракетка стоит на pad, огонь выключен; сам по себе никто не нападает, если quiet
 function start({ act = 0, seed = 3, pad = 60, quiet = true, big = false, music = null } = {}) {
   const AK = game(seed), G = AK.G, heard = [], shown = [];
   for (const n of ['drum', 'clang', 'freed', 'pearl', 'burst', 'hush', 'shot', 'unbubble', 'bubble']) AK.A[n] = (...a) => heard.push([n, ...a]);
@@ -15,9 +15,10 @@ function start({ act = 0, seed = 3, pad = 60, quiet = true, big = false, music =
   G.big = big; G.newGame(seed, false, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'cavalry')), 'puzzle');
   const c = G.cav, run = (secs, stop) => { for (let i = 0; i < Math.round(secs * 60); i++) { if (quiet) c.lull = 9; G.update(DT); if (stop?.()) return true; } return false; };
   G.input.x = pad; G.input.held = false;
-  if (act) c.n = act - 1;
+  if (typeof act === 'string') act = AK.Cavalry.ACTS.findIndex(a => a.title === 'THE ' + act);
+  assert.ok(act >= 0); if (act) c.n = act - 1;
   assert.ok(run(4, () => c.phase === 'fight'));
-  run(8, () => c.units.every(u => !u.wait));
+  run(8, () => c.parade || c.units.every(u => !u.wait));
   return { AK, G, c, run, heard, shown, C: AK.Cavalry };
 }
 const of = (c, kind) => c.units.filter(u => u.kind === kind);
@@ -54,8 +55,8 @@ test('обычные уровни без кавалерии: состояние 
 });
 
 test('строй въезжает за край поля не выглядывая, держится выше воды и перестраивается', () => {
-  for (const act of [0, 1, 2]) {
-    const t = start({ act }), { G, c } = t, seen = new Set();
+  for (const act of ['CAROUSEL', 'SHIELDS', 'LANDING', 'NETS', 'NIGHT WATCH']) {
+    const t = start({ act }), { G, c } = t, seen = new Set(); c.netRest = 1e9;
     t.run(2);
     t.run(38, () => {
       for (const g of c.groups) seen.add(g.figs[g.at % g.figs.length]);
@@ -127,7 +128,7 @@ test('без барабанщика строй сбит: шесть долей �
 });
 
 test('генерал: пузырь лопается только от жемчужины; после каждой трети — новый пузырь и подмога', () => {
-  const t = start({ act: 3 }), { c } = t, g = lone(t, 'g', 360, 260);
+  const t = start({ act: 'GENERAL' }), { c } = t, g = lone(t, 'g', 360, 260);
   assert.equal(g.bubble, 1);
   bolt(c, 360, 360); hold(t, g, 0.2); assert.equal(g.hp, g.max);
   const pearl = () => { foe(c, 'pearl', 360, 420, 0, -640, true); assert.ok(hold(t, g, 0.5, () => !g.bubble)); };
@@ -141,7 +142,7 @@ test('генерал: пузырь лопается только от жемчу
 });
 
 test('генерал без пузыря дразнить себя не даёт: не добил за восемь долей — пузырь снова цел', () => {
-  const t = start({ act: 3, quiet: false }), g = of(t.c, 'g')[0];
+  const t = start({ act: 'GENERAL', quiet: false }), g = of(t.c, 'g')[0];
   t.c.lull = 0; foe(t.c, 'pearl', g.x, g.y + 80, 0, -640, true);
   assert.ok(t.run(0.5, () => !g.bubble)); assert.equal(g.stage, 0);
   t.G.lives = 9; t.G.input.x = 660;
@@ -184,7 +185,7 @@ test('шаг идёт по музыке: доли догоняют такт ма
 });
 
 test('залп всем строем: просвет не там, где катер, до него успеть можно, и туда ничего не падает', () => {
-  for (const [act, big] of [[1, false], [2, true]]) {
+  for (const [act, big] of [['SHIELDS', false], ['NIGHT WATCH', true]]) {
     const t = start({ act, quiet: false, big }), { G, c, C } = t, p = G.paddle;
     G.lives = 99; G.input.x = 360;
     assert.ok(t.run(30, () => c.gap !== null), 'залп был');
@@ -198,7 +199,7 @@ test('залп всем строем: просвет не там, где кат�
     assert.ok(seen.size >= 3, `${seen.size}`);
     for (const f of seen) assert.ok(f.vx === 0 && Math.abs(f.x - gap) > C.GAP - 13 && C.GAP - 13 > body + f.r, `${f.x} у ${gap}`);
     t.run(0.8, () => c.salvo === 2); assert.equal(G.lives, lives, 'в просвете цел');
-    if (act === 2) { assert.ok(t.run(3, () => c.salvo === 2 && c.gap !== null), 'второй залп подряд'); assert.ok((c.gap - gap) * (gap - 360) < 0 && Math.abs(c.gap - gap) > 140, `просвет — в другую сторону: ${gap} → ${c.gap}`); }
+    if (big) { assert.ok(t.run(3, () => c.salvo === 2 && c.gap !== null), 'второй залп подряд'); assert.ok((c.gap - gap) * (gap - 360) < 0 && Math.abs(c.gap - gap) > 140, `просвет — в другую сторону: ${gap} → ${c.gap}`); }
   }
 });
 
@@ -212,7 +213,7 @@ test('меткие копья: первое — туда, где катер ст
 });
 
 test('между копьями генерала катер проходит — и крупный, телефонный', () => {
-  const t = start({ act: 3, quiet: false, big: true }), { G, c } = t, g = of(c, 'g')[0], p = G.paddle; G.lives = 99;
+  const t = start({ act: 'GENERAL', quiet: false, big: true }), { G, c } = t, g = of(c, 'g')[0], p = G.paddle; G.lives = 99;
   for (const stage of [0, 1, 2]) {
     Object.assign(g, { stage, bubble: 0, bare: 8, arm: 1 }); c.units = [g]; c.foes = []; c.lull = 0;
     assert.ok(t.run(5, () => c.foes.some(f => f.from === 'fan')));
@@ -234,14 +235,103 @@ test('отбивает лук на палубе: жемчужина до бор�
   assert.ok(t.run(1, () => f.up)); assert.ok(f.y < p.y - 2 * p.r - f.r, `${p.y - f.y}`);
 });
 
+// ---------- Дракон, парад, десант, сети (cavalry-acts.js) ----------
+test('дракон: ползёт цепочкой, от попадания рвётся надвое, задняя половина разворачивается, бросают прежде всего головы', () => {
+  const t = start({ act: 'DRAGON' }), { c, C } = t, g = c.groups[0], len = g.chains[0].links.length;
+  c.more = null; assert.equal(g.chains.length, 1);
+  t.run(6);
+  const links = g.chains[0].links.slice(), gaps = () => g.chains.flatMap(ch => ch.links.slice(1).map((u, i) => Math.hypot(u.x - ch.links[i].x, u.y - ch.links[i].y)));
+  assert.ok(Math.max(...gaps()) < 48, 'цепочка плотная: ' + gaps().map(Math.round)); assert.ok(C.Acts.headOf(links[0]) && !C.Acts.headOf(links[1]));
+  const hit = links[5]; bolt(c, hit.x, hit.y + 25); t.run(0.1);
+  assert.ok(!hit.alive); assert.deepEqual(Array.from(g.chains, ch => ch.links.length).sort((a, b) => a - b), [5, len - 6]);
+  const back = g.chains.find(ch => ch.links.includes(links[6]));
+  if (back.dir < 0) assert.equal(back.links[0], links[len - 1], 'голова — там, где был хвост');
+  const was = links.filter(u => u.alive).map(u => [u.x, u.y]); let jump = 0;
+  t.run(1 / 60); links.filter(u => u.alive).forEach((u, i) => { jump = Math.max(jump, Math.hypot(u.x - was[i][0], u.y - was[i][1])); });
+  assert.ok(jump < 12, `никто не перескочил: ${jump}`);
+  const loud = start({ act: 'DRAGON', quiet: false }), q = loud.c; q.lull = 0; loud.G.lives = 99; loud.run(8); // дракон вполз
+  const armed = []; loud.run(12, () => { for (const u of q.units) if (u.arm && !u.seen) { u.seen = true; armed.push(C.Acts.headOf(u)); } if (!q.units.some(u => u.arm)) for (const u of q.units) u.seen = false; });
+  assert.ok(armed.filter(Boolean).length >= 4, 'голова бросает каждый раз');
+});
+
+test('дракон, расстрелянный как угодно, цел: в цепочках только живые, каждый — ровно в одной', () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const t = start({ act: 'DRAGON', seed }), { c, AK } = t, rnd = AK.U.rng(seed); t.G.lives = 99;
+    t.run(60, () => {
+      if (rnd() < 0.04) { const on = c.units.filter(u => !u.wait); if (on.length) { const u = on[Math.floor(rnd() * on.length)]; bolt(c, u.x, u.y + 20); } }
+      const all = c.groups.flatMap(g => g.chains.flatMap(ch => ch.links));
+      assert.equal(new Set(all).size, all.length); assert.ok(all.every(u => u.alive)); assert.equal(all.length, c.units.length);
+      for (const u of c.units) assert.ok(Number.isFinite(u.x + u.y) && (u.wait || (u.y > 100 && u.y < 620)), `${u.x} ${u.y}`);
+      return c.phase !== 'fight';
+    });
+    assert.notEqual(c.phase, 'fight', `зерно ${seed}: выход пройден`);
+  }
+});
+
+test('парад: никто не нападает, кого не задел — уплывает; за меткость — жизнь, один раз', () => {
+  const idle = start({ act: 'PARADE', quiet: false }), { c, G } = idle, n = c.n;
+  assert.ok(c.parade.all >= 40 && c.parade.need > c.parade.all / 2 && c.parade.need < c.parade.all);
+  assert.ok(idle.run(60, () => { assert.equal(c.foes.length, 0); assert.ok(c.units.every(u => !u.arm && !u.ride)); return c.phase === 'rest'; }));
+  assert.equal(G.lives, 3); assert.ok(idle.shown.includes(`0 OF ${c.parade.need}`));
+  assert.ok(idle.run(5, () => c.phase === 'fight')); assert.equal(c.n, n + 1); assert.equal(c.parade, null);
+  const t = start({ act: 'PARADE', quiet: false });
+  t.run(60, () => { const u = t.c.units.find(q => !q.wait && !q.swell && q.x > 40 && q.x < 680); if (u && t.c.bolts.length < 3) bolt(t.c, u.x, u.y); return t.c.phase === 'rest'; });
+  assert.ok(t.c.parade.got > t.c.parade.need, `${t.c.parade.got} из ${t.c.parade.need}`); assert.equal(t.G.lives, 4); assert.equal(t.shown.filter(s => s === 'WELL AIMED!').length, 1);
+});
+
+test('десант: прыгают на медузах; сел на воду — вернулись двое, сбил — нет; медуза ловит выстрел за всадника', () => {
+  const t = start({ act: 'LANDING', quiet: false }), { c, G, C } = t; t.G.lives = 99; c.lull = 0;
+  assert.ok(t.run(6, () => c.units.some(u => u.drop)));
+  const u = c.units.find(q => q.drop), y = u.y; t.run(2); assert.ok(u.y > y + 90 && u.y < y + 180, 'спускается плавно');
+  const rest = () => { for (const q of c.units) if (q !== u) { q.arm = 0; q.drop = q.ride = null; } };
+  // место в строю свободно, катер в стороне: сел — и привёл второго
+  G.input.x = u.drop.x > 360 ? 80 : 640; const lost = c.units.find(q => q.g === u.g && q !== u && !q.drop); lost.alive = false; c.units = c.units.filter(q => q.alive); const was = c.units.length;
+  assert.ok(t.run(12, () => { rest(); return !u.drop; }), 'сел'); assert.ok(u.alive); assert.equal(c.units.length, was + 1); assert.ok(t.shown.includes('THEY LANDED'));
+  const w = start({ act: 'LANDING' }), v = w.c.units.find(q => q.kind === 'l'); C.Acts.jump(w.c, v); w.run(1.5);
+  bolt(w.c, v.x + 24, v.y - C.Acts.DOME + 8); w.run(0.06); assert.ok(!v.alive, 'медуза лопнула — всадник свободен');
+  // на палубу — всё равно что врезался
+  const s = start({ act: 'LANDING', pad: 360 }), q = s.c.units.find(k => k.kind === 'l'); s.c.units = [q]; s.c.more = null; C.Acts.jump(s.c, q); Object.assign(q, { x: 360, y: 780 }); Object.assign(q.drop, { x: 360, y: 780, side: 0 });
+  assert.ok(s.run(3, () => s.G.lives === 2)); assert.ok(!q.alive);
+});
+
+test('невод: двое растягивают сеть, она ловит выстрелы; жемчужина рвёт её насквозь, без всадника она падает, потом — новая', () => {
+  const t = start({ act: 'NETS', quiet: false }), { c, C } = t; t.G.lives = 99;
+  const quiet = () => { c.lull = 0; for (const u of c.units) u.arm = 0; c.foes = c.foes.filter(f => f.up); c.bars = 0; for (const u of c.units) u.ride = null; };
+  const open = n => t.run(14, () => { quiet(); return c.nets.length >= n && c.nets.every(q => q.k > 0.9); });
+  assert.ok(open(2)); const [a, b] = c.nets; assert.ok(Math.abs(a.x - b.x) > 220, 'проход между сетями есть');
+  const mid = n => (n.a.x + n.b.x) / 2;
+  assert.ok(a.b.x - a.a.x > 150); const shots = c.hits; bolt(c, mid(a), a.a.y + 120); t.run(0.25, quiet);
+  assert.equal(c.bolts.length, 0); assert.equal(c.hits, shots, 'выстрел запутался'); assert.ok(a.glow > 0.3);
+  const f = foe(c, 'pearl', mid(b), b.a.y + 110, 0, -640, true); t.run(0.35, quiet);
+  assert.ok(!c.nets.includes(b) && c.torn.length === 1, 'порвалась'); assert.ok(f.y < b.a.y, 'а жемчужина летит дальше'); assert.ok(!b.a.net && !b.b.net);
+  const u = a.a; bolt(c, u.x, u.y + 40); t.run(0.15, quiet); assert.ok(!u.alive); assert.ok(!c.nets.includes(a)); assert.equal(a.b.net, null, 'второй вернулся в строй');
+  assert.ok(t.run(9, () => { quiet(); return c.nets.length > 0; }), 'новая сеть'); assert.ok(C.Acts.netAt(c.nets[0], -50) === null);
+});
+
+test('генерал пользуется всем: во второй трети его прикрывает сеть, в последней — прыгает десант', () => {
+  const t = start({ act: 'GENERAL', quiet: false }), { c, G } = t, g = of(c, 'g')[0]; G.lives = 99; G.input.x = 80; c.lull = 0;
+  assert.ok(!t.run(8, () => c.nets.length || c.units.some(u => u.drop)));
+  g.stage = 1; assert.ok(t.run(16, () => c.nets.some(n => n.k > 0.8 && Math.abs(n.x - g.x) < 5 && n.y > g.y + 100)));
+  g.stage = 2; assert.ok(t.run(8, () => c.units.some(u => u.drop))); assert.equal(c.nets.length, 0);
+});
+
+test('продолжение: с выхода, где проиграл, и без звезды за игру без потерь', () => {
+  const t = start(), { AK, G } = t, C = AK.Cavalry, level = AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'cavalry')), waves = []; AK.UI.wave = n => waves.push(n);
+  assert.equal(G.focus.clean, true);
+  C.from = 4; G.newGame(3, false, level, 'puzzle'); assert.equal(G.focus.clean, false);
+  for (let i = 0; i < 300 && G.cav.phase !== 'fight'; i++) G.update(DT);
+  assert.equal(G.cav.n, 4); assert.equal(C.stage(G), '5/8'); assert.deepEqual(waves, [4]);
+  C.from = 0; G.newGame(3, false, level, 'puzzle'); assert.equal(G.focus.clean, true); assert.equal(G.cav.n, -1);
+});
+
 test('трудность: новичок не проходит, ловкий — чаще да, чем нет, мастер берёт три звезды', () => {
   // на телефоне: там катер крупнее. Подробнее — node tests/cavalry-bot.cjs
   const many = (skill, n) => Array.from({ length: n }, (_, i) => bot.play(i + 1, skill, 3, true)), say = a => JSON.stringify(a.map(r => [r.won, r.time, r.lost]));
-  const fresh = many('new', 4), deft = many('deft', 8);
+  const fresh = many('new', 10), deft = many('deft', 8);
   assert.equal(fresh.filter(r => r.won).length, 0, say(fresh));
-  assert.ok(fresh.filter(r => r.lost[2] > 1).length >= 3, 'но первый выход одолеет: ' + say(fresh));
+  assert.ok(fresh.filter(r => r.lost[2] > 1).length >= 6, 'но первый выход чаще одолеет: ' + say(fresh));
   assert.ok(deft.filter(r => r.won).length >= 4, say(deft));
-  for (const r of deft.filter(q => q.won)) assert.ok(r.time > 80 && r.time < 190, `${r.time} с`);
+  for (const r of deft.filter(q => q.won)) assert.ok(r.time > 150 && r.time < 330, `${r.time} с`);
   // мастеру безупречная игра удаётся примерно через раз, поэтому пробует несколько раз
   const tries = [];
   while (tries.length < 6 && !tries.some(r => r.won && r.gem && !r.lost.length)) tries.push(bot.play(tries.length + 1, 'ace', 3, true));

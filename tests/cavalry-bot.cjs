@@ -24,10 +24,12 @@ function wish(c, p, k, rnd) {
     return x + miss * 0.3 - (to ? clamp(Math.atan2(to.x - x, p.y - to.y) / 0.95, -0.9, 0.9) * (p.hw + p.r) : 0);
   }
   let goal = 360, best = Infinity;
+  const hidden = u => c.nets.some(n => n.k > 0.5 && u.y < n.y && u.x > n.a.x + 4 && u.x < n.b.x - 4); // за сетью
   for (const u of c.units) {
     if (u.wait || (u.kind === 't' && c.units.length > 4) || (lord && !lord.bubble && u !== lord)) continue;
-    const far = Math.abs(u.x - p.x) - (u.kind === 'd' ? 160 : 0);
-    if (far < best) { best = far; goal = u.x + u.vx * 0.65 + miss; }
+    // охотнее — барабанщика, рыбу-ежа в параде и медуз, которые вот-вот сядут; сквозь сеть не стреляет
+    const far = Math.abs(u.x - p.x) - (u.kind === 'd' ? 160 : 0) - (u.drop ? Math.max(0, u.y - 420) * 0.7 : 0) + (hidden(u) ? 260 : 0);
+    if (far < best) { best = far; goal = u.x + u.vx * (p.y - u.y) / 880 + miss; }
   }
   return goal;
 }
@@ -37,6 +39,7 @@ function aim(AK, c, p, k, rnd) {
   const seen = q => { q.see ??= rnd() < k.see; q.off ??= (rnd() * 2 - 1) * k.err; return q.see; };
   for (const f of c.foes) if (f.kind === 'lance' && f.t > k.lag && seen(f)) foes.push({ due: (p.y - f.y) / f.vy, at: s => [f.x + f.off + f.vx * s, f.y + f.vy * s, f.r] });
   for (const u of c.units) if (u.ride && u.ride.t > 0.6 && u.ride.t < 5 && seen(u.ride)) foes.push({ due: Math.max(0, 4 - u.ride.t) / beat, at: s => { const [x, y] = AK.Cavalry.along(u.ride.way, u.ride.t + s * beat, [u.x, u.y]); return [x + u.ride.off, y, u.r]; } });
+  for (const u of c.units) if (u.drop && u.y > 640 && seen(u.drop)) foes.push({ due: (p.y - u.y) / 78, at: s => [u.x + u.drop.off * 0.4, u.y + 78 * s, u.r] });
   foes.sort((a, b) => a.due - b.due); foes.length = Math.min(foes.length, k.mind);
   if (!foes.length) return goal;
   const cost = x => { // сколько раз по дороге в x заденут
@@ -52,24 +55,26 @@ function aim(AK, c, p, k, rnd) {
   return best;
 }
 
-// Одна игра. lives — сколько жизней дать: с запасом видно, на каком выходе теряют каждую; big — телефон, там катер крупнее
-function play(seed, skill = 'usual', lives = 3, big = false) {
+// Одна игра. lives — сколько жизней дать: с запасом видно, на каком выходе теряют каждую; big — телефон, там катер
+// крупнее; from — с какого выхода начать
+function play(seed, skill = 'usual', lives = 3, big = false, from = 0) {
   const AK = game(seed * 7), G = AK.G, rnd = AK.U.rng(seed), k = SKILL[skill];
-  G.big = big;
+  G.big = big; AK.Cavalry.from = from;
   G.newGame(seed, false, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'cavalry')), 'puzzle');
   const c = G.cav, inp = G.input, lost = [], why = [], acts = [];
-  let next = 0, goal = 360, result = null;
+  let next = 0, goal = 360, result = null, parade = null;
   AK.UI.solved = r => { result = r; };
   G.lives = lives; inp.held = true;
-  for (let t = 0; t < 240 && c.phase !== 'done' && G.state !== 'over'; t += DT) {
+  for (let t = 0; t < 600 && c.phase !== 'done' && G.state !== 'over'; t += DT) {
     if (t >= next) { next = t + k.react * (0.7 + 0.6 * rnd()); goal = aim(AK, c, G.paddle, k, rnd); }
     inp.x += clamp(goal - inp.x, -k.speed * DT, k.speed * DT);
     const was = G.lives;
     G.update(DT);
     if (G.lives < was) { lost.push(c.n + 1); why.push(c.by); }
-    if (c.n >= acts.length) acts.push(Math.round(t));
+    if (c.n >= acts.length) { while (acts.length < c.n) acts.push(0); acts.push(Math.round(t)); }
+    if (c.parade) parade = c.parade;
   }
-  return { won: c.phase === 'done', time: Math.round(G.levelTime), acts, lost, why, gem: c.shell.got, aim: c.hits / c.shots, G, AK, result: () => result };
+  return { won: c.phase === 'done', time: Math.round(G.levelTime), acts, lost, why, parade, gem: c.shell.got, aim: c.hits / c.shots, G, AK, result: () => result };
 }
 module.exports = { play, SKILL };
 

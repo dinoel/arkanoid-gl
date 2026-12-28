@@ -829,6 +829,7 @@
   };
   A.sting = pan => { if (A.ready && gate('sting', 0.04)) tone({ f: 300, f2: 190, glide: 0.08, d: 0.12, vol: 0.12, type: 'triangle', lp: 1300, pan }); };
   A.clang = pan => { if (A.ready && gate('clang', 0.06)) { tone({ f: 262, d: 0.18, vol: 0.09, type: 'triangle', lp: 1400, pan }); bell(311, 0.05, pan, 0.3, 1.41, 0.8); } };
+  A.net = pan => { if (A.ready && gate('net', 0.05)) { tone({ f: 230, f2: 128, glide: 0.12, d: 0.2, vol: 0.13, type: 'triangle', lp: 900, pan }); tone({ f: 118, f2: 92, glide: 0.1, d: 0.16, vol: 0.08, pan }); } };
   A.pearl = pan => { if (!A.ready) return; const t = ctx.currentTime; tone({ f: 200, f2: 420, glide: 0.14, d: 0.2, vol: 0.14, pan }); [330, 415, 494].forEach((f, i) => bell(f, 0.06, pan, 0.6, 2, 0.5, t + i * 0.05)); };
   A.swell = pan => { if (A.ready) tone({ f: 120, f2: 330, glide: 0.75, a: 0.05, d: 0.75, vol: 0.12, type: 'sawtooth', lp: 620, pan }); };
   A.burst = pan => { if (!A.ready) return; tone({ f: 150, f2: 48, glide: 0.25, d: 0.4, vol: 0.28, pan }); noise({ ft: 'lowpass', f: 1400, f2: 200, q: 0.6, d: 0.28, vol: 0.24, pan }); };

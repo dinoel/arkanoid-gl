@@ -256,7 +256,7 @@
     lum = Math.max(lum, 0.85);
     R.fade(1 - end);
     const u = { x: q.x, y: q.y, yaw: lerp(q.yaw, Math.PI / 2 + 0.35 * Math.sin(q.t * 3.4 + q.ph), U.smooth(clamp(q.t / 0.5, 0, 1))), yt: lerp(q.yt, Math.PI / 2 + 0.35 * Math.sin(q.t * 3.4 + q.ph - 0.8), U.smooth(clamp(q.t / 0.75, 0, 1))), yv: 0, lean: 0.7 * Math.sin(q.t * 3 + q.ph), rear: 0, ph: q.ph, flash: Math.max(0, 1 - q.t * 7), beat: 0, swell: 0, open: 1, r: q.r * 0.86, ride: true };
-    if (q.kind === 't') turtle(u, t); else if (q.kind === 'p') puffer(u, t); else horse(u, t, q.kind === 'g' ? 1.9 : 0.92, q.kind === 'g' ? LORD : q.kind === 'd' ? DRUM : SQUAD[Math.max(c.n, 0) % 4], 0, null);
+    if (q.kind === 't') turtle(u, t); else if (q.kind === 'p') puffer(u, t); else horse(u, t, q.kind === 'g' ? 1.9 : 0.92, q.kind === 'g' ? LORD : q.kind === 'd' ? DRUM : SQUAD[q.coat ?? (c.act?.horses ?? Math.max(c.n, 0)) % 4], 0, null);
     bubble(q.x, q.y, (q.r + 13) * lerp(0.4, 1, k) * (1 + 0.5 * end), t + q.ph, 1 - k);
     R.fade(1);
     lum = was;
@@ -315,6 +315,7 @@
     return Math.min(1, k);
   }
 
+  C.pen = { at, aim, ribbon, oval, disc, eyes, col, X, Y }; // этим же рисует cavalry-acts-draw.js
   C.under = (G, t) => {
     const c = G.cav;
     R.lit(0);
@@ -323,8 +324,9 @@
     shell(c, t);
   };
   C.over = (G, t) => {
-    const c = G.cav, beat = C.phase(c), coat = SQUAD[Math.max(c.n, 0) % 4];
+    const c = G.cav, beat = C.phase(c), coat = SQUAD[(c.act?.horses ?? Math.max(c.n, 0)) % 4];
     R.lit(0);
+    C.Acts.under(G, c, t, (x, y) => lerp(1, light(G, c, x, y), c.night));
     const order = c.units.slice().sort((a, b) => (a.kind === 'g') - (b.kind === 'g') || (a.ride ? 1 : 0) - (b.ride ? 1 : 0) || a.y - b.y);
     for (const u of order) {
       if (u.wait) continue;
@@ -336,10 +338,12 @@
         const v = Math.hypot(u.vx, u.vy);
         if (v > 120) AK.Rays.bolt(u.x - u.vx / v * 14, u.y - u.vy / v * 14, u.vx / v, u.vy / v, t, { col: [1, 0.45, 0.3], l: Math.min(120, v * 0.17), w: 15, a: 0.7, hot: 0.4, seed: u.ph });
       }
+      if (u.drop) C.Acts.jelly(u, t, lum);
       if (u.kind === 't') turtle(u, t); else if (u.kind === 'p') puffer(u, t); else if (u.kind === 'd') drummer(u, t, c);
-      else if (u.kind === 'g') { general(u, t, c); lance(u, t); } else { horse(u, t, 1.12, coat, beat, null); lance(u, t); }
+      else if (u.kind === 'g') { general(u, t, c); lance(u, t); } else if (u.ride || !C.Acts.headOf(u)) { horse(u, t, 1.12, u.g.coat === undefined ? coat : SQUAD[u.g.coat], beat, null); lance(u, t); }
       if (c.dizzy > 0) for (let i = 0; i < 3; i++) { const a = t * 4 + i * TAU / 3 + u.ph; R.color(1, 0.9, 0.45, 0.95, 0.4); R.disc(u.x + 17 * Math.cos(a), u.y - u.r - 20 + 5 * Math.sin(a), 2.6); }
     }
+    lum = 1; C.Acts.dragons(c, t, (x, y) => lerp(1, light(G, c, x, y), c.night));
     for (const q of c.freed) gone(q, t, c);
     lum = 1;
   };

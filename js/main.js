@@ -41,6 +41,9 @@
   // Часовая башня: с какого этажа продолжить (tower.js). null — с начала
   const tower = load('tower');
   if (tower && AK.Levels.some(lv => lv.floors?.[tower.floor]) && Array.isArray(tower.gems)) AK.Tower.from = tower;
+  // «Морская кавалерия»: до какого выхода дошёл (cavalry.js), 0 — ещё не начинал или уже победил
+  const lastWave = AK.Cavalry.ACTS.length - 1;
+  let wave = Math.min(Math.max(Math.floor(Number(load('wave'))) || 0, 0), lastWave);
   let classicBest = Number(load('classicBest')) || 0;
   // true — побит
   function saveClassic(score) {
@@ -59,6 +62,9 @@
   // ?floor=3 — «Часовая башня» с третьего этажа: откроет список головоломок с кнопкой «Продолжить» (сохранённый этаж цел)
   const storey = ask('floor', Math.max(...AK.Levels.map(lv => lv.floors?.length || 0)));
   if (storey) AK.Tower.from = { floor: storey - 1, gems: [] };
+  // ?wave=3 — «Морская кавалерия» с третьего выхода, так же
+  const act = ask('wave', lastWave + 1);
+  if (act) wave = act - 1;
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
@@ -145,6 +151,11 @@
     },
     // Этаж башни пройден: с него и продолжим
     floor(from) { save('tower', from); if (from) report('floor ' + from.floor); },
+    // «Морская кавалерия»: начался выход n
+    wave(n) {
+      if (n > wave) save('wave', Math.max(wave = n, Number(load('wave')) || 0)); // пришёл по ссылке ?wave — сохранённое не убавится
+      if (n) report('wave ' + (n + 1));
+    },
     // Босс побеждён — его пленница в стае
     rescued(role) {
       AK.Chart.meet(role);
@@ -175,9 +186,11 @@
       $('overScore').classList.toggle('stars', !!result);
       $('overScore').textContent = result ? stars(result.stars) : AK.num(score);
       $('overSub').textContent = sub;
-      const floor = !result && G.tower && AK.Tower.from;
-      $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor ? 'CONTINUE' : 'TRY AGAIN');
-      $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : m || G.challenge ? '' : T('Level {0}', level);
+      const floor = !result && G.tower && AK.Tower.from, act = !result && G.cav ? Math.max(G.cav.n, 0) : 0;
+      if (G.cav) AK.Cavalry.from = act; // ещё раз — с того же выхода
+      if (result && G.cav) save('wave', wave = 0);
+      $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor || act ? 'CONTINUE' : 'TRY AGAIN');
+      $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : act ? T('Wave {0}', act + 1) : m || G.challenge ? '' : T('Level {0}', level);
       afterWin = next;
       // Вторая попытка за рекламу — раз за игру и только если реклама вообще бывает
       $('revive').hidden = revived || G.challenge || !AK.Poki.ready;
@@ -771,6 +784,7 @@
   function choosePuzzle(index, from = null) {
     puzzleIndex = index;
     if (AK.Levels[index].floors && AK.Tower.from !== from) AK.UI.floor(AK.Tower.from = from); // башню — с начала или с чекпойнта
+    AK.Cavalry.from = Number(from) || 0; // и кавалерию
     pickerPause = false;
     closePuzzles();
     start('puzzle');
@@ -798,14 +812,14 @@
       list.append(b);
       if (id === 'echo') b.className = 'side'; // рядом с башней
       if (id === 'cavalry') b.className = 'full'; // совсем другая игра: своя строка
-      if (!floors) return;
-      b.className = 'tower'; // большая — на две трети ширины; начатая — ещё и кнопка «Продолжить»
-      const from = AK.Tower.from;
+      if (floors) b.className = 'tower'; // большая — на две трети ширины
+      // начатые — ещё и с кнопкой «Продолжить»
+      const from = floors ? AK.Tower.from : id === 'cavalry' ? wave : null;
       if (!from) return;
       const c = document.createElement('button');
-      c.className = 'tower more';
+      c.className = b.className + ' more';
       c.style.setProperty('--tone', tones[id]);
-      c.innerHTML = `<b>${T('CONTINUE')}<small>${T('Floor {0}', from.floor + 1)}</small></b>`;
+      c.innerHTML = `<b>${T('CONTINUE')}<small>${floors ? T('Floor {0}', from.floor + 1) : T('Wave {0}', from + 1)}</small></b>`;
       c.addEventListener('click', () => choosePuzzle(i, from));
       list.append(c);
     });
@@ -1011,7 +1025,7 @@
     if (playing) AK.UI.intensity();
   }
   requestAnimationFrame(frame);
-  if (storey) openPuzzles();
+  if (storey || act) openPuzzles();
   // Для тестов и съёмки: начать заданную игру без меню и рекламы
   AK.play = (m, run) => { touched = true; begin(m, run); };
   AK.playPuzzle = i => { puzzleIndex = i; AK.play('puzzle'); };

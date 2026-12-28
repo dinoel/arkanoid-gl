@@ -21,10 +21,10 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   // ---- Меню выбора ----
   await click('goPuzzle');
   // Шрифт у каждой системы свой, поэтому меню проверяем и с широким; башня начата (from) — в нижнем ряду ещё и «Продолжить»
-  for (const from of [null, { floor: 2, gems: [] }]) for (const font of ['', 'Verdana, "DejaVu Sans"']) for (const lang of ['en', 'ru']) for (const [w, h, mobile, columns] of [[390, 844, true, 3], [360, 640, true, 3], [320, 568, true, 3], [844, 390, true, 6], [768, 1024, true, 6], [1280, 720, false, 6]]) {
+  for (const [from, wave] of [[null, 0], [{ floor: 2, gems: [] }, 0], [{ floor: 2, gems: [] }, 6]]) for (const font of ['', 'Verdana, "DejaVu Sans"']) for (const lang of ['en', 'ru']) for (const [w, h, mobile, columns] of [[390, 844, true, 3], [360, 640, true, 3], [320, 568, true, 3], [844, 390, true, 6], [768, 1024, true, 6], [1280, 720, false, 6]]) {
     await click('closeLevels');
     await size(w, h, mobile);
-    await evaluate(`AK.Tower.from = ${JSON.stringify(from)}; AK.I18n.use('${lang}'); puzzlePicker.style.fontFamily = ${JSON.stringify(font)}`);
+    await evaluate(`AK.Tower.from = ${JSON.stringify(from)}; if (${wave}) AK.UI.wave(${wave}); AK.I18n.use('${lang}'); puzzlePicker.style.fontFamily = ${JSON.stringify(font)}`);
     await click('goPuzzle');
     const r = await evaluate(`(() => {
       const box = e => e.getBoundingClientRect(), all = [...puzzleList.children], d = box(puzzlePicker);
@@ -32,11 +32,22 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
         last: box(all[all.length - 1]).bottom <= d.bottom, wide: all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent),
         icons: all.filter(b => !b.matches('.more') && !document.querySelector(b.querySelector('use').getAttribute('href'))).length, small: Math.min(...all.map(b => box(b).width)) };
     })()`);
-    assert.deepEqual({ ...r, small: r.small > 80 }, { n: count + !!from, columns, inside: true, last: true, wide: [], icons: 0, small: true }, `${lang} ${w}×${h} ${font} ${from ? 'башня начата' : ''}: ` + JSON.stringify(r));
-    if (w === 390 && !font) await shot('puzzle-picker-' + lang + (from ? '-from' : ''));
+    assert.deepEqual({ ...r, small: r.small > 80 }, { n: count + !!from + !!wave, columns, inside: true, last: true, wide: [], icons: 0, small: true }, `${lang} ${w}×${h} ${font} ${from ? 'башня начата' : ''} ${wave ? 'кавалерия начата' : ''}: ` + JSON.stringify(r));
+    if (w === 390 && !font) await shot('puzzle-picker-' + lang + (from ? '-from' : '') + (wave ? '-wave' : ''));
   }
   await click('closeLevels');
   await evaluate("AK.Tower.from = null; AK.I18n.use('en')");
+  // начатая кавалерия: «Продолжить» ведёт на выход, до которого дошёл, а сама карточка — в начало
+  assert.equal(await evaluate("localStorage.getItem('brick-tide.wave')"), '6');
+  await click('goPuzzle');
+  assert.equal(await evaluate("[...puzzleList.querySelectorAll('.more')].at(-1).textContent"), 'CONTINUEWave 7');
+  await evaluate("[...puzzleList.querySelectorAll('.more')].at(-1).click()"); await sleep(300);
+  assert.deepEqual(await evaluate('[AK.G.cav.n, AK.G.focus.clean]'), [5, false]);
+  await click('pickLevel');
+  await evaluate("puzzleList.querySelector('[data-i=\"20\"]').click()"); await sleep(300);
+  assert.deepEqual(await evaluate('[AK.G.cav.n, AK.G.focus.clean]'), [-1, true]);
+  await evaluate("localStorage.removeItem('brick-tide.wave')");
+  await tab.send('Page.navigate', { url: base + '/index.html' }); await sleep(100); await ready('/index.html');
   await click('goPuzzle');
   assert.equal(await picked(), 0);
   const path4 = [];
@@ -127,29 +138,39 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     AK.playPuzzle(20);
     const { G, Draw } = AK, c = G.cav, gl = document.getElementById('gl').getContext('webgl2'), errors = [], acts = [], shown = () => !document.getElementById('overlay').classList.contains('hidden');
     const why = by => { for (let i = 0; i < 600 && !shown(); i++) { G.lives = Math.min(G.lives, 1); if (by === 'lance') c.foes.push({ kind: 'lance', x: G.paddle.x, y: 850, vx: 0, vy: 330, t: 0, r: 8, up: false, through: 0, seen: new Set() }); G.update(1 / 60); } return [overTitle.textContent, overWhy.textContent, againText.textContent]; };
-    for (let n = 0; n < 4; n++) {
+    for (let n = 0; n < 8; n++) {
       for (let i = 0; i < 600 && !(c.phase === 'fight' && c.n === n); i++) { G.lives = 3; G.update(1 / 60); }
       for (let i = 0; i < 420; i++) { G.lives = 3; G.update(1 / 60); if (i % 105 === 0) Draw.frame(G, i / 60); }
       for (let e; (e = gl.getError());) errors.push(e);
-      acts.push(AK.Focus.progress(G, AK.Focus.objective(G))); if (n < 3) { c.units = []; c.more = null; }
+      acts.push(AK.Focus.progress(G, AK.Focus.objective(G))); if (n < 7) { c.units = []; c.more = null; }
     }
     const lost = why('lance');
     return { errors, acts, lost };
   })()`);
-  assert.deepEqual(parade, { errors: [], acts: ['1/4', '2/4', '3/4', '4/4'], lost: ['GAME OVER', 'A lance hit the boat', 'TRY AGAIN'] });
+  assert.deepEqual(parade, { errors: [], acts: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8'], lost: ['GAME OVER', 'A lance hit the boat', 'CONTINUE'] });
+  // «Продолжить» — с выхода, где проиграл; победил — всё забыто
+  assert.deepEqual(await evaluate("[againLevel.textContent, localStorage.getItem('brick-tide.wave')]"), ['Wave 8', '7']);
+  await sleep(800); await click('again'); await sleep(300);
+  assert.deepEqual(await evaluate('[AK.G.cav.n, AK.Cavalry.from]'), [6, 7]);
   assert.deepEqual(await evaluate(`(() => {
-    AK.playPuzzle(20); const { G } = AK; G.cav.phase = 'done';
+    AK.Cavalry.from = 0; AK.playPuzzle(20); const { G } = AK; G.cav.phase = 'done';
     for (let k = 0; k < 900 && document.getElementById('overlay').classList.contains('hidden'); k++) G.update(1 / 60);
     return [overTitle.textContent, againText.textContent, overScore.textContent];
   })()`), ['THE PARADE IS OVER', 'TRY AGAIN', '★★☆'], 'после последней следующей нет');
   await sleep(800);
   await click('overMenu');
   assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\d?\/63$/);
+  assert.equal(await evaluate("localStorage.getItem('brick-tide.wave')"), '0');
   // ---- Ссылка ?floor=3: список открыт, «Продолжить» ведёт на третий этаж, а сохранённый этаж не тронут ----
   await tab.send('Page.navigate', { url: base + '/index.html?floor=3' }); await sleep(200); await ready('/index.html');
   assert.deepEqual(await evaluate("[puzzlePicker.open, puzzleList.querySelector('.more').textContent, localStorage.getItem('brick-tide.tower')]"), [true, 'CONTINUEFloor 3', 'null']);
   await evaluate("puzzleList.querySelector('.more').click()"); await sleep(300);
   assert.deepEqual(await evaluate('[AK.G.tower.n, AK.G.boss.kind]'), [2, 'gorgon']);
+  // ---- И ?wave=3 — кавалерия с третьего выхода ----
+  await tab.send('Page.navigate', { url: base + '/index.html?wave=3' }); await sleep(200); await ready('/index.html');
+  assert.deepEqual(await evaluate("[puzzlePicker.open, puzzleList.querySelector('.more').textContent, localStorage.getItem('brick-tide.wave')]"), [true, 'CONTINUEWave 3', '0']);
+  await evaluate("puzzleList.querySelector('.more').click()"); await sleep(300);
+  assert.equal(await evaluate('AK.G.cav.n'), 1);
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   console.log('Puzzle browser test passed:', titles.join(', '));
 }).catch(e => { console.error(e); process.exitCode = 1; });
