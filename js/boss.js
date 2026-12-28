@@ -44,6 +44,7 @@
       faint: 0, miss: 0, help: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
       mad: false, fury: 0,          // разозлился (rage) — и насколько это видно, 0…1
       dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
+      lurk: 0,                      // 0…1: спрятался в темноте — верхние прожекторы его потеряли (lamps-draw.js)
       ward: false, final: true, pace: 1, least: 0, // щит (escort.js): стоит ли; последний ли акт; во сколько раз чаще бьёт; ниже этого жизнь сердца в этом акте не упадёт
       hold: null, grace: 0, low: 0,                // то же для общей жизни (frac): замерла, пока щит; сколько урона не в счёт; ниже чего не упадёт
       wild: 0,                      // акт: 0, 1, 2 — и снарядов за раз всё больше
@@ -108,6 +109,7 @@
   }
   // Рыбка ударила хвостом (pals.js): пике сорвано, босс взмывает вверх, заряд сбит
   function shove(bs) {
+    if (bs.scare) bs.scare();
     bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (rage(bs) ? 0.7 : 1);
     bs.diveV = -3.4; bs.hurt = 1; bs.recoil = 1;
     bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1.4);

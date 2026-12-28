@@ -21,9 +21,10 @@
 
   // ---------- Глубинный удильщик ----------
   // Приносит с собой темноту: прожекторы меркнут, и поле освещают только мячи да фонарь на удочке — его сердце.
-  // Фонарь висит перед самой пастью: удильщик разевает её, втягивает воду (и мяч вместе с ней) и щёлкает зубами.
-  // Пойманный мяч он жуёт и выплёвывает в сторону ракетки; пунктир заранее показывает куда. Никого не поймал —
-  // выплёвывает стайку светящихся мальков. Без зубов мяч ему не удержать: он пролетает насквозь.
+  // Как он охотится — бросок из темноты, водоворот, стайка мальков, — решает hunt.js, а здесь его тело: скелет, пасть,
+  // рисунок. Мяч, попавший в пасть, он жуёт и выплёвывает в сторону ракетки; пунктир заранее показывает куда. Без зубов
+  // мяч ему не удержать: он пролетает насквозь. Заводной удильщик (mini.js) не охотится: ходит туда-сюда, перед залпом
+  // втягивает воду и плюётся мальками.
   const HINGE = [-6, 20], JAW_OPEN = 34 * DEG, CHEW = 0.95, MAW_R = 27, PULL = 1500, PULL_R = 250;
   // Контур тела: спереди высокая круглая голова, к хвосту оно сужается; a — угол от носа, k — доля до края
   const side = (a, k = 1) => {
@@ -36,7 +37,7 @@
   function angler(level, rng, tier) {
     const hue = rng.range(0.9, 0.97);
     const bs = boss('ABYSS ANGLER', level, rng, hue, tier), SZ = UNIT * (bs.z = 1.1);
-    bs.hint = 'the lantern is its heart';
+    bs.hint = 'the lantern is its heart; dark means it will pounce';
     bs.period = 4.4 - 0.35 * tier; bs.chargeT = 1.25;
     bs.eyeCol = [0.45, 1, 0.9];
     bs.c1 = U.hsl(0.52, 0.8, 0.45); bs.c2 = U.hsl(0.49, 0.85, 0.55);
@@ -88,6 +89,11 @@
     let dir = tr.yaw ? -1 : 1, nose = 0.12, jaw = 0.2, snap = 0, lx = null, ly = 0, lvx = 0, lvy = 0, cx = null, cy = 0;
     let prey = null, chew = 0, full = 0, way = [0, 1], teeth = 9, blink = 0, tw = 0, soft = 1;
     let gape = null; // первый контур пасти: по нему она анфас становится круглой
+    let hunt = null, gone = 0; // охота (hunt.js); насколько погашен фонарь
+    const jaws = () => bs.parts.some(k => k.alive && (k.boss === 'jaw' || k.boss === 'tooth'));
+    bs.bound = () => { if (!bs.nobar) hunt = AK.Hunt(bs, q, maw, SZ, { teeth: () => teeth, fed: () => !!prey, mouth: jaws }); };
+    bs.scare = g => { if (hunt) hunt.scare(g); };
+    bs.lure = () => hunt; // что он задумал: для тестов и замеров
     bs.mouth = () => jaw;
     bs.glare = 0; // с: сколько ещё светит разбитый фонарик (escort.js)
     // Что босс помнит о своём движении, кроме полей bs: отдать или вспомнить (репетиция, mini.js)
@@ -106,25 +112,30 @@
     bs.pose = (dt, g) => {
       bs.mt += dt;
       const t = bs.mt, ch = bs.charging ? bs.charge : 0;
-      let nx = 360 + 128 * Math.sin(0.27 * t + bs.p1), ny = 268 + 34 * Math.sin(0.47 * t + bs.p2);
-      ny += sink(bs, ny, 104 * SZ);
-      nx = clamp(lerp(nx, bs.fx, 0.55 * bs.dive), 226, 494);
+      let nx, ny;
+      if (hunt) [nx, ny] = hunt.step(dt, dt / bs.calm, g); else {
+        nx = 360 + 128 * Math.sin(0.27 * t + bs.p1); ny = 268 + 34 * Math.sin(0.47 * t + bs.p2);
+        ny += sink(bs, ny, 104 * SZ);
+        nx = clamp(lerp(nx, bs.fx, 0.55 * bs.dive), 226, 494);
+      }
+      gone = bs.lurk = hunt ? hunt.out : 0;
+      const pull = hunt ? hunt.pull : ch, act = hunt?.kind; // тянет воду; чем занят
       if (bs.dying) { nx = cx; ny = cy + 40 * dt; }
       const vx = cx === null ? 0 : (nx - cx) / dt;
       cx = nx; cy = ny;
       // морда — по ходу; кого-то учуял или целится — к ракетке. Развернувшись, какое-то время плывёт прямо
       full -= dt; blink -= dt;
-      const want = ch > 0 || prey || bs.dive > 0.4 ? Math.sign(g.paddle.x - cx) : Math.sign(vx);
-      if (want && want !== dir && blink <= 0 && !bs.dying) { dir = want; blink = 1.6; }
+      const want = act === 'lunge' || act === 'suck' ? hunt.face : ch > 0 || prey || (!hunt && bs.dive > 0.4) ? Math.sign(g.paddle.x - cx) : Math.sign(vx);
+      if (want && want !== dir && (blink <= 0 || act === 'lunge') && !bs.dying) { dir = want; blink = 1.6; }
       U.swing(tr, dir > 0 ? 0 : Math.PI, 6.5, dt);
-      nose += ((prey ? 0.35 : ch > 0 ? 0.1 + 0.42 * ch : 0.1 + 0.12 * bs.dive) - nose) * ease(dt, 3.5);
+      nose += ((hunt?.nose ?? (prey ? 0.35 : hunt ? 0.08 + hunt.tilt : ch > 0 ? 0.1 + 0.42 * ch : 0.1 + 0.12 * bs.dive)) - nose) * ease(dt, act === 'lunge' ? 8 : 3.5);
       const f = Math.cos(tr.yaw), shy = bs.dying ? (Math.random() - 0.5) * 4 : 0;
       q.set(cx + shy, cy + shy - 7 * bs.recoil, f, nose * f - 0.03 * tr.yv + 0.035 * Math.sin(t * 1.4) + (bs.dying ? 0.5 * bs.deathT * f : 0));
       // пасть: дышит, раскрывается с зарядом, захлопывается рывком; добычу жуёт
       snap = Math.max(0, snap - dt * 2.2);
-      const open = prey ? 0.42 + 0.2 * Math.sin(chew * 21) : snap > 0 ? 0.02 : ch > 0 ? 0.25 + 0.85 * U.smooth(Math.min(1, ch * 1.6)) : 0.2 + 0.07 * Math.sin(t * 1.9) + 0.3 * bs.hurt;
-      jaw += (open - jaw) * ease(dt, snap > 0 ? 40 : prey ? 25 : 7);
-      tw += dt * (4 + 0.03 * Math.abs(vx) + 3 * ch);
+      const open = hunt && hunt.jaw !== null && !(prey && act !== 'lunge') ? hunt.jaw : prey ? 0.42 + 0.2 * Math.sin(chew * 21) : snap > 0 ? 0.02 : ch > 0 ? 0.25 + 0.85 * U.smooth(Math.min(1, ch * 1.6)) : 0.2 + 0.07 * Math.sin(t * 1.9) + 0.3 * bs.hurt;
+      jaw += (open - jaw) * ease(dt, snap > 0 || hunt?.phase === 'stuck' ? 40 : prey || act ? 25 : 7);
+      tw += dt * (4 + 0.03 * Math.abs(vx) + 3 * ch + (hunt ? 7 * hunt.kick + (act === 'lunge' ? 9 : 0) : 0));
       teeth = 0;
       for (const k of bs.parts) {
         if (!k.alive || k.boss === 'core') continue;
@@ -141,7 +152,8 @@
       }
       // фонарь на удочке — тяжёлая капля на гибком пруте: отстаёт и раскачивается
       const c = bs.core;
-      q.at(134 - 16 * ch, -14 + 30 * nose + 5 * Math.sin(t * 2.3), pa);
+      const fold = U.smooth(clamp(gone * 1.25 - 0.1, 0, 1)); // крадучись, он прячет погасший фонарь за спину
+      q.at(lerp(134 - 16 * ch, 6, fold), lerp(-14 + 30 * Math.min(nose, 0.5) + 5 * Math.sin(t * 2.3), -146, fold), pa);
       if (lx === null) { lx = pa[0]; ly = pa[1]; }
       lvx += ((pa[0] - lx) * 46 - lvx * 7) * dt; lvy += ((pa[1] - ly) * 46 - lvy * 7) * dt;
       lx += lvx * dt; ly += lvy * dt;
@@ -149,7 +161,7 @@
       // добыча
       q.at(58, 12 + 10 * jaw, pb); maw.x = pb[0]; maw.y = pb[1];
       if (prey) {
-        chew += dt;
+        if (!hunt?.busy()) chew += dt; // выплюнет, когда поднимется от ракетки
         const [vx2, vy2] = aim(g, maw.x, maw.y, 1, way[2]);
         way[0] += (vx2 - way[0]) * ease(dt, 6); way[1] += (vy2 - way[1]) * ease(dt, 6);
         if (chew >= CHEW || bs.dying) {
@@ -162,8 +174,8 @@
         for (const b of g.balls) {
           if (b.stuck || b.bub || b.grip || b.dead) continue;
           const dx = maw.x - b.x, dy = maw.y - b.y, d = Math.hypot(dx, dy) || 1;
-          if (ch > 0.2 && d < PULL_R) { const e = PULL * ch * (1 - d / PULL_R) * dt / d; b.vx += dx * e; b.vy += dy * e; } // тянет в пасть
-          if (d < MAW_R * SZ && jaw > 0.38 && full <= 0 && !bs.sated && teeth >= 3 && Math.abs(q.f) > 0.7) {
+          if (!hunt && ch > 0.2 && d < PULL_R) { const e = PULL * ch * (1 - d / PULL_R) * dt / d; b.vx += dx * e; b.vy += dy * e; } // тянет в пасть
+          if (d < Math.max(MAW_R * SZ, hunt ? hunt.eats() : 0) && jaw > 0.38 && full <= 0 && !bs.sated && teeth >= 3 && Math.abs(q.f) > 0.7) {
             prey = b; chew = 0; way = [0, 1, bs.rng.range(-0.4, 0.4)];
             bs.api.grab(b, maw); bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 2);
             bs.api.sfx('chomp', pan(maw.x)); bs.api.shake(5);
@@ -171,9 +183,10 @@
           }
         }
       }
-      bs.dark += ((bs.born && !bs.dying ? (bs.glare > 0 ? 0.12 : 0.72 + 0.23 * ch) : 0) - bs.dark) * ease(dt / bs.calm, bs.glare > 0 ? 6 : 1.6);
+      bs.dark += ((bs.born && !bs.dying ? (bs.glare > 0 ? 0.12 : Math.min(1, 0.72 + 0.23 * Math.max(ch, pull) + 0.28 * gone)) : 0) - bs.dark) * ease(dt / bs.calm, bs.glare > 0 ? 6 : 1.6);
     };
     bs.fire = g => {
+      if (hunt) { hunt.fire(); return; }
       const n = rage(bs) ? 5 : 3;
       q.at(84, 22, pa);
       for (let i = 0; i < n; i++) {
@@ -224,7 +237,7 @@
       const m = q.hull(inner, 37, gape || (gape = inner));
       q.at(30, 26 + 14 * jaw, pc);
       R.color(0.17, 0.02, 0.06, 0.88 * a); R.fan(m, pc[0], pc[1]);
-      const ch = bs.charging ? bs.charge : prey ? 0.8 : 0;
+      const ch = Math.max(bs.charging ? bs.charge : prey ? 0.8 : 0, hunt ? hunt.pull : 0);
       q.at(8, 20, pa);
       R.color(1, 0.25, 0.22, (0.28 + 0.5 * ch) * a, 1); R.soft(pa[0], pa[1], (46 + 40 * ch) * SZ);
       // удочка
@@ -259,7 +272,12 @@
           q.at(40, -42, pd, w * EYE_W);
           const x = w > 0 ? e.x : pd[0], y = w > 0 ? e.y : pd[1];
           if (w < 0) { R.color(0.32, 0.1, 0.19, k); R.disc(x, y, 15 * s); R.color(0.5, 0.2, 0.32, k); R.disc(x - 1, y - 1.5, 12.5 * s); }
-          R.fade(k); eye(x, y, 9.5 * s, bs, [0.85, 0.95, 0.6]); R.fade(1);
+          R.fade(k); eye(x, y, 9.5 * s, bs, [0.85, 0.95, 0.6]);
+          if (gone > 0.05) { // в темноте видно, как они горят
+            R.color(1, 0.55, 0.16, 0.6 * gone, 1); R.soft(x, y, (40 + 5 * Math.sin(t * 9)) * s);
+            R.color(1, 0.62, 0.2, 0.75 * gone, 1); R.disc(x, y, 9 * s); R.color(1, 0.95, 0.75, gone, 1); R.oval(x, y, 2.4 * s, 0, 0, 7 * s);
+          }
+          R.fade(1);
           // веко: тяжёлая складка сверху, в ярости опущена к носу
           const low = rage(bs) ? 9 : 2, o = w * 15; // анфас складка лежит поперёк глаза, внутренним краем вниз
           q.at(23, -51, pa, w * EYE_W + o); q.at(40, -57, pb, w * EYE_W); q.at(58, -45 + low, pc, w * EYE_W - o);
@@ -268,7 +286,7 @@
         }
       }
       // втягивает: струи воды и пузырьки закручиваются в пасть
-      if (ch > 0.1) {
+      if (hunt) { hunt.bite(t); hunt.whirl(t); } else if (ch > 0.1) {
         for (let i = 0; i < 26; i++) {
           const u = (t * (0.9 + 0.5 * U.hash(i, 3, 1)) + U.hash(i, 1, 1)) % 1, r = (1 - u) ** 1.4 * 190 + 8;
           const s = (U.hash(i, 2, 1) - 0.5) * 2.3 * (0.35 + 0.65 * (1 - u)) + 0.5 * u, base = q.rot + (q.f < 0 ? Math.PI : 0) + 0.35 * Math.sign(q.f);
@@ -287,6 +305,7 @@
       // фонарь
       if (c.alive && c.show > 0) {
         const s = c.show * SZ, pu = 0.88 + 0.12 * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 17), x = c.x, y = c.y;
+        R.fade(1 - 0.86 * gone); // погасил
         soft += ((bs.ward ? 0.22 : 1) - soft) * 0.08; // под щитом и так светло: иначе вместо глаза белый ком
         R.color(glow[0], glow[1], glow[2], 0.3 * pu * c.show * soft, 1); R.soft(x, y, 92 * s);
         for (let i = 0; i < 8; i++) { // лучи-реснички
@@ -305,15 +324,16 @@
         }
         eye(x, y, 12.5 * s, bs, glow, soft);
         R.color(1, 1, 1, 0.5 * c.show * soft, 1); R.ring(x, y, 16.5 * s, 0.1);
+        R.fade(1);
       }
       hpBar(bs);
     };
     bs.gi = t => {
       const c = bs.core;
       if (!c.alive || c.show <= 0) return;
-      const e = (3 + 6.5 * bs.dark + 3 * bs.hurt) * (0.92 + 0.08 * Math.sin(t * 3.1));
+      const e = (3 + 6.5 * bs.dark + 3 * bs.hurt) * (0.92 + 0.08 * Math.sin(t * 3.1)) * (1 - 0.94 * gone);
       R.color(0.62 * e, e, 0.92 * e, 1); R.disc(c.x, c.y, 15 * SZ);
-      const ch = bs.charging ? bs.charge : prey ? 0.7 : 0;
+      const ch = Math.max(bs.charging ? bs.charge : prey ? 0.7 : 0, hunt ? 0.8 * hunt.pull : 0);
       if (ch > 0) { q.at(10, 20, pa); R.color(3 * ch, 0.6 * ch, 0.5 * ch, 1); R.disc(pa[0], pa[1], 9); }
     };
     return bs;

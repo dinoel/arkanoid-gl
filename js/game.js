@@ -79,6 +79,7 @@
   // в ракетку оглушает её на STUN с: она еле ползёт за курсором (пружина STUN_K вместо обычной), и мяч легко
   // упустить. Сердце босса за один удар теряет не больше CORE_HIT — огненный мяч не убивает его с налёта.
   const STUN = 1.1, STUN_K = 90, SHOT_PTS = 25, CORE_HIT = 2;
+  const BITTEN = 6, BIT_K = 0.68; // надкушенная удильщиком ракетка: сколько с она короче и во сколько раз
   // Под застывшей лавой (gear.js) ракетка движется не быстрее CRUST_V px/s; пока корка тонкая — ещё на CRUST_EASE быстрее
   const CRUST_V = 190, CRUST_EASE = 1100;
   // Взгляд Горгоны обращает ракетку в камень на STONE с: она стоит как вкопанная (мяч от неё отскакивает),
@@ -198,7 +199,7 @@
     P.transform(b.inset, b.x, b.y, b.ang, b.worldIn);
   }
 
-  function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: G.size.hw, r: G.size.r, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE, crust: 0 }; }
+  function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: G.size.hw, r: G.size.r, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE, crust: 0, bit: 0 }; }
   function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: G.lv.puzzle ? NORMAL.ball : G.size.ball, stuck: false, off: 0, trail: [], tt: 0, dead: false, flame: 0, burn: 0, pierce: 0 }; }
   // Горит ли мяч. В «Классике» огонь — это заряд: b.heat кирпичей мяч прожжёт и погаснет. На кораблях и в головоломках —
   // время: b.burn у мяча, G.pw.fire — у всех сразу
@@ -740,7 +741,8 @@
   // ---------- Шаг симуляции ----------
   function updatePaddle(dt) {
     const p = G.paddle, inp = G.input;
-    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G) * (G.sea ? G.sea.slim * AK.Flow.ease(G, 0.87, 1.12) : 1);
+    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G) * (G.sea ? G.sea.slim * AK.Flow.ease(G, 0.87, 1.12) : 1) * (p.bit > 0 ? BIT_K : 1);
+    p.bit = Math.max(0, p.bit - dt);
     p.hw += (hwT - p.hw) * (1 - Math.exp(-dt * 10));
     const minX = L + p.hw + p.r, maxX = RX - p.hw - p.r;
     const target = clamp(G.demo ? demoTarget() : inp.x, minX, maxX);
@@ -1726,13 +1728,21 @@
     sparks, puff,
     // Ракетку оглушило не снарядом: кулаком Колосса, солнечным лучом
     stun(x, col) { if (G.state === 'play' && !(G.paddle.stun > STUN * 0.8)) stunPaddle({ x, y: G.paddle.y - G.paddle.r, col }); },
+    // Укусил: оглушена и какое-то время короче, щепки летят
+    bite(x, col) {
+      const p = G.paddle;
+      if (G.state !== 'play') return;
+      stunPaddle({ x, y: p.y - p.r, col });
+      p.bit = BITTEN;
+      for (let i = 0; i < 14; i++) gearApi.crumb(x + rand(-34, 34), p.y - p.r, i % 3 ? [0.8, 0.86, 0.9] : col);
+    },
     // Что-то тяжёлое ударило по воде в точке x: столбы брызг и волна в обе стороны
-    slam(x) {
+    slam(x, soft) {
       const y = Wt.on ? Wt.shoreAt(x) : G.paddle.y;
       for (const d of [-46, -20, 20, 46]) Wt.splash(x + d, y, 1, 20);
-      Wt.push(x, y, 5, 46);
-      G.waves.push({ x, y, t: 0, max: 0.5, r: 150 });
-      G.shake = Math.min(G.shake + 9, 18);
+      Wt.push(x, y, soft ? 3 : 5, 46);
+      G.waves.push({ x, y, t: 0, max: 0.5, r: soft ? 60 : 150, cold: soft });
+      G.shake = Math.min(G.shake + (soft ? 5 : 9), 18);
       sfx('slam', pan(x));
     },
     // Мяч пойман и держится в точке at { x, y }, а потом брошен со скоростью (vx, vy). hand — кто держит: кирпичи с таким
@@ -1873,7 +1883,7 @@
     sfx('lose');
     resetPowers();
     G.powerups = []; G.lasers = []; G.shots = [];
-    G.paddle.stone = G.paddle.stare = G.paddle.crust = 0;
+    G.paddle.stone = G.paddle.stare = G.paddle.crust = G.paddle.bit = 0;
     if (G.lives <= 0) { gameOver(why); return; }
     if (G.cav) return; // подавать нечего
     serve();

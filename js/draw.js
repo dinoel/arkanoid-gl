@@ -285,6 +285,7 @@
     const f = TOUGH[k.kind] ? 0.7 + 0.3 * (Math.max(0, k.hp) / k.maxHp)
       : k.kind === 'steel' ? 0.62 + 0.38 * (k.mass / k.mass0) : 1; // сталь тускнеет, теряя массу
     let far = k.deep ? 1 + 0.42 * clamp(k.deep / 100, -1, 0.2) : 1; // босс в развороте: дальний бок темнее
+    if (k.boss && AK.G.boss?.lurk > 0) far *= 1 - 0.55 * AK.G.boss.lurk; // спрятался в темноте: виден силуэт
     if (k.boss && R.solo > 0) far *= 1 + 1.3 * R.solo * clamp(1 - Math.max(r, gg, b) / 0.62, 0, 1); // под одними прожекторами тёмный камень сливался бы с залом
     tinted[0] = r * f * far; tinted[1] = gg * f * far; tinted[2] = b * f * far;
     const c = k.boss && AK.G.boss && AK.G.boss.tone; // заиндевел или окаменел (escort.js)
@@ -1422,7 +1423,7 @@
       if (g.mine) mineWarn(g, t);
       frame(g, t);
       if (!R.deep) AK.Lamps.rim(g);
-      R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g), AK.Ufo.rift(g));
+      R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g), AK.Ufo.rift(g) || g.boss?.rift?.(g) || null);
     },
   };
 })(window.AK);

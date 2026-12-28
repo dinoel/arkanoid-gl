@@ -583,7 +583,7 @@
     },
 
     angler: {
-      shield: 5, pace: 1.35,
+      shield: 5,
       title: () => [AK.T('LIGHTS!'), AK.T('Break a lamp: it lights up the dark and blinds the angler')],
       make(G, e) {
         [[56, 190], [664, 190], [70, 400], [650, 400], [210, 610], [510, 610]].forEach(([x, y]) => make(G, e, { x, y, circle: 16 * e.s, color: [1, 0.76, 0.36] }));
@@ -596,7 +596,7 @@
         const bs = G.boss;
         e.glow.push({ x: k.x, y: k.y, t: GLARE + 1.5 });
         bs.glare = Math.min(9, bs.glare + GLARE);
-        bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 2); bs.diving = false;
+        bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1); // что задумал, то сорвано (hunt.js)
         daze(G, 0.9); G.flash = Math.max(G.flash, 0.1);
         api.wave(k.x, k.y, 200); api.sfx('ignite', api.pan(k.x));
       },
