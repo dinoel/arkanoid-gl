@@ -11,7 +11,7 @@ test('сборка для Poki: состав, адреса, имя, размер
   const text = name => list.find(f => f[0] === name)[1].toString('utf8');
   const html = text('index.html'), code = text('game.js');
   assert.equal(names[0], 'index.html');
-  for (const n of names) assert.match(n, /^(index\.html|game\.js|art\/[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
+  for (const n of names) assert.match(n, /^(index\.html|game\.js|art\/(patch\/)?[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
   const outside = [...(html + code).matchAll(/https?:\/\/[^"'`\s)]+/g)].map(m => m[0]).filter(u => !u.startsWith('http://www.w3.org/'));
   assert.deepEqual(outside, ['https://game-cdn.poki.com/scripts/v2/poki-sdk.js'], 'наружу — только SDK');
   assert.doesNotMatch(html + code, /arkanoid/i);
@@ -24,6 +24,9 @@ test('сборка для Poki: состав, адреса, имя, размер
   assert.ok(tapes.length >= 30 && tapes.every(f => names.includes('audio/' + f)), 'записи музыки на месте');
   const size = fs.statSync(ZIP).size;
   // из них 3,8 МБ — записи музыки: они едут по частям, по мере надобности, и начало игры не задерживают
-  assert.ok(size < 5e6, 'архив меньше 5 МБ, а он ' + size);
+  // Нашивки — отдельно: их грузит только страница «Нашивки» и плашка, по одной картинке (проверяет browser-badges.cjs)
+  const patches = list.filter(f => f[0].startsWith('art/patch/')).reduce((n, f) => n + f[1].length, 0);
+  assert.ok(patches < 1.1e6, 'картинки нашивок меньше 1,1 МБ, а они ' + patches);
+  assert.ok(size - patches < 5e6, 'архив без нашивок меньше 5 МБ, а он ' + (size - patches));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });

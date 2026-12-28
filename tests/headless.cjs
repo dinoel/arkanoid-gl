@@ -20,12 +20,12 @@ function game(seed = 1, { water = false, R = undefined } = {}) {
   const sandbox = { window: {}, console, Math: math };
   vm.createContext(sandbox);
   const load = file => vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', file), 'utf8'), sandbox, { filename: file });
-  load('util.js'); load('i18n.js'); load('physics.js'); load('shards.js'); load('blast.js'); load('charge.js');
+  load('util.js'); load('i18n.js'); load('physics.js'); load('shards.js'); load('blast.js'); load('charge.js'); load('badges.js');
   const AK = sandbox.window.AK;
   if (R) AK.R = R;
   AK.A = { scene() {}, magnet() {}, playing: false };
   AK.UI = { banner() {}, gameOver() {} };
-  for (const file of ['rays.js', 'levelgen.js', 'puzzle.js', 'wires.js', 'echo.js', 'cavalry.js', 'cavalry-acts.js', 'cavalry-net.js', 'ropes.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'boss-sea.js', 'boss-sky.js', 'mini.js', 'tower.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'flow.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'pals.js', 'events.js', 'escort.js', 'fish.js', 'fish-top.js', 'ending.js', 'game.js']) load(file);
+  for (const file of ['rays.js', 'looks.js', 'levelgen.js', 'puzzle.js', 'wires.js', 'echo.js', 'cavalry.js', 'cavalry-acts.js', 'cavalry-net.js', 'ropes.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'boss-sea.js', 'boss-sky.js', 'mini.js', 'tower.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'flow.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'pals.js', 'events.js', 'escort.js', 'fish.js', 'fish-top.js', 'ending.js', 'game.js']) load(file);
   AK.Water.on = water; // the water sim is most of the cost; off unless the test needs it
   return AK;
 }

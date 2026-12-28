@@ -31,11 +31,13 @@
     const r = load(id);
     records[id] = [1, 2, 3].includes(r?.stars) && Number.isInteger(r.strokes) && r.strokes > 0 ? r : { stars: 0, strokes: 0 };
   }
+  const STARS = 3 * AK.Levels.length, starsWon = () => Object.values(records).reduce((s, r) => s + r.stars, 0);
   function recordPuzzle(r) {
     const best = records[r.id];
     if (r.stars < best.stars || (r.stars === best.stars && r.strokes >= best.strokes)) return;
     records[r.id] = { stars: r.stars, strokes: r.strokes };
     save(r.id, records[r.id]);
+    AK.Badges.stars(starsWon(), STARS);
     showBests();
   }
   // Часовая башня: с какого этажа продолжить (tower.js). null — с начала
@@ -93,13 +95,20 @@
   AK.Shoal.load(load('shoal'));
   reach(loadRun()?.level || 1);
   AK.Chart.changed = saveFish;
+  // Нашивки (badges.js); за то, что сделано раньше, чем они появились, — тоже
+  AK.Badges.load(load('badges'));
+  AK.Badges.changed = () => save('badges', AK.Badges.data());
+  AK.Badges.guest = !!duel;
+  AK.Badges.past({ level: loadRun()?.level, depth: AK.Mine.loadBest(), graphics: AK.S.graphics });
+  AK.Badges.stars(starsWon(), STARS, true);
   function showBests() {
     const mine = AK.Mine.loadBest(), run = loadRun(), far = run && run.level > 1;
     $('bestClassic').textContent = far ? T('Level {0}', run.level) : '';
     $('newGame').hidden = !far;
     $('fishes').textContent = `${T('Fish')} ${AK.Shoal.have.length}/${AK.Shoal.ORDER.length}`;
     $('bestMine').textContent = mine ? T('{0} m', mine) : '';
-    $('bestStars').textContent = $('pickerStars').textContent = `★ ${Object.values(records).reduce((s, r) => s + r.stars, 0)}/${3 * AK.Levels.length}`;
+    $('bestStars').textContent = $('pickerStars').textContent = `★ ${starsWon()}/${STARS}`;
+    AK.Patches.buttons();
   }
 
   // ---------- HUD ----------
@@ -769,7 +778,14 @@
 
   // ---------- Кнопки ----------
   const help = $('help');
-  $('guide').addEventListener('click', () => help.showModal());
+  // «Настоящий герой» (badges.js): дочитал до конца — и не за пару секунд
+  const READ = 8000;
+  let readFrom = 0;
+  const read = () => {
+    if (help.open && performance.now() - readFrom >= READ && help.scrollTop + help.clientHeight >= help.scrollHeight - 12) AK.Badges.on('hero');
+  };
+  $('guide').addEventListener('click', () => { help.showModal(); help.scrollTop = 0; readFrom = performance.now(); setTimeout(read, READ + 50); });
+  help.addEventListener('scroll', read);
   $('closeSettings').addEventListener('click', () => showSettings(false));
   $('options').addEventListener('click', () => showSettings());
   $('goClassic').addEventListener('click', () => start('classic'));
@@ -780,6 +796,7 @@
   $('overMenu').addEventListener('click', () => showOverlay('menu'));
   $('overFish').addEventListener('click', () => { if (!tooSoon()) start(mode); });
   $('fishes').addEventListener('click', () => AK.Chart.album());
+  for (const id of ['badges', 'overBadges', 'pauseBadges']) $(id).addEventListener('click', () => { if (!tooSoon()) AK.Patches.show(); });
   let pickerPause = false;
   function choosePuzzle(index, from = null) {
     puzzleIndex = index;
@@ -871,7 +888,7 @@
       if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button')) { e.preventDefault(); AK.Chart.play(); }
       return;
     }
-    if (help.open || $('album').open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
+    if (help.open || $('album').open || AK.Patches.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
     keys[e.code] = true;
     // Удержание повторяет клавишу раз тридцать в секунду, а нужно оно только пробелу
@@ -1000,6 +1017,7 @@
     const ready = R.ok && settled();
     if (ready && menu && !busy && !R.software) warmUp(now);
     if (busy || menu || !ready) {
+      if (menu && !busy && overlay.dataset.screen === 'menu') AK.Badges.tick(G, Math.min(now - lastT, 1000) / 1000, 'menu');
       lastT = now;
       resumed = true;
       return;
@@ -1022,6 +1040,7 @@
     G.update(dt);
     AK.Draw.frame(G.time);
     AK.UI.hud(dt);
+    if (playing) AK.Badges.tick(G, Math.min(raw, 1000) / 1000, AK.Chart.open ? '' : 'game');
     if (playing) AK.UI.intensity();
   }
   requestAnimationFrame(frame);

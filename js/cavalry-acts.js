@@ -51,7 +51,7 @@
   // ---------- Начало выхода ----------
   X.begin = (G, c) => {
     c.nets = []; c.torn = []; c.netRest = 1; c.extra = 0; c.landed = false; c.parade = null;
-    if (c.act.parade) { const all = c.units.length; c.parade = { all, need: Math.ceil(all * c.act.parade), got: 0, lost: 0, paid: false }; }
+    if (c.act.parade) { const all = c.units.length; c.parade = { all, need: Math.ceil(all * c.act.parade), got: 0, lost: 0, paid: false, shots: c.shots }; }
   };
   X.join = (g, units) => { if (g.chain) g.chains = [{ s: -LEAD, dir: 1, links: units }]; };
 
@@ -108,6 +108,6 @@
     if (G.lives < 6) G.lives++;
     AK.UI.banner(q.got === q.all ? AK.T('EVERY SINGLE ONE!') : AK.T('WELL AIMED!'), AK.T('+1 life'), 2); api.sfx('chime', api.pan(u.x));
   };
-  X.end = (G, c) => { const q = c.parade; if (q && !q.paid && !G.demo) AK.UI.banner(AK.T('{0} OF {1}', q.got, q.need), AK.T('Not enough for a life'), 2); };
+  X.end = (G, c) => { const q = c.parade; if (q) AK.Badges.on('parade', G, { all: q.got === q.all, shots: c.shots - q.shots }); if (q && !q.paid && !G.demo) AK.UI.banner(AK.T('{0} OF {1}', q.got, q.need), AK.T('Not enough for a life'), 2); };
   X.step = (c, dt) => { for (const q of c.torn) q.t += dt; c.torn = c.torn.filter(q => q.t < 1.3); };
 })(window.AK);

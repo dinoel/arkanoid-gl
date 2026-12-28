@@ -60,8 +60,12 @@
     shows.push(() => { for (const b of row.querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === get()); });
     panel.append(row);
   }
-  choice('graphics', Object.keys(GRAPHICS).map(k => [k, k]), () => S.graphics, v => { S.graphics = v; AK.Settings.onQuality?.(); });
-  choice('language', Object.entries(AK.I18n.NAMES).map(([k, t]) => [k, t, true]), () => AK.I18n.lang, v => { S.lang = v; AK.Settings.onLang?.(); });
+  choice('graphics', Object.keys(GRAPHICS).map(k => [k, k]), () => S.graphics, v => { S.graphics = v; AK.Settings.onQuality?.(); AK.Badges.on('graphics', null, v); });
+  choice('language', Object.entries(AK.I18n.NAMES).map(([k, t]) => [k, t, true]), () => AK.I18n.lang, v => {
+    const was = AK.I18n.lang;
+    S.lang = v; AK.Settings.onLang?.();
+    if (AK.I18n.lang !== was) AK.Badges.on('lang');
+  });
   const big = document.createElement('label');
   big.className = 'chk';
   big.innerHTML = '<input type="checkbox"><span>big ball and bricks (from the next level)</span>';

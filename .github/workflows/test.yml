@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, phone, poki, sky, puzzle, blast, pals, shoal, gear, crew, record, pace]
+        test: [smoke, phone, poki, sky, puzzle, blast, pals, shoal, badges, gear, crew, record, pace]
         include: # боссов десять: двумя частями, чтобы уложиться в пять минут
           - { test: boss, part: 1/2, n: -1 }
           - { test: boss, part: 2/2, n: -2 }

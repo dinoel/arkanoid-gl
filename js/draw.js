@@ -846,45 +846,22 @@
   // ---------- Ракетка ----------
   function paddle(g, t) {
     const p = g.paddle;
-    const { x, y, hw, r } = p, q = r / 11; // детали корпуса нарисованы для r = 11
-    const glow = 0.45 + 0.15 * Math.sin(t * 5) + p.flash * 0.5;
-    // Катер: весь корпус и боковые двигатели вписаны в физическую капсулу.
-    R.color(0.04, 0.66, 1, 0.22 + p.flash * 0.15, 1); R.soft(x, y, 52 * q);
-    R.lit(R.gi ? 0.48 : 0);
-    R.color(0.025, 0.055, 0.12, 1); R.poly(capsule(x, y, hw, r, cap));
-    R.color(0.19, 0.35, 0.56, 1); R.color2(0.9, 0.97, 1, 1);
-    R.polyShade(capsule(x, y, hw, r - 1.2 * q, cap), x, y - 5 * q, LX, LY, 0.68);
-    R.color(0.92, 0.98, 1, 1); R.color2(0.21, 0.39, 0.59, 1);
-    R.rectV(x - hw, y - r + q, 2 * hw, 14 * q);
-    R.color(0.018, 0.048, 0.12, 1); R.rect(x - hw, y - 4 * q, 2 * hw, 10 * q);
-    R.lit(0);
-    R.color(0.55, 1, 1, 1); R.rect(x - hw, y - r + q, 2 * hw, 1.6 * q);
-    R.color(0.02, 0.68 + glow * 0.52, 1.2, 1); R.rect(x - hw, y - 2 * q, 2 * hw, 3.2 * q);
-    // Фонарь кабины с двойной гранью, воздухозаборники, жар сопел
+    AK.Looks.draw(AK.Badges.worn, g, t);
+    if (g.pw.laser > 0) guns(p);
+    afflict(p, t);
+  }
+  function guns(p) {
+    const q = p.r / 11;
     for (const side of [-1, 1]) {
-      const ex = x + side * hw, sx = side * q;
-      R.color(0.08, 0.16, 0.28, 1);
-      R.quad(x, y - 9 * q, x + sx * 9, y - 9 * q, x + sx * 18, y + 6 * q, x, y + 8 * q);
-      R.color(0.32, 1, 1, 1); R.color2(0.01, 0.18, 0.48, 1);
-      R.quadG(x, y - 7 * q, x + sx * 7, y - 7 * q, x + sx * 13, y + 3 * q, x, y + 5 * q);
-      R.color(0.7, 0.92, 1, 1); R.line(x + sx * 9, y - 8 * q, x + sx * 17, y + 5 * q, 1.5 * q);
-      R.color(0.025, 0.07, 0.14, 1);
-      for (let k = 0; k < 3; k++) {
-        const a = ex - sx * (12 + k * 4);
-        R.line(a, y - 6 * q, a - sx * 4, y + 4 * q, 2 * q);
-      }
-      R.disc(ex, y, r - 1.2 * q);
-      R.color(1, 0.25, 0.025, 1); R.ring(ex, y, r - 2 * q, 0.22);
-      R.color(1, 0.43, 0.08, 1); R.sphere(ex, y, r - 5 * q);
-      R.color(1, 0.88, 0.47, 1); R.disc(ex, y, 2.6 * q);
-      R.color(1, 0.24, 0.04, glow * 0.75, 1); R.soft(ex, y, r * 2.3);
-      if (g.pw.laser > 0) {
-        R.lit(R.gi ? 0.85 : 0);
-        R.color(0.25, 0.28, 0.35, 1); R.rect(ex - 3.5 * q, p.y - p.r - 7 * q, 7 * q, 9 * q);
-        R.lit(0);
-        R.color(1, 0.35, 0.35, 0.9, 1); R.rect(ex - 1.5 * q, p.y - p.r - 8 * q, 3 * q, 3 * q);
-      }
+      const ex = p.x + side * p.hw;
+      R.lit(R.gi ? 0.85 : 0);
+      R.color(0.25, 0.28, 0.35, 1); R.rect(ex - 3.5 * q, p.y - p.r - 7 * q, 7 * q, 9 * q);
+      R.lit(0);
+      R.color(1, 0.35, 0.35, 0.9, 1); R.rect(ex - 1.5 * q, p.y - p.r - 8 * q, 3 * q, 3 * q);
     }
+  }
+  // Что с ракеткой случилось: камень, лава, разряд — поверх любого вида
+  function afflict(p, t) {
     // окаменевшая взглядом Горгоны: серый камень поверх корпуса, крапины, а к концу — трещины; пока взгляд
     // только держится на ней, камень наползает полупрозрачно
     const stoneA = p.stone > 0 ? Math.min(1, (p.stone0 - p.stone) / 0.15) : 0.75 * Math.min(1, p.stare / p.stareMax);

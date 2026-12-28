@@ -630,6 +630,7 @@
     const f = G.fishes.find(o => free(o) && [0, 6, 12].some(i => { const [a, b] = Pals.grown(o, i); return Math.hypot(a - x, b - y) < 26 * Pals.grow(G); }));
     if (!f || !AK.Water.on || dry(G, f.x)) return false;
     f.petted = (f.petted || 0) + 1;
+    AK.Badges.on('pet', G);
     f.mouth = 1; f.jolt = 1; f.scare = 0;
     api.sparks(f.x, f.y, 10, [1, 0.55, 0.75], 140);
     for (let i = 0; i < 8; i++) f.bub.push({ x: f.x + rand(-10, 10), y: f.y + rand(-6, 6), r: rand(1.6, 4), vy: rand(40, 90), t: 0, max: rand(0.8, 1.6), ph: rand(0, TAU) });

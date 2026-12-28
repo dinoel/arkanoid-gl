@@ -53,11 +53,12 @@ function build() {
     .replace(/<style>[\s\S]*?<\/style>/, css => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s+/gm, ''))
     .replace(/^\s+/gm, '');
   const assets = [...new Set([...html.matchAll(/(?:(?:src|href)="|url\()(art\/[^")]+)/g), ...code.matchAll(/'(art\/[\w-]+\.\w+)'/g)].map(m => m[1]))];
+  const patches = files(path.join(ROOT, 'art', 'patch')).map(f => path.relative(ROOT, f).split(path.sep).join('/')).filter(f => !assets.includes(f));
   const sounds = files(path.join(ROOT, 'audio')).filter(f => f.endsWith('.mp3')).map(f => path.relative(ROOT, f).split(path.sep).join('/'));
   const list = [
     ['index.html', Buffer.from(html)],
     ['game.js', Buffer.from(minify(code))],
-    ...[...assets, ...sounds].map(f => [f, fs.readFileSync(path.join(ROOT, f))]),
+    ...[...assets, ...patches, ...sounds].map(f => [f, fs.readFileSync(path.join(ROOT, f))]),
   ];
   fs.rmSync(OUT, { recursive: true, force: true });
   for (const [name, data] of list) {

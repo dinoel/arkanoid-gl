@@ -500,7 +500,7 @@
   @media (max-width: 600px) { .wide.phone #overlay .go .note { display: none; } }
   .wide.phone #overlay .tools { margin: 1em 0 0; font-size: clamp(14px, 1.7vw, 18px); }
   .wide.phone #pauseMenu { top: 50%; width: min(80vw, 34em); grid-template-columns: 1fr 1fr; padding: 1em 1.2em 1.2em; }
-  .wide.phone #pauseMenu h2 { grid-column: 1 / -1; }
+  .wide.phone #pauseMenu :is(h2,#resume) { grid-column: 1 / -1; }
 
   /* Кнопка Poki — 62×46 у левого края, на экране шире 1210 — 92×64: строка счёта начинается правее, колонка — ниже */
   .pill:not(.wide) #hud { padding-left: 70px; }
@@ -537,6 +537,88 @@
   .pill.wide #pickLevel { left: 124px; top: 8px; }
   .pill.tall #settings { top: calc(74px + var(--safe-top)); max-height: calc(100% - 90px - var(--safe-top) - var(--safe-bottom)); }
   @media (min-width: 1211px) { .pill:not(.wide) #hud { padding-left: 100px; } .pill.wide #hud { padding-top: 80px; } .pill.wide #pause { left: 106px; } .pill.wide #pickLevel { left: 160px; } }
+  /* ---- Нашивки (badges-ui.js): плашка в игре и страница ---- */
+  #patch {
+    position: absolute; z-index: 6; left: 6px; right: 56px; top: calc(4px - var(--head, 0px)); height: 64px; max-width: 27em; font-size: 16px;
+    visibility: hidden; pointer-events: none; color: #fff; text-align: left; letter-spacing: 0;
+  }
+  #patch.on { visibility: visible; animation: patch 3.5s both; }
+  :is(#wrap:has(#overlay:not(.hidden)), #wrap:has(#pauseMenu:not(.hidden))) #patch.on { pointer-events: auto; cursor: pointer; }
+  @keyframes patch {
+    0% { transform: translateY(-170%); animation-timing-function: cubic-bezier(.2,.8,.35,1.25); }
+    13%, 90% { transform: none; animation-timing-function: ease-in; }
+    100% { transform: translateY(-170%); }
+  }
+  #patch .cloth {
+    position: absolute; inset: 5px 0 5px 30px; border-radius: 15px; background: #16223c url(art/patch/cloth.webp) 0 0/384px;
+    box-shadow: 0 6px 18px #0009, inset 0 1px 0 #ffffff29; display: flex; flex-direction: column; justify-content: center; padding: 0 14px 0 50px; min-width: 0;
+  }
+  #patch.on .cloth { animation: unroll 3.5s both; }
+  @keyframes unroll { 0%, 7% { clip-path: inset(-20px 100% -30px -40px round 15px); animation-timing-function: ease-out; } 19%, 100% { clip-path: inset(-20px -30px -30px -40px round 15px); } }
+  #patch svg { position: absolute; inset: 0; width: 100%; height: 100%; } #patch rect { fill: none; stroke: #e9c06a; stroke-width: 1.6; stroke-dasharray: 6 4; stroke-linecap: round; }
+  #patch small { font-size: 12.5px; font-weight: 600; line-height: 1.15; color: #ffd98a; }
+  #patch b { font-size: 20px; font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: visible; }
+  #patch b.two { font-size: 14px; white-space: normal; line-height: 1.02; }
+  #patch img, #patch .pad { position: absolute; left: 0; top: -5px; width: 74px; height: 74px; transform: rotate(-4deg); filter: drop-shadow(.6px 1.2px .7px #000c) drop-shadow(2px 4px 4px #0008); }
+  #patch.on :is(img,.pad) { animation: stamp 3.5s both; }
+  @keyframes stamp { 0% { transform: rotate(-44deg) scale(1.15); animation-timing-function: ease-out; } 13% { transform: rotate(-1deg) scale(1.1); } 17% { transform: rotate(-5deg) scale(.95); } 21%, 100% { transform: rotate(-4deg); } }
+  #patch:not(.look) .pad, #patch.look img { display: none; }
+  .paddleArt, #patch .pad, .look i { background: url(art/paddles.webp) calc(var(--n) * 25%) 50% / 500% auto no-repeat; }
+  #patch.look .pad { width: 128px; height: 42px; top: 11px; }
+  #patch.look .cloth { padding-left: 106px; }
+  .pill:not(.wide) #patch { left: 74px; }
+  #hud > div { transition: opacity .25s; } body:not(.wide) #hud:has(~ #patch.on) > div { opacity: 0; } /* счёт из-под неё не торчит */
+  /* экран шире поля — в колонке справа, а узкая колонка — картинка над подписью */
+  .wide #patch { left: calc(100% + 8px); right: auto; top: 8px; width: calc(var(--side) - 16px); }
+  .wide #patch.slim { height: 172px; }
+  .wide #patch.slim .cloth { inset: 36px 0 0 0; padding: 34px 9px 6px; text-align: center; align-items: center; }
+  .wide #patch.slim :is(img, .pad) { left: calc(50% - 37px); } .wide #patch.slim .pad { left: 0; width: 100%; height: 34px; top: 34px; }
+  .wide #patch.slim b { font-size: 15px; white-space: normal; } .wide #patch.slim small { font-size: 11.5px; }
+  #patches {
+    --cloth: #16223c url(art/patch/cloth.webp) 0 0/384px; box-sizing: border-box; padding: 0 0 22px; border: 0; color: #eaf2fb; background: var(--cloth); background-attachment: local;
+    width: min(94vw, 47rem); max-width: 100vw; max-height: 92vh; max-height: 92dvh; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 1.2em; box-shadow: 0 0 5em #000c;
+    font-size: 16px; scrollbar-color: #5f7ba6 #16223c;
+  }
+  .phone #patches { width: 100vw; height: 100vh; height: 100dvh; max-height: none; margin: 0; border-radius: 0; }
+  #patches::backdrop { background: #00091de0; }
+  #patches[open] { animation: rise .32s cubic-bezier(.2,.9,.3,1.1); }
+  #patches :is(h2,h3,p) { margin: 0; }
+  #patches button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+  #patchesHead {
+    position: sticky; top: 0; z-index: 3; display: flex; align-items: baseline; gap: .6em; padding: calc(14px + var(--safe-top)) calc(10px + var(--safe-right)) 8px calc(18px + var(--safe-left)); background: var(--cloth);
+    box-shadow: 0 8px 12px -8px #000a;
+  }
+  #patchesHead h2 { font-size: 27px; font-weight: 800; letter-spacing: 0; } #patchesCount { font-size: 18px; font-weight: 700; color: #ffd98a; }
+  #patches #patchesClose { margin-left: auto; align-self: center; width: 44px; height: 44px; margin-block: -8px; font-size: 30px; line-height: 1; color: #a9c6ea; }
+  #patchesRoll { position: relative; padding: 0 max(12px, var(--safe-right)) 0 max(12px, var(--safe-left)); }
+  #patchesRoll h3 { font-size: 15px; font-weight: 800; letter-spacing: .04em; color: #9fc0ea; margin: 14px 6px 5px; }
+  .patches { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(80px, 11.5%), 1fr)); gap: 8px; }
+  @media (max-width: 359px) { .patches { grid-template-columns: repeat(4, 1fr); gap: 6px; } }
+  .place { position: relative; text-align: center; min-width: 0; }
+  .place i { display: block; position: relative; aspect-ratio: 1; } .place img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .place .sewn { transform: rotate(var(--r)); filter: drop-shadow(.6px 1.2px .7px #000b) drop-shadow(3px 5px 5px #0008); }
+  .place:not(.own, .fly) .sewn { visibility: hidden; } .place.own .gap { visibility: hidden; } .place.fly { z-index: 4; }
+  .place b { display: block; margin-top: 3px; min-height: 27px; font-size: 11.5px; font-weight: 500; line-height: 1.17; color: #8ea6c6; text-shadow: 0 1px 1.5px #000; overflow-wrap: break-word; }
+  .place.own b { color: #eaf2fb; font-weight: 600; }
+  #patches :is(.place,.look):focus-visible { outline: 2px dashed #ffd98a; outline-offset: 1px; border-radius: 12px; }
+  #patchesLooks { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 0 2px; }
+  .look { position: relative; flex: 0 1 calc((100% - 16px) / 3); min-width: 0; } @media (min-width: 620px) { .look { flex-basis: calc((100% - 32px) / 5); } }
+  #patches .look { padding: 7px 5px 6px; border-radius: 13px; border: 1.6px dashed transparent; background: #0a142a66; box-shadow: inset 0 1px 5px #0007; }
+  #patches .look.on { border-color: #e9c06a; background-color: #26406b99; }
+  .look i { display: block; position: relative; aspect-ratio: 330/106; font-style: normal; }
+  .look.far i { background: none; } .look svg { position: absolute; inset: 0; width: 100%; height: 100%; } .look rect { fill: #0a142a99; stroke: #a9bdd6; stroke-width: 1.7; stroke-dasharray: 6 4; stroke-linecap: round; }
+  .look u { position: absolute; inset: 0; display: grid; place-items: center; text-decoration: none; font-size: 15px; font-weight: 800; color: #ffd98a; }
+  .look b { display: block; font-size: 12px; font-weight: 600; line-height: 1.15; margin-top: 2px; text-shadow: 0 1px 1.5px #000; } .look.far b { color: #8ea6c6; font-weight: 500; }
+  .look.new { animation: gained .9s cubic-bezier(.2,.8,.3,1.2); } @keyframes gained { from { transform: scale(1.7); opacity: 0; } 45% { opacity: 1; } }
+  #patchTip {
+    position: absolute; z-index: 2; width: max-content; max-width: min(250px, 80vw); box-sizing: border-box; padding: 10px 14px; border-radius: 14px; background: #f6e3b8; color: #2b2140;
+    font-size: 15px; font-weight: 650; line-height: 1.25; text-align: center; text-wrap: balance; box-shadow: 0 8px 20px #0008; visibility: hidden; opacity: 0; pointer-events: none;
+  }
+  #patchTip.on { visibility: visible; opacity: 1; animation: hint .2s ease-out; } @keyframes hint { from { opacity: 0; transform: translateY(8px) scale(.94); } }
+  #patchTip::after { content: ""; position: absolute; left: var(--x); bottom: -7px; width: 16px; height: 16px; margin-left: -8px; border-radius: 4px; background: inherit; transform: rotate(45deg); }
+  #patchTip.under::after { bottom: auto; top: -7px; }
+  #badges u, #overBadges u, #pauseBadges u { text-decoration: none; margin-left: .3em; padding: .1em .5em; border-radius: 1em; font-size: .82em; font-weight: 800; letter-spacing: 0; background: #ffb547; color: #3a1c00; text-shadow: none; }
+  @media (prefers-reduced-motion: reduce) { #patch.on { animation-name: patchCalm; } #patch.on .cloth, #patch.on :is(img,.pad), #patches[open], .look.new { animation: none; } @keyframes patchCalm { 0%, 100% { opacity: 0; } 8%, 92% { opacity: 1; } } }
 </style>
 </head>
 <body>
@@ -572,6 +654,7 @@
     <h2 id="pauseTitle">PAUSED</h2>
     <button id="resume">Resume <kbd>P</kbd></button>
     <button id="musicToggle">Music <b id="musicState" data-live></b></button>
+    <button id="pauseBadges" data-live></button>
     <button id="pauseOptions">Settings</button>
     <button id="toMenu">Menu</button>
   </div>
@@ -593,7 +676,7 @@
     </button>
     </div>
     <div class="tools menu">
-      <button id="newGame" hidden>New game</button><button id="fishes">Fish</button><button id="guide">How to play</button><button id="options">Settings</button>
+      <button id="fishes">Fish</button><button id="badges" data-live></button><button id="newGame" hidden>New game</button><button id="guide">How to play</button><button id="options">Settings</button>
     </div>
     <div class="end" id="overHead">
     <h2 id="overTitle" data-live></h2>
@@ -612,7 +695,7 @@
       <span aria-hidden="true">🎬</span> <span id="reviveText" data-live></span>
     </button>
     </div>
-    <div class="tools"><button id="overFish" hidden>Choose fish</button><button id="overMenu">Menu</button></div>
+    <div class="tools"><button id="overFish" hidden>Choose fish</button><button id="overBadges" data-live hidden></button><button id="overMenu">Menu</button></div>
     </div>
   </div>
   <dialog id="puzzlePicker" aria-labelledby="puzzleHeading">
@@ -729,6 +812,12 @@
     <button id="chartGo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3v26l21-13z"/></svg><span>PLAY</span></button>
     <button id="chartMenu">Menu</button>
   </dialog>
+  <dialog id="patches" aria-labelledby="patchesName">
+    <header id="patchesHead"><h2 id="patchesName">Patches</h2><span id="patchesCount" data-live></span><button id="patchesClose" aria-label="Close">×</button></header>
+    <div id="patchesRoll" data-live></div>
+    <p id="patchTip" role="status" data-live></p>
+  </dialog>
+  <div id="patch" role="status" data-live><div class="cloth"><svg aria-hidden="true"><rect x="4" y="4" width="calc(100% - 8px)" height="calc(100% - 8px)" rx="11.5"/></svg><small></small><b></b></div><div class="pad"></div></div>
   <dialog id="album" aria-labelledby="albumName">
     <button id="albumClose" aria-label="Close">×</button>
     <h2 id="albumName"><span>YOUR FISH</span><span id="albumCount" data-live></span></h2>
@@ -756,7 +845,7 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=17820cd2"></script>
-<script src="js/i18n.js?v=500fe306"></script>
+<script src="js/i18n.js?v=f6ea0c78"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=5db27f47"></script>
 <script src="js/shards.js?v=813d7b2e"></script>
@@ -770,14 +859,15 @@
 <script src="js/score.js?v=89e9e5c9"></script>
 <script src="js/orchestra.js?v=6a62ebcf"></script>
 <script src="js/music.js?v=df6019fc"></script>
-<script src="js/audio.js?v=cb47eb60"></script>
+<script src="js/audio.js?v=b22c89ea"></script>
+<script src="js/badges.js?v=ff14e53f"></script>
 <script src="js/levelgen.js?v=59fb00cb"></script>
 <script src="js/puzzle.js?v=98935865"></script>
 <script src="js/puzzle-draw.js?v=ddca798a"></script>
 <script src="js/wires.js?v=dd548d30"></script>
 <script src="js/echo.js?v=5bc61afc"></script>
 <script src="js/cavalry.js?v=b090a1ed"></script>
-<script src="js/cavalry-acts.js?v=17652c1d"></script>
+<script src="js/cavalry-acts.js?v=14746f3d"></script>
 <script src="js/cavalry-net.js?v=a014d74c"></script>
 <script src="js/cavalry-draw.js?v=acf7803d"></script>
 <script src="js/cavalry-acts-draw.js?v=41b173b7"></script>
@@ -799,25 +889,27 @@
 <script src="js/gear-draw.js?v=42d9f11f"></script>
 <script src="js/seas.js?v=f6d89a16"></script>
 <script src="js/flow.js?v=4ab0ded7"></script>
-<script src="js/ufo.js?v=430db9e8"></script>
+<script src="js/ufo.js?v=b8603ac6"></script>
 <script src="js/crew.js?v=79db25ed"></script>
 <script src="js/water.js?v=66930fe7"></script>
 <script src="js/seabed.js?v=7a227f93"></script>
 <script src="js/deep.js?v=692a19cb"></script>
 <script src="js/shoal.js?v=110867cb"></script>
-<script src="js/pals.js?v=6941e9ec"></script>
+<script src="js/pals.js?v=ed769ae1"></script>
 <script src="js/events.js?v=11f88242"></script>
 <script src="js/events-draw.js?v=a2cdea9c"></script>
 <script src="js/escort.js?v=0725af3f"></script>
 <script src="js/escort-draw.js?v=60ffe5c9"></script>
 <script src="js/fish.js?v=0054d6f5"></script>
 <script src="js/fish-top.js?v=87c17322"></script>
-<script src="js/game.js?v=a61b90db"></script>
-<script src="js/settings.js?v=fd467788"></script>
+<script src="js/game.js?v=f2e37172"></script>
+<script src="js/settings.js?v=3a1e150f"></script>
 <script src="js/lightshow.js?v=29f84650"></script>
-<script src="js/draw.js?v=ff4f8099"></script>
+<script src="js/looks.js?v=f540beaf"></script>
+<script src="js/draw.js?v=80f6239f"></script>
+<script src="js/badges-ui.js?v=8c1a2449"></script>
 <script src="js/chart.js?v=6c3eef83"></script>
-<script src="js/main.js?v=526e7fae"></script>
+<script src="js/main.js?v=cd23d744"></script>
 <script src="debug/recorder.js?v=f8a7c443"></script>
 </body>
 </html>

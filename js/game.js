@@ -15,6 +15,7 @@
   // берутся с начала уровня. В ручных уровнях мяч всегда обычный: проходы в них нарисованы под него.
   const NORMAL = { ball: 8, hw: 44, wide: 76, r: 11, item: 1, brick: 1 };
   const BIG = { ball: 11, hw: 58, wide: 92, r: 14.5, item: 1.45, brick: 1.45 };
+  const tell = (what, arg) => AK.Badges.on(what, G, arg); // нашивки (badges.js)
   let sub = 1; // длина текущего шага в обычных шагах: в замедлении меньше единицы (см. SLOW)
   const KM = 0.0045;          // коэффициент эффекта Магнуса
   // Осколки разбитых кирпичей падают с сопротивлением воздуха — не камнем, а так, чтобы их можно было
@@ -264,6 +265,7 @@
     G.paddle = newPaddle();
     G.fishes = []; G.wrecks = []; G.loot = null;
     G.startLevel();
+    tell('game');
     spawnFish(); // рыбки живут в воде всегда; наевшись золотых крошек, рыбка золотеет
   };
 
@@ -313,6 +315,7 @@
     if (G.mine) AK.Mine.start(G, mineApi);
     if (lv.puzzle?.look === 'cavalry' && !G.demo) AK.Cavalry.start(G); // без мяча: ракетка стреляет (cavalry.js)
     if (G.demo) return;
+    tell('level');
     G.tune();
     if (G.tower) AK.Tower.banner(G);
     else if (G.mine) AK.UI.banner(AK.T('FALLING SHIPS'), AK.T('Break through to the bridge · {0} m', Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)), 3.4);
@@ -554,6 +557,7 @@
     if (!k.alive) return;
     k.alive = false;
     G.fell = k;
+    tell('brick', blasting);
     if (k.esc) AK.Escort.fell(G, k);
     unlure();
     const base = k.reborn && !k.again ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
@@ -907,6 +911,7 @@
           }
           G.combo = 0;
           p.flash = 1;
+          if (hny < -0.2) tell('paddle', Math.abs(b.x - p.x) / p.hw);
           if (G.puzzle) { G.puzzle.idle = 0; b.volt = 0; }
           if (G.focus && !G.focus.result && hny < -0.2) {
             b.precise = false;
@@ -1308,7 +1313,7 @@
     for (const u of G.powerups) {
       u.t += dt;
       const inW = Wt.depth(u.x, u.y) > 0;
-      if (inW && !u.inW) { Wt.splash(u.x, u.y, 0.5, 16); sfx('splash', 0.4, pan(u.x)); }
+      if (inW && !u.inW) { Wt.splash(u.x, u.y, 0.5, 16); sfx('splash', 0.4, pan(u.x)); if (!u.held) tell('missed'); }
       u.inW = inW;
       if (!u.held) { // а в зубах у рыбки (pals.js) плывёт с ней
         u.vy = Math.min(u.vy + 520 * dt, inW ? (u.y > H ? 105 : 70) : 210); // в воде капсула тонет медленно
@@ -1324,6 +1329,7 @@
       if (u.x > RX - 18 * q) { u.x = RX - 18 * q; u.vx = -Math.abs(u.vx); }
       if (Math.abs(u.x - p.x) < p.hw + p.r + 16 * q && Math.abs(u.y - p.y) < p.r + 9 * q) {
         u.dead = true;
+        tell('bonus');
         applyPower(u.type);
         sfx('power', pan(u.x));
         const c = G.PU_COLORS[u.type];
@@ -1347,11 +1353,12 @@
     if (k.boss && (k.boss === 'core' || !G.boss.spare(k, dmg))) { k.flash = 1; return; }
     if (k.armor && armored(k, nx, ny)) armorHit(k, px, py, power, nx, ny);
     else damageBrick(k, dmg, px, py, vx, vy, power, nx, ny);
+    k.fish = !k.alive; // разбила рыбка
   }
   // Пленница босса (shoal.js): босс повержен — она спасена, хотя пузырь ещё падает
   AK.Shoal.init({
     held() { if (!G.demo) AK.UI.banner(AK.T('A FISH IN A BUBBLE'), AK.T('Beat the boss to free it'), 2.6); },
-    rescued(role) { if (AK.UI.rescued && !G.demo) AK.UI.rescued(role); },
+    rescued(role) { if (AK.UI.rescued && !G.demo) AK.UI.rescued(role); tell('fish'); },
     freed(role, x, y) {
       Wt.splash(x, y, 1, 24); sfx('pop', pan(x)); sfx('chime', pan(x));
       sparks(x, y, 34, AK.Shoal.ROLES[role].glow, 420, 0, -1, 1.2);
@@ -1477,6 +1484,7 @@
     const pts = Math.round(GOLD_PTS * Math.min(1 + 0.1 * (st.n - 1), STREAK_MAX));
     G.score += pts;
     G.gold = (G.gold || 0) + 1;
+    tell('gold');
     popup(c.x, pts, st.n, GOLDEN);
     p.flash = Math.max(p.flash, 0.6);
     sparks(c.x, p.y - p.r, 16, GOLDEN, 300, 0, -1, 1.4);
@@ -1507,6 +1515,7 @@
     c.dead = true;
     f.mouth = 1; f.ate = (f.ate || 0) + 1;
     if (c.bit) { sparks(c.x, c.y, 5, c.color, 110); sfx('gulp', pan(f.x)); return; }
+    tell('fed');
     sparks(c.x, c.y, 8, GOLDEN, 140);
     if (f.role) { // сытая с ролью сама применит приём, когда он к месту (pals.js)
       f.food = Math.min((f.food || 0) + 1, FEED); f.fed = f.food / FEED; sfx('gulp', pan(f.x));
@@ -1678,6 +1687,7 @@
     const p = G.paddle;
     s.dead = true;
     p.stun = STUN; p.flash = 1;
+    if (s.kind === 'bolt') tell('bolt');
     if (s.kind === 'bomb') { embers(s.x, s.y, 0.6, AK.Blast.boom(G, s.x, s.y, 0.7, 'bomb', s.col)); sfx('explode', pan(s.x)); }
     G.shake = Math.min(G.shake + 7, 18); G.aberr = Math.min(G.aberr + 0.6, 1.5);
     sparks(s.x, s.y, 18, [0.6, 0.85, 1], 420);
@@ -1788,6 +1798,7 @@
       for (const s of G.shots) if (!s.dead) popShot(s, false);
       sfx('bossDie');
       if (G.demo) return;
+      tell('boss');
       G.score += bonus;
       if (G.sea) G.lives = Math.min(G.lives + 1, 6); // жизнь — только за босса
       AK.UI.banner(title, G.sea ? AK.T('+{0} · +1 life', bonus) : '+' + bonus, 2.4);
@@ -1835,6 +1846,7 @@
   // why — 'ball', 'crush' или 'win' (ending.js). Проиграл — ещё миг видно только поле, потом надписи; решил — сразу
   function gameOver(why) {
     G.state = 'over';
+    tell('over', why);
     const e = AK.End.begin(G, why, why === 'ball' ? G.lost : null);
     e.record = G.mine ? AK.Mine.saveBest(G) : false;
     if (why === 'win') { conclude(e); return; }
@@ -1884,6 +1896,7 @@
     if (G.demo) { serve(); return; }
     if (AK.Tower.spare(G)) { serve(); G.state = 'serve'; return; } // этаж уже пройден
     AK.Flow.lost(G);
+    tell('lost');
     if (G.focus) G.focus.clean = false;
     G.lives--;
     G.shake = 14; G.aberr = 1.5; G.flash = 0.25;
@@ -1936,6 +1949,7 @@
       G.bricks.push(...parts);
       bs.bind(parts, bossApi);
       G.boss = bs;
+      tell('bridge');
       if (!G.demo) G.tune();
       sfx('bossRoar', 0);
       if (!G.demo) AK.UI.banner(AK.T('BRIDGE · {0}', AK.T(bs.name)), bossHint(AK.T('Ship {0}', n + 1), bs), 3);
@@ -1954,6 +1968,7 @@
       embers(W / 2, T + 140, 1.5);
       sfx('clear');
       if (G.demo) return;
+      tell('ship');
       G.tune();
       G.score += bonus;
       G.lives = Math.min(G.lives + 1, 6);
@@ -2046,6 +2061,7 @@
       G.state = 'clear';
       G.clearT = CLEAR_T;
       AK.Flow.cleared(G);
+      tell('clear');
       if (!G.boss) lastBrick(); // у босса — раньше, когда разбито сердце
       const bonus = 1000 + 250 * G.level + (G.focus ? AK.Focus.finish(G) : 0);
       if (!G.demo) {

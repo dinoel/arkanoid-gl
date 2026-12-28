@@ -198,6 +198,7 @@
   function lie(G, u) {
     G.wrecks.push({ x: Math.round(u.x), ang: Math.round((u.to || 0.2) * 100) / 100, s: u.s, t: 0 });
     if (G.wrecks.length > 3) G.wrecks.shift();
+    AK.Badges.on('saucer', G);
     for (let i = 0; i < 12; i++) AK.Deep.bubble(u.x + rand(-60, 60), bed(u) + rand(-10, 14), rand(1.5, 5));
     u.phase = 'gone'; // на этом уровне больше не прилетит
   }
@@ -324,7 +325,7 @@
   // Отбитая бомба s долетела до тарелки
   Ufo.bombed = (G, s) => {
     const u = G.ufo, h = flying(u) && touch(u, s.x, s.y, s.r);
-    if (h) shotDown(G, u, s, h);
+    if (h) { AK.Badges.on('returned', G); shotDown(G, u, s, h); }
     return !!h;
   };
   // Взрыв в точке (x, y) радиуса r, луч лазера: true — попал
