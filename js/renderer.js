@@ -160,14 +160,14 @@
     glow *= k;
     return vec4(paint * (u_gi > 0.5 ? 1.0 : 0.65), 1.0) * k;
   }
-  // Дымка в луче лампы (R.beam): v_uv.xy — px от источника, ось луча — x; v_edge — полуугол, длина и сдвиг струй. Считается в
+  // Дымка в луче лампы (R.beam): v_uv.xy — px от источника, ось луча — x; v_edge — тангенс полуугла, длина и сдвиг струй. Считается в
   // каждой точке, поэтому края тают плавно; внутри медленно ходят струи, как свет в мутной воде.
   vec4 haze() {
     vec2 p = v_uv.xy;
-    float d = length(p), a = d > 0.01 ? atan(p.y, p.x) / v_edge.x : 0.0, u = 1.0 - d / v_edge.y;
+    float d = length(p), a = p.y / max(p.x * v_edge.x, 1e-3), n = d / v_edge.y, u = 1.0 - n;
     if (u <= 0.0 || abs(a) >= 1.0) return vec4(0.0);
     float k = 1.0 - a * a, q = a * v_edge.x * 9.0, s = v_edge.z;
-    k *= k * u * u * (0.55 + 0.9 * exp(-d / 70.0)) * smoothstep(0.0, 14.0, d);
+    k *= k * u * u * (1.0 + 0.6 * n) * (0.55 + 0.9 * exp(-d / 70.0)) * smoothstep(0.0, 14.0, d);
     k *= 1.0 + smoothstep(20.0, 120.0, d) * (0.2 * sin(q + s) + 0.14 * sin(q * 2.3 - s * 1.7 + 1.0));
     return v_col * k;
   }
@@ -1574,13 +1574,16 @@
     around(nv - n - 1, n);
   };
 
-  // Дымка луча лампы из (x, y): ось под углом ang, полуугол half, длина len, color — цвет у источника; seed — сдвиг струй
+  // Дымка луча лампы из (x, y): ось под углом ang, полуугол half (острый), длина len, color — цвет у источника; seed — сдвиг
+  // струй. Рисуется треугольником: у четырёхугольника вдвое больше точек, и половина из них пустые
   R.beam = (x, y, ang, half, len, seed = 0) => {
-    ensure(4);
-    const c = Math.cos(ang), sn = Math.sin(ang), x0 = Math.min(0, Math.cos(half)) * len, h = Math.sin(Math.min(half, Math.PI / 2)) * len;
-    ce0 = half; ce1 = len; ce2 = seed;
-    for (const [u, v] of [[x0, -h], [len, -h], [len, h], [x0, h]]) vert(x + u * c - v * sn, y + u * sn + v * c, cr, cg, cb, ca, u, v, HAZE);
-    face4();
+    ensure(3);
+    const c = Math.cos(ang), sn = Math.sin(ang), tg = Math.tan(half), h = tg * len;
+    ce0 = tg; ce1 = len; ce2 = seed;
+    vert(x, y, cr, cg, cb, ca, 0, 0, HAZE);
+    vert(x + len * c + h * sn, y + len * sn - h * c, cr, cg, cb, ca, len, -h, HAZE);
+    vert(x + len * c - h * sn, y + len * sn + h * c, cr, cg, cb, ca, len, h, HAZE);
+    face3();
     ce0 = ce1 = ce2 = 0;
   };
 

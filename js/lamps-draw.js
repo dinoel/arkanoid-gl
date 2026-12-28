@@ -237,7 +237,7 @@
       if (q.e < 0.03) continue;
       if (K.round && dark > 0.02) { const h = k * dark * Math.min(1.4, q.e); col(q.c, 0.42 * h, 1, 1); R.soft(q.bx, q.by, 210); col(q.c, 0.3 * h, 1, 1); R.soft(q.bx, q.by, 90); }
       col(q.c, k * q.e * (q.burn > 0 ? 1 + 0.8 * dark : 1), 1, 1);
-      R.beam(q.bx, q.by, q.a, K.half * lerp(0.85, 1.1, q.open), 560, t * 0.5 + q.seed);
+      R.beam(q.bx, q.by, q.a, K.half * lerp(0.85, 1.1, q.open), 480, t * 0.5 + q.seed);
     }
   };
 

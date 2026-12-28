@@ -9,7 +9,7 @@ const { read } = require('../tools/recording.cjs');
 
 withBrowser('record', '/index.html', async ({ base, tab, evaluate, ready, sleep, out }) => {
   const shot = async name => fs.writeFileSync(path.join(out, name + '.png'), Buffer.from((await tab.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-  const until = async (expr, what, ms = 20000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await evaluate(expr)) return; assert.fail(what); };
+  const until = async (expr, what, ms = 20000) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) if (await evaluate(expr)) return; assert.fail(what + ' ' + await evaluate("JSON.stringify({ state: AK.G.state, paused: AK.G.paused, time: AK.G.time })")); };
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await ready('/index.html');
   assert.deepEqual(await evaluate("[!!AK.Recorder, document.querySelectorAll('[data-record]').length]"), [false, 0], 'на чужом адресе записи нет');
@@ -17,7 +17,7 @@ withBrowser('record', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   await evaluate("localStorage.setItem('brick-tide.coached', 'true')");
   await tab.send('Page.navigate', { url: base + '/index.html?record' }); await sleep(100); await ready('/index.html');
   await evaluate("AK.play('classic'); AK.G.input.fire = true");
-  await until('AK.Recorder.summary()', 'кадры пишутся');
+  await until('AK.Recorder.summary()', 'кадры пишутся', 90000); // нужно 60 кадров, а занятая машина GitHub рисует их по два-три в секунду
   await evaluate("document.getElementById('pause').click(); document.querySelector('#pauseMenu [data-record]').click()");
   await until("document.getElementById('recorder').open", 'окно открылось');
   await sleep(200);
@@ -34,7 +34,8 @@ withBrowser('record', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   assert.ok(n >= 60 && cols.t.length === n, 'кадры в файле: ' + n);
   for (let i = 1; i < n; i++) assert.ok(cols.t[i] > cols.t[i - 1], 'время идёт вперёд');
   for (let i = 0; i < n; i++) assert.ok(cols.water[i] <= cols.update[i] + 0.2 && cols.draw[i] > 0, 'часть не дольше целого');
-  const span = cols.t[n - 1] - cols.t[0], sum = cols.raw.reduce((a, b) => a + b, 0);
+  // Кадр в записи не длиннее 6,5 с. На медленной машине первый, со сборкой шейдеров, бывает и дольше: его считаем по часам
+  const span = cols.t[n - 1] - cols.t[0], sum = cols.raw.reduce((a, v, i) => a + (v > 6553 ? cols.t[i] - cols.t[i - 1] : v), 0);
   assert.ok(Math.abs(span - sum) < span * 0.1, `кадры складываются во время игры: ${span} и ${sum}`);
   const what = new Set(head.events.map(e => e[1]));
   for (const k of ['level', 'picture', 'pause']) assert.ok(what.has(k), 'событие ' + k);
