@@ -32,7 +32,8 @@ withBrowser('badges', '/index.html', async ({ tab, evaluate, ready, sleep }) => 
   await sleep(500);
   assert.deepEqual(await evaluate("performance.getEntriesByType('resource').map(e => e.name).filter(n => /patch\\/|paddles/.test(n)).map(n => n.split('/').pop())"), ['cloth.webp']);
   for (const [lang, font] of [['ru', ''], ['ru', 'Verdana, "DejaVu Sans"'], ['en', 'Verdana, "DejaVu Sans"']]) {
-    await fresh({ have: all.slice(0, 24), fresh: [], worn: 1, shown: 2 }, { lang });
+    // low — тоже есть: иначе за выбранное качество прилетит новая, и замер застанет её в полёте
+    await fresh({ have: [...all.slice(0, 23), 'low'], fresh: [], worn: 1, shown: 2 }, { lang });
     await evaluate(`document.getElementById('patches').style.fontFamily = ${JSON.stringify(font)}`);
     await click('badges'); await sleep(450); // открылась
     for (const [w, h] of [[390, 760], [360, 640], [320, 568], [760, 360], [667, 375], [1280, 800]]) {
@@ -49,7 +50,7 @@ withBrowser('badges', '/index.html', async ({ tab, evaluate, ready, sleep }) => 
   }
 
   // Намёки: у обычной сразу имя и за что, у секретной — «???» и фраза; картинки все на месте
-  await fresh({ have: ['splash'], fresh: [] }); await click('badges');
+  await fresh({ have: ['splash', 'low'], fresh: [] }); await click('badges');
   const cell = id => `document.querySelectorAll('.place')[AK.Badges.LIST.filter(o => o.group === AK.Badges.BY['${id}'].group).indexOf(AK.Badges.BY['${id}']) + AK.Badges.GROUPS.slice(0, AK.Badges.GROUPS.indexOf(AK.Badges.BY['${id}'].group)).reduce((n, g) => n + AK.Badges.LIST.filter(o => o.group === g).length, 0)]`;
   const ask = id => evaluate(`(() => { const e = ${cell(id)}; e.scrollIntoView({ block: 'center' }); e.click(); const t = document.getElementById('patchTip'), r = t.getBoundingClientRect(); return [e.querySelector('b').textContent, t.classList.contains('on') ? t.textContent : '', r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight]; })()`);
   assert.deepEqual(await ask('tamer'), ['Укротитель змей', 'Победи первого босса', true]);
