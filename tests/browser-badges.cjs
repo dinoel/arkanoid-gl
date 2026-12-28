@@ -35,7 +35,9 @@ withBrowser('badges', '/index.html', async ({ tab, evaluate, ready, sleep }) => 
     // low — тоже есть: иначе за выбранное качество прилетит новая, и замер застанет её в полёте
     await fresh({ have: [...all.slice(0, 23), 'low'], fresh: [], worn: 1, shown: 2 }, { lang });
     await evaluate(`document.getElementById('patches').style.fontFamily = ${JSON.stringify(font)}`);
-    await click('badges'); await sleep(450); // открылась
+    await click('badges');
+    // открылась: ждём конца самой анимации, на медленной машине она идёт дольше своих 0,32 с
+    await evaluate("Promise.all(document.getElementById('patches').getAnimations().map(a => a.finished)).then(() => new Promise(done => requestAnimationFrame(() => done())))");
     for (const [w, h] of [[390, 760], [360, 640], [320, 568], [760, 360], [667, 375], [1280, 800]]) {
       await size(w, h); await sleep(120);
       const page = await evaluate(`(() => {
