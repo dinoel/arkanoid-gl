@@ -645,6 +645,7 @@
     AK.I18n.use(AK.S.lang);
     last = {};
     syncMusic();
+    syncFull();
     showBests();
     AK.Settings.refresh();
   }
@@ -905,9 +906,27 @@
   // С клавиатуры приходит только click (detail — 0).
   $('pause').addEventListener('pointerdown', () => setPaused(!G.paused));
   $('pause').addEventListener('click', e => { if (!e.detail) setPaused(!G.paused); e.currentTarget.blur(); });
-  $('resume').addEventListener('click', () => setPaused(false));
+  $('resume').addEventListener('click', () => { // экран разворачивается (fullscreen.js) — мяч подождёт
+    if (AK.Full.going) AK.Full.going.then(() => setPaused(false)); else setPaused(false);
+  });
   $('musicToggle').addEventListener('click', toggleMusic);
   $('pauseOptions').addEventListener('click', () => showSettings(true));
+  // Полный экран (fullscreen.js). Значок в меню говорит, что будет сейчас, строка в паузе — что выбрано
+  const syncFull = () => {
+    $('fullBtn').hidden = $('fullToggle').hidden = !AK.Full.can;
+    $('fullBtn').classList.toggle('on', AK.Full.on);
+    $('fullState').textContent = T(AK.Full.want ? 'on' : 'off');
+  };
+  $('fullBtn').addEventListener('click', () => AK.Full.set(!AK.Full.on));
+  $('fullToggle').addEventListener('click', () => AK.Full.set(!AK.Full.want));
+  window.addEventListener('pointerup', e => {
+    if (AK.Full.want && (!playing || G.paused) && !e.target.closest?.('#fullBtn, #fullToggle')) AK.Full.enter();
+  }, true);
+  AK.Full.onChange = thrown => {
+    syncFull();
+    if (thrown) { dropFingers(); setPaused(true); } // задел край телефона — мяч не должен пропасть
+    if (AK.Full.going) AK.Full.going.then(resize); else setTimeout(resize, 350);
+  };
   $('toMenu').addEventListener('click', quit);
 
   window.addEventListener('keydown', e => {

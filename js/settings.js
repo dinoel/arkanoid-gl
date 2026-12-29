@@ -26,6 +26,7 @@
   };
   S.musicOn = saved.musicOn !== false; // клавиша M и кнопка в паузе
   S.big = typeof saved.big === 'boolean' ? saved.big : null; // крупные мяч и кирпичи; null — как решит экран
+  S.full = saved.full === true; // весь экран телефона (fullscreen.js)
   S.graphics = Object.hasOwn(GRAPHICS, saved.graphics) ? saved.graphics : 'auto';
   S.lang = typeof saved.lang === 'string' ? saved.lang : null; // null — язык игрока
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* без хранилища — до перезагрузки */ } }

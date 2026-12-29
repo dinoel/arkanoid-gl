@@ -219,6 +219,11 @@
   #overlay .go .note { margin-left: auto; white-space: nowrap; font-size: max(.78em, 12px); font-weight: 600; letter-spacing: .04em; color: #ffda7c; }
   #overlay .tools { margin: 2em 0 4em; display: flex; gap: 1.8em; }
   #overlay .tools button { font-size: max(.95em, 14px); font-weight: 600; letter-spacing: .07em; text-shadow: inherit; }
+  /* полный экран: значок в углу меню, 48 px под палец (fullscreen.js) */
+  #overlay #fullBtn { position: absolute; top: var(--safe-top); right: var(--safe-right); width: 52px; height: 52px; display: grid; place-items: center; color: #8cedff; }
+  #overlay #fullBtn[hidden], #overlay:not([data-screen=menu]) #fullBtn { display: none; }
+  #fullBtn svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 5px #00121f); }
+  #fullBtn:not(.on) .in, #fullBtn.on .out { display: none; }
   #overlay .tools button:hover { color: #64f6ff; }
   #overlay .tools button::before { content: "◇"; margin-right: .55em; color: #6efcff; }
   #overlay #overScore { font-size: 2.6em; font-weight: 750; margin: .1em 0 .15em; letter-spacing: .08em; }
@@ -499,8 +504,9 @@
   .wide.phone #overlay .go { width: min(16.2em, 31vw); height: 3.5em; font-size: clamp(12.6px, 1.85vw, 20px); padding: 0 1em 0 1.75em; gap: .6em; letter-spacing: .05em; }
   @media (max-width: 600px) { .wide.phone #overlay .go .note { display: none; } }
   .wide.phone #overlay .tools { margin: 1em 0 0; font-size: clamp(14px, 1.7vw, 18px); }
-  .wide.phone #pauseMenu { top: 50%; width: min(80vw, 34em); grid-template-columns: 1fr 1fr; padding: 1em 1.2em 1.2em; }
+  .wide.phone #pauseMenu { top: 50%; width: min(88vw, 34em); white-space: nowrap; grid-template-columns: 1fr 1fr; padding: 1em 1.2em 1.2em; }
   .wide.phone #pauseMenu :is(h2,#resume) { grid-column: 1 / -1; }
+  .wide.phone #pauseMenu:has(#fullToggle:not([hidden])) #resume { grid-column: auto; } /* шесть кнопок — три ровных ряда */
 
   /* Кнопка Poki — 62×46 у левого края, на экране шире 1210 — 92×64: строка счёта начинается правее, колонка — ниже */
   .pill:not(.wide) #hud { padding-left: 70px; }
@@ -653,6 +659,7 @@
   <div id="pauseMenu" class="hidden" role="group" aria-labelledby="pauseTitle">
     <h2 id="pauseTitle">PAUSED</h2>
     <button id="resume">Resume <kbd>P</kbd></button>
+    <button id="fullToggle" hidden>Full screen <b id="fullState" data-live></b></button>
     <button id="musicToggle">Music <b id="musicState" data-live></b></button>
     <button id="pauseBadges" data-live></button>
     <button id="pauseOptions">Settings</button>
@@ -678,6 +685,9 @@
     <div class="tools menu">
       <button id="fishes">Fish</button><button id="badges" data-live></button><button id="newGame" hidden>New game</button><button id="guide">How to play</button><button id="options">Settings</button>
     </div>
+    <button id="fullBtn" aria-label="Full screen" title="Full screen" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="out" d="M4 9V6q0-2 2-2h3m6 0h3q2 0 2 2v3m0 6v3q0 2-2 2h-3m-6 0H6q-2 0-2-2v-3"/><path class="in" d="M9 4v3q0 2-2 2H4m16 0h-3q-2 0-2-2V4m0 16v-3q0-2 2-2h3M4 15h3q2 0 2 2v3"/></svg>
+    </button>
     <div class="end" id="overHead">
     <h2 id="overTitle" data-live></h2>
     <p id="overWhy" data-live></p>
@@ -862,7 +872,7 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=17820cd2"></script>
-<script src="js/i18n.js?v=a9d0c059"></script>
+<script src="js/i18n.js?v=15a26c4f"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=5db27f47"></script>
 <script src="js/shards.js?v=813d7b2e"></script>
@@ -934,7 +944,8 @@
 <script src="js/fish.js?v=0054d6f5"></script>
 <script src="js/fish-top.js?v=87c17322"></script>
 <script src="js/game.js?v=c6057234"></script>
-<script src="js/settings.js?v=3a1e150f"></script>
+<script src="js/settings.js?v=a683326b"></script>
+<script src="js/fullscreen.js?v=b62fb1da"></script>
 <script src="js/lamps.js?v=94f24498"></script>
 <script src="js/lamps-draw.js?v=a316481d"></script>
 <script src="js/lightshow.js?v=e41dd1b4"></script>
@@ -942,7 +953,7 @@
 <script src="js/draw.js?v=e99e1a83"></script>
 <script src="js/badges-ui.js?v=8c1a2449"></script>
 <script src="js/chart.js?v=296935b6"></script>
-<script src="js/main.js?v=a394524e"></script>
+<script src="js/main.js?v=0ce4f00b"></script>
 <script src="debug/recorder.js?v=f8a7c443"></script>
 </body>
 </html>

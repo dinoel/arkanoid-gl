@@ -199,7 +199,7 @@
     'Level {0}': 'Уровень {0}', 'Total stars': 'Всего звёзд', 'Choose a puzzle': 'Выбрать головоломку', Close: 'Закрыть',
     'Shots · {0}': 'Удары · {0}',
     'Hold and aim. A gold outline shows what blocks the way, a blue one shows where it will move.': 'Зажми и наведи луч. Золотой контур показывает преграду, голубой — куда она сдвинется.',
-    PAUSED: 'ПАУЗА', Pause: 'Пауза', Resume: 'Продолжить', Music: 'Музыка', Menu: 'Меню', on: 'вкл', off: 'выкл',
+    'Full screen': 'Во весь экран', PAUSED: 'ПАУЗА', Pause: 'Пауза', Resume: 'Продолжить', Music: 'Музыка', Menu: 'Меню', on: 'вкл', off: 'выкл',
     // конец игры
     'The last ball fell into the sea': 'Последний мяч упал в море', 'A lance hit the boat': 'В катер попало копьё', 'A rider ran into the boat': 'В катер врезался всадник', 'A brick hit the paddle': 'Кирпич раздавил ракетку', 'Bricks left: {0}': 'Осталось кирпичей: {0}',
     'GAME OVER': 'ИГРА ОКОНЧЕНА', 'NEW RECORD!': 'НОВЫЙ РЕКОРД!', 'BEST {0}': 'РЕКОРД {0}', 'BEST {0} m': 'РЕКОРД {0} м',

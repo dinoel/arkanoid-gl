@@ -69,6 +69,24 @@ withBrowser('phone', '/index.html', async ({ tab, evaluate, ready, sleep, out })
   row.forEach(([id, left, right], i) => assert.ok(left >= (i ? row[i - 1][2] : 0) && right <= 390, id + ' на своём месте: ' + JSON.stringify(row)));
   await evaluate('void Object.assign(AK.G, { score: 0, combo: 0, lives: 3 })');
 
+  // ---- Полный экран ----
+  const full = () => evaluate('AK.Full.on');
+  assert.ok(await evaluate('AK.Full.can && !AK.Full.want') && !await full(), 'сам по себе экран не разворачивается');
+  await evaluate("document.getElementById('toMenu').click()"); await until("document.getElementById('fullBtn').checkVisibility()", 'значок в углу меню');
+  assert.ok(await evaluate("(() => { const r = document.getElementById('fullBtn').getBoundingClientRect(); return r.width >= 48 && r.height >= 48 && r.right <= innerWidth && r.top >= 0; })()"), 'под палец');
+  await press('fullBtn'); await until('AK.Full.on', 'развернулась по касанию');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('brick-tide.settings')).full"), true, 'выбор запомнен');
+  await evaluate("AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 })");
+  await evaluate('document.exitFullscreen()'); await until('!AK.Full.on && AK.G.paused', 'выбросило жестом — игра на паузе');
+  await press('resume'); await until('AK.Full.on && !AK.Full.going && !AK.G.paused', 'продолжили — снова во весь экран');
+  await press('pause'); await until('AK.G.paused', 'пауза'); await press('fullToggle'); await until('!AK.Full.on && !AK.Full.want', 'выключили строкой в паузе');
+  assert.equal(await evaluate("document.getElementById('fullState').textContent"), await evaluate("AK.T('off')"));
+  await press('resume'); await until('!AK.G.paused', 'играем дальше'); await sleep(500); assert.ok(!await full(), 'выключено — значит выключено');
+  // на чужой странице полный экран даёт портал, а не мы
+  assert.equal(await evaluate(`new Promise(done => { const f = document.createElement('iframe'); f.allow = 'fullscreen'; f.srcdoc = '<script>window.AK = { S: {}, Settings: {} }</scr' + 'ipt><script src="js/fullscreen.js"></scr' + 'ipt>';
+    f.onload = () => { const can = [f.contentDocument.fullscreenEnabled, f.contentWindow.AK.Full.can]; f.remove(); done(can.join()); }; document.body.append(f); })`), 'true,false');
+  await evaluate("AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 })");
+
   // ---- Палец под полем ----
   const y = Math.round((box.bottom + box.h) / 2);
   await until("AK.G.state === 'serve' && AK.G.levelTime >= 0 && AK.G.bricks.every(k => k.alive)", 'уровень собран');
