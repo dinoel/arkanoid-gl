@@ -32,6 +32,7 @@
     else light(...Z.put(SX, SY), 34, 120, GOLD, open * (0.5 + 0.4 * g.pulse) + 0.3 * g.warm);
     for (const l of g.spill) if (l.pour > 0) light(l.x, l.y + 10, 18, 74, LAVA, 2.3 + 0.4 * Math.sin(t * 9 + l.seed));
     for (const q of G.waves) { const f = (q.f || 0) / q.max; if (f < 0.3 && !q.cold) light(q.x, q.y, 34, 130, [1, 0.82, 0.58], (0.3 - f) * 9); }
+    AK.GeodeTricksDraw.lights(G, t, light);
     for (const b of g.lobes) if (b.creak > 0) { const c = Z.put(...Z.center(g, b.l)); light(c[0], c[1], 30, 90, LAVA, 1.2 * b.heat); }
     const dim = (R.gi ? 1 : 1.5) * (1 - 0.86 * g.ink);
     for (let i = 0; i < 3; i++) { art.amb[i] = R.amb[i] * 6 * dim + [0.24, 0.25, 0.3][i] * (1 - 0.86 * g.ink); art.key[i] = [1.7, 1.85, 2.15][i] * (0.75 + 0.25 * g.dim) * dim; }
@@ -383,6 +384,7 @@
   // После кирпичей: разломы с лавой, падающие глыбы
   D.gi2 = (G, t) => {
     const g = G.geode;
+    AK.GeodeTricksDraw.gi(G);
     for (const [a, b, x0, y0, x1, y1] of SEAMS) {
       const p = Z.CELLS[a].lobe, q = Z.CELLS[b].lobe, h = Math.max(p < 0 ? 0 : g.lobes[p].heat, q < 0 ? 0 : g.lobes[q].heat);
       if (h < 0.05 || !g.cells[a].alive || !g.cells[b].alive || g.cells[a].slag || g.cells[b].slag) continue;

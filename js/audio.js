@@ -1108,6 +1108,25 @@
     noise({ ft: 'lowpass', f: 900, f2: 1500, q: 0.6, a: 0.12, d: 5.8, vol: 0.2, pan });
     noise({ ft: 'lowpass', f: 320, f2: 200, q: 0.6, a: 0.3, d: 5.8, vol: 0.2, pan });
   };
+  // Живой свет разлился под водой: низкие ноты всплывают одна за другой
+  A.seaWake = pan => {
+    if (!A.ready || !gate('seaWake', 0.5)) return;
+    [0, 2, 4, 7].forEach((s, i) => tone({ t: ctx.currentTime + i * 0.17, f: A.note(s) / 2, a: 0.3, d: 2.2 - i * 0.2, vol: 0.085, type: 'triangle', lp: 900, pan }));
+    noise({ ft: 'lowpass', f: 160, f2: 420, q: 0.6, a: 0.8, d: 1.6, vol: 0.16, pan });
+  };
+  // Вода вспухает: глухой гул всё выше
+  A.swell = pan => {
+    if (!A.ready || !gate('swell', 0.3)) return;
+    tone({ f: 44, f2: 96, glide: 0.9, a: 0.5, d: 0.6, vol: 0.34, pan });
+    noise({ ft: 'lowpass', f: 130, f2: 620, q: 0.8, a: 0.7, d: 0.4, vol: 0.24, pan });
+  };
+  // …и гейзер: удар снизу, рёв столба, плеск опавшей воды
+  A.geyser = pan => {
+    if (!A.ready || !gate('geyser', 0.3)) return;
+    tone({ f: 74, f2: 190, glide: 0.16, a: 0.01, d: 0.3, vol: 0.4, pan });
+    noise({ ft: 'lowpass', f: 420, f2: 1700, q: 0.6, a: 0.05, d: 1.3, vol: 0.34, pan });
+    noise({ t: ctx.currentTime + 1.05, ft: 'lowpass', f: 1300, f2: 260, q: 0.6, a: 0.1, d: 0.9, vol: 0.2, pan });
+  };
   // Магнитная руда гудит: два близких низких тона, между ними биения
   A.hum = pan => {
     if (!A.ready || !gate('hum', 0.4)) return;

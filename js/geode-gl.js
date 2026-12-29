@@ -14,7 +14,7 @@
   const FL = 12, MAX = 6000;                    // чисел на вершину и вершин за раз
   const RS = 940, RX0 = ART.statue[0] - RS / 2, RY0 = ART.statue[1] - RS / 2; // область лучей вокруг статуи, px поля
   const MASK = 160, RAYS = 224, SPOTS = 12, LIGHTS = 10;
-  Object.assign(Q, { FL, MAX, LIGHTS, RS, RX0, RY0, CELLS: 128, ICE: 200, FROST: 10, BEAST: 11, FRY: 12, INK: 13, FALLS: 14 }); // ICE — в таблице на месте куска тонкий кристалл; дальше — слои второй программы
+  Object.assign(Q, { FL, MAX, LIGHTS, RS, RX0, RY0, CELLS: 128, ICE: 200, FROST: 10, BEAST: 11, FRY: 12, INK: 13, FALLS: 14, FOAM: 15, SEA: 16, JET: 17 }); // ICE — в таблице на месте куска тонкий кристалл; дальше — слои второй программы
   const f1 = v => v.toFixed(3);
 
   const VS = `#version 300 es
@@ -373,7 +373,8 @@
   }`;
 
   const [FX0, FX1, FY0, FY1] = ART.frost;
-  // u_mode: FROST — тонкие кристаллы, BEAST — мурена и руда, FRY — малёк, INK — чернила, FALLS — водопад
+  // u_mode: FROST — тонкие кристаллы, BEAST — мурена и руда, FRY — малёк, INK — чернила, FALLS — водопад, FOAM — где вода падает в море, SEA — живой свет под
+  // водой, JET — гейзер
   const FS_LIFE = LIT + `
   // u_a, u_b — краска и свет, u_ca — порядок роста игл
   // v_src — точка чертежа
@@ -442,12 +443,72 @@
     vec3 L = lights(v_pos), c = mix(vec3(0.07, 0.3, 0.38), vec3(0.7, 0.88, 0.95), foam) * (0.45 + 0.5 * L) + vec3(0.03, 0.14, 0.17) * (1.0 - r);
     return vec4(tame(c) * al, al);
   }
+  // Там, где вода бьёт о воду. v_src — от точки удара, px (y вниз, 0 — поверхность); v_ex: сила, полуширина струи, сколько воды внизу
+  vec4 plunge() {
+    float t = u_live.x, x = v_src.x, y = v_src.y, W = v_ex.y, ax = abs(x);
+    vec3 L = vec3(0.0); Dm = vec4(max(0.0, -x), max(0.0, x), 60.0, 10.0) / 60.0 * 0.6 + 0.2; So = 0.5; Ro = vec2(1.0, 0.0); Ti = vec2(0.0); Gk = 0.35;
+    L = lights(v_pos);
+    // буруны: рваная шапка пены, всё время взлетает и опадает
+    float n = fb(vec2(x * 0.05 + 2.0, y * 0.045 + t * 2.7)), m = fb(vec2(x * 0.11 - t * 0.7, y * 0.12 + t * 4.6));
+    float cap = (12.0 + 46.0 * vn(vec2(x * 0.075, t * 3.4)) * vn(vec2(x * 0.03 + 7.0, t * 2.1 + 4.0)) + 12.0 * m) * exp(-x * x / (2.6 * W * W)) + 8.0 * vn(vec2(x * 0.09, t * 2.3)) * exp(-x * x / (9.0 * W * W));
+    float edge = 11.0 * fb(vec2(x * 0.07 + 5.0, t * 1.5)), up = smoothstep(-cap - 2.0, -cap + 12.0, y) * smoothstep(5.0 + edge, -3.0 + edge, y) * smoothstep(4.0, 13.0, cap);
+    float froth = up * (0.35 + 0.65 * smoothstep(0.3, 0.62, 0.55 * n + 0.45 * m));
+    // хлопья на поверхности: их разносит от места удара, на ходу они рвутся и тают
+    vec2 q = vec2(x, (y - 5.0) * 3.3); float e = length(q); vec2 d = q / max(e, 1.0);
+    float f0 = fract(t * 0.55), f1 = fract(t * 0.55 + 0.5);
+    float a = mix(fb((q - d * f0 * 64.0) * 0.048 + 3.0), fb((q - d * f1 * 64.0) * 0.048 + 17.0), abs(2.0 * f0 - 1.0));
+    float flake = smoothstep(0.45, 0.57, a + 0.12 * exp(-e / 40.0) - 0.0006 * e) * exp(-e * e / 15000.0) * smoothstep(-1.0, 5.0, y) * smoothstep(34.0, 12.0, y);
+    // вглубь: клубы пузырей, которые струя утащила за собой
+    float w = W * 1.05 + y * 0.42, h = min(v_ex.z, 118.0), core = exp(-x * x / (w * w)) * smoothstep(0.0, 12.0, y) * smoothstep(h, h * 0.15, y);
+    float b = fb(vec2(x * 0.055 + 0.5 * sin(y * 0.05 - t * 1.3), y * 0.045 - t * 1.9)), c = fb(vec2(x * 0.13, y * 0.11 - t * 1.2 + 6.0));
+    float cloud = core * smoothstep(0.36, 0.74, 0.65 * b + 0.45 * c + 0.12 * (1.0 - y / h));
+    float white = clamp(froth + 0.75 * flake, 0.0, 1.0), al = clamp(white * 0.86 + cloud * 0.5 * (1.0 - white), 0.0, 1.0) * v_ex.x;
+    vec3 col = mix(vec3(0.1, 0.42, 0.5) * (0.35 + 0.45 * L) + vec3(0.03, 0.2, 0.24) * b, vec3(0.72, 0.9, 0.96) * (0.34 + 0.42 * L) * (0.72 + 0.5 * m), white / max(white + cloud * 0.5, 0.01));
+    return vec4(tame(col) * al, al);
+  }
+  // Живой свет: крошечные огни и светящиеся нити, что завиваются вокруг середины облака. v_src: от середины и вглубь, px; v_ex: ширина, яркость, сколько воды внизу
+  vec4 sea() {
+    float t = u_live.x, x = v_src.x, y = v_src.y, R = v_ex.x, h = min(v_ex.z, 150.0);
+    vec2 p = vec2(x, (y - 32.0) * (y < 32.0 ? 2.4 : 1.5)) / R;
+    float body = exp(-dot(p, p) * 1.9) * smoothstep(-1.0, 7.0, y) * smoothstep(h, h * 0.45, y);
+    if (body < 0.004) return vec4(0.0);
+    vec2 w = vec2(fb(p * 1.9 + vec2(t * 0.22, 1.0)), fb(p * 1.9 + vec2(4.1, -t * 0.19)));
+    float f = fb(p * 2.6 + 2.6 * w + vec2(-t * 0.16, t * 0.1)), g = fb(p * 4.4 - 2.2 * w + vec2(t * 0.2, 8.0));
+    float thread = pow(max(0.0, 1.0 - abs(2.0 * f - 0.98) * 1.5), 7.0) + 0.6 * pow(max(0.0, 1.0 - abs(2.0 * g - 0.96) * 1.6), 9.0);
+    float s = 0.0;
+    for (int k = 0; k < 2; k++) {
+      float z = k == 0 ? 0.075 : 0.13; vec2 u = (vec2(x, y) + 26.0 * w + vec2(0.0, t * (k == 0 ? 5.0 : -3.0))) * z, id = floor(u), o = vec2(h21(id + float(k) * 7.0), h21(id + 41.0));
+      float r = length(u - id - 0.2 - 0.6 * o) / z;
+      s += exp(-r * r * 0.32) * smoothstep(0.35, 1.0, sin(t * (1.2 + 2.4 * o.x) + 6.28 * o.y)) * (k == 0 ? 1.0 : 0.6);
+    }
+    vec3 c = vec3(0.004, 0.13, 0.19) * (0.3 + 1.3 * f) + mix(vec3(0.0, 0.42, 0.56), vec3(0.1, 0.66, 0.44), smoothstep(0.35, 0.65, g)) * thread * 1.05 + vec3(0.35, 0.8, 0.72) * s * 0.75;
+    float e = body * v_ex.y;
+    return vec4(tame(c) * e, 0.0);
+  }
+  // Гейзер. v_src: поперёк и вверх от поверхности, px; v_ex: высота, как далеко зашёл распад, бьёт ли уже в камень
+  vec4 jet() {
+    float t = u_live.x, x = v_src.x, y = v_src.y, H = max(v_ex.x, 1.0), off = v_ex.y, top = H - y;
+    float sway = 7.0 * (vn(vec2(y * 0.012 - t * 2.6, 2.0)) - 0.5) * smoothstep(0.0, 90.0, y);
+    float w = 26.0 + 26.0 * exp(-y / 22.0) + 0.02 * y + v_ex.z * 46.0 * exp(-max(top, 0.0) / 20.0), r = abs(x + sway) / w, run = y * 0.0125 - t * 7.5;
+    float n = fb(vec2(x * 0.075 + 3.0, run)), m = fb(vec2(x * 0.16 - 2.0, run * 2.1 + 5.0)), body = 1.0 - smoothstep(0.5, 1.0, r + 0.95 * (n - 0.4) * (0.5 + r));
+    float cut = smoothstep(-3.0, 13.0, top + 26.0 * (vn(vec2(x * 0.11, t * 9.0)) - 0.62));   // рваный верх
+    float tear = smoothstep(off * 1.25 - 0.3, off * 1.25, 0.6 * fb(vec2(x * 0.06, y * 0.022 - t * 1.4)) + 0.4 * m + 0.25 * (1.0 - y / H));   // опадает клочьями, сперва сверху
+    float foam = smoothstep(0.36, 0.66, 0.55 * n + 0.5 * m + 0.16 * r + 0.26 * exp(-max(top, 0.0) / 26.0) + 0.16 * exp(-y / 24.0));
+    float al = clamp(body * (0.62 + 0.38 * foam), 0.0, 1.0) * cut * tear * smoothstep(-6.0, 6.0, y);
+    Dm = vec4(max(0.0, -x), max(0.0, x), 9.0, 3.0) / 18.0 + 0.15; So = 0.5; Ro = vec2(1.0, 0.0); Ti = vec2(0.0); Gk = 0.35;
+    vec3 L = lights(v_pos), c = mix(vec3(0.03, 0.2, 0.28), vec3(0.66, 0.84, 0.9), foam) * (0.46 + 0.34 * L);
+    c += vec3(0.0, 0.34, 0.36) * exp(-r * r * 3.0) * smoothstep(0.38, 0.62, m) * (1.0 - off);   // живой свет в середине столба
+    return vec4(tame(c) * al, al);
+  }
   void main() {
     if (u_mode == ${Q.FROST}) o = frost();
     else if (u_mode == ${Q.BEAST}) o = beast();
     else if (u_mode == ${Q.FRY}) o = fry();
     else if (u_mode == ${Q.INK}) o = ink();
-    else o = falls();
+    else if (u_mode == ${Q.FALLS}) o = falls();
+    else if (u_mode == ${Q.FOAM}) o = plunge();
+    else if (u_mode == ${Q.SEA}) o = sea();
+    else o = jet();
   }`;
 
   // Краску со рассеянным светом — в одну картинку, четыре света — в другую

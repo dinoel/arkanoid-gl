@@ -7,7 +7,8 @@
 //   raft — доля из пемзы: падает и не тонет. Мяч от неё отскакивает, но пройти под ней нельзя, надо толкать.
 //   ink — чёрный карман: на DARK с темно, зато жемчужина светится сквозь камень.
 //   fry — малёк в пузыре: выбьешь кусок — поплывёт рядом и один раз спасёт мяч.
-//   spring — древняя вода: водопад гасит лаву, а пролом затягивает чёрным стеклом (slag).
+//   spring — древняя вода: водопад гасит лаву, пролом затягивает чёрным стеклом (slag), а море просыпается: три гейзера бьют
+//     в камень там, где ракетка (geode-sea.js).
 //   ore — магнитная руда: гнёт путь мяча, пока её не выбить.
 //   fall — обрыв: корни рвутся, глыба повисает ниже и качается (geode.js hang).
 //   ice — кристаллы растут: пролом зарастает тонкими (ice), пока цел самый яркий.
@@ -15,7 +16,7 @@
 // Состояние — G.geode.tricks. Рисунок — geode-tricks-draw.js.
 (function (AK) {
   const { U, P } = AK, { clamp, lerp, smooth, TAU } = U;
-  const Z = AK.Geode, { CELLS, STAR, HOT } = Z, { holds, drop, dust, spark, wound, rnd } = Z.tools, ART = AK.GeodeArt;
+  const Z = AK.Geode, { CELLS, STAR, HOT } = Z, { holds, drop, dust, spark, wound, rnd } = Z.tools, ART = AK.GeodeArt, Sea = AK.GeodeSea;
   const QUIET = 25, RUSH = 14, SLOW = 50;      // с тишины: обычно; если игрок вот-вот закончит; если он застрял и давно ничего не было
   const GATE = [0.04, 0.12, 0.2], BREAK = 0.36, GROW = 0.62; // сколько должно быть разбито для первых трёх, для обрыва, для кристаллов
   const LATE = 0.62;                           // столько разбито, а трёх первых ещё не было — обрыв больше не ждёт
@@ -419,18 +420,26 @@
         if (e.t > 1.9) { api.destroy(k, 0, 200, 400, true); this.gush(G, e); }
         return false;
       }
+      const s = g.tricks;
+      if (e.age > FLOW) return !s.tide || s.tide.phase === 'calm'; // вылилась; дальше — дело моря (geode-sea.js)
       e.age += dt;
       const hold = G.balls.some(b => b.precise && !b.stuck) ? 0.5 : 0; // прицельный удар уже летит: струя не пропадёт у него на пути
       if (hold && e.age > FLOW - 1) e.age = Math.min(e.age, FLOW - 0.9);
       e.flow = smooth(clamp(e.age / 0.45, 0, 1)) * smooth(clamp((FLOW - e.age) / 0.8, 0, 1));
       e.low = Math.min(G.surfAt(e.x), e.y + 30 + e.age * 900);
       const land = e.low >= G.surfAt(e.x) - 1;
-      if (land && AK.Water.on) { AK.Water.push(e.x, e.low, 1.4 * e.flow, 24); if (rnd() < dt * 9) AK.Water.splash(e.x + rnd.range(-14, 14), e.low, 0.35 * e.flow, 14); }
+      if (land && !s.tide) s.tide = Sea.begin(G, e.x);
+      if (land && AK.Water.on) { // вода бурлит, пена расходится, вглубь уносит пузыри
+        AK.Water.push(e.x + rnd.range(-12, 12), e.low + 3, rnd.range(-2.4, 2) * e.flow, 20, 0.12 * e.flow);
+        if (rnd() < dt * 9) AK.Water.splash(e.x + rnd.range(-20, 20), e.low, 0.35 * e.flow, 14);
+        if (rnd() < dt * 26 * e.flow) AK.Deep.bubble(e.x + rnd.range(-30, 30), e.low + rnd.range(30, 110), rnd.range(1.2, 3.8));
+      }
       if (rnd() < dt * 26 * e.flow) api.goo(e.x + rnd.range(-16, 16), lerp(e.y, e.low, rnd()), rnd.range(-60, 60), rnd.range(40, 260), rnd.range(1, 2.4), col.water);
-      if (land && rnd() < dt * 10) api.puff(e.x + rnd.range(-24, 24), e.low - 6, [0.5, 0.75, 0.85], rnd.range(16, 30), 0.7, 2);
+      if (land) for (let n = rnd() < dt * 46 * e.flow ? 2 : 0; n > 0; n--) { const v = n > 1 ? 1 : -1; api.goo(e.x + v * rnd.range(8, 34), e.low - rnd.range(0, 10), v * rnd.range(20, 190), rnd.range(-230, -60), rnd.range(1, 2.6), col.water); }
       // пролом затягивает стеклом, по куску
       while (e.glass.length && e.age > 0.5 + (e.poured || 0) * 0.42) { e.poured = (e.poured || 0) + 1; revive(G, e.glass.shift(), 'slag'); api.sfx('steam', api.pan(e.x)); }
-      return e.age > FLOW;
+      if (e.age > FLOW) { e.flow = 0; s.tide ||= Sea.begin(G, e.x); Sea.wake(G, s.tide); tell(G, AK.T('THE SEA WAKES'), AK.T('A geyser strikes where your paddle is: lead it under the stone')); }
+      return false;
     },
     gush(G, e) {
       if (e.on) return;
@@ -441,17 +450,19 @@
       for (const i of HOT) { const k = g.cells[i]; if (k.alive && k.kind === 'explosive' && !G.explQ.some(q => q.k === k)) { k.kind = 'agate'; k.hp = k.maxHp = 2; k.melt = 0; for (let n = 0; n < 4; n++) api.puff(k.x + rnd.range(-12, 12), k.y - 6, [0.7, 0.75, 0.8], rnd.range(16, 28), 1, 2); } } // карманы остыли
       const holes = CELLS.filter(c => c.i !== e.i && c.layer < 2 && dead(g, c.i) && near(g, c.i, j => holds(g.cells[j])) >= 2).sort((a, b) => Math.hypot(a.x - e.from[0], a.y - e.from[1]) - Math.hypot(b.x - e.from[0], b.y - e.from[1]));
       e.glass = holes.slice(0, 5).map(c => c.i);
-      tell(G, AK.T('ANCIENT WATER'), AK.T('It puts out the lava, but the gap closes with black glass'));
+      tell(G, AK.T('ANCIENT WATER'), AK.T('It puts out the lava, seals the gap with black glass and wakes the sea'));
     },
     broken(G, e, k) { if (!e.on && k.pz.geo === e.i) this.gush(G, e); },
     fell(G, e, b) { if (!e.on && b.cells.some(c => c.i === e.i)) { const [x, y] = e.from; const c = best(CELLS.filter(c => holds(G.geode.cells[c.i])), c => -Math.hypot(c.x - x, c.y - y)); if (c) e.from = [c.x, c.y + 14]; this.gush(G, e); } },
     bend(G, e, b) {
+      const q = G.geode.tricks.tide;
+      if (q && Sea.up(q)) return Sea.bend(G, q, b);
       if (e.flow < 0.1 || Math.abs(b.x - e.x) > 28 || b.y < e.y || b.y > e.low) return 0;
       const a = Math.atan2(b.vy, b.vx); // струя заворачивает вниз
       return Math.atan2(Math.sin(Math.PI / 2 - a), Math.cos(Math.PI / 2 - a)) * 9 * e.flow;
     },
     // через сколько px путь войдёт в струю
-    reach(G, e, x, y, dx, dy, step) { for (let s = step; s < 1000; s += step) { const u = x + dx * s, v = y + dy * s; if (Math.abs(u - e.x) <= 28 && v >= e.y && v <= e.low) return s; } return Infinity; },
+    reach(G, e, x, y, dx, dy, step) { const q = G.geode.tricks.tide; if (q && Sea.up(q)) return Sea.reach(G, q, x, y, dx, dy, step); for (let s = step; s < 1000; s += step) { const u = x + dx * s, v = y + dy * s; if (Math.abs(u - e.x) <= 28 && v >= e.y && v <= e.low) return s; } return Infinity; },
   };
 
   // ---------- Магнитная руда ----------
@@ -559,7 +570,7 @@
 
   // ---------- Порядок ----------
   T.start = (G, was) => {
-    const s = G.geode.tricks = { rnd: U.rng(U.seedFrom(G.seed, 'geode' + ((T.runs = (T.runs || 0) + 1) % 997))), spare: POOL.slice(), n: 0, fell: false, iced: false, now: null, quiet: 0, fry: null, later: null, done: [] };
+    const s = G.geode.tricks = { rnd: U.rng(U.seedFrom(G.seed, 'geode' + ((T.runs = (T.runs || 0) + 1) % 997))), spare: POOL.slice(), tide: null, n: 0, fell: false, iced: false, now: null, quiet: 0, fry: null, later: null, done: [] };
     for (let i = s.spare.length - 1; i > 0; i--) { const j = Math.floor(s.rnd() * (i + 1)); [s.spare[i], s.spare[j]] = [s.spare[j], s.spare[i]]; }
     if (T.first) { s.spare = [T.first, ...s.spare.filter(k => k !== T.first)].filter(k => POOL.includes(k)); s.quiet = QUIET - 8; s.soon = T.first; }
     if (!was) return;
@@ -602,6 +613,7 @@
     if (G.demo) return;
     swim(G, dt);
     harden(G, dt);
+    if (s.tide && Sea.step(G, s.tide, dt)) s.tide = null;
     if (g.wake) { g.ink = Math.max(0, g.ink - dt); return; }
     if (s.now) {
       s.now.t += dt;
@@ -643,6 +655,7 @@
   T.wake = G => {
     const g = G.geode, s = g.tricks;
     if (s.now) { s.later = null; const e = s.now; s.now = null; KIND[e.kind].stop?.(G, e); if (e.ball) spit(G, e); if (e.kind === 'spring') e.flow = 0; }
+    if (s.tide) s.tide.phase = 'calm';
     g.hush = false;
     if (s.fry) s.fry.mode = s.fry.mode === 'egg' ? 'guard' : s.fry.mode === 'carry' ? 'carry' : 'home';
     for (const b of g.falls) if (b.afloat) { b.afloat = false; b.soak = 0.01; }
@@ -652,7 +665,7 @@
   // ---------- Мяч ----------
   T.ball = (G, b) => { const e = G.geode.tricks.now; return e?.kind === 'eel' && eelBall(G, e, b); };
   // Гнётся ли сейчас путь мяча: руда тянет, вода сносит
-  T.bends = G => { const e = G.geode.tricks.now; return !!e && !!KIND[e.kind].bend && (e.pull > 0.05 || e.flow > 0.1); };
+  T.bends = G => { const e = G.geode.tricks.now; return !!e && !!KIND[e.kind].bend && (e.pull > 0.05 || e.flow > 0.1 || (e.kind === 'spring' && !!G.geode.tricks.tide && Sea.up(G.geode.tricks.tide))); };
   // Повернуть скорость b за h с; true — повернул
   T.turn = (G, b, h) => {
     const e = G.geode.tricks.now, w = KIND[e.kind].bend(G, e, b) * h;

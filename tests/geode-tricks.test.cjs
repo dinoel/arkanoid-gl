@@ -135,8 +135,8 @@ test('малёк: освобождённый плывёт рядом и один
   assert.ok(g);
 });
 
-test('древняя вода: гасит лаву и карманы, сносит мяч вниз, пролом затягивает чёрным стеклом', () => {
-  const { G, g, Z, X, s, b, secs, put, open, play, kill } = start();
+test('древняя вода: гасит лаву и карманы, сносит мяч вниз, пролом затягивает чёрным стеклом, а море просыпается', () => {
+  const { G, g, Z, X, s, b, secs, put, open, play, kill, said, heard } = start();
   open(4, 5); secs(4, () => !g.falls.length);
   const done = Z.done(G), e = play('spring');
   secs(3); assert.ok(e.on && e.flow > 0.9 && X.bends(G));
@@ -144,11 +144,62 @@ test('древняя вода: гасит лаву и карманы, сноси
   put(e.x - 60, 700, 520, -140);
   let down = false; for (let i = 0; i < 40; i++) { G.update(STEP); down ||= b.vy > 60; }
   assert.ok(down, 'мяч снесло вниз');
-  assert.ok(secs(8, () => s.now !== e)); secs(2);
+  assert.ok(secs(6, () => s.tide?.phase === 'chase') && e.flow === 0 && s.now === e, 'вылилась — и море проснулось');
+  assert.ok(said.includes('THE SEA WAKES') && heard.includes('seaWake'));
   const glass = g.cells.filter(k => k.alive && k.slag);
   assert.ok(glass.length >= 2 && glass.every(k => !k.ghost && k.hp === 1), 'стекло: ' + glass.length);
   assert.ok(Z.done(G) >= done, 'проценты не убавились');
   kill(glass[0].pz.geo); assert.ok(!glass[0].alive);
+});
+
+// Вода уже вылилась: облако живого света под поверхностью, доли держатся намертво
+function woken(seed) {
+  const q = start(seed), { g, s, open, secs, play } = q;
+  for (const l of g.lobes) l.hold0 = 1;
+  open(4, 4); secs(1); const e = play('spring');
+  assert.ok(secs(12, () => s.tide?.phase === 'chase'));
+  return { ...q, e, tide: s.tide };
+}
+test('море: три гейзера бьют туда, где ракетка, выбивают кусок и раскалывают соседей', () => {
+  const q = woken(), { AK, G, g, Z, s, secs, e, tide, heard } = q, Sea = AK.GeodeSea;
+  for (const [n, x] of [[2, 200], [1, 470], [0, 330]]) {
+    G.input.active = true; G.input.x = x;
+    assert.ok(secs(5, () => tide.phase === 'jet'), 'ударил');
+    assert.equal(tide.n, n); assert.ok(Math.abs(tide.x - G.paddle.x) < 12, 'там, где ракетка: ' + [tide.x, G.paddle.x]);
+    let k = Sea.above(G, tide.x).k;
+    assert.ok(k?.alive && k === tide.hit.k && Math.abs(k.x - x) < k.rad + 24 && tide.hit.y > k.y);
+    assert.ok(!g.cells.some(o => o.alive && Math.abs(o.x - tide.x) < 10 && o.y > k.y + k.rad), 'в самый нижний');
+    const glass = []; while (k.slag) { glass.push(k); k.alive = false; k = Sea.above(G, tide.x).k; } // чёрное стекло пробьёт насквозь
+    for (const o of glass) o.alive = true;
+    const near = Z.CELLS[k.pz.geo].near.map(([j]) => g.cells[j]).filter(o => o.alive && !o.slag), hp = near.reduce((v, o) => v + o.hp, 0), done = Z.done(G);
+    assert.ok(secs(1, () => tide.done) && !k.alive && glass.every(o => !o.alive), 'кусок выбит'); assert.ok(Z.done(G) > done);
+    assert.ok(near.reduce((v, o) => v + (o.alive ? o.hp : 0), 0) < hp, 'соседи треснули');
+    assert.ok(secs(2, () => tide.phase !== 'jet'));
+  }
+  assert.equal(heard.filter(n => n === 'geyser').length, Sea.N);
+  assert.ok(secs(1, () => s.now !== e) && secs(8, () => !s.tide), 'море успокоилось');
+});
+test('море: столб несёт мяч вверх, прицел это знает, а пока летит прицельный мяч, гейзер ждёт', () => {
+  const { G, X, b, secs, put, shot, tide } = woken();
+  G.input.active = true; G.input.x = 330;
+  secs(1.2); const p = tide.p; put(60, 500, 0, 200); b.precise = true; for (let i = 0; i < 20; i++) { b.precise = true; put(60, 500, 0, 200); G.update(STEP); }
+  assert.ok(tide.phase === 'chase' && Math.abs(tide.p - p) < STEP * 1.5, 'ждёт'); b.precise = false;
+  assert.ok(secs(5, () => tide.phase === 'jet' && tide.done) && X.bends(G));
+  const at = tide.p, r = shot(tide.x - 60, 860); assert.ok(r.miss < 6, 'прицел мимо столба: ' + r.miss); assert.ok(tide.phase === 'jet' && tide.p <= at + STEP * 3, 'столб дождался мяча');
+  b.precise = false; put(tide.x - 40, 700, 300, 380);
+  let up = false; for (let i = 0; i < 40; i++) { G.update(STEP); up ||= b.vy < -200; }
+  assert.ok(up, 'мяч понесло вверх');
+});
+test('море: гейзер разносит повисшую долю, а разбуженный конёк его обрывает', () => {
+  const { G, g, s, secs, tide } = woken();
+  g.lobes[3].wear = 1; g.dirty = true; assert.ok(secs(3, () => g.falls.length), 'повисла');
+  const f = g.falls[0]; assert.ok(f.hang);
+  G.input.active = true; let seen = false;
+  secs(6, () => { G.input.x = f.x; if (f.hang) f.hang.next = 3; seen ||= tide.hit?.body === f; return f.over; });
+  assert.ok(seen && f.over && g.smashed >= 1, 'разбил');
+  for (const k of g.cells) if (k.kind === 'quartz') while (k.alive) G.destroyBrick(k, 0, 0, 300);
+  assert.ok(secs(2, () => g.wake) && s.now === null && s.tide.phase === 'calm');
+  assert.ok(secs(6, () => !s.tide));
 });
 
 test('магнитная руда: гнёт путь мяча так, как показывает прицел; выбил — путь снова прямой', () => {

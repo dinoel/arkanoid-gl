@@ -685,5 +685,5 @@
   };
   Z.TRACK = TRACK;
   // Чем действуют сюрпризы (geode-tricks.js)
-  Z.tools = { holds, drop, dust, spark, wound, rnd, get api() { return api; } };
+  Z.tools = { holds, drop, shatter, dust, spark, wound, rnd, get api() { return api; } };
 })(window.AK);

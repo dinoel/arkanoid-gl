@@ -1,6 +1,6 @@
 'use strict';
-// Как выглядят сюрпризы «Жеоды» (правила — geode-tricks.js): мурена, магнитная руда, малёк в пузыре, чернила, водопад, тонкие
-// кристаллы — и стайка золотых мальков в самом конце. Картинки и свет на них — вторая программа в geode-gl.js; чёрное
+// Как выглядят сюрпризы «Жеоды» (правила — geode-tricks.js): мурена, магнитная руда, малёк в пузыре, чернила, водопад и
+// море, которое он будит, тонкие кристаллы — и стайка золотых мальков в самом конце. Картинки и свет на них — вторая программа в geode-gl.js; чёрное
 // стекло и пемзу рисует сам камень (geode-draw.js). under — сразу после глыбы, over — над всем камнем, но под мячом и
 // ракеткой: их видно всегда.
 (function (AK) {
@@ -174,6 +174,59 @@
     draw(Q.FALLS, () => { for (let i = 0; i < cut; i++) for (const j of SIX) { const u = j === 1 || j === 2 ? 1 : -1, f = (i + (j > 1 ? 1 : 0)) / cut, w = lerp(22, 38, Math.sqrt(f)); D.v(e.x + u * w + Math.sin(f * 9 - t * 7) * 1.8, y0 + f * L, u, f * L, 1, 0, 0, 0, w, e.flow, L, 1); } });
   }
 
+  // ---------- Море ----------
+  // Полоса вдоль поверхности моря: верх повторяет волну. Источник — от точки x по горизонтали и от поверхности вниз, px
+  function strip(G, mode, x, half, up, down, a, b, h, w) {
+    const x0 = Math.max(G.L, x - half), x1 = Math.min(G.R, x + half), cut = 14;
+    draw(mode, () => { for (let i = 0; i < cut; i++) for (const j of SIX) { const X = lerp(x0, x1, (i + (j === 1 || j === 2 ? 1 : 0)) / cut), y = j > 1 ? down : -up; D.v(X, G.surfAt(X) + y, X - x, y, 1, 0, 0, 0, a, b, h, w); } });
+  }
+  const water = G => (AK.Water.on ? AK.Water.floor : G.H) - G.surfAt(360); // сколько воды под поверхностью
+  // Струя бьёт в море: буруны, разбегающиеся хлопья, пузыри в глубину
+  function landing(G, e, t) {
+    if (e.low < G.surfAt(e.x) - 2) return;
+    const k = smooth(clamp((e.age - 0.4) / 0.5, 0, 1)) * e.flow, h = water(G);
+    if (ready()) strip(G, Q.FOAM, e.x, 170, 74, Math.min(120, h), k, 34, h, 0);
+    else foam(G, e.x, k, t);
+  }
+  // …без картинок: гряда комков пены
+  function foam(G, x, k, t) { for (let i = -4; i <= 4; i++) { const u = x + i * 11 + 3 * Math.sin(t * 5 + i * 2.1); R.color(0.72, 0.9, 0.96, 0.32 * k); R.soft(u, G.surfAt(u) - 4 - 6 * Math.abs(Math.sin(t * 6.3 + i * 1.7)) * (1 - Math.abs(i) / 5), 17 - Math.abs(i) * 2); } }
+  // Огонёк: голова и хвост, что тянется следом
+  function ember(at, k) { for (let i = 5; i >= 0; i--) { const [x, y] = at(i), f = 1 - i / 6; R.color(0.2, 0.95, 0.85, 0.28 * k * f * f, 1); R.soft(x, y, 15 * f + 3); if (i < 3) { R.color(0.85, 1, 0.95, 0.6 * k * f, 1); R.soft(x, y, 5.5 * f); } } }
+  function sea(G, q, t) {
+    if (q.k < 0.01) return;
+    const h = water(G), Sea = AK.GeodeSea, s = G.surfAt(q.x);
+    if (ready()) strip(G, Q.SEA, q.x, 2.1 * q.r, 0, Math.min(150, h), q.r, q.k, h, 0);
+    else { R.lit(0); for (let i = 0; i < 5; i++) { const a = t * 0.7 + i * 1.26; R.color(0.05, 0.6, 0.65, 0.16 * q.k, 1); R.soft(q.x + Math.cos(a) * q.r * 0.5, s + 30 + Math.sin(a) * 9, q.r * 0.6); } }
+    R.lit(0);
+    if (q.phase !== 'calm') for (let i = 0; i < q.n; i++) ember(j => { const p = Sea.spark({ ...q, spin: q.spin - j * 0.13 }, i); return [q.x + p[0], G.surfAt(q.x + p[0]) + Math.min(p[1], h - 8)]; }, Math.min(1, q.k * 1.4));
+  }
+  function geyser(G, q, t) {
+    const s = G.surfAt(q.x), H = (s - q.y) * (1 - 0.35 * q.fade * q.fade), on = q.done ? 1 - q.fade : 0, cut = 24, W = 110;
+    if (H < 4) return;
+    if (ready()) draw(Q.JET, () => { for (let i = 0; i < cut; i++) for (const j of SIX) { const u = j === 1 || j === 2 ? W : -W, y = lerp(-8, H + 16, (i + (j > 1 ? 1 : 0)) / cut); D.v(q.x + u, s - y, u, y, 1, 0, 0, 0, H, q.fade, on, 1); } });
+    else { R.lit(0); for (let i = 0; i <= 16; i++) { const f = i / 16; R.color(0.6, 0.88, 0.95, 0.4 * (1 - q.fade)); R.soft(q.x + 4 * Math.sin(f * 14 - t * 16), s - f * H, 22 + 9 * Math.sin(f * 9 - t * 20)); } }
+    if (ready()) strip(G, Q.FOAM, q.x, 150, 74, Math.min(120, water(G)), 1 - q.fade, 30, water(G), 0); else foam(G, q.x, 1 - q.fade, t);
+    // огонёк летит в голове столба и рассыпается о камень
+    R.lit(0);
+    if (!q.done) ember(i => [q.x + 3 * Math.sin(i * 1.3 + t * 9), Math.min(s, q.y + 12 + i * 17)], 1);
+  }
+  // Чем море светит на камень (geode-draw.js) и на всё поле
+  TD.lights = (G, t, light) => {
+    const q = G.geode.tricks.tide;
+    if (!q) return;
+    light(q.x, G.surfAt(q.x) + 16, 40, 110, [0.25, 0.95, 0.9], 0.45 * q.k);
+    if (q.phase === 'jet') light(q.x, q.y + 26, 26, 105, [0.45, 1, 0.95], (q.done ? 0.9 : 1.6) * (1 - q.fade));
+  };
+  TD.gi = G => {
+    const q = G.geode.tricks.tide;
+    if (!q || q.k < 0.02) return;
+    const e = 0.2 * q.k; R.color(0.1 * e, 0.75 * e, 0.8 * e, 1);
+    for (let i = -2; i <= 2; i++) R.disc(q.x + i * q.r * 0.26, G.surfAt(q.x) + 26, 11);
+    if (q.phase !== 'jet') return;
+    const f = 0.2 * (1 - q.fade), s = G.surfAt(q.x); R.color(0.16 * f, 0.8 * f, 0.85 * f, 1);
+    for (let y = s; y > q.y + 10; y -= 26) R.disc(q.x, y, 11);
+  };
+
   // ---------- По слоям ----------
   // Под камнем; true — что-то нарисовано
   TD.behind = (G, t) => {
@@ -200,7 +253,9 @@
   };
   TD.over = (G, t) => {
     const g = G.geode, s = g.tricks, e = s.now;
-    if (e?.kind === 'spring' && e.flow > 0.01) { const y = Math.min(e.low, G.surfAt(e.x) + 4); R.lit(0); R.color(0.3, 0.75, 0.9, 0.22 * e.flow, 1); R.soft(e.x, y, 95); R.color(0.8, 0.95, 1, 0.2 * e.flow, 1); R.oval(e.x, y, 52, 0, 0, 9); }
+    if (s.tide) sea(G, s.tide, t);
+    if (e?.kind === 'spring' && e.flow > 0.01) landing(G, e, t);
+    if (s.tide?.phase === 'jet') geyser(G, s.tide, t);
     if (e?.kind === 'eel' && e.phase === 'flee') eel(G, e, t);
     if (g.ink > 0.01) {
       ink(G, e, t);
