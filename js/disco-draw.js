@@ -17,7 +17,7 @@
   const FRONT = 2.6, HIGH = 3.4;
   const e = {
     v0: 0, v1: 960, t: 0, phi: 0, on: 0, black: 0, dawn: 0, n: 0, l: new Float32Array(Q.LAMPS * 3), bm: new Float32Array(Q.LAMPS * 4), c: new Float32Array(Q.LAMPS * 3), nb: 0, b: new Float32Array(Q.BALLS * 4), bc: new Float32Array(Q.BALLS * 3),
-    sea: [0, 0, 0], lamp: [0, 0, 0], ball: [0, 0, 0], lens: new Float32Array(4), warp: [0, 0], core: new Float32Array(4), inside: new Float32Array(4), dx: 0, dy: 0, rs: 15, heat: 0, show: 0, jet: 0,
+    sea: [0, 0, 0], lamp: [0, 0, 0], ball: [0, 0, 0], lens: new Float32Array(4), warp: [0, 0], core: new Float32Array(4), inside: new Float32Array(4), dx: 0, dy: 0, rs: 15, heat: 0, show: 0, jet: 0, rain: 0,
   };
   const WIDE = 0.98;                             // полуширина луча у шара, в радиусах шара
   const away = q => Math.hypot(X - q.bx, Y - q.by);
@@ -25,11 +25,12 @@
     const g = G.disco, w = g.wake, on = g.lit * (1 - g.out) * (w ? (w.t < D.T.burst ? 1 - ease(w.t / D.T.black) : ease((w.t - D.T.burst) / 0.6)) : 1);
     e.on = on; e.black = w && w.t < D.T.burst ? ease(w.t / D.T.black) : 0; e.v0 = R.top; e.v1 = R.bottom; e.t = t; e.phi = g.phi % TAU;
     e.dawn = w ? ease((w.t - D.T.burst - 0.3) / 3.6) : 0;
+    e.rain = AK.Disco.Guests.rainbow(g);
     e.n = 0;
     const whole = w ? w.t > D.T.burst : g.stage !== 'ring'; // в кольце пятна бросать некому — светит само кольцо
     if (whole && g.out < 0.98) for (const q of G.spots) {
       const th = Math.atan2(Y - q.by, X - q.bx), off = away(q) * Math.sin(q.a - th) / RAD;
-      if (!q.duty || !(q.soft > 0.08) || Math.abs(off) > 1.1 + WIDE || e.n >= Q.LAMPS) continue;
+      if (q.helm > 0.02 || !q.duty || !(q.soft > 0.08) || Math.abs(off) > 1.1 + WIDE || e.n >= Q.LAMPS) continue;
       const z = q.row < 0 ? HIGH : FRONT, x = (q.bx - X) / 100, y = (Y - q.by) / 100, l = Math.hypot(x, y, z), n = e.n++, i = n * 3;
       e.l[i] = x / l; e.l[i + 1] = y / l; e.l[i + 2] = z / l;
       e.bm[n * 4] = -Math.sin(th); e.bm[n * 4 + 1] = -Math.cos(th); e.bm[n * 4 + 2] = off; e.bm[n * 4 + 3] = WIDE;
@@ -89,7 +90,7 @@
       if (g.stage === 'fall' && g.at > falls(i)) { hp = 0; cut = 1; }
       if (g.stage === 'ring' && !w) { hp = 0; cut = 1; }
       if (w) { const home = w.t > D.T.burst + back(i) + HOME; hp = home ? 1 : 0; cut = home ? 0 : 1; }
-      s[a] = byte(hp); s[a + 1] = byte(w && hp ? clamp(1 - (w.t - D.T.burst - back(i) - HOME) * 2, 0, 1) * 0.6 : g.hot[i]); s[a + 2] = byte(cut); s[a + 3] = i === g.gold && !g.got ? 255 : 0;
+      s[a] = byte(hp); s[a + 1] = byte(w && hp ? clamp(1 - (w.t - D.T.burst - back(i) - HOME) * 2, 0, 1) * 0.6 : g.hot[i]); s[a + 2] = byte(cut); s[a + 3] = i === g.gold && !g.got ? 255 : g.now?.cells?.includes(i) ? 100 : 0;
     }
   }
   // До начала кадра (draw.js): пятна
@@ -97,6 +98,7 @@
     scene(G, t);
     if (!ready()) { R.discoArt(); return null; }
     table(G.disco);
+    AK.GuestsDraw.prepare(G);
     R.discoPrepare(e);
     return e;
   };
@@ -106,11 +108,12 @@
   // Лучи прожекторов до шара: дальше он их перекрывает (тени — shadows.js)
   W.beams = (G, t, k) => {
     for (const q of G.spots) {
-      if (q.e < 0.09) continue;
+      if (q.e < 0.09 || q.helm > 0.02) continue;
       const half = Math.asin(Math.min(0.62, 0.92 * RAD / away(q))), c = q.c, v = k * q.e * (1 - 0.6 * e.dawn);
       R.color(c[0] * v, c[1] * v, c[2] * v, 1, 1);
       R.beam(q.bx, q.by, q.a, half, 860, t * 0.5 + q.seed, R.shaded ? q.sha : -1);
     }
+    AK.GuestsDraw.beams(G, t);
   };
 
   // ---------- Летящие зеркала ----------
@@ -168,13 +171,16 @@
       tile(X + r * Math.cos(a), Y + r * Math.sin(a) * lerp(0.86, 1, v), z1 / 100 * v, 8.5, a * 2 + 6 * (1 - v), (1 - v) * (4 + 7 * own(p.id, 7) + wild * 2), 0.0, 0, p.id === g.gold ? 1 : 0, clamp(wild * 5, 0, 1));
     }
     for (const c of g.fly) tile(c.x, c.y, c.z / 100 * 0.5, c.s * (c.suck ? 1 - 0.7 * c.t / c.max : 1), c.a, c.wa, 0.05 + 0.9 * c.form, 0, c.gold ? 1 : 0, clamp((c.max - c.t) * 2.5, 0, 1) * (c.wet ? 0.7 : 1));
+    AK.GuestsDraw.tiles(G, t, tile);
     if (n) R.discoDraw('fly', e, n);
   }
+  // Зеркальца поверх остального: add(tile) расставляет
+  W.tiles = add => { if (!ready()) return; n = 0; data = R.discoData(); add(tile); if (n) R.discoDraw('fly', e, n); };
 
   // ---------- Слои ----------
   W.under = (G, t) => {
     const g = G.disco;
-    if (!ready()) { plain(G, t); return; }
+    if (!ready()) { plain(G, t); AK.GuestsDraw.under(G, t); return; }
     const shell = g.stage === 'hush' || g.stage === 'dance' || (g.stage === 'fall' && g.at < 1.6) || (g.wake && g.wake.t > D.T.burst);
     if (g.stage !== 'ring' && g.stage !== 'fall') rod();
     if (shell) {
@@ -182,6 +188,7 @@
       R.discoDraw('ball', e, 0);
     }
     if (e.show > 0.01) R.discoDraw('hole', e, 0);
+    AK.GuestsDraw.under(G, t);
     flying(G, t);
     if (g.stage === 'ring' && !g.wake) mark(g, t);
   };
@@ -202,6 +209,7 @@
   }
   W.over = (G, t) => {
     const g = G.disco, w = g.wake;
+    AK.GuestsDraw.over(G, t);
     R.lit(0);
     for (const b of G.balls) if (b.nova > 0 && !b.grip) { const k = Math.min(1, b.nova * 2); R.color(1, 0.55, 0.2, 0.5 * k, 1); R.soft(b.x, b.y, 34); R.color(1, 0.8, 0.5, 0.5 * k, 1); R.soft(b.x, b.y, 18); }
     if (g.flash > 0 && !w) for (const q of G.spots) { R.color(q.c[0], q.c[1], q.c[2], 0.5 * g.flash, 1); R.soft(q.bx, q.by, 60); }
@@ -218,6 +226,7 @@
   // Шар заслоняет лучи прожекторов: за ним на стенах темно. Кольцо и дыра светят сами
   W.gi = G => {
     const g = G.disco, w = g.wake;
+    AK.GuestsDraw.gi(G);
     if (w && w.t < D.T.burst + 1.6) return;
     if (g.stage === 'ring' || g.stage === 'fall' && g.at > 1.2) { const k = 0.5 + 0.8 * g.glow; R.color(1.1 * k, 0.62 * k, 0.35 * k, 1); R.disc(X, Y, 46); return; }
     R.color(0.05, 0.06, 0.07, 1); R.disc(X, Y, RAD);

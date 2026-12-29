@@ -1263,6 +1263,55 @@
     tone({ f: 90, f2: 26, glide: 0.9, d: 1.8, vol: 0.55, pan }); noise({ ft: 'lowpass', f: 300, f2: 2200, q: 0.6, a: 0.08, d: 1.5, vol: 0.26, pan });
     for (let i = 0; i < 12; i++) goblet(A.note(i), 0.07, (i / 11 - 0.5) * 1.4, 1.4, t + 0.05 + i * 0.055);
   };
+  // Гости зала (disco-guests.js). Призраки: далёкий хор на вдохе и три ноты вальса из музыкальной шкатулки
+  A.ghosts = pan => {
+    if (!A.ready || !gate('ghosts', 1)) return;
+    const t = ctx.currentTime;
+    for (const [i, s] of [0, 2, 4, 7].entries()) { const f = A.note(s) / 2; tone({ t: t + i * 0.12, f: f * 0.97, f2: f, glide: 1.4, a: 1.1, d: 2.6, vol: 0.055, type: 'triangle', lp: 900, pan: pan + (i - 1.5) * 0.3 }); }
+    [4, 7, 7, 3, 6, 6].forEach((s, i) => goblet(A.note(s), i % 3 ? 0.035 : 0.06, pan, 1.1, t + 1.0 + i * 0.536));
+  };
+  // Пара подхватила мяч и закружила
+  A.waltz = pan => {
+    if (!A.ready || !gate('waltz', 0.4)) return;
+    const t = ctx.currentTime;
+    [0, 2, 4, 5, 7, 9].forEach((s, i) => goblet(A.note(s), 0.07, pan, 0.7, t + i * i * 0.004 + i * 0.1));
+    noise({ ft: 'lowpass', f: 260, f2: 1100, q: 0.7, a: 0.4, d: 0.35, vol: 0.12, pan });
+  };
+  // Осьминог вынырнул
+  A.surface = pan => {
+    if (!A.ready || !gate('surface', 0.4)) return;
+    noise({ ft: 'lowpass', f: 260, f2: 1300, q: 0.7, a: 0.12, d: 0.7, vol: 0.34, pan }); tone({ f: 62, f2: 150, glide: 0.3, a: 0.05, d: 0.5, vol: 0.3, pan });
+    for (let i = 0; i < 5; i++) tone({ t: ctx.currentTime + 0.3 + i * 0.07, f: 260 + 70 * i, f2: 420 + 90 * i, glide: 0.06, a: 0.006, d: 0.07, vol: 0.07, pan });
+  };
+  // Рука на пластинке: way 0 — назад, 1 — вперёд, 2 — игла сорвалась
+  A.scratch = (pan, way) => {
+    if (!A.ready || !gate('scratch', 0.1)) return;
+    const t = ctx.currentTime;
+    if (way === 2) { noise({ f: 1700, f2: 260, q: 1.4, a: 0.01, d: 0.5, vol: 0.34, pan }); tone({ f: 520, f2: 70, glide: 0.4, a: 0.01, d: 0.5, vol: 0.16, type: 'triangle', lp: 1500, pan }); return; }
+    noise({ t, f: way ? 420 : 1500, f2: way ? 1500 : 380, q: 1.6, a: 0.03, d: 0.18, vol: 0.62, pan });
+    tone({ t, f: way ? 150 : 390, f2: way ? 390 : 140, glide: 0.16, a: 0.02, d: 0.16, vol: 0.27, type: 'triangle', lp: 1200, pan });
+  };
+  // Люстра качнулась: хрусталь, и скрипит крюк
+  A.jingle = pan => {
+    if (!A.ready || !gate('jingle', 0.3)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 7; i++) goblet(A.note(5 + Math.floor(Math.random() * 7)), 0.03 + 0.02 * Math.random(), pan + (Math.random() - 0.5) * 0.3, 0.9, t + i * 0.055 + Math.random() * 0.04);
+    tone({ t, f: 196, f2: 168, glide: 0.35, a: 0.08, d: 0.34, vol: 0.05, type: 'sawtooth', lp: 620, pan });
+  };
+  // …разлетелась от мяча
+  A.crystal = pan => {
+    if (!A.ready || !gate('crystal', 0.4)) return;
+    const t = ctx.currentTime;
+    noise({ f: 1700, f2: 700, q: 0.7, d: 0.22, vol: 0.3, pan }); tone({ f: 190, f2: 60, glide: 0.12, d: 0.24, vol: 0.36, pan });
+    for (let i = 0; i < 14; i++) goblet(A.note(2 + i % 11), 0.075, pan + (Math.random() - 0.5) * 0.8, 1.1, t + 0.02 + i * 0.045 + Math.random() * 0.03);
+  };
+  // …или рухнула в воду
+  A.crash = pan => {
+    if (!A.ready || !gate('crash', 0.5)) return;
+    const t = ctx.currentTime;
+    tone({ f: 84, f2: 27, glide: 0.4, d: 0.9, vol: 0.6, pan }); noise({ ft: 'lowpass', f: 1900, f2: 170, q: 0.7, a: 0.01, d: 1.1, vol: 0.5, pan });
+    for (let i = 0; i < 9; i++) goblet(A.note(9 - i), 0.06, pan + (Math.random() - 0.5) * 0.6, 0.7, t + 0.03 + i * 0.05);
+  };
   // Музыка замирает на sec секунд и возвращается
   A.lull = sec => { if (A.ready) AK.Orchestra.lull(sec); };
   // Последний кристалл разбит: камень раскрывается, вступает тема пробуждения

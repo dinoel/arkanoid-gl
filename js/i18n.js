@@ -242,6 +242,12 @@
     // Последний танец (disco.js)
     'Last Dance': 'Последний танец', 'A black hole in a mirror ball': 'Чёрная дыра в зеркальном шаре', 'The liner is afloat': 'Лайнер всплыл', DISCO: 'ДИСКО', 'Gold mirror': 'Золотое зеркальце',
     'Break the mirror ball. The more holes, the harder it pulls': 'Разбей зеркальный шар. Чем больше дыр, тем сильнее он тянет',
+    'THEY ARE STILL DANCING': 'ОНИ ВСЁ ЕЩЁ ТАНЦУЮТ', 'Only the light shows them. Hit the pair, and they will throw the ball well': 'Их видно только в пятнах света. Попади в пару — и она метко бросит мяч',
+    'THE PADDLE IS A MIRROR': 'РАКЕТКА СТАЛА ЗЕРКАЛОМ', 'Lead the beam along the ball: the mirrors burst from the heat': 'Веди лучом по шару: зеркала лопаются от жара',
+    'HE WINDS IT BACK': 'ОН КРУТИТ НАЗАД', 'Each pull on the record brings a mirror back. Hit him!': 'Каждый рывок пластинки возвращает зеркало. Попади в него!',
+    'THE RECORD FLIES!': 'ПЛАСТИНКА УЛЕТЕЛА!', 'It cuts off a whole belt of mirrors': 'Она срезает целый пояс зеркал',
+    'THE CHANDELIER IS COMING LOOSE': 'ЛЮСТРА СРЫВАЕТСЯ', 'Knock it down before the chain snaps, or keep away': 'Сбей её, пока держит цепь, или отойди подальше',
+    'RAINBOW': 'РАДУГА', 'The crystals crack the mirrors of the ball': 'От хрусталя треснули зеркала шара',
     'LAST DANCE': 'ПОСЛЕДНИЙ ТАНЕЦ', 'Break the mirrors: each one throws its own light on the walls': 'Бей зеркала: каждое бросает на стены свой свет',
     'THERE IS SOMETHING INSIDE': 'ВНУТРИ ЧТО-ТО ЕСТЬ', 'A ball that flies into a hole comes out hot': 'Мяч, влетевший в дыру, вылетает горячим',
     'IT BREATHES IN': 'ОНА ДЕЛАЕТ ВДОХ', 'Send the ball into a hole now — it will choke': 'Попади сейчас мячом в дыру — и она подавится',

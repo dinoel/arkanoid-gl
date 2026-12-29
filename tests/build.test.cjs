@@ -37,7 +37,7 @@ test('сборка для Poki: состав, адреса, имя, размер
   assert.ok(stones < 1.4e6, 'картинки глыбы легче 1,4 МБ, а они ' + stones);
   // Бальный зал с зеркальным шаром — так же
   const hall = list.filter(f => f[0].startsWith('art/disco/')), rooms = hall.reduce((n, f) => n + f[1].length, 0);
-  const asked = fs.readFileSync(path.join(__dirname, '..', 'js', 'disco-gl.js'), 'utf8').match(/FILES = \[(.*?)\]/)[1].match(/[\w-]+\.\w+/g);
+  const asked = fs.readFileSync(path.join(__dirname, '..', 'js', 'disco-gl.js'), 'utf8').match(/FILES = \[.*?\]|\bfiles: \[.*?\]/g).flatMap(t => t.match(/[\w-]+\.\w+/g)); // FILES — зал, files — гости
   assert.deepEqual(hall.map(f => f[0].slice(10)).sort(), asked.sort(), 'картинки зала: все, что просит код, и ни одной лишней');
   assert.ok(rooms < 1.4e6, 'картинки зала легче 1,4 МБ, а они ' + rooms);
   const later = patches + stones + rooms + lamps.reduce((n, f) => n + f[1].length, 0);

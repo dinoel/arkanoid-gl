@@ -74,6 +74,8 @@
   // ?puzzle=geode — откроет список головоломок на этой (имена — focus.id в levels.js)
   // …и &trick=eel — первым выйдет этот сюрприз: eel, raft, ink, fry, spring, ore (geode-tricks.js)
   AK.GeodeTricks.first = AK.GeodeTricks.POOL.find(k => k === new URLSearchParams(location.search).get('trick')) || null;
+  // …&guest=octo — первым в бальный зал придёт этот гость, и сразу: ghosts, beam, octo, lustre (disco-guests.js)
+  AK.Disco.Guests.first = AK.Disco.Guests.ALL.find(k => k === new URLSearchParams(location.search).get('guest')) || null;
   const riddle = AK.Levels.findIndex(lv => lv.focus.id === new URLSearchParams(location.search).get('puzzle'));
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));

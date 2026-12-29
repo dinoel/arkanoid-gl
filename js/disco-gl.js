@@ -14,7 +14,13 @@
   const EYE = 16, UNIT = 100, BOX = [-20, -140, 760, 1740]; // tools/disco/hall.py: расстояние до глаза, px в единице, что снято (x, y, ширина, высота)
   const LAMPS = 8, BALLS = 3, FL = 12, MAX = 6 * 420;
   const DIR = 'art/disco/', FILES = ['paint.webp', 'light.webp', 'depth.png'];
-  const Q = AK.DiscoGL = { LAMPS, BALLS, FL, FILES, BOX, EYE };
+  // Гости (tools/disco/guests.py): листы, кадров в ряд и рядов, кадр в мерках гостя — слева, справа, верх, низ
+  const GUESTS = {
+    ghosts: { files: ['ghosts.webp'], cols: 6, rows: 4, box: [-80, 80, -90, 84] },
+    octo: { files: ['octo.webp', 'octo-lit.webp'], cols: 5, rows: 3, box: [-104, 92, -116, 34] },
+    lustre: { files: ['lustre.webp', 'lustre-lit.webp'], cols: 1, rows: 1, box: [-60, 60, -62, 62] },
+  };
+  const Q = AK.DiscoGL = { LAMPS, BALLS, FL, FILES, BOX, EYE, GUESTS };
   const f1 = v => (Number.isInteger(v) ? v + '.0' : String(v));
 
   // Общее: где в зале точка, зеркало по направлению, цвет зала. Координаты зала: середина шара — ноль, y вверх, z к зрителю
@@ -62,7 +68,7 @@
   const FS_SPOTS = `#version 300 es
   precision highp float;
   in vec2 v_uv; out vec4 o;
-  uniform sampler2D u_z, u_st; uniform vec4 u_v; uniform float u_phi, u_gold; // u_v: верх холста, высота (px поля), стянуто к шару, закручено
+  uniform sampler2D u_z, u_st; uniform vec4 u_v; uniform float u_phi, u_rain; // u_v: верх холста, высота (px поля), стянуто к шару, закручено; u_rain — радуга от люстры
   uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}]; uniform vec4 u_bm[${LAMPS}];
   ${LIB}
   float patchAt(vec2 q, float s) { vec2 d = max(abs(q) - s * 0.62, 0.0); return 1.0 - smoothstep(0.0, s * 0.5, length(d)); }
@@ -100,7 +106,9 @@
         v = 0.0;
         for (int c = 0; c < 3; c++) { float b = g + float(c) * 2.1; v += patchAt(q - size * 1.15 * vec2(cos(b), sin(b)), size * (0.42 + 0.2 * j.y)); }
       }
-      sum += (gold ? vec3(1.9, 1.15, 0.28) * max(u_c[i].r, max(u_c[i].g, u_c[i].b)) : u_c[i]) * v * lit * smoothstep(0.1, 1.1, hl) * (1.0 + 1.4 * st.g);
+      vec3 hue = u_c[i]; float top = max(hue.r, max(hue.g, hue.b));
+      if (u_rain > 0.0) hue = mix(hue, top * (0.55 + 0.45 * cos(TAU * (j.z + 0.22 * q.x / size + vec3(0.0, 0.67, 0.33)))), u_rain); // у каждого пятна свой цвет, и от края к краю он переливается
+      sum += (gold ? vec3(1.9, 1.15, 0.28) * top : hue) * v * lit * smoothstep(0.1, 1.1, hl) * (1.0 + 1.4 * st.g);
     }
     o = vec4(sum, 1.0);
   }`;
@@ -219,7 +227,7 @@
       c += glints(pt, r, 1.0);
       if (st.a > 0.5) c = c * vec3(1.25, 0.85, 0.32) + vec3(0.10, 0.06, 0.01);
       c *= 1.0 - 0.75 * crackle; c += crackle * vec3(0.05, 0.06, 0.07);
-      c += vec3(0.55, 0.75, 0.95) * st.g * 0.8;
+      c += (st.a > 0.2 && st.a < 0.5 ? vec3(1.5, 0.62, 0.20) : vec3(0.55, 0.75, 0.95)) * st.g * 0.8;     // под лучом от ракетки — раскалено
       c /= 1.0 + 0.75 * max(max(c.r, max(c.g, c.b)) - 0.75, 0.0);          // зайчик яркий, но не белое пятно: цвет в нём виден
       // швы: между зеркалами тёмная замазка, фаска ловит свет
       float seam = 1.0 - smoothstep(0.006 - px * 0.5, 0.012 + px, min(se.x, se.y)), low = min(1.0, 0.02 / px);
@@ -351,6 +359,75 @@
     o = vec4(c, 1.0) * cov * v_e.z;
   }`;
 
+  // ---------- Гости ----------
+  const VS_GUEST = `#version 300 es
+  layout(location=0) in vec2 a_p;
+  uniform vec4 u_view, u_at, u_box; uniform vec3 u_put; out vec2 v_u, v_f; // u_at: x, y (px поля), масштаб, наклон; u_box: кадр в мерках гостя; u_put: 1 — отражение в воде, её уровень, −1 — смотрит в другую сторону
+  void main() {
+    v_u = vec2(a_p.x, -a_p.y) * 0.5 + 0.5;
+    vec2 q = vec2(mix(u_box.x, u_box.y, v_u.x) * u_put.z, mix(u_box.z, u_box.w, v_u.y)) * u_at.z;
+    float c = cos(u_at.w), s = sin(u_at.w);
+    v_f = u_at.xy + vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+    vec2 p = v_f;
+    if (u_put.x > 0.5) p.y = u_put.y + (u_put.y - p.y) * 0.85;
+    gl_Position = vec4(p * u_view.xy + u_view.zw, 0.0, 1.0);
+  }`;
+  // Призрака видно там, где на него упало пятно со стены: краски у него нет, только форма. Живых освещает зал и шар
+  const FS_GUEST = `#version 300 es
+  precision highp float;
+  in vec2 v_u, v_f; out vec4 o;
+  uniform sampler2D u_a, u_b, u_hs, u_hr; uniform vec4 u_hv, u_fr, u_fs, u_k; uniform vec3 u_put, u_csea, u_clamp, u_cball; // u_fr: углы двух кадров на листе; u_fs: размер кадра, доля второго, 1 — призрак; u_k: видно, светится, сколько света от шара, яркость
+  vec4 one(sampler2D t, vec2 u) { vec4 a = texture(t, u_fr.xy + u * u_fs.xy), b = texture(t, u_fr.zw + u * u_fs.xy); a.rgb *= a.a; b.rgb *= b.a; return mix(a, b, u_fs.z); }
+  vec3 two(vec2 u) { return mix(texture(u_b, u_fr.xy + u * u_fs.xy), texture(u_b, u_fr.zw + u * u_fs.xy), u_fs.z).rgb; }
+  vec3 spot(vec2 p) { vec2 u = vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y); return texture(u_hs, u).rgb + texture(u_hr, u).rgb * 2.5; } // пятно и дымка вокруг него
+  void main() {
+    float t = u_hv.z, over = u_put.y > 0.0 ? u_put.y - v_f.y : 1e3, image = u_put.x;
+    vec2 u = v_u;
+    u.x += image * 0.010 * sin(v_f.y * 0.42 + t * 2.3) * min(1.0, over / 30.0);
+    u = clamp(u, 0.004, 0.996);
+    vec4 a = one(u_a, u);
+    a.rgb /= max(a.a, 1e-3);
+    vec3 l = (spot(v_f) * 2.0 + spot(v_f + vec2(11.0, 5.0)) + spot(v_f + vec2(-11.0, -5.0)) + spot(v_f + vec2(5.0, -11.0)) + spot(v_f + vec2(-5.0, 11.0))) / 6.0, c;
+    float al = a.a;
+    if (u_fs.w > 0.5) {
+      float amb = a.r * a.r, top = a.b * a.b, edge = a.g * a.g, m = 0.7 + 0.3 * sin(v_f.y * 0.05 - t * 1.4 + 1.7 * sin(v_f.x * 0.04 + t * 0.7));
+      vec3 cold = vec3(0.30, 0.72, 0.85);
+      float see = min(1.0, max(l.r, max(l.g, l.b)) * 0.8), feet = 1.0 - 0.75 * smoothstep(0.74, 0.99, v_u.y);
+      c = l * (1.0 * amb + 3.4 * top) + cold * (0.24 * amb + 0.60 * top + 1.6 * edge * m) + u_k.y * (cold * (0.22 * amb + 0.5 * edge) + vec3(0.65, 0.85, 0.9) * 0.42 * top);
+      c /= 1.0 + 0.55 * max(c.r, max(c.g, c.b));   // складки платья видны и в самом ярком пятне
+      al *= feet * (0.30 + 0.55 * see + 0.25 * u_k.y);
+      c *= a.a * feet;
+    } else {
+      vec3 b = two(u); float lamp = 2.0 * (1.0 - texture(u_b, u_fr.xy + u * u_fs.xy).a);
+      c = a.rgb * a.rgb * (u_csea * 1.9 + u_clamp * 0.60 + 0.24) + b * b * (u_cball * 2.4 + l * 1.1 + vec3(1.25, 1.0, 1.1) * u_k.z);
+      c = mix(c, a.rgb * a.rgb * vec3(1.6, 1.15, 0.7), clamp(lamp, 0.0, 1.0)) * al * u_k.w;
+    }
+    float line = over + 1.6 * sin(v_f.x * 0.11 + t * 2.4) + 0.9 * sin(v_f.x * 0.27 - t * 3.1);
+    float k = u_k.x * smoothstep(-1.2, 1.2, line);
+    if (u_fs.w < 0.5) c *= 0.55 + 0.45 * smoothstep(0.0, 16.0, line);             // у воды мокро и темно
+    if (image > 0.5) { k *= 0.34 * exp(-max(over, 0.0) / 75.0); c *= vec3(0.6, 0.9, 1.0); }
+    o = vec4(c, min(al, 1.0)) * k;
+  }`;
+
+  // Луч ракетки-зеркала: полоса света между двумя отрезками, края тают, внутри ходят струи. u_seg — откуда и куда, u_wid — полуширины и яркости концов
+  const VS_RAY = `#version 300 es
+  layout(location=0) in vec2 a_p;
+  uniform vec4 u_view, u_seg, u_wid; out vec3 v_r;
+  void main() {
+    float t = a_p.y * 0.5 + 0.5, w = mix(u_wid.x, u_wid.y, t);
+    vec2 d = normalize(u_seg.zw - u_seg.xy), p = mix(u_seg.xy, u_seg.zw, t) + vec2(-d.y, d.x) * a_p.x * w;
+    v_r = vec3(a_p.x * w, w, t); gl_Position = vec4(p * u_view.xy + u_view.zw, 0.0, 1.0);
+  }`;
+  const FS_RAY = `#version 300 es
+  precision highp float;
+  in vec3 v_r; out vec4 o; uniform vec4 u_wid; uniform vec4 u_c;
+  void main() {
+    float a = v_r.x / v_r.y, k = 1.0 - a * a, t = u_c.w;
+    k *= k * mix(u_wid.z, u_wid.w, v_r.z) * smoothstep(0.0, 0.03, v_r.z) * smoothstep(1.0, 0.985, v_r.z);
+    k *= 1.0 + 0.18 * sin(a * 5.0 + t * 1.1) + 0.13 * sin(a * 11.0 - t * 1.9 + v_r.z * 3.0) + 0.10 * sin(v_r.z * 26.0 - t * 2.7 + a * 3.0);
+    o = vec4(u_c.rgb * k, 0.0);
+  }`;
+
   const VS_FULL2 = VS_QUAD; // шар и дыра рисуются четырёхугольником
   // Глубина лежит в двух каналах без потерь: старший байт и младший. Мельчает в две стороны, поэтому разворачиваем один раз
   const FS_DEPTH = `#version 300 es
@@ -359,11 +436,13 @@
 
   let files = null;
   Q.fetch = () => files || (files = Promise.all(FILES.map(f => fetch(DIR + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.blob(); }))).catch(e => { files = null; throw e; }));
+  const drawn = {}; // листы гостей: едут, когда гость в списке этой игры
+  Q.guest = kind => drawn[kind] || (drawn[kind] = Promise.all(GUESTS[kind].files.map(f => fetch(DIR + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.blob(); }))));
   const pause = () => new Promise(r => { setTimeout(r, 20); });
 
   Q.painter = function (gl, program, full, VS_FULL, hdr, bgSource) {
     const pSpots = program(VS_FULL, FS_SPOTS, true), pRays = program(VS_FULL, FS_RAYS, true), pBall = program(VS_FULL2, FS_BALL, true), pFly = program(VS_FLY, FS_FLY, true), pHole = program(VS_FULL2, FS_HOLE, true);
-    const pLens = program(VS_FULL, FS_LENS, true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), all = [pSpots, pRays, pBall, pFly, pHole, pLens, pDepth, pBg];
+    const pLens = program(VS_FULL, FS_LENS, true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), pGuest = program(VS_GUEST, FS_GUEST, true), pRay = program(VS_RAY, FS_RAY, true), all = [pSpots, pRays, pBall, pFly, pHole, pLens, pDepth, pBg, pGuest, pRay];
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const A = { bg: pBg, state: new Uint8Array(ROUND * BELTS * 4) }, tex = {}, data = A.data = new Float32Array(MAX * FL);
     const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
@@ -440,7 +519,7 @@
       gl.useProgram(pSpots.p);
       bind(9, tex.z);
       gl.uniform1i(u.u_z, 9); gl.uniform1i(u.u_st, 8);
-      gl.uniform4f(u.u_v, e.v0, e.v1 - e.v0, e.warp[0], e.warp[1]); gl.uniform1f(u.u_phi, e.phi);
+      gl.uniform4f(u.u_v, e.v0, e.v1 - e.v0, e.warp[0], e.warp[1]); gl.uniform1f(u.u_phi, e.phi); gl.uniform1f(u.u_rain, e.rain);
       lampsOf(u, e);
       full();
       const v = pRays.u;
@@ -470,6 +549,30 @@
         gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
       gl.bindVertexArray(null);
+    };
+    // Гости. o: x, y, s — где и какого размера, a — наклон, side; f — кадр (дробный: соседние перетекают), loop — кадров в круге; show, glow — видимость и накал; line — уровень воды, 0 — нет; image — отражение
+    const met = {};
+    A.invite = kind => {
+      if (met[kind]) return;
+      met[kind] = 1;
+      Q.guest(kind).then(async f => { const t = []; for (const b of f) { t.push((await picture(b, gl.LINEAR, true))[0]); await pause(); } bind(0, null); met[kind] = t; }).catch(e => { console.warn('No guest:', kind, e.message); });
+    };
+    A.here = kind => Array.isArray(met[kind]);
+    A.guest = (kind, view, e, o) => {
+      const { cols, rows, box } = GUESTS[kind], t = met[kind], u = pGuest.u, f0 = Math.floor(o.f), f1 = o.loop ? (f0 + 1) % o.loop : f0;
+      bind(9, t[0]); bind(10, t[1] || t[0]); bind(12, tex.spots); bind(15, tex.rays);
+      gl.useProgram(pGuest.p); gl.uniform1i(u.u_hr, 15);
+      gl.uniform4fv(u.u_view, view); gl.uniform1i(u.u_a, 9); gl.uniform1i(u.u_b, 10); gl.uniform1i(u.u_hs, 12);
+      gl.uniform4f(u.u_at, o.x, o.y, o.s, o.a); gl.uniform4fv(u.u_box, box); gl.uniform3f(u.u_put, o.image ? 1 : 0, o.line, o.side);
+      gl.uniform4f(u.u_hv, e.v0, e.v1 - e.v0, e.t, e.dawn); gl.uniform3fv(u.u_csea, e.sea); gl.uniform3fv(u.u_clamp, e.lamp); gl.uniform3fv(u.u_cball, e.ball);
+      gl.uniform4f(u.u_fr, f0 % cols / cols, Math.floor(f0 / cols) / rows, f1 % cols / cols, Math.floor(f1 / cols) / rows);
+      gl.uniform4f(u.u_fs, 1 / cols, 1 / rows, f1 === f0 ? 0 : o.f - f0, kind === 'ghosts' ? 1 : 0); gl.uniform4f(u.u_k, o.show, o.glow || 0, e.on, kind === 'octo' ? 0.62 : 1);
+      gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);
+    };
+    A.ray = (view, t, x0, y0, x1, y1, w0, w1, k0, k1, c) => {
+      const u = pRay.u;
+      gl.useProgram(pRay.p); gl.uniform4fv(u.u_view, view); gl.uniform4f(u.u_seg, x0, y0, x1, y1); gl.uniform4f(u.u_wid, w0, w1, k0, k1); gl.uniform4f(u.u_c, c[0], c[1], c[2], t);
+      gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);
     };
     A.lens = () => !!tex.lens;
     return A;

@@ -1080,6 +1080,11 @@
   R.discoPrepare = e => { disco.prepare(e, canvas.width, canvas.height); }; // до R.begin: пятна на стенах
   R.discoDraw = (mode, e, n) => { flush(); disco.draw(mode, view, canvas.width, e, n); gl.useProgram(pMain.p); };
 
+  // Гость зала: false — его картинка ещё не приехала
+  R.discoInvite = kind => { if (disco) disco.invite(kind); };
+  R.discoRay = (...a) => { if (!R.discoReady) return; flush(); disco.ray(view, ...a); gl.useProgram(pMain.p); };
+  R.discoGuest = (kind, e, o) => { if (!R.discoReady || !disco.here(kind)) return false; flush(); disco.guest(kind, view, e, o); gl.useProgram(pMain.p); return true; };
+
   R.resize = function (pw, ph) {
     if (!R.ok) return;
     // Частота и детализация света могут измениться без изменения буферов сцены.

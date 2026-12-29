@@ -7,7 +7,8 @@
 // соседей, второй — выбивает. В дыру мяч влетает, огибает сингулярность и вылетает с другой стороны горячим.
 // Чем больше дыр, тем сильнее шар тянет к себе всё вокруг. События — по одному, между ними тишина (GAP):
 //   вдох — гул, и LONG с тянет изо всех сил; влетит в это время мяч в дыру — она поперхнётся и потеряет целый пояс;
-//   темнота — прожекторы гаснут, светит только мяч, и зайчики по стенам бегут от него.
+//   темнота — прожекторы гаснут, светит только мяч, и зайчики по стенам бегут от него;
+//   гости — двое за игру, добрый и вредный (disco-guests.js).
 // Мало зеркал — скорлупа рушится внутрь, и вокруг дыры закручивается кольцо из осколков. В кольце просвет: трижды попасть через
 // него в середину. Каждый раз кольцо горячее, а просвет ýже. Потом — темнота и свет.
 (function (AK) {
@@ -40,12 +41,13 @@
   }
 
   let api = null, seed = 1;
+  const guest = () => D.Guests;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   rnd.range = (a, b) => a + (b - a) * rnd();
   rnd.pick = a => a[Math.floor(rnd() * a.length)];
 
-  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, FALL, WARN, LONG, FADE, DARK, THROUGH, DRINK, from: null };
-  D.init = a => { api = a; };
+  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, FALL, WARN, LONG, FADE, DARK, THROUGH, DRINK, GAP, cell, from: null };
+  D.init = a => { api = a; D.kit = { api, rnd, tell, crack, out }; };                 // kit — для гостей (disco-guests.js)
 
   D.start = G => {
     seed = ((G.seed || 1) * 7919 + 17) % 2147483646 + 1;
@@ -58,16 +60,18 @@
       t: 0, phi: rnd() * TAU, kick: 0, left: N,
       stage: 'hush', at: 0,                        // hush — темно и тихо, dance, fall, ring; at — сколько длится
       lit: 0, out: 0, pull: 0, breath: 0, shake: 0, // горят ли прожекторы; темнота; тяга у шара, px/с²; вдох 0…1
-      now: null, next: 1e9, plan: ['breath', 'dark', 'breath', 'dark', 'breath'], told: {}, queue: [],
+      now: null, next: 1e9, plan: [], told: {}, queue: [], home: [],
       inside: [], fly: [], core: CORE, heat: 0, gap: Math.PI / 2, gapw: GAPS[CORE - 1], turn: TURN[CORE - 1], glow: 0, jet: 0, ping: 0, pinga: 0,
       wake: null, again: false, saved: 0,
     };
+    const [one, two] = guest().pick(rnd);
+    g.plan = [one, 'breath', two, 'dark', 'breath', 'dark', 'breath'];
     if (!G.demo && D.from) resume(G, D.from);
   };
 
   // ---------- Где что ----------
   // Куда повернётся шар через t с
-  D.phi = (g, t = 0) => g.phi + (g.stage === 'hush' ? 0 : SPIN * t + g.kick * CALM * (1 - Math.exp(-t / CALM)));
+  D.phi = (g, t = 0) => g.phi + (g.stage === 'hush' ? 0 : SPIN * t + g.kick * CALM * (1 - Math.exp(-t / CALM)) + guest().twist(g, t));
   // Какое зеркало окажется на краю шара там, куда из середины смотрит (nx, ny), через t с
   D.rim = (g, nx, ny, t = 0) => {
     const lat = Math.asin(clamp(-ny, -1, 1)), b = clamp(Math.floor((Math.PI / 2 - lat) / Math.PI * BELTS), 0, BELTS - 1);
@@ -131,13 +135,14 @@
     const g = G.disco;
     if (g.wake) return null;
     const ax = X - x, ay = Y - y, m = ax * dx + ay * dy, o = ax * dy - ay * dx, at = q => (Math.abs(o) >= q || m <= 0 ? Infinity : Math.max(0, m - Math.sqrt(q * q - o * o)));
-    const d = at(D.size(g) + r);
+    const d = at(D.size(g) + r), h = guest().meet(g, x, y, r, dx, dy, from, max, v);
+    if (h < max && h <= from + d) { D.met = h; return { kind: 'guest' }; }
     if (from + d >= max) return null;
     const px = x + d * dx - X, py = y + d * dy - Y, l = Math.hypot(px, py), t = (from + d) / v;
     D.met = from + d;
     if (g.stage === 'ring') return inGap(g, Math.atan2(py, px), t, r) ? { kind: 'core' } : { kind: 'ringside' };
     const i = D.rim(g, px / l, py / l, t);
-    return { kind: g.hp[i] ? 'mirrorlet' : 'hole', i };
+    return { kind: g.hp[i] || g.home.some(q => q.i === i && guest().lands(q) < t) ? 'mirrorlet' : 'hole', i };
   };
 
   // ---------- Удары ----------
@@ -171,7 +176,7 @@
       else { g.got = true; api.sfx('gold', api.pan(x), 4); api.popup(x, 1000, 1, [1, 0.8, 0.35], y); G.score += 1000; if (!G.demo) api.banner(AK.T('★ GOLD MIRROR'), AK.T('Finish the level to keep the star')); }
     }
     if (g.next === 1e9 && !g.now) { // первая дыра
-      g.next = g.t + FIRST; g.shake = 1;
+      g.next = g.t + (guest().first ? 4 : FIRST); g.shake = 1;
       api.sfx('stumble', api.pan(x));
       tell(G, 'hole', AK.T('THERE IS SOMETHING INSIDE'), AK.T('A ball that flies into a hole comes out hot'));
     }
@@ -202,6 +207,7 @@
   D.ball = (G, b) => {
     const g = G.disco;
     if (b.stuck || b.grip || g.wake) return false;
+    if (guest().ball(G, b)) return true;
     const dx = b.x - X, dy = b.y - Y, r = Math.hypot(dx, dy) || 1, q = D.size(g) + b.r;
     if (r >= q) return false;
     const nx = dx / r, ny = dy / r;
@@ -312,9 +318,9 @@
   }
   function events(G, dt) {
     const g = G.disco, e = g.now;
-    if (e) { (e.kind === 'breath' ? breathe : blackout)(G, e, dt); return; }
+    if (e) { if (guest().is(e.kind)) guest().step(G, e, dt); else (e.kind === 'breath' ? breathe : blackout)(G, e, dt); return; }
     if (g.stage !== 'dance' || G.state !== 'play') return;
-    if (g.left <= N * KEEP && g.next - g.t < GAP - 4 && !g.inside.length && !g.queue.length) { collapse(G); return; }
+    if (g.left <= N * KEEP && g.next - g.t < GAP - 4 && !g.inside.length && !g.queue.length && !g.home.length) { collapse(G); return; }
     if (g.t < g.next || g.inside.length || g.left <= N * KEEP) return;
     const kind = g.plan.shift() || 'breath';
     if (kind === 'breath') g.breaths = (g.breaths || 0) + 1;
@@ -347,7 +353,7 @@
     }
     for (const q of g.queue) if ((q.t -= dt) <= 0) { out(G, q.i, q.how); q.over = true; if (rnd() < 0.4) api.sfx('mirror', 0, 1); }
     if (g.queue.length) g.queue = g.queue.filter(q => !q.over);
-    if (g.wake) waking(G, dt); else { travel(G, dt); events(G, dt); }
+    if (g.wake) waking(G, dt); else { travel(G, dt); events(G, dt); guest().after(G, dt); }
     if (g.stage === 'fall' && g.at >= FALL) { g.stage = 'ring'; g.at = 0; }
     if (g.stage === 'ring') g.gap = wrap(g.gap + g.turn * dt);
     const k = CORE - g.core, want = GAPS[clamp(g.core - 1, 0, 2)], way = TURN[clamp(g.core - 1, 0, 2)], f = 1 - Math.exp(-dt * 1.6);
@@ -388,7 +394,7 @@
   const T = D.T = { black: 1.5, burst: 2.6, ball: 5.2, end: 9 };
   D.wake = G => {
     const g = G.disco;
-    g.now = null; g.queue.length = 0; g.inside.length = 0;
+    g.now = null; g.queue.length = 0; g.inside.length = 0; g.home.length = 0;
     if (!g.ruin) g.ruin = g.hp.slice();
     g.wake = { t: 0 };
     for (const b of G.balls) { b.grip = { x: X, y: Y, hide: true }; b.nova = 0; }
@@ -412,14 +418,15 @@
   D.save = G => {
     const g = G.disco;
     if (g.wake || g.stage === 'hush') return null;
-    return { hp: [...g.hp].join(''), gold: g.gold, got: g.got ? 1 : 0, lost: g.lost ? 1 : 0, core: g.stage === 'ring' || g.stage === 'fall' ? g.core : 0, plan: g.plan.length, breaths: g.breaths || 0, score: G.score, done: +D.done(G).toFixed(3) };
+    return { hp: [...g.hp].join(''), gold: g.gold, got: g.got ? 1 : 0, lost: g.lost ? 1 : 0, core: g.stage === 'ring' || g.stage === 'fall' ? g.core : 0, plan: [...(guest().is(g.now?.kind) && !g.now.hit ? [g.now.kind] : []), ...g.plan].join(' '), breaths: g.breaths || 0, score: G.score, done: +D.done(G).toFixed(3) };
   };
   D.valid = o => !!o && typeof o.hp === 'string' && o.hp.length === N && /^[012]+$/.test(o.hp) && PLATES[o.gold] !== undefined && o.done > 0 && o.done < 1 && o.core >= 0 && o.core <= CORE;
   function resume(G, o) {
     const g = G.disco;
     for (let i = 0; i < N; i++) { g.hp[i] = Number(o.hp[i]); if (!g.hp[i]) { g.gone[i] = 1; g.left--; } }
     g.gold = o.gold; g.got = !!o.got; g.lost = !!o.lost; g.breaths = Number(o.breaths) || 0;
-    g.plan = g.plan.slice(g.plan.length - clamp(Number(o.plan) || 0, 0, g.plan.length));
+    // что ещё впереди; раньше вместо списка хранилось, сколько событий осталось
+    g.plan = typeof o.plan === 'string' ? o.plan.split(' ').filter(k => k === 'breath' || k === 'dark' || guest().is(k)) : g.plan.slice(g.plan.length - clamp(Number(o.plan) || 0, 0, g.plan.length));
     if (g.left < N) g.next = GAP * 0.6;
     Object.assign(g.told, { wake: 1, hole: 1 });
     if (o.core) { g.stage = 'ring'; g.core = o.core; g.ruin = g.hp.slice(); g.heat = g.glow = (CORE - g.core) / CORE; g.gapw = GAPS[g.core - 1]; g.turn = TURN[g.core - 1]; g.told.fall = 1; }

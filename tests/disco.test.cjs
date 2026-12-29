@@ -114,14 +114,14 @@ test('чем больше дыр, тем сильнее тянет, но у ра
   assert.equal(D.turn(G, far, STEP), false); assert.equal(far.vx, 300);
 });
 
-test('события — по одному, между ними 25 секунд тишины; первый вдох — не раньше чем через 20 с после первой дыры', () => {
-  const { D, g, shoot, secs, said } = start();
+test('события — по одному, между ними 25 секунд тишины; первый гость — не раньше чем через 20 с после первой дыры, за ним вдох', () => {
+  const { D, g, shoot, secs, said } = start(), plan = [...g.plan];
   shoot(0); g.hp.fill(1); assert.equal(g.next, 1e9, 'пока дыр нет, ничего не случится');
   shoot(0); assert.equal(g.left, D.N - 1);
   const log = []; let was = null;
-  secs(110, () => { const k = g.now?.kind || null; if (k !== was) { log.push([k, g.t]); was = k; } });
-  const kinds = log.filter(e => e[0]); assert.deepEqual(kinds.map(e => e[0]).slice(0, 3), ['breath', 'dark', 'breath']);
-  assert.ok(kinds[0][1] > 20, 'первый вдох на ' + kinds[0][1]);
+  secs(170, () => { const k = g.now?.kind || null; if (k !== was) { log.push([k, g.t]); was = k; } });
+  const kinds = log.filter(e => e[0]); assert.deepEqual(kinds.map(e => e[0]).slice(0, 4), plan.slice(0, 4)); assert.equal(plan[1] + plan[3], 'breathdark');
+  assert.ok(kinds[0][1] > 20, 'первый гость на ' + kinds[0][1]);
   for (let i = 0; i + 1 < log.length; i++) if (!log[i][0] && log[i + 1]) assert.ok(log[i + 1][1] - log[i][1] > 24.9, 'тишина ' + (log[i + 1][1] - log[i][1]));
   assert.ok(said.includes('IT BREATHES IN') && said.includes('THE LIGHTS ARE OUT'));
 });

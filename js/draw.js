@@ -1423,6 +1423,7 @@
       if (g.cav) AK.Cavalry.boat(g, t); else paddle(g, t);
       if (Wt.on) paddleWater(g);
       if (g.cav) AK.Cavalry.top(g, t);
+      if (g.disco) AK.GuestsDraw.top(g, t);
       shots(g, t);
       lasers(g, t);
       particles(g);

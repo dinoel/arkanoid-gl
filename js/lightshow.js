@@ -175,6 +175,9 @@
           const k = Math.min(1, q.duty * 5);
           q.c = U.hsl(HUES[ORDER.indexOf(q.ri % 10) % 5] + 0.02 * Math.sin(t * 0.4 + q.ri), 0.95, 0.56);
           q.e = (0.62 + 0.38 * Math.min(1.6, q.e) + 0.6 * q.flare) * (0.05 + 0.95 * k * k) * AK.DiscoDraw.lit(g);
+          const h = AK.Disco.Guests.helm(g.disco, q); // ведёт ракетку-зеркало (disco-guests.js)
+          if (h > 0) { const p = g.paddle; q.a += wrap(Math.atan2(p.y - p.r - q.by, p.x - q.bx) - q.a) * h; q.c = mix(q.c, KEY, h); q.e += ((0.3 + 1.1 * g.disco.now.on) * AK.DiscoDraw.lit(g) - q.e) * h; }
+          q.helm = h;
           q.soft = (q.soft || 0) + (Math.min(1.6, q.e) - (q.soft || 0)) * (1 - f(11)); // пятна дышат музыкой, а не мигают
         }
       }
