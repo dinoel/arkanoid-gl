@@ -64,6 +64,25 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   assert.ok(await living(), 'по краям от поля фон живёт и в игре');
   assert.equal(await evaluate("AK.Draw.frame(AK.G.time), document.getElementById('gl').getContext('webgl2').getError()"), 0, 'поле рисуется без ошибок WebGL');
 
+  // ---- Блеск кирпичей (?shine=1) ----
+  // На обычном уровне картинка кирпичей меняется, но не разгорается; у босса и в головоломке всё как было
+  const gloss = await evaluate(`(() => {
+    const G = AK.G, { R } = AK, gl = document.getElementById('gl').getContext('webgl2'), up = G.update, show = AK.Show.update, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, q = h >> 1, out = {};
+    const look = on => { R.shine = on; for (let i = 0; i < 16; i++) AK.Draw.frame(5); const px = new Uint8Array(w * q * 4); gl.readPixels(0, h - q, w, q, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+    const mean = a => { let s = 0; for (let i = 0; i < a.length; i++) if (i % 4 < 3) s += a[i]; return s / a.length / 0.75; };
+    const lit = R.giOn; R.giOn = true; G.update = () => {}; AK.Show.update = () => {}; // рисует процессор, и свет игра выключила сама
+    AK.play('classic', { seed: 7, level: 11, score: 0, lives: 3 }); for (let i = 0; i < 90; i++) up.call(G, 1 / 60);
+    const a = look(false), b = look(true), c = look(true); let n = 0;
+    for (let i = 0; i < a.length; i += 4) { if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; }
+    Object.assign(out, { on: R.gloss, part: n / (w * q), more: mean(b) / mean(a), still: Math.abs(mean(c) / mean(b) - 1) });
+    AK.play('classic', { seed: 7, level: 4, score: 0, lives: 3 }); AK.Draw.frame(5); out.boss = R.gloss;
+    AK.playPuzzle(0); AK.Draw.frame(5); out.puzzle = R.gloss; out.error = gl.getError();
+    R.shine = false; R.giOn = lit; G.update = up; AK.Show.update = show; AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 }); return out;
+  })()`);
+  assert.ok(gloss.on && gloss.part > 0.02 && gloss.part < 0.5, 'кирпичи отражают свет: ' + JSON.stringify(gloss));
+  assert.ok(gloss.more > 0.9 && gloss.more < 1.15 && gloss.still < 0.01, 'без засветки и мигания: ' + JSON.stringify(gloss));
+  assert.deepEqual([gloss.boss, gloss.puzzle, gloss.error], [false, false, 0]);
+
   // ---- Потеря WebGL ----
   await evaluate("window.lose = document.getElementById('live').getContext('webgl2').getExtension('WEBGL_lose_context'); lose.loseContext()");
   await until("!document.body.classList.contains('living')", 'вернулась картина');

@@ -20,6 +20,11 @@ function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
     .flatMap(e => (e.isDirectory() ? files(path.join(dir, e.name)) : path.join(dir, e.name)));
 }
+// В начале записи — подпись программы, которая её сжала (ID3); игре она не нужна, сам звук начинается за ней
+function untag(mp3) {
+  if (mp3.toString('latin1', 0, 3) !== 'ID3') return mp3;
+  return mp3.subarray(10 + (mp3[6] << 21 | mp3[7] << 14 | mp3[8] << 7 | mp3[9]));
+}
 // Архив без сторонних программ; время в нём постоянное, так что из одних исходников выходит один и тот же файл
 function zip(list) {
   const parts = [], central = [];
@@ -59,7 +64,8 @@ function build() {
   const list = [
     ['index.html', Buffer.from(html)],
     ['game.js', Buffer.from(minify(code))],
-    ...[...assets, ...patches, ...sounds].map(f => [f, fs.readFileSync(path.join(ROOT, f))]),
+    ...[...assets, ...patches].map(f => [f, fs.readFileSync(path.join(ROOT, f))]),
+    ...sounds.map(f => [f, untag(fs.readFileSync(path.join(ROOT, f)))]),
   ];
   fs.rmSync(OUT, { recursive: true, force: true });
   for (const [name, data] of list) {

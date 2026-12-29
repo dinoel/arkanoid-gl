@@ -70,6 +70,7 @@
   // ?sea=3 — сразу море с этим номером, с первого его уровня (seas.js); ?level=7 — сразу этот уровень
   const ask = (key, hi) => { const n = Number(new URLSearchParams(location.search).get(key)); return Number.isInteger(n) && n > 0 && n <= hi ? n : 0; };
   const sea = ask('sea', AK.Seas.LIST.length), jump = ask('level', 999) || (sea && AK.Seas.first(sea));
+  AK.R.shine = !!ask('shine', 1); // ?shine=1 — проба: кирпичи отражают свет
   // ?floor=3 — «Часовая башня» с третьего этажа: откроет список головоломок с кнопкой «Продолжить» (сохранённый этаж цел)
   const storey = ask('floor', Math.max(...AK.Levels.map(lv => lv.floors?.length || 0)));
   if (storey) AK.Tower.from = { floor: storey - 1, gems: [] };

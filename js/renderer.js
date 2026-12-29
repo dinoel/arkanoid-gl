@@ -10,12 +10,13 @@
   const LIM_TOP = '1.0', LIM_RISE = '3.0'; // когда светят одни прожекторы: самый яркий свет на кирпиче и насколько поднят слабый
   const TOP_K = 0.7;  // доля света на верх: светлый кирпич не должен пересвечиваться до белого
   // Материалы кирпичей (FS_MAIN material): полированный камень, металл
-  const MAT_STONE = 100, MAT_METAL = 500, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
+  const MAT_STONE = 100, MAT_METAL = 500, MAT_GLASS = 800, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
   const HAZE = 6; // дымка луча лампы (R.beam)
   const SPOT = 7; // прожектор: кадры картинки (R.spot)
   const ROUND = "4.5"; // px: радиус скругления углов кирпича (не больше ширины фаски)
   const PILLOW = '4.5'; // px: ширина подушки у края
+  const DOME = 7; // блеск: этим числом в R.faceM записан наклон у края грани
 
   const VS_MAIN = `#version 300 es
   layout(location=0) in vec2 a_pos;
@@ -44,6 +45,10 @@
   // g — насколько он там перекрыт. u_sr — строка источника (меньше нуля — теней нет)
   uniform sampler2D u_sha; uniform float u_sr[${MAX_TOP}];
   uniform float u_solo; // светят одни прожекторы
+  // блеск (R.gloss): в полированном верхе кирпича видно всё яркое вокруг — светящаяся часть прошлого кадра; nrm — куда смотрит эта
+  // точка (z — к нам), hue — чем подкрашено отражение: у камня почти ничем, у металла — его цветом
+  uniform sampler2D u_glow; uniform float u_gloss;
+  vec3 nrm = vec3(0.0, 0.0, 1.0), hue = vec3(0.0), shine = vec3(0.0);
   vec2 wall(float row, float l, float y) { return texture(u_sha, vec2(y / (l * ${2 * AK.Shadows.SPAN}) + 0.5, row)).rg; }
   out vec4 o;
   float lum(vec3 c) { return dot(c, vec3(0.3, 0.5, 0.2)); }
@@ -68,6 +73,12 @@
     }
     return r;
   }
+  bool domed() { return abs(v_uv.z - ${MAT_STONE + 1}.0) < 0.5 || abs(v_uv.z - ${MAT_METAL + 1}.0) < 0.5 || abs(v_uv.z - ${MAT_GLASS}.0) < 0.5; } // грань с выпуклостью: в v_lit.yz — она (R.faceM)
+  // Что отражается в этой точке: q — на сколько px в сторону смотрит отражённый луч; у края наклон больше, и видно там лучше
+  vec3 mirror(vec2 dome, vec2 q) {
+    vec3 g = texture(u_glow, gl_FragCoord.xy / u_res + vec2(q.x / ${W}.0, -q.y / (${H}.0 * u_vy.x))).rgb;
+    return g * smoothstep(0.9, 2.2, max(g.r, max(g.g, g.b))) * (0.35 + 0.65 * min(dot(dome, dome), 1.0)); // только огни: мяч, искры, лампы, лава; соседние кирпичи — еле-еле
+  }
   vec4 material(float m) {
     bool metal = m >= ${MAT_METAL - 0.5};
     vec2 p = v_uv.xy, dx = dFdx(p), dy = dFdy(p);
@@ -87,6 +98,13 @@
     // Полированная кромка в два ската: тёмная оправа, отражение неба сверху,
     // тонкая цветная полоска отражённого света по нижнему краю.
     vec3 n = normalize(vec3(-gf - es.yz * (1.0 - x) * 1.65, 1.0));
+    if (u_gloss > 0.0) {
+      nrm = n; hue = mix(vec3(1.0), v_col.rgb, metal ? 0.6 : 0.3) * cut * v_col.a;
+      // верх чуть выпуклый, как у отшлифованной плитки: в нём, как в выпуклом зеркале, уменьшенная картина того, что вокруг
+      vec2 dome = domed() ? v_lit.yz / ${DOME}.0 : -es.yz;
+      shine = hue * mirror(dome, dome * mix(66.0, 90.0, 1.0 - x) - gf * 26.0) * smoothstep(0.0, 0.3, x);
+      nrm = normalize(vec3(n.xy + dome * 0.42, n.z));
+    }
     vec3 L = normalize(vec3(-0.45, -0.89, 0.9));
     float sh = clamp(dot(n, L) / L.z, 0.23, 1.45);
     float face = dot(es.yz, vec2(0.45, 0.89));
@@ -120,6 +138,13 @@
         k *= 1.0 - 0.72 * w.g * (1.0 - exp(-max(l - w.r - 8.0, 0.0) / 60.0));
       }
       s += u_sc[i] * k;
+      if (u_gloss > 0.0) { // блик лампы: там, где камень наклонён ровно так, что она в нём отражается
+        float b = max(dot(nrm, normalize(normalize(vec3(-d, 90.0 + 0.7 * D)) + vec3(0.0, 0.0, 1.0))), 0.0);
+        b *= b; b *= b; b *= b; b *= b; b *= b; b *= b;
+        float c = b * b; c *= c; // мягкое пятно и в нём — острая искра
+        vec3 e = u_sc[i] * k * (b * 6.0 + c * c * 16.0) * (u_sd[i].z < -1.0 ? 2.2 : 1.0); // мяч — ярче ламп: он тут главный
+        shine += hue * e / (1.0 + lum(e));
+      }
     }
     return s;
   }
@@ -204,6 +229,11 @@
     if (abs(m - ${HAZE}.0) < 0.5) return haze();
     if (abs(m - ${SPOT}.0) < 0.5) return spot();
     if (m > ${CELL - 0.5}) return cell();
+    if (abs(m - ${MAT_GLASS}.0) < 0.5) { // гладкое, без узора (стекло, кристалл, призрак): отражает всё, что вокруг, как есть
+      nrm = normalize(vec3(v_lit.yz * ${(0.42 / 7).toFixed(3)}, 1.0)); hue = vec3(min(v_col.a * 4.0, 1.0));
+      shine = hue * mirror(v_lit.yz / ${DOME}.0, v_lit.yz * ${(66 / 7).toFixed(2)});
+      return v_col;
+    }
     if (m > ${MAT_STONE - 0.5}) return material(m);
     float d = length(v_uv.xy);
     if (m < 1.5) { float f = clamp(1.0 - d, 0.0, 1.0); return v_col * (f * f); }
@@ -231,30 +261,33 @@
     // собственное свечение), v_lit.yz — смещение в px, откуда брать свет (фаска смотрит наружу).
     if (u_gi > 0.5 && v_lit.x > 0.0) {
       vec2 fc = gl_FragCoord.xy / u_res; fc.y = fc.y * u_vy.x + u_vy.y; // доли поля; ниже него y меньше нуля
-      vec2 uv = fc + vec2(v_lit.y, -v_lit.z) / vec2(${W}.0, ${H}.0);
+      vec2 off = u_gloss > 0.0 && domed() ? vec2(0.0) : v_lit.yz;
+      vec2 uv = fc + vec2(off.x, -off.y) / vec2(${W}.0, ${H}.0);
       vec3 Lc = texture(u_light, uv).rgb;
       // Фаска (задано смещение наружу): светлее та, что обращена к свету, темнее — отвёрнутая. Откуда свет —
       // по градиенту освещённости, насколько он направленный — по его величине относительно самого света.
-      if (v_lit.y != 0.0 || v_lit.z != 0.0) {
+      if (off != vec2(0.0)) {
         vec2 e = 3.0 / vec2(textureSize(u_light, 0));
         vec2 gd = vec2(lum(texture(u_light, uv + vec2(e.x, 0.0)).rgb) - lum(texture(u_light, uv - vec2(e.x, 0.0)).rgb),
                        lum(texture(u_light, uv - vec2(0.0, e.y)).rgb) - lum(texture(u_light, uv + vec2(0.0, e.y)).rgb));
         float gm = length(gd);
         float dk = clamp(gm / (lum(Lc) + 0.03) * 4.0, 0.0, 1.0);
-        if (gm > 1e-6) Lc *= 1.0 + 0.75 * dot(normalize(v_lit.yz), gd / gm) * dk;
+        if (gm > 1e-6) Lc *= 1.0 + 0.75 * dot(normalize(off), gd / gm) * dk;
       }
       if (v_lit.w > 0.0) {
         vec2 p = vec2(fc.x, 1.0 - fc.y) * vec2(${W}.0, ${H}.0);
-        Lc += topLight(p, v_lit.yz != vec2(0.0) ? normalize(v_lit.yz) : vec2(0.0)) * v_lit.w;
+        Lc += topLight(p, off != vec2(0.0) ? normalize(off) : vec2(0.0)) * v_lit.w;
       }
       if (fc.y < 0.0) Lc = Lc * exp(fc.y * 7.0) + vec3(0.16, 0.42, 0.50) * min(-fc.y * 8.0, 1.0); // в глубине под полем — свой свет
       vec3 L = u_amb + Lc;
-      L /= 1.0 + L * 0.06; // мягкий предел у самого источника
+      bool gloss = u_gloss > 0.0 && hue != vec3(0.0);
+      L /= 1.0 + (gloss ? 0.16 + 0.75 * lum(L) : 0.06) * L; // мягкий предел у самого источника; у полированного камня — ниже: яркое место в нём — блик
       if (u_solo > 0.0) { // в темноте лучи ярче, и там, где их сошлось несколько, камень выгорал бы: у света — потолок, цвет его тот же
         float m = max(L.r, max(L.g, L.b));
         L *= mix(1.0, ${LIM_TOP} * (1.0 - exp(-m * ${LIM_RISE})) / max(m, 1e-4), u_solo);
       }
       c.rgb *= mix(vec3(1.0 - 0.93 * u_dark * smoothstep(-0.05, 0.06, fc.y)), L, v_lit.x); // под водой темноты нет: рыбок видно
+      if (u_gloss > 0.0) { shine /= 1.0 + 0.8 * lum(shine); c.rgb += shine * (1.0 - 0.6 * min(lum(c.rgb), 1.0)); }
     }
     c.rgb += glow;
     o = c;
@@ -1245,6 +1278,7 @@
   // Прогрев: игра рисует настоящий кадр, пока её холст скрыт под меню (main.js). Драйвер телефона доделывает программу
   // и выделяет память под текстуры только при первом рисовании — пусть это случится здесь, а не на первых ударах.
   R.warming = false;
+  R.gloss = false; // блеск кирпичей в этом кадре (draw.js)
   R.warm = frame => {
     R.warming = true;
     try { frame(); } finally { R.warming = false; }
@@ -1264,12 +1298,17 @@
     giSplit = every > 1 && kept;
     R.giLag = giSplit ? 1.5 : 0;
     gpuStart('gi');
-    const t = AK.GI.scene;
+    const t = AK.GI.scene, t0 = AK.GI.light;
     batchTo(t.fb, t.w, t.h, shx, shy);
     giShx = shx; giShy = shy; AK.GI.ns = 0;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform1f(pMain.u.u_gi, 0);
+    gl.uniform1f(pMain.u.u_gi, R.gloss && kept ? 1 : 0);
+    gl.uniform1f(pMain.u.u_gloss, 0);
+    if (R.gloss && kept) { // кирпичи светят и отражённым: чем их осветило в прошлый раз (draw.js giScene)
+      bindTex(3, t0.tex); gl.uniform1i(pMain.u.u_light, 3); gl.uniform1i(pMain.u.u_ns, 0);
+      gl.uniform2f(pMain.u.u_res, t.w, t.h); gl.uniform2f(pMain.u.u_vy, 1, 0);
+    }
     return true;
   };
   // Аналитический источник-диск (см. gi.js): мяч — непрозрачный, лампа в полу — прозрачная.
@@ -1339,7 +1378,8 @@
     fieldY(pMain.u.u_vy);
     gl.uniform1f(pMain.u.u_gi, gi);
     gl.uniform1i(pMain.u.u_light, 3);
-    bindTex(5, stoneTex); bindTex(13, lampTex); bindTex(14, shadeTex);
+    bindTex(5, stoneTex); bindTex(13, lampTex); bindTex(14, shadeTex); bindTex(1, T.a1.tex);
+    gl.uniform1i(pMain.u.u_glow, 1); gl.uniform1f(pMain.u.u_gloss, gi && R.gloss ? 1 : 0);
     gl.uniform1f(pMain.u.u_solo, gi ? R.solo : 0);
     gl.uniform2f(pMain.u.u_res, canvas.width, canvas.height);
     gl.uniform3fv(pMain.u.u_amb, R.amb);
@@ -1644,7 +1684,7 @@
   // ---- Кирпич с материалом (FS_MAIN material) ----
   // Ребро фаски i (вершины i → j): снаружи (A, B) — край, внутри (C, D) — грань. lo — внешний многоугольник
   // в координатах кирпича, li — внутренний, (ou, ov) — сдвиг-сид узора, eg — R.edges кирпича.
-  R.MAT_STONE = MAT_STONE; R.MAT_METAL = MAT_METAL;
+  R.MAT_STONE = MAT_STONE; R.MAT_METAL = MAT_METAL; R.MAT_GLASS = MAT_GLASS - 1; // у выпуклой грани номер на единицу больше
   function bevelVert(world, local, i, u, v, mat, eg, e) {
     ce0 = eg[e]; ce1 = eg[e + 1]; ce2 = eg[e + 2];
     vert(world[i], world[i + 1], cr, cg, cb, ca, local[i] + u, local[i + 1] + v, mat);
@@ -1685,17 +1725,23 @@
   // Грань: веер, как R.polyShade, из центра кирпича (cx, cy) — в его координатах (0, 0); li — многоугольник
   // грани в координатах кирпича; до краёв всюду не меньше ширины фаски bw.
   R.faceM = (v, li, cx, cy, lx, ly, k, ou, ov, mat, bw) => {
-    const n = v.length / 2;
+    const n = v.length / 2, own = cl;
     ensure(n + 1);
     ce0 = bw; ce1 = ce2 = 99;
+    let hx = 1, hy = 1;
+    if (R.gloss) { // грань выпуклая: у каждой вершины — наклон от середины наружу
+      mat++;
+      for (let i = 0; i < n * 2; i += 2) { hx = Math.max(hx, Math.abs(v[i] - cx)); hy = Math.max(hy, Math.abs(v[i + 1] - cy)); }
+    }
     vert(cx, cy, dr, dg, db, da, ou, ov, mat);
     for (let i = 0; i < n; i++) {
       const x = v[i * 2], y = v[i * 2 + 1], dx = x - cx, dy = y - cy;
-      const s = 1 + k * ((dx * lx + dy * ly) / (Math.hypot(dx, dy) || 1));
+      const l = Math.hypot(dx, dy) || 1, s = 1 + k * ((dx * lx + dy * ly) / l);
+      if (R.gloss) cl = ((own & 0xff0000ff) | Math.round(dx / hx * DOME * 16 + 128) << 8 | Math.round(dy / hy * DOME * 16 + 128) << 16) >>> 0;
       vert(x, y, cr * s, cg * s, cb * s, ca, li[i * 2] + ou, li[i * 2 + 1] + ov, mat);
     }
     around(nv - n - 1, n);
-    ce0 = ce1 = ce2 = 0;
+    ce0 = ce1 = ce2 = 0; cl = own;
   };
 
   // Деталь осколка q (shards.js S.mesh): вершины q.v по 10 чисел, треугольники q.ix; центр осколка в (x, y), поворот — (c, s). Цвет идёт

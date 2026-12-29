@@ -122,6 +122,7 @@
   const AMB = R.amb.slice(); let gloom = 0;
   const SKY = [0.05, 0.055, 0.075];   // свет, приходящий из-за края экрана (снизу, из-под ракетки)
   const LIT_BRICK = 0.71;             // кирпич на 71% освещается и на 29% светится сам — всегда различим
+  const BOUNCE = 0.55;                // блеск: какую долю упавшего света кирпич отдаёт стене вокруг
   // Без глобального освещения кирпич освещён ровным светом FLAT_LIGHT — столько в среднем достаётся ему от каскадов.
   // Без этого он весь светился бы сам: стена вдвое ярче, чем со светом, и треть её выгорает до белого.
   const FLAT_LIGHT = 0.5, FLAT = 1 - LIT_BRICK + LIT_BRICK * FLAT_LIGHT;
@@ -181,6 +182,7 @@
         R.color(r * se + f, gg * se + f, b * se + f, 1);
       }
       R.poly(wo);
+      if (R.gloss) { R.lit(1); R.color(r * BOUNCE, gg * BOUNCE, b * BOUNCE, 1, 1); R.poly(wo); R.lit(0); } // чем осветило, тем и светит дальше: стена рядом берёт его цвет
     }
     for (const e of g.explQ) if (e.k) { const q = AK.Charge.light(e.k, t + g.lag, armOf(e)); R.color(q, q * 0.45, q * 0.13, 1); R.poly(e.k.world); } // запущенные
     AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t); AK.Escort.gi(g, t);
@@ -425,7 +427,7 @@
       R.lit(lit, 0, 0, 1);
       R.color(r * 0.8, gg * 0.8, b * 0.8, 1);
       R.color2(r * 0.95, gg * 0.95, b * 0.95, 1);
-      if (mat) R.faceM(wi, k.inset, k.x, k.y, LX, LY, 0.15, ou, ov, mat, bw);
+      if (mat || R.gloss) R.faceM(wi, k.inset, k.x, k.y, LX, LY, 0.15, ou, ov, mat || R.MAT_GLASS, bw);
       else R.polyShade(wi, k.x, k.y, LX, LY, 0.15);
     } else {
       const f = steel ? 0.85 + shimmer : 0.9;
@@ -1345,6 +1347,7 @@
       // При входе в фокус фиксируем свет у мяча. Пока физика стоит, обновляем
       // карту раз в четыре кадра ради цветомузыки. У самого прицела полная частота.
       const aim = g.focus?.aim;
+      R.gloss = R.shine && !!g.sea && !g.boss; // пока проба: ?shine=1, обычные уровни
       const updateGI = R.beginGI(sx, sy, aim ? (aim.lit ? 4 : 1) : R.giEvery);
       if (aim && updateGI) aim.lit = true;
       const p = g.paddle, dt = clamp(t - prevT, 0, 0.05);
@@ -1361,6 +1364,7 @@
       const spots = R.gi ? AK.Lamps.lights(g, gloom) : [];
       if (R.gi && R.dark > 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, Math.max(dark, 0.3 * R.solo))); // мяч светит и на верх кирпичей
       if (updateGI) { giScene(g, t, spots); R.endGI(R.dark > 0 ? SKY.map(v => v * (1 - 0.8 * R.dark)) : SKY); }
+      if (R.gi && R.gloss && R.dark <= 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, 0.45));
       R.topLights(spots);
       if (g.geode) AK.GeodeDraw.prepare(g, t);
       R.hall = g.disco ? AK.DiscoDraw.prepare(g, t) : null; // зал — вместо неба и рифа
