@@ -31,10 +31,11 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     const r = await evaluate(`(() => {
       const box = e => e.getBoundingClientRect(), all = [...puzzleList.children], d = box(puzzlePicker);
       return { n: all.length, columns: all.filter(b => box(b).top === box(all[0]).top).length, inside: d.left >= 0 && d.right <= innerWidth && d.bottom <= innerHeight,
-        last: box(all[all.length - 1]).bottom <= d.bottom, wide: all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent),
+        last: (puzzleRoll.scrollTop = 1e5, box(all[all.length - 1]).bottom <= d.bottom && box(all[0]).top < d.top),
+        bar: !puzzleBar.hidden && Math.abs(box(puzzleBar.firstElementChild).height / box(puzzleBar).height - puzzleRoll.clientHeight / puzzleRoll.scrollHeight) < 0.02, wide: all.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent),
         icons: all.filter(b => !b.matches('.more') && !document.querySelector(b.querySelector('use').getAttribute('href'))).length, small: Math.min(...all.map(b => box(b).width)) };
     })()`);
-    assert.deepEqual({ ...r, small: r.small > 80 }, { n: count + !!from + open, columns, inside: true, last: true, wide: [], icons: 0, small: true }, `${lang} ${w}×${h} ${font} ${from ? 'башня начата' : ''} начато больших: ${open}: ` + JSON.stringify(r));
+    assert.deepEqual({ ...r, small: r.small > 80 }, { n: count + !!from + open, columns, inside: true, last: true, bar: true, wide: [], icons: 0, small: true }, `${lang} ${w}×${h} ${font} ${from ? 'башня начата' : ''} начато больших: ${open}: ` + JSON.stringify(r));
     if (w === 390 && !font) await shot('puzzle-picker-' + lang + (from ? '-from' : '') + (open ? '-open' + open : ''));
   }
   await click('closeLevels');
@@ -43,8 +44,8 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   // начатая кавалерия: «Продолжить» ведёт на выход, до которого дошёл, а сама карточка — в начало
   assert.equal(await evaluate("localStorage.getItem('brick-tide.wave')"), '6');
   await click('goPuzzle');
-  assert.equal(await evaluate("puzzleList.querySelector('.full.more').textContent"), 'CONTINUEWave 7');
-  await evaluate("puzzleList.querySelector('.full.more').click()"); await sleep(300);
+  assert.equal(await evaluate("puzzleList.querySelector('.more').textContent"), 'CONTINUEWave 7');
+  await evaluate("puzzleList.querySelector('.more').click()"); await sleep(300);
   assert.deepEqual(await evaluate('[AK.G.cav.n, AK.G.focus.clean]'), [5, false]);
   await click('pickLevel');
   await evaluate("puzzleList.querySelector('[data-i=\"20\"]').click()"); await sleep(300);
@@ -54,8 +55,19 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   await click('goPuzzle');
   assert.equal(await picked(), 0);
   const path4 = [];
-  for (const code of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowLeft']) { await key(code); path4.push(await picked()); }
-  assert.deepEqual(path4, [1, 7, 13, 18, 20, 0, 20, 18, 17], 'стрелки ходят по карточкам и с края на край, внизу — башня и кавалерия');
+  for (const code of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowLeft']) { await key(code); path4.push(await picked()); }
+  assert.deepEqual(path4, [1, 7, 13, 18, 20, 22, 0, 22, 20, 18, 17], 'стрелки ходят по карточкам и с края на край, внизу — большие, по две в ряд');
+  const seen = () => evaluate("(() => { const a = document.activeElement.getBoundingClientRect(), r = puzzleRoll.getBoundingClientRect(); return a.top >= r.top && a.bottom <= r.bottom; })()");
+  assert.equal(await seen(), true, 'карточка под стрелкой всегда на виду');
+  await click('closeLevels');
+  // открывается на той головоломке, что выбирали последней; полосу можно тащить
+  await size(390, 844, true);
+  await evaluate("goPuzzle.click(); puzzleList.querySelector('[data-i=\"22\"]').click()"); await sleep(300);
+  await click('pickLevel');
+  assert.deepEqual([await picked(), await seen(), await evaluate('puzzleRoll.scrollTop > 300')], [22, true, true]);
+  const grip = await evaluate("(() => { const r = puzzleBar.firstElementChild.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+  for (const [type, y] of [['mousePressed', grip.y], ['mouseMoved', grip.y - 100], ['mouseMoved', 0], ['mouseReleased', 0]]) await tab.send('Input.dispatchMouseEvent', { type, x: grip.x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  assert.equal(await evaluate('puzzleRoll.scrollTop'), 0, 'полосу дотащили до самого верха');
   await click('closeLevels');
 
   // ---- Каждая головоломка: рисуется, целится, считает ----

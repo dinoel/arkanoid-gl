@@ -15,7 +15,7 @@
   const X = 360, Y = 330, R = 150;                 // шар, px поля
   const BELTS = 13, ROUND = 26;                    // поясов и зеркал в самом широком
   const KEEP = 0.42;                               // осталось меньше — скорлупа рушится
-  const SPIN = 0.2256;                             // рад/с: зеркало на своё место — за две доли музыки
+  const SPIN = 0.2256;                             // рад/с: зеркало на своё место — за две доли вальса
   const KICK = 0.16, KICK_MAX = 0.75, CALM = 3.2;  // насколько удар подкручивает и за сколько это проходит
   const GAP = 25, FIRST = 22;                      // тишина между событиями; от первой дыры до первого вдоха
   const WARN = 1.7, LONG = 3.2, FADE = 0.8;        // вдох: гул, тяга, выдох
@@ -291,7 +291,7 @@
   function breathe(G, e, dt) {
     const g = G.disco, was = e.t;
     e.t += dt;
-    if (was === 0) { api.sfx('inhale', 0); tell(G, 'breath', AK.T('IT BREATHES IN'), AK.T('Send the ball into a hole now — it will choke')); }
+    if (was === 0) { api.sfx('inhale', 0); if (!G.demo) { AK.A.drag(3, WARN); e.slow = true; } tell(G, 'breath', AK.T('IT BREATHES IN'), AK.T('Send the ball into a hole now — it will choke')); }
     if (!e.choke && e.t > WARN && e.t < WARN + LONG) {
       // второй вдох сильнее: треснувшие зеркала срывает
       e.rip = (e.rip || 0) + dt * (e.n > 1 ? 5.5 : 0.9);
@@ -301,13 +301,14 @@
         if (list.length) { const p = rnd.pick(list); out(G, p.id, 'suck'); if (rnd() < 0.5) api.sfx('mirror', api.pan(D.spot(g, p)[0]), 2); }
       }
     }
+    if (e.slow && e.t >= WARN + LONG) { e.slow = false; AK.A.drag(0, FADE); }
     if (e.t >= WARN + LONG + FADE) { g.now = null; g.next = g.t + GAP; if (!e.choke) api.sfx('exhale', 0); }
   }
   function blackout(G, e, dt) {
     const g = G.disco, was = e.t;
     e.t += dt;
-    if (was === 0) { api.sfx('powerCut', 0); if (!G.demo) AK.A.muffle(0.62); tell(G, 'dark', AK.T('THE LIGHTS ARE OUT'), AK.T('Now the ball is the only lamp')); }
-    if (e.t >= DARK) { g.now = null; g.next = g.t + GAP; g.flash = 0.7; api.sfx('lightsOn', 0); if (!G.demo) AK.A.muffle(0); }
+    if (was === 0) { api.sfx('powerCut', 0); if (!G.demo) { AK.A.muffle(0.5); AK.A.drag(7, 1.3); } tell(G, 'dark', AK.T('THE LIGHTS ARE OUT'), AK.T('Now the ball is the only lamp')); }
+    if (e.t >= DARK) { g.now = null; g.next = g.t + GAP; g.flash = 0.7; api.sfx('lightsOn', 0); if (!G.demo) { AK.A.muffle(0); AK.A.drag(0, 1.1); } }
   }
   function events(G, dt) {
     const g = G.disco, e = g.now;

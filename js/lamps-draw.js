@@ -67,6 +67,7 @@
       const c = g.ablaze(b) ? [1, 0.45, 0.15] : [0.2, 0.62, 0.85];
       col(c, 0.12 * dark, 1, 1); R.soft(b.x, b.y, 240); col(c, 0.12 * dark, 1, 1); R.soft(b.x, b.y, 105);
     }
+    if (g.disco) { AK.DiscoDraw.beams(g, t, 3.7 * k); return; }
     for (const q of g.spots) {
       const K = Lamps.KINDS[q.kind];
       if (q.e < 0.03) continue;

@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { game } = require('./headless.cjs');
 
 const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'choke', 'inhale', 'exhale', 'powerCut', 'collapse', 'coreHit', 'sink', 'bloom', 'gold', 'clear', 'unstone'];
@@ -211,6 +212,30 @@ test('проиграл — продолжаешь с тем же шаром; и�
   a.ring(2); const r = a.D.save(a.G), c = start(9, r); assert.equal(c.g.stage, 'ring'); assert.equal(c.g.core, 2);
   assert.equal(start().D.save(start().G), null, 'нетронутый шар не пишем');
   for (const bad of [null, {}, { ...o, hp: o.hp.slice(1) }, { ...o, hp: o.hp.replace(/^./, '7') }, { ...o, gold: 9999 }, { ...o, done: 1 }, { ...o, core: 9 }]) assert.equal(a.D.valid(bad), false, JSON.stringify(bad)?.slice(-60));
+});
+
+test('пятна — от прожекторов на стенах: горят по очереди, каждый своим цветом, и луч лежит на шаре', () => {
+  const { AK, G, g, D, secs, shoot } = start();
+  AK.DiscoDraw = { lit: g => g.disco.lit * (1 - g.disco.out) };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/lightshow.js'), 'utf8'), { window: { AK } });
+  let t = 0; const show = () => { AK.Show.update(G, t += STEP); }, on = () => G.spots.filter(q => q.duty === 1);
+  secs(1, show);
+  assert.equal(on().length, 0, 'до первого удара темно');
+  shoot(0); g.next = 1e8; secs(4, show);
+  const used = new Set(), hues = new Set();
+  secs(40, () => {
+    show();
+    const lit = G.spots.filter(q => q.soft > 0.08);
+    assert.ok(on().length >= 2 && lit.length <= 5, `горят ${on().length}, видны ${lit.length}`);
+    for (const q of on()) {
+      const dx = D.X - q.x, dy = D.Y - q.y, off = Math.abs(dx * Math.sin(q.a) - dy * Math.cos(q.a));
+      assert.ok(off < D.R * 0.5, `лампа ${q.ri}: луч мимо шара на ${off.toFixed(0)}`);
+      used.add(q.ri); hues.add(q.c.indexOf(Math.max(...q.c)) + ':' + q.c.indexOf(Math.min(...q.c)));
+    }
+  });
+  assert.ok(used.size >= 8 && hues.size >= 3, `ламп ${used.size}, цветов ${hues.size}`);
+  D.start(G, 'dark'); secs(3, show);
+  assert.ok(G.spots.every(q => q.duty === 0 && !(q.soft > 0.08)), 'выбило пробки — не горит ни один');
 });
 
 test('музыка полнеет, пока шар пустеет, и каждый этап вступает один раз', () => {

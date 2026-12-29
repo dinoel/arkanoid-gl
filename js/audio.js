@@ -1250,7 +1250,7 @@
   // Финал: музыка садится, как пластинка, которую остановили, — и тишина
   A.sink = pan => {
     if (!A.ready || !gate('sink', 1)) return;
-    AK.Orchestra.water(1, 1.1);
+    AK.Orchestra.water(1, 1.1); AK.Orchestra.spin(-16, 1.1);
     AK.Music.still('dawn');
     [220, 261.6, 329.6].forEach(f => tone({ f, f2: f / 9, glide: 1.4, a: 0.02, d: 1.45, vol: 0.09, type: 'triangle', lp: 1300, lp2: 120, pan }));
     noise({ ft: 'lowpass', f: 1200, f2: 60, q: 0.7, a: 0.1, d: 1.4, vol: 0.24, pan });
@@ -1288,6 +1288,8 @@
   A.still = next => AK.Music.still(next);
   // Музыка глохнет: k — насколько, 0…1
   A.muffle = k => { if (A.ready) AK.Orchestra.water(k, 0.7); };
+  // Пластинку придержали: музыка садится на semi полутонов за sec секунд, и темп вместе с ней; 0 — отпустили
+  A.drag = (semi, sec) => { if (A.ready) AK.Orchestra.spin(-semi, sec); };
 
   A.toggleMusic = () => { A.musicOn = !A.musicOn; return A.musicOn; };
 

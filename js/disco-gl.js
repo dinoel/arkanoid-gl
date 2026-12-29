@@ -21,13 +21,15 @@
   const LIB = `
   const float PI = 3.14159265, TAU = 6.2831853, EYE = ${f1(EYE)}, RB = ${f1(R / UNIT)};
   const vec2 C = vec2(${f1(X)}, ${f1(Y)});
+  // Пятно прожектора на шаре: x, y — поперёк луча, z — на сколько луч мимо середины, w — его полуширина (в радиусах шара)
+  float beamOn(vec4 b, vec2 m) { return 1.0 - smoothstep(b.w - 0.30, b.w + 0.12, abs(dot(m, b.xy) - b.z)); }
   const float ROWN[${BELTS}] = float[${BELTS}](${ROWS.map(q => f1(q.n)).join(', ')});
   float h11(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
   vec3 h13(float n) { return fract(sin(vec3(n, n + 17.3, n + 41.7) * 12.9898) * vec3(43758.5453, 28001.83, 50849.41)); }
   vec2 toField(vec3 p) { float k = EYE / (EYE - p.z); return C + vec2(p.x, -p.y) * k * ${f1(UNIT)}; }
   vec3 mirror(float la, float ln) { float c = cos(la); return vec3(c * sin(ln), sin(la), c * cos(ln)); }`;
   const HALL = `
-  uniform sampler2D u_hp, u_hl, u_hs; // краска (a — не стекло), свет (r — море, g — бра, b — шар; a — не вода), пятна
+  uniform sampler2D u_hp, u_hl, u_hs, u_hr; // краска (a — не стекло), свет (r — море, g — бра, b — шар; a — не вода), пятна, лучи от шара к пятнам
   uniform vec3 u_csea, u_clamp, u_cball; uniform vec4 u_hv; // цвета светов; u_hv: верх холста, его высота (px поля), время, рассвет 0…1
   uniform vec4 u_hlens; // дыра гнёт то, что за ней: x, y, квадрат радиуса кольца Эйнштейна, 0
   float hh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -42,6 +44,7 @@
     vec3 sky = mix(vec3(1.0, 0.62, 0.30), vec3(0.32, 0.42, 0.72), smoothstep(560.0, 120.0, p.y)) * 0.95 + vec3(1.0, 0.75, 0.4) * exp(-length((p - vec2(360.0, 500.0)) / vec2(200.0, 90.0)) * 2.2);
     return mix(sky, deep * (1.0 + 1.2 * rise), smoothstep(line - 3.0, line + 3.0, p.y));
   }
+  float wetness(float dry) { return 0.25 + 0.75 * dry; } // под водой лучи глохнут
   vec2 huv(vec2 p) { return (p - vec2(${f1(BOX[0])}, ${f1(BOX[1])})) / vec2(${f1(BOX[2])}, ${f1(BOX[3])}); }
   vec3 spotsAt(vec2 p) { return texture(u_hs, vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y)).rgb; }
   // Цвет сухого зала в точке снимка p (px поля). add — свет игры, который тоже падает на стены; wet — здесь вода
@@ -50,7 +53,8 @@
     vec4 a = textureLod(u_hp, uv, lod), l = textureLod(u_hl, uv, lod);
     wet = 1.0 - l.a;
     vec3 c = a.rgb * a.rgb * (u_csea * l.r * l.r + u_clamp * l.g * l.g + u_cball * l.b * l.b + spotsAt(p) * l.b + add);
-    return a.a > 0.99 ? c : mix(outside(p) + spotsAt(p) * 0.06, c, a.a);
+    if (a.a < 0.995) c = mix(outside(p) + spotsAt(p) * 0.06, c, a.a);
+    return c + texture(u_hr, vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y)).rgb * wetness(l.a);
   }`;
   Q.LIB = LIB; Q.HALL = HALL;
 
@@ -59,7 +63,7 @@
   precision highp float;
   in vec2 v_uv; out vec4 o;
   uniform sampler2D u_z, u_st; uniform vec4 u_v; uniform float u_phi, u_gold; // u_v: верх холста, высота (px поля), стянуто к шару, закручено
-  uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}]; uniform float u_near[${LAMPS}];
+  uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}]; uniform vec4 u_bm[${LAMPS}];
   ${LIB}
   float patchAt(vec2 q, float s) { vec2 d = max(abs(q) - s * 0.62, 0.0); return 1.0 - smoothstep(0.0, s * 0.5, length(d)); }
   void main() {
@@ -87,6 +91,8 @@
       vec3 e = w - (2.0 * dot(m, l) * m - l), te = vec3(cos(ln), 0.0, -sin(ln));
       vec2 q = vec2(dot(e, te), dot(e, cross(m, te)));
       bool gold = st.a > 0.5;
+      float lit = beamOn(u_bm[i], m.xy); // это зеркальце — под лучом?
+      if (lit <= 0.0) continue;
       float size = (0.080 / dist + 0.009) * (gold ? 1.7 : 1.0), v;
       if (st.r > 0.75) v = patchAt(q, size);
       else { // расколотое: пятно рассыпалось на три
@@ -94,9 +100,30 @@
         v = 0.0;
         for (int c = 0; c < 3; c++) { float b = g + float(c) * 2.1; v += patchAt(q - size * 1.15 * vec2(cos(b), sin(b)), size * (0.42 + 0.2 * j.y)); }
       }
-      sum += (gold ? vec3(1.9, 1.15, 0.28) * max(u_c[i].r, max(u_c[i].g, u_c[i].b)) : u_c[i]) * v * smoothstep(0.1, 1.1, hl) * (1.0 + 1.4 * st.g);
+      sum += (gold ? vec3(1.9, 1.15, 0.28) * max(u_c[i].r, max(u_c[i].g, u_c[i].b)) : u_c[i]) * v * lit * smoothstep(0.1, 1.1, hl) * (1.0 + 1.4 * st.g);
     }
     o = vec4(sum, 1.0);
+  }`;
+
+  // Лучи от зеркал к пятнам видны в сыром воздухе: пятна тянутся к шару. Три прохода по четыре шага, каждый длиннее прошлого вчетверо, —
+  // то же, что 64 шага за один. u_k: шаг, px поля; последний ли проход
+  const FS_RAYS = `#version 300 es
+  precision highp float;
+  in vec2 v_uv; out vec4 o;
+  uniform sampler2D u_s; uniform vec4 u_v; uniform vec2 u_k;
+  const vec2 C = vec2(${f1(X)}, ${f1(Y)});
+  void main() {
+    vec2 p = vec2(v_uv.x * 720.0, u_v.x + (1.0 - v_uv.y) * u_v.y), d = p - C;
+    float r = length(d);
+    vec2 n = d / max(r, 1.0);
+    vec3 s = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+      vec2 q = p + n * u_k.x * float(i), u = vec2(q.x / 720.0, 1.0 - (q.y - u_v.x) / u_v.y), e = min(u, 1.0 - u);
+      s += texture(u_s, u).rgb * step(0.0, min(e.x, e.y));
+    }
+    s *= 0.25;
+    if (u_k.y > 0.5) s *= smoothstep(640.0, 260.0, r) * smoothstep(100.0, 175.0, r) * 0.34;
+    o = vec4(s, 1.0);
   }`;
 
   // ---------- Шар ----------
@@ -106,7 +133,7 @@
   void main() { v_q = a_p; vec2 p = u_at.xy + vec2(a_p.x, -a_p.y) * u_at.zw; gl_Position = vec4(p * u_view.xy + u_view.zw, 0.0, 1.0); }`;
   // Отражение: луч из точки pt по r — в стены зала; передняя половина зала не снята, вместо неё — задняя, как в зеркале
   const ROOM = `
-  uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}];
+  uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}]; uniform vec4 u_bm[${LAMPS}];
   uniform int u_nb; uniform vec4 u_b[${BALLS}]; uniform vec3 u_bc[${BALLS}];
   vec3 room(vec3 pt, vec3 r, float lod) {
     vec3 inv = 1.0 / (abs(r) + 1e-4), far = vec3(r.x > 0.0 ? 3.9 - pt.x : 3.9 + pt.x, r.y > 0.0 ? 2.5 - pt.y : 10.4 + pt.y, r.z > 0.0 ? 7.6 - pt.z : 7.6 + pt.z) * inv;
@@ -120,7 +147,7 @@
   // Вспышки: зеркало поймало прожектор или мяч
   vec3 glints(vec3 pt, vec3 r, float wide) {
     vec3 s = vec3(0.0);
-    for (int i = 0; i < ${LAMPS}; i++) { if (i >= u_n) break; float d = dot(r, u_l[i]); s += u_c[i] * (smoothstep(1.0 - 0.012 * wide, 1.0 - 0.002 * wide, d) * 2.6 + 0.10 * pow(max(d, 0.0), 14.0)); }
+    for (int i = 0; i < ${LAMPS}; i++) { if (i >= u_n) break; float d = dot(r, u_l[i]); s += u_c[i] * beamOn(u_bm[i], pt.xy / RB) * (smoothstep(1.0 - 0.012 * wide, 1.0 - 0.002 * wide, d) * 2.6 + 0.10 * pow(max(d, 0.0), 14.0)); }
     for (int i = 0; i < ${BALLS}; i++) { if (i >= u_nb) break; vec3 q = u_b[i].xyz - pt; float m = dot(q, r); if (m > 0.0) { float d2 = dot(q, q) - m * m; s += u_bc[i] * (exp(-d2 * 60.0) * 2.0 + exp(-d2 * 5.0) * 0.28) * u_b[i].w; } }
     return s;
   }`;
@@ -335,8 +362,8 @@
   const pause = () => new Promise(r => { setTimeout(r, 20); });
 
   Q.painter = function (gl, program, full, VS_FULL, hdr, bgSource) {
-    const pSpots = program(VS_FULL, FS_SPOTS, true), pBall = program(VS_FULL2, FS_BALL, true), pFly = program(VS_FLY, FS_FLY, true), pHole = program(VS_FULL2, FS_HOLE, true);
-    const pLens = program(VS_FULL, FS_LENS, true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), all = [pSpots, pBall, pFly, pHole, pLens, pDepth, pBg];
+    const pSpots = program(VS_FULL, FS_SPOTS, true), pRays = program(VS_FULL, FS_RAYS, true), pBall = program(VS_FULL2, FS_BALL, true), pFly = program(VS_FLY, FS_FLY, true), pHole = program(VS_FULL2, FS_HOLE, true);
+    const pLens = program(VS_FULL, FS_LENS, true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), all = [pSpots, pRays, pBall, pFly, pHole, pLens, pDepth, pBg];
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const A = { bg: pBg, state: new Uint8Array(ROUND * BELTS * 4) }, tex = {}, data = A.data = new Float32Array(MAX * FL);
     const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
@@ -388,23 +415,26 @@
       }
       bind(0, null);
     };
-    let sw = 0, sh = 0;
+    let sw = 0, sh = 0, rw = 0, rh = 0;
     // Цвета зала — одни для всех программ этого кадра
     function hallOf(u, e) {
-      gl.uniform1i(u.u_hp, 6); gl.uniform1i(u.u_hl, 7); gl.uniform1i(u.u_hs, 12);
+      gl.uniform1i(u.u_hp, 6); gl.uniform1i(u.u_hl, 7); gl.uniform1i(u.u_hs, 12); gl.uniform1i(u.u_hr, 15);
       gl.uniform3fv(u.u_csea, e.sea); gl.uniform3fv(u.u_clamp, e.lamp); gl.uniform3fv(u.u_cball, e.ball);
       gl.uniform4f(u.u_hv, e.v0, e.v1 - e.v0, e.t, e.dawn);
       if (u.u_hlens) gl.uniform4fv(u.u_hlens, e.lens);
     }
-    function lampsOf(u, e) { gl.uniform1i(u.u_n, e.n); if (e.n) { if (u.u_l) gl.uniform3fv(u.u_l, e.l); gl.uniform3fv(u.u_c, e.c); } }
-    const hang = () => { bind(6, tex.paint); bind(7, tex.light); bind(12, tex.spots); };
+    function lampsOf(u, e) { gl.uniform1i(u.u_n, e.n); if (e.n) { if (u.u_l) gl.uniform3fv(u.u_l, e.l); if (u.u_bm) gl.uniform4fv(u.u_bm, e.bm); gl.uniform3fv(u.u_c, e.c); } }
+    const hang = () => { bind(6, tex.paint); bind(7, tex.light); bind(12, tex.spots); bind(15, tex.rays); };
     // До начала кадра: таблица зеркал и пятна
     A.prepare = (e, w, h) => {
       bind(8, tex.state);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROUND, BELTS, gl.RGBA, gl.UNSIGNED_BYTE, A.state);
       w = Math.max(8, Math.round(w / 3)); h = Math.max(8, Math.round(h / 3));
-      if (w !== sw || h !== sh) { if (tex.spots) gl.deleteTexture(tex.spots); tex.spots = blank(sw = w, sh = h, gl.LINEAR); }
-      bind(12, null);
+      if (w !== sw || h !== sh) { if (tex.spots) gl.deleteTexture(tex.spots); tex.spots = blank(sw = w, sh = h, gl.LINEAR);
+        for (const k of ['rays', 'ray2']) if (tex[k]) gl.deleteTexture(tex[k]);
+        rw = Math.max(8, w >> 1); rh = Math.max(8, h >> 1); tex.rays = blank(rw, rh, gl.LINEAR); tex.ray2 = blank(rw, rh, gl.LINEAR);
+      }
+      bind(12, null); bind(15, null);
       onto(tex.spots, sw, sh);
       const u = pSpots.u;
       gl.useProgram(pSpots.p);
@@ -413,6 +443,9 @@
       gl.uniform4f(u.u_v, e.v0, e.v1 - e.v0, e.warp[0], e.warp[1]); gl.uniform1f(u.u_phi, e.phi);
       lampsOf(u, e);
       full();
+      const v = pRays.u;
+      gl.useProgram(pRays.p); gl.uniform1i(v.u_s, 9); gl.uniform4f(v.u_v, e.v0, e.v1 - e.v0, 0, 0);
+      for (const [i, from, to] of [[0, tex.spots, tex.rays], [1, tex.rays, tex.ray2], [2, tex.ray2, tex.rays]]) { bind(9, from); onto(to, rw, rh); gl.uniform2f(v.u_k, 5.5 * 4 ** i, i === 2 ? 1 : 0); full(); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     };
     A.hall = (u, e) => { hang(); hallOf(u, e); }; // для программы фона (renderer.js)

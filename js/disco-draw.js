@@ -12,32 +12,34 @@
   // своё постоянное «случайное» число каждого зеркала
   const own = (i, k) => U.hash(i, k, 11);
 
-  // Прожекторы, от которых считаются пятна: два верхних и два верхних боковых ряда — от всех десяти пятна слились бы. До шара им далеко, поэтому
-  // хватает направления. Цвет у каждого свой (lightshow.js)
+  // Пятна — от тех прожекторов, чья сейчас очередь (lightshow.js): от всех десяти они слились бы. До шара им далеко, поэтому хватает направления.
+  // Горят пятна только от зеркал, на которые попал луч: сдвинулся он — от мяча качнулся прожектор — и его пятен на стенах нет
   const FRONT = 2.6, HIGH = 3.4;
   const e = {
-    v0: 0, v1: 960, t: 0, phi: 0, on: 0, black: 0, dawn: 0, n: 0, l: new Float32Array(Q.LAMPS * 3), c: new Float32Array(Q.LAMPS * 3), nb: 0, b: new Float32Array(Q.BALLS * 4), bc: new Float32Array(Q.BALLS * 3),
+    v0: 0, v1: 960, t: 0, phi: 0, on: 0, black: 0, dawn: 0, n: 0, l: new Float32Array(Q.LAMPS * 3), bm: new Float32Array(Q.LAMPS * 4), c: new Float32Array(Q.LAMPS * 3), nb: 0, b: new Float32Array(Q.BALLS * 4), bc: new Float32Array(Q.BALLS * 3),
     sea: [0, 0, 0], lamp: [0, 0, 0], ball: [0, 0, 0], lens: new Float32Array(4), warp: [0, 0], core: new Float32Array(4), inside: new Float32Array(4), dx: 0, dy: 0, rs: 15, heat: 0, show: 0, jet: 0,
   };
-  const soft = new Map();                        // яркость прожектора, приглаженная: зал дышит музыкой, а не мигает
+  const WIDE = 0.98;                             // полуширина луча у шара, в радиусах шара
+  const away = q => Math.hypot(X - q.bx, Y - q.by);
   function scene(G, t) {
-    const g = G.disco, w = g.wake, dt = clamp(t - e.t, 0, 0.1), on = g.lit * (1 - g.out) * (w ? (w.t < D.T.burst ? 1 - ease(w.t / D.T.black) : ease((w.t - D.T.burst) / 0.6)) : 1);
+    const g = G.disco, w = g.wake, on = g.lit * (1 - g.out) * (w ? (w.t < D.T.burst ? 1 - ease(w.t / D.T.black) : ease((w.t - D.T.burst) / 0.6)) : 1);
     e.on = on; e.black = w && w.t < D.T.burst ? ease(w.t / D.T.black) : 0; e.v0 = R.top; e.v1 = R.bottom; e.t = t; e.phi = g.phi % TAU;
     e.dawn = w ? ease((w.t - D.T.burst - 0.3) / 3.6) : 0;
     e.n = 0;
     const whole = w ? w.t > D.T.burst : g.stage !== 'ring'; // в кольце пятна бросать некому — светит само кольцо
     if (whole && g.out < 0.98) for (const q of G.spots) {
-      if (q.row > 1 || q.row === 0 && q.side > 0 || q.row === 1 && q.side < 0 || e.n >= Q.LAMPS) continue;
-      const z = q.row < 0 ? HIGH : FRONT, x = (q.bx - X) / 100, y = (Y - q.by) / 100, l = Math.hypot(x, y, z), i = e.n++ * 3;
-      const s = soft.get(q) ?? 0, v = s + (Math.min(1.5, q.e) - s) * (1 - Math.exp(-dt * 5)); soft.set(q, v);
+      const th = Math.atan2(Y - q.by, X - q.bx), off = away(q) * Math.sin(q.a - th) / RAD;
+      if (!q.duty || !(q.soft > 0.08) || Math.abs(off) > 1.1 + WIDE || e.n >= Q.LAMPS) continue;
+      const z = q.row < 0 ? HIGH : FRONT, x = (q.bx - X) / 100, y = (Y - q.by) / 100, l = Math.hypot(x, y, z), n = e.n++, i = n * 3;
       e.l[i] = x / l; e.l[i + 1] = y / l; e.l[i + 2] = z / l;
-      const k = (1.5 + 1.6 * v) * on, m = q.c;
+      e.bm[n * 4] = -Math.sin(th); e.bm[n * 4 + 1] = -Math.cos(th); e.bm[n * 4 + 2] = off; e.bm[n * 4 + 3] = WIDE;
+      const k = 2.1 * q.soft * on * (1 - 0.6 * e.dawn), m = q.c; // в финале зал залит рассветом: пятнам хватает и меньшего
       for (let j = 0; j < 3; j++) e.c[i + j] = k * (0.08 + 0.92 * m[j] ** 1.4);
     }
-    if (soft.size > 40) soft.clear();
     // в темноте лампа одна — мяч: пятна бегут от него
     if (g.out > 0.02 && whole) for (const b of G.balls) {
       if (b.grip || e.n >= Q.LAMPS) continue;
+      e.bm.set([0, 0, 0, 9], e.n * 4);
       const x = (b.x - X) / 100, y = (Y - b.y) / 100, z = 0.9, l = Math.hypot(x, y, z), i = e.n++ * 3, k = 3.4 * g.out / (0.7 + 0.12 * l * l);
       e.l[i] = x / l; e.l[i + 1] = y / l; e.l[i + 2] = z / l; e.c[i] = k; e.c[i + 1] = 0.9 * k; e.c[i + 2] = 0.72 * k;
     }
@@ -100,6 +102,16 @@
   };
   W.lit = G => (G.disco.wake && G.disco.wake.t < D.T.burst ? 1 - e.black : e.on); // горят ли прожекторы (lamps-draw.js)
   W.env = e;
+
+  // Лучи прожекторов до шара: дальше он их перекрывает (тени — shadows.js)
+  W.beams = (G, t, k) => {
+    for (const q of G.spots) {
+      if (q.e < 0.09) continue;
+      const half = Math.asin(Math.min(0.62, 0.92 * RAD / away(q))), c = q.c, v = k * q.e * (1 - 0.6 * e.dawn);
+      R.color(c[0] * v, c[1] * v, c[2] * v, 1, 1);
+      R.beam(q.bx, q.by, q.a, half, 860, t * 0.5 + q.seed, R.shaded ? q.sha : -1);
+    }
+  };
 
   // ---------- Летящие зеркала ----------
   let n = 0, data = null;

@@ -1,7 +1,7 @@
 'use strict';
 // Запуск: масштабирование под окно, ввод (мышь/тач/клавиатура), HUD, экраны, реклама Poki, главный цикл.
 (function (AK) {
-  const { R, A, G, T } = AK;
+  const { R, A, G, T } = AK, { clamp } = AK.U;
   const $ = id => document.getElementById(id);
   const wrap = $('wrap'), canvas = $('gl'), overlay = $('overlay'), banner = $('banner');
   const el = { score: $('score'), level: $('level'), levelLbl: $('levelLbl'), lives: $('lives'), combo: $('combo'), powers: $('powers') };
@@ -844,24 +844,47 @@
       b.addEventListener('click', () => choosePuzzle(i));
       b.dataset.i = i;
       list.append(b);
-      if (id === 'echo') b.className = 'side'; // рядом с башней
-      const big = ['cavalry', 'geode', 'disco'].indexOf(id); // три больших — рядом, каждая в своём столбце
-      if (big >= 0) { b.className = 'full'; b.style.setProperty('--col', big * 2 + 1); }
-      if (floors) b.className = 'tower'; // большая — на две трети ширины
+      if (['clocktower', 'echo', 'cavalry', 'geode', 'disco'].includes(id)) b.className = 'big'; // большие — во всю ширину
       // начатые — ещё и с кнопкой «Продолжить»
       const from = floors ? AK.Tower.from : id === 'cavalry' ? wave : id === 'geode' ? rock : id === 'disco' ? globe : null;
       if (!from) return;
       const c = document.createElement('button');
-      c.className = b.className + ' more';
-      c.style.cssText = b.style.cssText; // под своей карточкой
+      c.className = 'more'; // рядом со своей карточкой
       c.innerHTML = `<b>${T('CONTINUE')}<small>${floors ? T('Floor {0}', from.floor + 1) : id === 'geode' || id === 'disco' ? T('Opened {0} %', Math.round(from.done * 100)) : T('Wave {0}', from + 1)}</small></b>`;
       c.addEventListener('click', () => choosePuzzle(i, from));
       list.append(c);
     });
     picker.showModal();
     AK.R.geodeArt(true); AK.R.discoArt(true); // картинки жеоды и бального зала — заранее, пока выбирают
-    list.querySelector(`[data-i="${puzzleIndex}"]`).focus();
+    // открывается на той, что выбирали последней
+    const here = list.querySelector(`[data-i="${puzzleIndex}"]`);
+    here.focus({ preventScroll: true });
+    roll.scrollTop = here.offsetTop - list.offsetTop - (roll.clientHeight - here.offsetHeight) / 2;
+    rolled();
   }
+  // Полоса прокрутки: где мы в списке и сколько его всего. Её можно и тащить
+  const roll = $('puzzleRoll'), bar = $('puzzleBar'), thumb = bar.firstElementChild;
+  function rolled() {
+    if (!picker.open) return;
+    const view = roll.clientHeight, all = roll.scrollHeight, far = all - view, at = clamp(roll.scrollTop, 0, Math.max(0, far));
+    bar.hidden = far < 2;
+    roll.style.setProperty('--up', Math.min(1, at / 40)); roll.style.setProperty('--down', Math.min(1, Math.max(0, far - at) / 40));
+    if (far < 2) return;
+    bar.style.top = roll.offsetTop + 'px';
+    const track = bar.clientHeight, size = Math.max(44, track * view / all);
+    thumb.style.height = size + 'px'; thumb.style.transform = `translateY(${(track - size) * at / far}px)`;
+  }
+  roll.addEventListener('scroll', rolled, { passive: true });
+  window.addEventListener('resize', rolled);
+  let held = null; // за какое место ползунка взялись, px
+  const drag = e => { const r = bar.getBoundingClientRect(), size = thumb.offsetHeight; roll.scrollTop = (e.clientY - r.top - held) / Math.max(1, r.height - size) * (roll.scrollHeight - roll.clientHeight); };
+  bar.addEventListener('pointerdown', e => {
+    const r = thumb.getBoundingClientRect();
+    held = e.clientY >= r.top && e.clientY <= r.bottom ? e.clientY - r.top : r.height / 2;
+    bar.setPointerCapture(e.pointerId); bar.classList.add('held'); drag(e);
+  });
+  bar.addEventListener('pointermove', e => { if (held !== null) drag(e); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) bar.addEventListener(type, () => { held = null; bar.classList.remove('held'); });
   function closePuzzles() {
     // При выборе цифрой Chromium может оставить фокус на уже скрытой кнопке.
     // Тогда первый пробел активирует кнопку повторно вместо прицеливания.

@@ -40,7 +40,7 @@
     });
     return out;
   };
-  const QUAL = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], 6: [0, 4, 7, 9], sus4: [0, 5, 7], m7b5: [0, 3, 6, 10] };
+  const QUAL = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9], sus4: [0, 5, 7], m7b5: [0, 3, 6, 10], dim7: [0, 3, 6, 9] };
   const chord = M.chord = name => {
     const x = name.match(/^([A-G][#b]?)([^/]*)(?:\/(.+))?$/), root = (pcOf(x[1]) + 12) % 12;
     return { name, root, bass: x[3] ? (pcOf(x[3]) + 12) % 12 : root, q: QUAL[x[2]], pcs: QUAL[x[2]].map(i => (root + i) % 12) };
@@ -97,7 +97,7 @@
   const cache = {};
   const compile = M.compile = name => {
     if (cache[name]) return cache[name];
-    const p = SCORE[name], bar = p.m12 ? 12 : 16, key = keySig(p.k), sec = {};
+    const p = SCORE[name], bar = p.m12 || p.m34 ? 12 : 16, key = keySig(p.k), sec = {};
     for (const s of 'ABC') {
       if (!p[s]) continue;
       const c = chords(p[s].c, bar), bars = p[s].c.split('|').length;
@@ -113,7 +113,7 @@
     if ((p.fx || []).some(f => /^waves/.test(f[0]))) sets.add('waves');
     // вступить можно, когда готово то, без чего пьеса не пьеса: ударные, первый голос и тихие партии
     const core = new Set(['hits', ...lead[0].map(v => v.set), ...band.filter(b => b.kind !== 'drum' && b.lv <= 1).map(b => b.set)]);
-    return (cache[name] = { name, p, bar, spb: bar / 4, key, sec, band, lead, grow, n, form: p.form.split(''), sets: [...sets], core: [...core], up: p.up || 0 });
+    return (cache[name] = { name, p, bar, spb: p.m34 ? 4 : bar / 4, key, sec, band, lead, grow, n, form: p.form.split(''), sets: [...sets], core: [...core], up: p.up || 0 });
   };
 
   // ---------- Аккорды в голоса ----------
@@ -149,12 +149,13 @@
   function start(name, o, t) {
     const c = compile(name);
     cur = {
-      c, name, up: c.up + (o.up || 0), stage: o.stage || 1, calm: !!o.calm, mad: false, done: false, stageO: O.stage(), parts: new Set(),
+      c, name, up: c.up + (o.up || 0), stage: o.stage || 1, calm: !!o.calm, mad: false, done: false, stageO: O.stage({ hall: c.p.wet, warp: c.p.record }), parts: new Set(),
       sec: 0, bar: 0, step: 0, pass: 0, nextT: t, on: new Set(), e: 0, voic: {}, intro: c.p.once ? 0 : c.p.boss ? 4 : 2, total: 0, mel: 0, voices: c.lead[0], lastBass: null,
     };
     // каждый уровень моря начинает со своего куска и своего голоса
     if (!c.p.once && !c.p.boss && !c.grow) { const i = (cur.stage - 1) % 3; cur.mel = i; if (i) { const at = c.form.map((s, k) => (/[AB]/.test(s) ? k : -1)).filter(k => k >= 0); cur.sec = at[i % at.length]; } }
     O.water(cur.calm ? 0.55 : 0, 0.05);
+    if (c.p.record) O.spin(0, 1.8, -10); // пластинка раскручивается
     energy();
   }
   // Накал 0…4: уровень моря, игра, ярость босса; на карточке — ноль
@@ -293,7 +294,7 @@
     }
   }
 
-  const tempo = s => s.c.p.bpm * (s.mad ? 1.06 : 1);
+  const tempo = s => s.c.p.bpm * (s.mad ? 1.06 : 1) * (s.c.p.record ? O.turn(s.nextT) : 1);
   function advance() {
     const s = cur, c = s.c;
     s.nextT += 60 / tempo(s) / c.spb;
@@ -344,7 +345,7 @@
     want = then;
     start(name, {}, t);
     const c = cur.c;
-    until = t + (section(cur).bars * 4 * 60) / c.p.bpm + 2.5;
+    until = t + (section(cur).bars * c.bar / c.spb * 60) / c.p.bpm + 2.5;
   }
   M.event = name => {
     if (!ctx || !AK.A.musicOn || !cur) return;

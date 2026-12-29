@@ -19,7 +19,7 @@ function rig(piece = 'sea1', o = {}, intensity = 0.4) {
   const AK = sandbox.window.AK, O = AK.Orchestra = { ready: true, wanted: new Set() };
   let stages = 0;
   Object.assign(O, {
-    init() {}, gate: on => log.push(['gate', on]), water: k => log.push(['water', k]), dip: () => log.push(['dip']),
+    init() {}, gate: on => log.push(['gate', on]), water: k => log.push(['water', k]), dip: () => log.push(['dip']), turn: () => 1, spin: (...a) => log.push(['spin', ...a]),
     want: names => names.forEach(n => O.wanted.add(n)), settled: () => O.ready,
     stage() {
       const id = ++stages, parts = new Set();

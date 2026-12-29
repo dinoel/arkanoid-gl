@@ -76,6 +76,25 @@
     const have = Object.keys(tapes).filter(n => tapes[n].st === 'ready' && !names.includes(n)).sort((a, b) => tapes[a].used - tapes[b].used);
     for (let i = 0; have.length - i > Math.max(0, 16 - names.length); i++) delete tapes[have[i]];
   };
+  // Старая пластинка (P.disco): высота плавает (record пьесы — на сколько полутонов), а если её придержать, она садится — и тоном, и
+  // темпом. O.turn(t) — во сколько раз она в этот миг быстрее или медленнее
+  const disc = { a: 0, b: 0, t0: 0, t1: 0, on: new Set() }, SWAY = 0.17;
+  const bent = t => { const u = t >= disc.t1 ? 1 : Math.max(0, (t - disc.t0) / (disc.t1 - disc.t0)); return disc.a + (disc.b - disc.a) * u * u * (3 - 2 * u); };
+  const swim = (w, t) => w * (0.7 * Math.sin(t * 1.63) + 0.3 * Math.sin(t * 4.7 + 1));
+  O.turn = t => Math.pow(2, bent(t) / 12);
+  // Звучащей ноте v расписать высоту с момента t
+  function steer(v, t) {
+    const p = v.src.playbackRate, at = x => v.rate * Math.pow(2, (bent(x) + swim(v.warp, x)) / 12), end = Math.min(v.end, t + 7);
+    p.cancelScheduledValues(t); p.setValueAtTime(at(t), t);
+    for (let x = t + SWAY; x < end; x += SWAY) p.linearRampToValueAtTime(at(x), x);
+  }
+  // Придержать на semi полутонов (0 — отпустить) за sec секунд; from — откуда раскручивается
+  O.spin = (semi, sec, from) => {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    disc.a = from ?? bent(t); disc.b = semi; disc.t0 = t; disc.t1 = t + sec;
+    for (const v of disc.on) steer(v, Math.max(t, v.t));
+  };
   O.settled = names => names.every(n => !BANK[n] || (tapes[n] && tapes[n].st !== 'load'));
   O.tape = n => (tapes[n] && tapes[n].st === 'ready' ? tapes[n] : null);
 
@@ -161,8 +180,9 @@
   const TARGET = 0.05; // громкость, к которой приводятся наборы: v партии — громкость на слух
   let voices = 0;
   O.stats = () => ({ voices, tapes: Object.keys(tapes).length });
-  O.stage = () => {
-    const out = node('Gain', { gain: 1 }, bus), wet = node('Gain', { gain: 1 }, room), parts = new Map(), live = new Set(), turn = {};
+  // hall — во сколько раз гулче зал, warp — на сколько полутонов плавает пластинка
+  O.stage = ({ hall: far = 1, warp = 0 } = {}) => {
+    const out = node('Gain', { gain: 1 }, bus), wet = node('Gain', { gain: far }, room), parts = new Map(), live = new Set(), turn = {};
     const St = { out };
     // Партия: набор и её место в зале — v громкость, pan, rev посыл в зал, lp срез (у тех, чью ленту делят с другими)
     St.part = (key, o) => {
@@ -192,8 +212,9 @@
       }
       src.connect(g); g.connect(parts.get(key));
       src.start(t, off); src.stop(end);
-      const v = { src, g }; live.add(v); voices++;
-      src.onended = () => { src.disconnect(); g.disconnect(); live.delete(v); voices--; };
+      const v = { src, g, rate, t, end, warp }; live.add(v); voices++;
+      if (warp) { steer(v, t); disc.on.add(v); }
+      src.onended = () => { src.disconnect(); g.disconnect(); live.delete(v); disc.on.delete(v); voices--; };
     }
     // Нота: soft — плавное начало (с), ring — не глушить в конце
     St.note = (key, set, t, midi, dur, vel, o) => {
@@ -214,7 +235,7 @@
     };
     // Уйти со сцены за sec секунд
     St.leave = (sec, t = ctx.currentTime) => {
-      for (const g of [out.gain, wet.gain]) { g.cancelScheduledValues(t); g.setValueAtTime(1, t); g.setTargetAtTime(0, t, sec / 4); }
+      for (const [g, v] of [[out.gain, 1], [wet.gain, far]]) { g.cancelScheduledValues(t); g.setValueAtTime(v, t); g.setTargetAtTime(0, t, sec / 4); }
       const end = Math.max(t, ctx.currentTime) + sec * 1.6;
       for (const v of live) { try { v.src.stop(end); } catch (_) { /* уже кончилась */ } }
       if (typeof setTimeout !== 'undefined') setTimeout(() => { out.disconnect(); wet.disconnect(); }, (end - ctx.currentTime + 3) * 1000);
