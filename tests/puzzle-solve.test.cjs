@@ -12,10 +12,10 @@ game(1).Levels.forEach((lv, i) => {
   if (lv.look === 'cavalry') return; // мяча нет — и бот там свой: tests/cavalry-bot.cjs
   if (lv.floors) return; // «Часовая башня» впятеро длиннее: бот проходит её в tests/tower.test.cjs
   test(`${lv.title}: три партии — три победы, на три звезды — почти все`, () => {
-    const runs = [1, 2, 3].map(seed => play(i, seed));
+    const most = { geode: 270, disco: 300 }[lv.look] || 150; // «Жеода» и «Последний танец» — самые долгие из тех, что без этажей: в них события с паузами
+    const runs = [1, 2, 3].map(seed => play(i, seed, undefined, most + 50));
     for (const r of runs) assert.ok(r.stars, JSON.stringify(r));
     assert.ok(runs.filter(r => r.stars === 3).length >= 2, JSON.stringify(runs.map(r => r.stars)));
-    const most = lv.look === 'geode' ? 270 : 150; // «Жеода» — самая долгая из тех, что без этажей: в ней пять сюрпризов с паузами
     assert.ok(runs.every(r => r.time < most), 'дольше ' + most + ' с не ходит: ' + runs.map(r => Math.round(r.time)));
   });
 });

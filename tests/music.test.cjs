@@ -53,7 +53,7 @@ test('у каждого моря, босса и режима своя пьеса
     assert.ok(SCORE['boss' + (i + 1)].boss, 'бой ' + sea.boss);
     assert.ok(SCORE['boss' + (i + 1)].bpm >= SCORE['sea' + (i + 1)].bpm, 'бой не медленнее моря: ' + sea.name);
   });
-  for (const n of ['menu', 'puzzle', 'cavalry', 'geode', 'awake', 'ships', 'win', 'over']) assert.ok(SCORE[n], n);
+  for (const n of ['menu', 'puzzle', 'cavalry', 'geode', 'awake', 'disco', 'dawn', 'ships', 'win', 'over']) assert.ok(SCORE[n], n);
   // мелодии у всех свои — только в последнем море возвращается главная тема; первые голоса соседних морей разные
   const tunes = NAMES.filter(n => n !== 'menu').map(n => SCORE[n].A.m);
   assert.equal(new Set(tunes).size, NAMES.length - 1);
@@ -288,8 +288,8 @@ test('звук кирпича — в тон музыке: из звуков ак
 });
 
 test('любое событие в любой миг: до первых нот, пока едут ленты, во время смены пьес и на паузе', () => {
-  const EVENTS = ['lose', 'clear', 'bossdie', 'over', 'solved', 'awake'];
-  for (const name of ['sea1', 'boss1', 'puzzle', 'cavalry', 'geode', 'ships']) for (const ev of EVENTS) for (const when of [0, 0.03, 0.2, 2]) {
+  const EVENTS = ['lose', 'clear', 'bossdie', 'over', 'solved', 'awake', 'dawn'];
+  for (const name of ['sea1', 'boss1', 'puzzle', 'cavalry', 'geode', 'disco', 'ships']) for (const ev of EVENTS) for (const when of [0, 0.03, 0.2, 2]) {
     const q = rig(name);
     if (when === 0) q.O.ready = false;
     q.run(when || 1); q.M.event(ev); q.M.calm(true); q.M.brickNote(3); q.M.majorRoot(); q.M.state(); q.M.rage(true);

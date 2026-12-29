@@ -256,6 +256,7 @@
       if (k.kind === 'door') { k.ghost = doorOpen(G, k); k.vis = k.ghost ? 0 : 1; }
     }
     if (lv.puzzle.look === 'geode') AK.Geode.start(G);
+    if (lv.puzzle.look === 'disco') AK.Disco.start(G);
     G.puzzle.wires = AK.Wires.lay(G); // провода от ламп и ключей (wires.js)
     G.puzzle.echo = lv.puzzle.look === 'echo' ? AK.Echo.start(G) : null; // темнота, где видно только услышанное (echo.js)
   }
@@ -533,6 +534,7 @@
   // Сколько ещё бить до конца уровня: сердца или все бьющиеся
   function remaining(G) {
     if (G.geode) return AK.Geode.left(G);
+    if (G.disco) return AK.Disco.left(G);
     let n = 0;
     for (const k of G.bricks) {
       if (!k.alive) continue;

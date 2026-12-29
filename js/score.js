@@ -687,6 +687,46 @@
     fx: [['waves1', 16, 0.016], ['whale1', 16, 0.1, 5], ['chimeup', 16, 0.12, 15]],
   };
 
+  // «Последний танец»: диско на оркестре. Бочка на каждую долю, бас скачет октавами, скрипки отвечают меди; чем больше дыр в шаре, тем полнее.
+  // Темп держит вращение шара: зеркало на место зеркала — за две доли (SPIN в disco.js)
+  P.disco = {
+    t: 'Last Dance', bpm: 112, k: 'Dm', form: 'ABaCABb', heat: [1.2, 2.05, 2.8, 3.5],
+    grow: ['clarinet@-12+violin@-12*0.35', 'violin@-12+clarinet@-12*0.4', 'violin+horn@-12*0.6', 'violin+violin@-12*0.6+horn@-12*0.55'], lead: ['violin@-12'], n: ['horn', 0, 0.36, 1.8],
+    A: {
+      c: 'Dm | Dm | Bb | C | Gm7 | Dm | Bb | A7',
+      m: 'A2 d4 a4 g2 f2 e2 | f6 d2 A8 | B2 d4 f4 g2 a2 b2 | g6 e2 c8 | d2 g4 b4 a2 g2 a2 | a6 f2 d8 | d2 f4 b4 a2 g2 f2 | e4 ^c4 e4 a4',
+      n: 'F8 A8 | A16 | F8 B8 | G8 E8 | G8 B8 | F8 A8 | F8 D8 | E8 G8',
+    },
+    B: {
+      c: 'F | C | Gm | Dm | F | C | Bb | A7',
+      m: "c'6 a2 f4 a4 | g6 e2 c8 | b6 g2 d4 g4 | a6 f2 d8 | c'4 c'2 d'4 c'2 a4 | g6 a2 g4 e4 | f4 d2 f4 b2 a2 g2 | a8 e4 ^c4",
+      n: 'A8 F8 | G8 E8 | G8 B8 | A8 F8 | A8 c8 | G8 c8 | B8 F8 | E8 G8',
+    },
+    C: {
+      c: 'Gm7 | Gm7 | Am7 | Am7 | Bb | Bb | A7 | A7', e: -0.7,
+      m: 'z4 d4 g4 b4 | a8 g8 | z4 e4 a4 c4 | e16 | z4 f4 b4 d4 | f8 g4 a4 | g8 e8 | ^c16',
+      n: 'G16 | D16 | E16 | C16 | D16 | F16 | E16 | A16',
+    },
+    band: [
+      ['kick', 'drum', 'X...X...X...X...', 0.26, 0],
+      ['bass', 'bass', 'r.8.r.8.r.8.r.n.', 0.2, 0],
+      ['pizz', 'chop', '..x...x...x...x.', 0.36, 0.4, { lo: 55, hi: 72 }],
+      ['clap', 'drum', '....x.......x...', 0.17, 0.9],
+      ['shk', 'drum', '..x...x...x...x.', 0.13, 1],
+      ['piano', 'chop', 'x..x..x...x..x..', 0.24, 1.6, { lo: 50, hi: 68 }],
+      ['strings', 'pad', '', 0.17, 1.3, { lo: 50, hi: 71, soft: 0.25 }],
+      ['conga', 'drum', 'o.xoo.t.o.xoo.tt', 0.17, 1.9],
+      ['spic', 'arp', '0.2.4.5.7.5.4.2.', 0.18, 2.3, { lo: 50 }],
+      ['syn', 'arp', '0.0.4.0.2.0.4.2.', 0.13, 2.5, { lo: 45 }],
+      ['brass', 'chop', '......x-..x.....', 0.6, 2.7, { lo: 45, hi: 63 }],
+      ['chimes', 'arp', '....7.......9...', 0.2, 2.9, { lo: 57 }],
+      ['choir', 'pad', '', 0.17, 3.1, { lo: 52, hi: 71, soft: 0.4 }],
+      ['timpani', 'bass', 'r.......r...5.5.', 0.15, 3.2],
+    ],
+    fill: { conga: 'o.xoo.t.xoxottXX', clap: '....x...x.x.xxxx' },
+    fx: [['waves1', 16, 0.014], ['chimeup', 16, 0.11, 15]],
+  };
+
   // ---------- Концовки: играют один раз ----------
   // Конёк проснулся: главная тема в полный рост. Второй такт — он разворачивается, последний — ныряет (Z.T в geode.js)
   P.awake = {
@@ -700,6 +740,18 @@
       ['taiko', 'drum', 'X.....x...X.x...', 0.32, 0, { bars: [1, 4] }], ['chimes', 'arp', '....7.......9...', 0.28, 0, { lo: 57, bars: [1, 5] }],
     ],
     fx: [['chimeup', 8, 0.13], ['clash', 8, 0.26, 1], ['waves2', 8, 0.016, 4]],
+  };
+  // Шар снова цел, за окнами светает, лайнер всплыл: тот же танец в мажоре. Вступает в миг вспышки (D.T.burst в disco.js)
+  P.dawn = {
+    t: 'The Liner Rises', bpm: 112, k: 'D', once: 1, form: 'A', lead: ['violin+horn@-12*0.7+violin@-12*0.5'], n: ['horn', 0, 0.36, 0],
+    A: { c: 'D | G A | Bm G | A | D', m: "A2 d4 a4 g2 f2 e2 | b4 a2 g2 e4 c'4 | d'6 b2 g4 b4 | a4 e2 g2 f2 e2 c4 | d16", n: 'F8 A8 | B8 A8 | F8 G8 | E8 C8 | F16' },
+    band: [
+      ['kick', 'drum', 'X...X...X...X...', 0.26, 0, { bars: [0, 4] }], ['clap', 'drum', '....x.......x...', 0.17, 0, { bars: [0, 4] }], ['shk', 'drum', '..x...x...x...x.', 0.12, 0, { bars: [0, 4] }],
+      ['bass', 'bass', 'r.8.r.8.r.8.r.n.', 0.22, 0, { bars: [0, 4] }], ['strings', 'pad', '', 0.18, 0, { lo: 50, hi: 74, soft: 0.2 }], ['choir', 'pad', '', 0.18, 0, { lo: 54, hi: 76, soft: 0.3 }],
+      ['harp', 'arp', '0123456789abcdef', 0.18, 0, { lo: 45, bars: [0, 1] }], ['spic', 'arp', '0.2.4.5.7.5.4.2.', 0.18, 0, { lo: 50, bars: [0, 4] }], ['harp', 'arp', '0123456789abcdef', 0.18, 0, { lo: 45, bars: [4, 5] }],
+      ['timpani', 'bass', 'r...............', 0.2, 0, { bars: [4, 5] }],
+    ],
+    fx: [['clash', 8, 0.26], ['chimeup', 8, 0.13, 3], ['waves2', 8, 0.016, 4]],
   };
   P.win = {
     t: 'Victory', bpm: 100, k: 'D', once: 1, form: 'A', lead: ['horn@-12+violin+flute*0.6'], n: ['brass', -12, 0.44, 0],

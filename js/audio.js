@@ -1169,6 +1169,100 @@
     if (!A.ready || !gate('foal', 0.2)) return;
     [4, 6, 8].forEach((s, i) => goblet(A.note(s), 0.08, pan, 0.5, ctx.currentTime + i * 0.09));
   };
+  // «Последний танец» (disco.js). Стекло — мягкое, без резкого верха: оно бьётся весь уровень
+  // Зеркальце: how 0 — треснуло, 1 — вылетело, 2 — утянуло внутрь
+  A.mirror = (pan, how) => {
+    if (!A.ready || !gate('mirror' + how, how === 2 ? 0.09 : 0.03)) return;
+    const t = ctx.currentTime, n = Math.floor(Math.random() * 5);
+    if (how === 2) { tone({ f: A.note(3 + n), f2: 90, glide: 0.5, a: 0.05, d: 0.45, vol: 0.06, type: 'triangle', lp: 1400, pan }); return; }
+    if (!how) { noise({ f: 1500, f2: 900, q: 0.9, d: 0.06, vol: 0.2, pan }); goblet(A.note(4 + n), 0.09, pan, 0.55); tone({ f: 210, f2: 120, glide: 0.05, d: 0.08, vol: 0.16, type: 'triangle', pan }); return; }
+    noise({ f: 1900, f2: 700, q: 0.7, d: 0.16, vol: 0.27, pan });
+    [0, 2, 5, 4].forEach((s, i) => goblet(A.note(3 + n + s), 0.1 - i * 0.015, pan + (Math.random() - 0.5) * 0.4, 0.8, t + 0.01 + i * (0.035 + Math.random() * 0.03)));
+    tone({ f: 170, f2: 74, glide: 0.08, d: 0.13, vol: 0.26, pan });
+  };
+  // Рубильник: щелчок, гул — и прожекторы горят
+  A.lightsOn = pan => {
+    if (!A.ready || !gate('lightsOn', 0.3)) return;
+    const t = ctx.currentTime;
+    noise({ ft: 'lowpass', f: 1600, f2: 300, d: 0.05, vol: 0.4, pan }); tone({ f: 120, f2: 52, glide: 0.09, d: 0.22, vol: 0.4, pan });
+    for (const [i, f] of [98, 98.7, 147].entries()) tone({ t: t + 0.04, f: f * 0.8, f2: f, glide: 0.3, a: 0.12, d: 1.1, vol: i < 2 ? 0.08 : 0.05, type: 'triangle', lp: 700, pan });
+  };
+  // …и выбило пробки: хлопок, и всё сползает вниз
+  A.powerCut = pan => {
+    if (!A.ready || !gate('powerCut', 0.3)) return;
+    noise({ ft: 'lowpass', f: 2200, f2: 200, d: 0.12, vol: 0.42, pan });
+    tone({ f: 220, f2: 34, glide: 1.3, a: 0.01, d: 1.5, vol: 0.26, type: 'triangle', lp: 900, lp2: 160, pan });
+    tone({ f: 110, f2: 28, glide: 1.1, d: 1.3, vol: 0.24, pan });
+  };
+  // Первая дыра: музыка спотыкается, из шара тянет холодом
+  A.stumble = pan => {
+    if (!A.ready || !gate('stumble', 0.5)) return;
+    AK.Orchestra.lull(1.3);
+    tone({ f: 330, f2: 110, glide: 0.5, a: 0.01, d: 0.6, vol: 0.12, type: 'triangle', lp: 900, pan });
+    tone({ t: ctx.currentTime + 0.35, f: 46, f2: 62, glide: 1.4, a: 0.7, d: 1.3, vol: 0.34 });
+    noise({ t: ctx.currentTime + 0.3, ft: 'lowpass', f: 140, f2: 420, q: 0.8, a: 0.9, d: 1, vol: 0.16 });
+  };
+  // Мяч провалился внутрь — и вылетел, как из пращи
+  A.gulp = pan => {
+    if (!A.ready || !gate('gulp', 0.1)) return;
+    tone({ f: 260, f2: 58, glide: 0.34, a: 0.01, d: 0.45, vol: 0.3, pan });
+    noise({ ft: 'lowpass', f: 900, f2: 130, q: 0.7, a: 0.02, d: 0.5, vol: 0.2, pan });
+  };
+  A.sling = pan => {
+    if (!A.ready || !gate('sling', 0.1)) return;
+    tone({ f: 90, f2: 420, glide: 0.16, a: 0.01, d: 0.24, vol: 0.28, pan });
+    noise({ ft: 'lowpass', f: 500, f2: 1900, q: 0.7, a: 0.03, d: 0.26, vol: 0.22, pan });
+  };
+  // Вдох: низкий гул растёт, воздух втягивается; выдох — всё отпускает
+  A.inhale = pan => {
+    if (!A.ready || !gate('inhale', 1)) return;
+    const t = ctx.currentTime;
+    for (const [i, f] of [41, 41.6, 62].entries()) tone({ f: f * 0.8, f2: f * 1.5, glide: 4.6, a: 1.6, d: 3.6, vol: i < 2 ? 0.2 : 0.09, pan });
+    noise({ ft: 'lowpass', f: 110, f2: 760, q: 0.9, a: 1.9, d: 3.1, vol: 0.3, pan });
+    tone({ t: t + 1.6, f: 82, f2: 123, glide: 3, a: 0.6, d: 2.6, vol: 0.09, type: 'triangle', lp: 480, pan });
+  };
+  A.exhale = pan => {
+    if (!A.ready || !gate('exhale', 1)) return;
+    noise({ ft: 'lowpass', f: 700, f2: 110, q: 0.7, a: 0.05, d: 1.1, vol: 0.2, pan }); tone({ f: 92, f2: 40, glide: 0.8, a: 0.03, d: 0.9, vol: 0.2, pan });
+  };
+  // Поперхнулась: два глухих толчка изнутри и звон целого пояса
+  A.choke = pan => {
+    if (!A.ready || !gate('choke', 0.5)) return;
+    const t = ctx.currentTime;
+    for (const [at, v] of [[0, 1], [0.17, 0.75]]) { tone({ t: t + at, f: 120, f2: 34, glide: 0.2, d: 0.45, vol: 0.5 * v, pan }); noise({ t: t + at, ft: 'lowpass', f: 1300, f2: 160, d: 0.25, vol: 0.4 * v, pan }); }
+    for (let i = 0; i < 9; i++) goblet(A.note(2 + i), 0.075, (i / 8 - 0.5) * 1.2, 1, t + 0.28 + i * 0.075);
+  };
+  // Скорлупа рушится внутрь: стекло сыплется всё ниже, под ним растёт гул
+  A.collapse = pan => {
+    if (!A.ready || !gate('collapse', 1)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 16; i++) goblet(A.note(12 - i * 0.7 | 0), 0.07, (Math.random() - 0.5) * 1.2, 0.8, t + i * 0.1 + Math.random() * 0.05);
+    tone({ f: 38, f2: 88, glide: 2.2, a: 1.6, d: 0.9, vol: 0.4, pan }); noise({ ft: 'lowpass', f: 1800, f2: 180, q: 0.7, a: 0.05, d: 2.2, vol: 0.32, pan });
+    tone({ t: t + 2.3, f: 96, f2: 30, glide: 0.5, d: 1.1, vol: 0.5, pan });
+  };
+  // Попал в самую середину; n — который раз
+  A.coreHit = (pan, n) => {
+    if (!A.ready || !gate('coreHit', 0.3)) return;
+    const t = ctx.currentTime;
+    tone({ f: 130, f2: 28, glide: 0.6, d: 1.3, vol: 0.6, pan }); noise({ ft: 'lowpass', f: 2400, f2: 120, q: 0.6, d: 1.1, vol: 0.4, pan });
+    [0, 2, 4, 7].forEach((s, i) => goblet(A.note(1 + 2 * (n || 1) + s), 0.12, (i - 1.5) * 0.25, 1.6, t + 0.08 + i * 0.07));
+  };
+  // Финал: музыка садится, как пластинка, которую остановили, — и тишина
+  A.sink = pan => {
+    if (!A.ready || !gate('sink', 1)) return;
+    AK.Orchestra.water(1, 1.1);
+    AK.Music.still('dawn');
+    [220, 261.6, 329.6].forEach(f => tone({ f, f2: f / 9, glide: 1.4, a: 0.02, d: 1.45, vol: 0.09, type: 'triangle', lp: 1300, lp2: 120, pan }));
+    noise({ ft: 'lowpass', f: 1200, f2: 60, q: 0.7, a: 0.1, d: 1.4, vol: 0.24, pan });
+  };
+  // …и всё возвращается: удар, волна света, тот же танец в мажоре
+  A.bloom = pan => {
+    if (!A.ready || !gate('bloom', 1)) return;
+    const t = ctx.currentTime;
+    AK.Music.event('dawn');
+    tone({ f: 90, f2: 26, glide: 0.9, d: 1.8, vol: 0.55, pan }); noise({ ft: 'lowpass', f: 300, f2: 2200, q: 0.6, a: 0.08, d: 1.5, vol: 0.26, pan });
+    for (let i = 0; i < 12; i++) goblet(A.note(i), 0.07, (i / 11 - 0.5) * 1.4, 1.4, t + 0.05 + i * 0.055);
+  };
   // Музыка замирает на sec секунд и возвращается
   A.lull = sec => { if (A.ready) AK.Orchestra.lull(sec); };
   // Последний кристалл разбит: камень раскрывается, вступает тема пробуждения
@@ -1191,6 +1285,9 @@
 
   // Сменилась сцена игры: меню, море, босс, головоломка… (music.js)
   A.scene = (name, o) => AK.Music.scene(name, o);
+  A.still = next => AK.Music.still(next);
+  // Музыка глохнет: k — насколько, 0…1
+  A.muffle = k => { if (A.ready) AK.Orchestra.water(k, 0.7); };
 
   A.toggleMusic = () => { A.musicOn = !A.musicOn; return A.musicOn; };
 

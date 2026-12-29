@@ -48,6 +48,8 @@
   let wave = Math.min(Math.max(Math.floor(Number(load('wave'))) || 0, 0), lastWave);
   // Жеода: глыба, какой её оставили после проигрыша (geode.js save); null — целая
   let rock = AK.Geode.valid(load('geode')) ? load('geode') : null;
+  // «Последний танец»: зеркальный шар, каким его оставили (disco.js save); null — целый
+  let globe = AK.Disco.valid(load('disco')) ? load('disco') : null;
   let classicBest = Number(load('classicBest')) || 0;
   // true — побит
   function saveClassic(score) {
@@ -135,7 +137,7 @@
       T(f.ready ? 'Hold to change course' : 'Bounce the ball to recharge'));
     set('hint', hint, v => { $('focusHint').textContent = v; });
     const { got, count } = AK.Focus.gem(G); // в башне кристаллов несколько: рядом — сколько уже
-    set('gem', !!G.geode + ' ' + got + count, () => { $('starGem').textContent = (got ? '★ ' : '☆ ') + T(G.geode ? 'Pearl' : 'Crystal') + count; $('starGem').classList.toggle('lit', got); });
+    set('gem', !!G.geode + ' ' + !!G.disco + ' ' + got + count, () => { $('starGem').textContent = (got ? '★ ' : '☆ ') + T(G.geode ? 'Pearl' : G.disco ? 'Gold mirror' : 'Crystal') + count; $('starGem').classList.toggle('lit', got); });
     set('clean', f.clean, v => { $('starClean').textContent = (v ? '★ ' : '× ') + T('No misses'); $('starClean').classList.toggle('lit', v); });
     set('strokes', f.strokes, v => { $('strokes').textContent = T(G.cav ? 'Fired · {0}' : 'Shots · {0}', v); });
     if (f.result) set('result', f.result, recordPuzzle);
@@ -173,6 +175,8 @@
     },
     // Жеода: запомнить, что от неё осталось
     geode(g) { const o = AK.Geode.save(g); if (AK.Geode.valid(o)) save('geode', rock = o); },
+    // …и от зеркального шара
+    disco(g) { const o = AK.Disco.save(g); if (AK.Disco.valid(o)) save('disco', globe = o); },
     // Босс побеждён — его пленница в стае
     rescued(role) {
       AK.Chart.meet(role);
@@ -205,7 +209,8 @@
       $('overSub').textContent = sub;
       const floor = !result && G.tower && AK.Tower.from, act = !result && G.cav ? Math.max(G.cav.n, 0) : 0;
       if (G.geode) { if (result) save('geode', rock = null); AK.Geode.from = rock; } // та же глыба
-      const hewn = G.geode && !result && rock;
+      if (G.disco) { if (result) save('disco', globe = null); AK.Disco.from = globe; } // тот же шар
+      const hewn = !result && (G.geode ? rock : G.disco && globe);
       if (G.cav) AK.Cavalry.from = act; // ещё раз — с того же выхода
       if (result && G.cav) save('wave', wave = 0);
       $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor || act || hewn ? 'CONTINUE' : 'TRY AGAIN');
@@ -813,6 +818,7 @@
     if (AK.Levels[index].floors && AK.Tower.from !== from) AK.UI.floor(AK.Tower.from = from); // башню — с начала или с чекпойнта
     AK.Cavalry.from = Number(from) || 0; // и кавалерию
     AK.Geode.from = AK.Geode.valid(from) ? from : null; // и глыбу
+    AK.Disco.from = AK.Disco.valid(from) ? from : null; // и зеркальный шар
     pickerPause = false;
     closePuzzles();
     start('puzzle');
@@ -825,7 +831,7 @@
       mirrors: '#b8dcff', fuse: '#ff7d5c', express: '#9be37a', bells: '#ffe27a',
       wormholes: '#b79bff', tides: '#4fb4ff', dipper: '#fff1c2', kraken: '#4fe0b6',
       foundry: '#ff8a3c', safe: '#a9c1e8', printers: '#5cf0d2', battery: '#ffb547', tailwind: '#8fe6ff', pinball: '#ff7ad0',
-      clocktower: '#ffc35c', echo: '#7fb6ff', cavalry: '#6ff0d8', geode: '#d3a4ff',
+      clocktower: '#ffc35c', echo: '#7fb6ff', cavalry: '#6ff0d8', geode: '#d3a4ff', disco: '#ff9ed8',
     };
     list.replaceChildren();
     AK.Levels.forEach(({ title, name, floors, focus: { id } }, i) => {
@@ -839,20 +845,21 @@
       b.dataset.i = i;
       list.append(b);
       if (id === 'echo') b.className = 'side'; // рядом с башней
-      if (id === 'cavalry' || id === 'geode') b.className = 'full'; // каждая — на всю строку
+      const big = ['cavalry', 'geode', 'disco'].indexOf(id); // три больших — рядом, каждая в своём столбце
+      if (big >= 0) { b.className = 'full'; b.style.setProperty('--col', big * 2 + 1); }
       if (floors) b.className = 'tower'; // большая — на две трети ширины
       // начатые — ещё и с кнопкой «Продолжить»
-      const from = floors ? AK.Tower.from : id === 'cavalry' ? wave : id === 'geode' ? rock : null;
+      const from = floors ? AK.Tower.from : id === 'cavalry' ? wave : id === 'geode' ? rock : id === 'disco' ? globe : null;
       if (!from) return;
       const c = document.createElement('button');
       c.className = b.className + ' more';
-      c.style.setProperty('--tone', tones[id]);
-      c.innerHTML = `<b>${T('CONTINUE')}<small>${floors ? T('Floor {0}', from.floor + 1) : id === 'geode' ? T('Opened {0} %', Math.round(from.done * 100)) : T('Wave {0}', from + 1)}</small></b>`;
+      c.style.cssText = b.style.cssText; // под своей карточкой
+      c.innerHTML = `<b>${T('CONTINUE')}<small>${floors ? T('Floor {0}', from.floor + 1) : id === 'geode' || id === 'disco' ? T('Opened {0} %', Math.round(from.done * 100)) : T('Wave {0}', from + 1)}</small></b>`;
       c.addEventListener('click', () => choosePuzzle(i, from));
       list.append(c);
     });
     picker.showModal();
-    AK.R.geodeArt(true); // картинки жеоды (1,3 МБ) — заранее, пока выбирают
+    AK.R.geodeArt(true); AK.R.discoArt(true); // картинки жеоды и бального зала — заранее, пока выбирают
     list.querySelector(`[data-i="${puzzleIndex}"]`).focus();
   }
   function closePuzzles() {

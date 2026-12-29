@@ -237,7 +237,7 @@
   Wt.step = (dt, g) => {
     if (!Wt.on) return;
     time += dt;
-    const ebb = g.state === 'clear' && !g.geode; // конёк из жеоды ещё нырнёт
+    const ebb = g.state === 'clear' && !g.geode && !g.disco; // конёк из жеоды ещё нырнёт
     if (ebb) Wt.levelT = H + 40;
     const vmax = ebb ? 160 : 40; // при сходе уровня вода уходит быстро
     const to = ebb ? Wt.levelT : Math.max(YMAX, Wt.levelT - Wt.lift);

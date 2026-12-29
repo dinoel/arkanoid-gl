@@ -22,6 +22,7 @@ function value(G, b, p) {
   if (G.tower) return floor(G, b, p, k);
   if (id === 'battery') return aimGun(G, b, p);
   if (id === 'geode') return k.kind === 'boulder' ? 5 : k === f.gem ? 4 : { quartz: 3, explosive: 2, agate: 1, basalt: 0.5 }[k.kind] || 0;
+  if (id === 'disco') return dance(G, k);
   if (id === 'pinball') return juggle(G, b, p);
   if (p.chain) { const n = p.chain.filter(c => c.k.kind === 'heart' || c.k.pz?.star).length; return n ? 2 + n : 0; }
   if (k === f.gem) return 4;
@@ -58,6 +59,14 @@ function value(G, b, p) {
   if (id === 'express') return 0;
   if (id === 'kraken') return pz.flip[k.pz.fires] ? 0 : 3;
   return 0;
+}
+// Последний танец: золотое зеркальце — первым, в дыру — на вдохе, в кольце — только в просвет
+function dance(G, k) {
+  const g = G.disco;
+  if (k.kind === 'core') return 5;
+  if (k.kind === 'hole') return g.now?.kind === 'breath' && !g.now.choke ? 6 : 0.4;
+  if (k.kind !== 'mirrorlet') return 0;
+  return !g.got && k.i === g.gold ? 5 : g.hp[k.i] === 1 ? 2 : 1;
 }
 // Батарея: снаряд — по сердцам и кристаллу, а если их не видно — в следующую пушку
 function aimGun(G, b, p) {
@@ -160,7 +169,7 @@ function play(level, seed, noise = 0.6, secs = 200, { from = 0, watch, lives, on
       if (b?.stuck || !low || (G.paddle.y - low.y) / low.vy > Math.abs(low.x - near) / 900 + 0.25) G.input.x = near;
       if (b?.stuck) { wait = 0; if (++hide.t > 60 * 8) { goalX = near; hide.t = 0; wait = 30; } }
     }
-    if (b && f.ready && !f.aim && i % 5 === 0 && (b.stuck ? wait > 20 : wait > 8)) {
+    if (b && !(G.disco && b.grip) && f.ready && !f.aim && i % 5 === 0 && (b.stuck ? wait > 20 : wait > 8)) {
       if ((b.stuck || b.grip) && f.timed) { // держим и ждём просвета
         F.begin(G, 1); let hit = null;
         for (let j = 0; j < 40 && !(hit = scan(G, AK, b, b.stuck)); j++) for (let q = 0; q < 12; q++) G.update(1 / 60);

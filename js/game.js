@@ -251,7 +251,7 @@
     if (lv.floors) lv = AK.Tower.enter(G, lv); // «Часовая башня»: этаж за этажом (tower.js)
     G.lv = lv; G.prevGen = lv.gen;
     G.bricks = lv.bricks.map(makeBrick);
-    G.puzzle = G.geode = null;
+    G.puzzle = G.geode = G.disco = null;
     if (lv.puzzle) AK.Puzzle.start(G, lv);
     AK.Gear.start(G);
     AK.Seas.start(G, lv);
@@ -312,6 +312,7 @@
     else if (G.mine) A.scene('ships', { stage: 1 + Math.min(G.mine.ship, 2), after: true });
     else if (s) A.scene('sea' + s.sea, { stage: s.stage, up, next: s.stage === AK.Seas.STAGES - 1 ? 'boss' + s.sea : null });
     else if (G.geode) AK.Geode.tune(G);
+    else if (G.disco) AK.Disco.tune(G);
     else A.scene('puzzle');
   };
 
@@ -782,7 +783,7 @@
     inp.fire = false;
     if (G.demo) { G.serveT += dt; fire = G.serveT > 0.9; }
     const stuck = G.balls.filter(b => b.stuck);
-    if (fire && G.geode?.wake?.t > 3) G.clearT = Math.min(G.clearT, 0.3); // досмотрел
+    if (fire && (G.geode?.wake?.t > 3 || G.disco?.wake?.t > 4.5)) G.clearT = Math.min(G.clearT, 0.3); // досмотрел
     if (fire && AK.Gear.fire(G)) G.magLock = true; // выстрел из пушки (gear.js)
     else if (fire && stuck.length && !AK.Tower.busy(G)) { stuck.forEach(launch); G.magLock = true; }
     else if ((fire || inp.held) && G.pw.laser > 0 && p.cool <= 0 && !G.demo && !(p.stone > 0)) {
@@ -1014,7 +1015,7 @@
     const sp = Math.hypot(b.vx, b.vy);
     const n = Math.max(1, Math.ceil((sp * dt) / (b.r * 0.45)));
     const h = dt / n;
-    const windy = AK.Fan.any(G), bends = G.geode && AK.GeodeTricks.bends(G), tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && !b.straight && pulled() ? fallSpeed2(b, tgt) : 0;
+    const windy = AK.Fan.any(G), bends = G.geode && AK.GeodeTricks.bends(G), pit = G.disco && AK.Disco.bends(G), tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && !b.straight && pulled() ? fallSpeed2(b, tgt) : 0;
     for (let i = 0; i < n; i++) {
       const spin = b.straight ? 0 : KM * b.w;
       let ax = -spin * b.vy, ay = spin * b.vx;
@@ -1030,6 +1031,7 @@
       b.vx += ax * h; b.vy += ay * h;
       if (windy && !(b.pierce > 0)) AK.Fan.turn(G, b, h, G.puzzle && !b.precise);
       if (bends) AK.GeodeTricks.turn(G, b, h);
+      if (pit) AK.Disco.turn(G, b, h);
       if (G.magnet > 0.01) magnetTurn(b, h);
       if (G.boss) seek(b, h);
       const y0 = b.y;
@@ -1038,6 +1040,7 @@
       if (G.puzzle && G.puzzle.portals.length) AK.Puzzle.ball(G, b, pzApi);
       collideBall(b, h);
       if (G.geode) { if (G.geode.falls.length) AK.Geode.ball(G, b); if (AK.GeodeTricks.ball(G, b) && b.grip) return; }
+      if (G.disco && AK.Disco.ball(G, b) && b.grip) return;
     }
     b.ang += b.w * dt;
     regulate(b, dt, fall2);
@@ -1834,6 +1837,7 @@
     if (last) G.end.from = 0.12; // последняя: удар — в замедлении
   } });
   AK.Geode.init({ ...gearApi, debris: spawnDebris });
+  AK.Disco.init({ ...gearApi, grab: bossApi.grab, toss: bossApi.toss, banner: bossApi.banner });
   AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 
   // why — 'ball', 'crush' или 'win' (ending.js). Проиграл — ещё миг видно только поле, потом надписи; решил — сразу
@@ -1892,6 +1896,7 @@
     tell('lost');
     if (G.focus) G.focus.clean = false;
     if (G.geode) AK.UI.geode?.(G);
+    if (G.disco) AK.UI.disco?.(G);
     G.lives--;
     G.shake = 14; G.aberr = 1.5; G.flash = 0.25;
     sfx('lose');
@@ -1996,6 +2001,7 @@
     if (G.mine) AK.Mine.step(G, dt, mineApi);
     if (G.puzzle && !AK.Tower.busy(G)) AK.Puzzle.step(G, dt, pzApi);
     if (G.geode) AK.Geode.step(G, dt);
+    if (G.disco) AK.Disco.step(G, dt);
     AK.Seas.step(G, dt, mineApi);
     AK.Lamps.step(G, dt);
     AK.Gear.step(G, dt);
@@ -2059,7 +2065,8 @@
       AK.Flow.cleared(G);
       tell('clear');
       if (G.geode) G.clearT = AK.Geode.wake(G);
-      if (!G.boss) lastBrick(); // у босса — раньше, когда разбито сердце
+      if (G.disco) G.clearT = AK.Disco.wake(G);
+      if (!G.boss && !G.disco) lastBrick(); // у босса — раньше, когда разбито сердце
       const bonus = 1000 + 250 * G.level + (G.focus ? AK.Focus.finish(G) : 0);
       if (!G.demo) {
         G.score += bonus;
@@ -2068,8 +2075,8 @@
           AK.UI.banner(AK.T(G.focus.win).toUpperCase(), '★'.repeat(n) + '☆'.repeat(3 - n) + '   +' + bonus, 2.5);
         } else if (!G.boss) AK.UI.banner(AK.T('LEVEL CLEAR'), '+' + bonus, 2.4);
       }
-      sfx(G.geode ? 'unstone' : 'clear');
-      if (Wt.on && Wt.level < H && !G.geode) sfx('drain');
+      if (!G.disco) sfx(G.geode ? 'unstone' : 'clear');
+      if (Wt.on && Wt.level < H && !G.geode && !G.disco) sfx('drain');
       G.flash = 0.2;
     }
   }

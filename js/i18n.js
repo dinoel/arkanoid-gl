@@ -239,6 +239,17 @@
     'Break the boulder open. Cut a block loose and it falls whole': 'Расколи глыбу. Подруби кусок — и он упадёт целиком',
     'IT HANGS BY THE ROOTS': 'ПОВИСЛА НА КОРНЯХ', 'Aim and smash it before they snap: points for every piece': 'Прицелься и разбей, пока не оборвались: очки за каждый кусок',
     '★ PEARL': '★ ЖЕМЧУЖИНА', 'THE PEARL SANK': 'ЖЕМЧУЖИНА УТОНУЛА', 'One star is lost: smash the boulder before it falls into the sea': 'Одной звезды не будет: глыбу с ней надо разбить на лету',
+    // Последний танец (disco.js)
+    'Last Dance': 'Последний танец', 'A black hole in a mirror ball': 'Чёрная дыра в зеркальном шаре', 'The liner is afloat': 'Лайнер всплыл', DISCO: 'ДИСКО', 'Gold mirror': 'Золотое зеркальце',
+    'Break the mirror ball. The more holes, the harder it pulls': 'Разбей зеркальный шар. Чем больше дыр, тем сильнее он тянет',
+    'LAST DANCE': 'ПОСЛЕДНИЙ ТАНЕЦ', 'Break the mirrors: each one throws its own light on the walls': 'Бей зеркала: каждое бросает на стены свой свет',
+    'THERE IS SOMETHING INSIDE': 'ВНУТРИ ЧТО-ТО ЕСТЬ', 'A ball that flies into a hole comes out hot': 'Мяч, влетевший в дыру, вылетает горячим',
+    'IT BREATHES IN': 'ОНА ДЕЛАЕТ ВДОХ', 'Send the ball into a hole now — it will choke': 'Попади сейчас мячом в дыру — и она подавится',
+    'THE HOLE CHOKED!': 'ДЫРА ПОДАВИЛАСЬ!', 'A whole belt of mirrors is torn off': 'Целый пояс зеркал сорван',
+    'THE LIGHTS ARE OUT': 'ВЫБИЛО ПРОБКИ', 'Now the ball is the only lamp': 'Теперь светит только мяч',
+    'THE SHELL FALLS IN': 'СКОРЛУПА РУШИТСЯ', 'Three times into the middle, through the gap in the ring': 'Трижды попади в середину — через просвет в кольце',
+    'INTO THE DARK {0}/{1}': 'В САМУЮ ТЬМУ {0}/{1}', 'The ring is hotter and the gap is narrower': 'Кольцо горячее, а просвет уже',
+    '★ GOLD MIRROR': '★ ЗОЛОТОЕ ЗЕРКАЛЬЦЕ', 'THE GOLD MIRROR IS GONE': 'ЗОЛОТОЕ ЗЕРКАЛЬЦЕ ПРОПАЛО', 'One star is lost: the singularity took it': 'Одной звезды не будет: его утянуло внутрь',
     // Эхо (echo.js)
     Echo: 'Эхо', 'See with your ears': 'Смотри ушами', 'The whale wakes up': 'Кит проснулся',
     'You see only what sound can reach. Strike a gong and aim while it rings': 'Видно только то, куда дошёл звук. Ударь в гонг и целься, пока он звучит',

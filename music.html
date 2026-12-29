@@ -60,10 +60,10 @@
 
 <script src="js/util.js?v=17820cd2"></script>
 <script src="js/music-bank.js?v=c95de38c"></script>
-<script src="js/score.js?v=5327b081"></script>
+<script src="js/score.js?v=d3077737"></script>
 <script src="js/orchestra.js?v=a0fa6b53"></script>
-<script src="js/music.js?v=8303bfbd"></script>
-<script src="js/audio.js?v=9a66a720"></script>
+<script src="js/music.js?v=0876325a"></script>
+<script src="js/audio.js?v=8e572fb2"></script>
 <script>
 'use strict';
 (function () {
@@ -72,7 +72,7 @@
     ['Лавовый берег', 'жар и восточный лад'], ['Железный риф', 'тяжёлая поступь, металл'], ['Заводная глубина', 'шестерёнки и часы'], ['Пушечный залив', 'погоня, барабаны'],
     ['Затонувший город', 'хор и орган под водой'], ['Ночной океан', 'главная тема во весь рост']];
   const BOSSES = ['Огненный змей', 'Корабль-призрак', 'Лунная медуза', 'Штормовой скат', 'Лавовый феникс', 'Железный колосс', 'Заводной наутилус', 'Пушечная горгона', 'Глубинный удильщик', 'Чёрное солнце'];
-  const OTHER = [['menu', 'Меню', 'главная тема'], ['puzzle', 'Головоломки', 'спокойно, думается'], ['ships', 'Падающие корабли', 'матросская песня'], ['geode', 'Спящий в камне', 'растёт с каждым уровнем'], ['awake', 'Конёк проснулся', 'играет один раз'], ['win', 'Босс побеждён', 'играет один раз'], ['over', 'Конец игры', 'играет один раз']];
+  const OTHER = [['menu', 'Меню', 'главная тема'], ['puzzle', 'Головоломки', 'спокойно, думается'], ['ships', 'Падающие корабли', 'матросская песня'], ['geode', 'Спящий в камне', 'растёт с каждым уровнем'], ['awake', 'Конёк проснулся', 'играет один раз'], ['disco', 'Последний танец', 'диско, полнеет с каждым уровнем'], ['dawn', 'Лайнер всплыл', 'играет один раз'], ['win', 'Босс побеждён', 'играет один раз'], ['over', 'Конец игры', 'играет один раз']];
   const WHO = { strings: 'струнные', trem: 'дрожащие струнные', violin: 'скрипка', horn: 'валторна', brass: 'трубы и тромбоны', flute: 'флейта', oboe: 'гобой', clarinet: 'кларнет', harmonica: 'губная гармоника',
     glass: 'стеклянная гармоника', organ: 'орган', bowed: 'смычок по металлу', harp: 'арфа', glock: 'колокольчики', chimes: 'музыка ветра', tubular: 'колокола', pizz: 'щипки струнных', spic: 'острые струнные',
     bass: 'контрабас', timpani: 'литавры', harpsi: 'клавесин', piano: 'рояль', marimba: 'маримба', kalimba: 'калимба', choir: 'хор', pad: 'тёплый фон', low: 'глубокий бас', syn: 'синтезатор',
@@ -99,9 +99,9 @@
     paint();
   }
   function paint() {
-    const boss = /^boss/.test(piece || ''), once = piece && AK.Score[piece].once, sea = /^(sea|ships)/.test(piece || '');
+    const boss = /^boss/.test(piece || ''), once = piece && AK.Score[piece].once, grows = piece && AK.Score[piece].grow, sea = /^(sea|ships)/.test(piece || '');
     document.querySelectorAll('[data-piece]').forEach(b => b.classList.toggle('on', b.dataset.piece === piece));
-    document.querySelectorAll('[data-stage]').forEach(b => { b.classList.toggle('on', +b.dataset.stage === stage); b.disabled = !sea && piece !== 'geode'; if (b.dataset.stage === '4') b.hidden = piece !== 'geode'; });
+    document.querySelectorAll('[data-stage]').forEach(b => { b.classList.toggle('on', +b.dataset.stage === stage); b.disabled = !sea && !grows; if (b.dataset.stage === '4') b.hidden = !grows; });
     $('rage').disabled = !boss; $('card').disabled = !piece || once; $('hot').disabled = once; $('lose').disabled = !piece || once; $('clear').disabled = !sea && !boss;
     $('hot').classList.toggle('on', hot);
     $('play').textContent = playing ? '❚❚' : '▶'; $('play').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');

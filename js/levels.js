@@ -540,5 +540,12 @@
       hint: 'Break the boulder open. Cut a block loose and it falls whole',
       hue: 0.72, spread: 0.1, speed: 540, look: 'geode', parts: [{ type: 'geode', x: 360, y: 336 }],
     },
+    {
+      // Зеркальный шар в бальном зале затонувшего лайнера, а в шаре — чёрная дыра (disco.js)
+      title: 'Last Dance', name: 'A black hole in a mirror ball',
+      focus: { id: 'disco', win: 'The liner is afloat' },
+      hint: 'Break the mirror ball. The more holes, the harder it pulls',
+      hue: 0.62, spread: 0.1, speed: 540, look: 'disco', parts: [],
+    },
   ];
 })(window.AK);

@@ -187,6 +187,7 @@
     if (g.tower) AK.Tower.gi(g, t);
     if (g.cav) AK.Cavalry.gi(g, t);
     if (g.geode) AK.GeodeDraw.gi2(g, t);
+    if (g.disco) AK.DiscoDraw.gi(g);
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -1362,6 +1363,7 @@
       if (updateGI) { giScene(g, t, spots); R.endGI(R.dark > 0 ? SKY.map(v => v * (1 - 0.8 * R.dark)) : SKY); }
       R.topLights(spots);
       if (g.geode) AK.GeodeDraw.prepare(g, t);
+      R.hall = g.disco ? AK.DiscoDraw.prepare(g, t) : null; // зал — вместо неба и рифа
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
       if (g.mine) {
         const m = g.mine, [a, b] = AK.Mine.hulls(m);
@@ -1391,11 +1393,13 @@
       AK.Lamps.draw(g, t);
       if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
       if (g.geode) AK.GeodeDraw.under(g, t); // глыба со всеми кусками и статуей
+      else if (g.disco) AK.DiscoDraw.under(g, t);
       else for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
       for (const e of g.explQ) if (e.k && !g.geode) armed(g, e, t);
       AK.Lamps.over(g, t);
       AK.Gear.over(g, t);
       if (g.geode) AK.GeodeDraw.over(g, t);
+      if (g.disco) AK.DiscoDraw.over(g, t);
       AK.Events.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
@@ -1432,7 +1436,7 @@
       if (g.mine) mineWarn(g, t);
       frame(g, t);
       if (!R.deep) AK.Lamps.rim(g);
-      R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g), AK.Ufo.rift(g) || g.boss?.rift?.(g) || null);
+      R.end(g.aberr, g.flash, [1, 0.92, 0.85], warps(g), AK.Ufo.rift(g) || g.boss?.rift?.(g) || AK.DiscoDraw.rift(g, t));
     },
   };
 })(window.AK);

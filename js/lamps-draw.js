@@ -47,7 +47,7 @@
   Lamps.lights = (g, gloom) => {
     lights.length = 0;
     for (const q of g.spots) Lamps.place(q);
-    R.shades(R.solo > 0.01 && g.boss ? AK.Shadows.cast(g.spots, g.bricks) : 0);
+    R.shades(R.solo > 0.01 && g.boss ? AK.Shadows.cast(g.spots, g.bricks) : g.disco ? AK.Shadows.cast(g.spots, AK.DiscoDraw.solid(g)) : 0);
     for (const q of g.spots) {
       const K = Lamps.KINDS[q.kind], solo = R.solo, wide = K.flood ? R.dark * (1 - solo) : 0, s = q.light || (q.light = { col: [0, 0, 0] });
       const e = lerp(K.e, K.flood || K.e, wide) * lerp(q.e, SOLO.low + SOLO.gain * (q.row > 0 ? SOLO.show : 1) * q.e, solo) * (1 - 0.72 * gloom) * (q.burn > 0 ? 1 + 1.3 * R.dark : 1) * lost(g, q);

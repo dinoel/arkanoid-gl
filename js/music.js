@@ -322,6 +322,12 @@
       if (ctx) O.want([...cur.c.sets, ...later(cur.c, want.next)]);
     } else if (cur && !cur.leaving) { cur.leaving = true; if (ctx) cur.stageO.leave(running ? 0.9 : 0.05); }
   };
+  // Тишина: пьеса уходит, ничего не вступает. next — что понадобится потом: ленты едут заранее, и она вступит сразу
+  M.still = next => {
+    want = null; until = 0;
+    if (cur && !cur.leaving) { cur.leaving = true; if (ctx) cur.stageO.leave(running ? 0.9 : 0.05); }
+    if (ctx && SCORE[next]) O.want(compile(next).sets);
+  };
   // Карточка между уровнями: музыка под водой, без ударных и мелодии
   M.calm = on => {
     if (want) want.calm = on;
@@ -345,7 +351,8 @@
     const t = ctx.currentTime;
     if (name === 'over') { finale('over', t + 0.5); return; }
     if (name === 'awake') { finale('awake', t + 0.1, { name: 'puzzle', calm: true }); return; }
-    if (name === 'solved' && cur.name === 'awake' && !cur.leaving && !cur.done) return; // у жеоды своя концовка, она ещё звучит
+    if (name === 'dawn') { finale('dawn', t + 0.02, { name: 'puzzle', calm: true }); return; }
+    if (name === 'solved' && (cur.name === 'awake' || cur.name === 'dawn') && !cur.leaving && !cur.done) return; // у жеоды и шара свои концовки, они ещё звучат
     if (name === 'solved') { finale('win', t + 0.2, { name: 'puzzle', calm: true }); return; }
     if (!AK.A.playing) return;
     if (name === 'lose') O.dip();
@@ -372,7 +379,7 @@
   // помещаются; при долгой сетка тактов не сдвигается: пропущенные шаги молчат, и музыка вступает ровно в долю
   const AHEAD = 0.3;
   // Что понадобится следом: босс этого моря и концовки
-  const later = (c, next) => [next, c.p.boss || c.name === 'puzzle' || c.name === 'cavalry' ? 'win' : c.name === 'geode' ? 'awake' : null, c.p.once || c.name === 'menu' ? null : 'over'].filter(Boolean).flatMap(n => compile(n).core);
+  const later = (c, next) => [next, c.p.boss || c.name === 'puzzle' || c.name === 'cavalry' ? 'win' : c.name === 'geode' ? 'awake' : c.name === 'disco' ? 'dawn' : null, c.p.once || c.name === 'menu' ? null : 'over'].filter(Boolean).flatMap(n => compile(n).core);
   function tick() {
     const A = AK.A, now = ctx.currentTime;
     const on = !!(A.musicOn && (A.playing || A.menuMusic || now < until));

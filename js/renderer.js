@@ -311,6 +311,35 @@
   }
   // Панорама за игровым полем. Центральная часть тише краёв, чтобы даже
   // на гребне волны были видны мяч и осколки. Преломление воды сдвигает p.
+  #ifdef HALL
+  // Бальный зал (disco-gl.js): снимок под живым светом. Вода стоит в зале по самую ракетку: сверху видна её гладь, а в разрезе —
+  // затопленный низ
+  float ripple(vec2 q) { return vn(q) * 0.65 + vn(q * 2.3 + 7.0) * 0.35; }
+  // Гладь: луч глаза падает на воду в точке w и отражается в стены и окна
+  vec3 pool(vec2 p, vec3 below) {
+    vec2 q = vec2(p.x - C.x, C.y - p.y) / 100.0;
+    float s = -5.7 / min(q.y, -0.1), t = u_time;
+    vec3 w = vec3(q.x * s, -5.7, 16.0 - 16.0 * s), d = normalize(vec3(q, -16.0));
+    vec2 g = vec2(w.x * 1.5, w.z * 1.0), e = vec2(0.22, 0.0);
+    float a = ripple(g + t * vec2(0.22, 0.13));
+    vec2 n = vec2(ripple(g + e.xy + t * vec2(0.22, 0.13)) - a, ripple(g + e.yx + t * vec2(0.22, 0.13)) - a) * vec2(0.10, 0.16);
+    vec3 r = reflect(d, normalize(vec3(n.x, 1.0, n.y)));
+    r.y = abs(r.y); r.z = -abs(r.z);
+    float k = min(min((r.x > 0.0 ? 5.0 - w.x : 5.0 + w.x) / max(abs(r.x), 1e-3), (2.5 + 5.7) / r.y), (-8.0 - w.z) / r.z);
+    float o; vec3 c = hall(toField(w + r * max(k, 0.0)), 1.0, vec3(0.0), o);
+    float f = 0.10 + 0.90 * pow(1.0 + d.y * 1.0 - abs(n.y) * 0.5, 5.0); // чем положе взгляд, тем зеркальнее
+    return below * vec3(0.30, 0.52, 0.56) * (1.0 - f) + c * (0.35 + 0.65 * f) + vec3(0.002, 0.010, 0.014);
+  }
+  vec3 floorBase(vec2 p, vec2 uv) {
+    vec2 d = p - u_hlens.xy;
+    p -= d * min(u_hlens.z / max(dot(d, d), 900.0), 3.0);
+    vec3 add = u_gi > 0.5 ? smoothLight(uv) * 0.05 : vec3(0.02);
+    float wet, lod = max(0.0, log2(1.6 * 720.0 / u_res.x));
+    vec3 c = hall(p, lod, add, wet);
+    if (wet > 0.01) c = mix(c, pool(p, c), wet);
+    return shoulder(c);
+  }
+  #else
   vec3 floorBase(vec2 p, vec2 uv) {
     float up = u_vy.y + u_vy.x; // верх холста: картина неба растянута до него
     vec2 q = vec2(p.x / 720.0, 1.0 - (1.0 - p.y / 960.0) / up);
@@ -323,6 +352,7 @@
     if (u_gi > 0.5) col += shoulder(shine(smoothLight(uv), 0.8) * (mix(0.105, 0.045, u_solo) + (0.18 + 0.44 * u_solo) * art));
     return col;
   }
+  #endif
   // ---- Корпус корабля пришельцев ----
   // Обшивка в координатах корабля — едет вниз вместе с плитами: панели со швами, фаской и заклёпками,
   // кое-где решётки вентиляции и иллюминаторы; поперёк — шпангоуты; через четыре ряда — полосы ходовых огней,
@@ -464,6 +494,17 @@
   }
   // Глубина под полем: картина рифа, прижатая к низу экрана. Водоросли и веера качаются, по дну и кораллам бегут
   // блики, сверху падают косые лучи; у поля воду подсвечивают закат, мяч и взрывы. w — точка поля, y больше 960.
+  #ifdef HALL
+  vec3 deepAt(vec2 w, vec2 uv) { // затопленный низ зала
+    float t = u_time, dn = w.y - 960.0, wet;
+    vec2 q = w + vec2(2.6 * sin(w.y * 0.021 + t * 0.9) + 1.4 * sin(w.y * 0.05 - t * 1.4), 1.6 * sin(w.x * 0.03 + t * 0.8));
+    vec3 c = hall(q, 0.0, u_gi > 0.5 ? texture(u_light, vec2(uv.x, 0.012)).rgb * exp(-dn / 130.0) * 0.10 : vec3(0.0), wet);
+    c *= vec3(0.34, 0.72, 0.80) * (1.0 + 0.55 * (caustic(vec2(w.x * 1.4, dn * 2.0), t * 0.7) - 0.12));
+    float x = w.x + dn * 0.3 + 6.0 * sin(dn * 0.02 + t * 0.5), ray = vn(vec2(x * 0.018 + t * 0.04, t * 0.09)) * 0.65 + vn(vec2(x * 0.05 - t * 0.07, 7.0 + t * 0.15)) * 0.35;
+    c += vec3(0.02, 0.11, 0.13) * (0.35 + smoothstep(0.42, 0.9, ray)) * exp(-dn / 260.0) * (0.35 + u_csea * 0.6 + u_cball * 0.7);
+    return shoulder(c) + (h21(gl_FragCoord.xy) - 0.5) / 200.0;
+  }
+  #else
   vec3 deepAt(vec2 w, vec2 uv) {
     float t = u_time, up = u_deep.x - w.y, dn = w.y - 960.0;
     vec2 q = vec2(w.x / 720.0, 1.0 - max(up, 1.0) / 640.0);
@@ -485,6 +526,7 @@
     }
     return shoulder(c * 1.05) + (h21(gl_FragCoord.xy) - 0.5) / 200.0; // крупинка шума прячет ступени градиента
   }
+  #endif
   vec3 fieldAt(vec2 sp, vec2 uv) {
     vec2 p = sp + u_shake * 0.35;                            // пол — с параллаксом
     if (u_won < 0.5) return floorAt(p, uv);
@@ -845,6 +887,7 @@
     initBlast();
     initSpots();
     initGeode();
+    initDisco();
     initShades();
     R.ok = true;
   }
@@ -1017,6 +1060,25 @@
     gl.useProgram(pMain.p);
   };
   R.geodeDraw = (mode, n) => { flush(); geode.draw(mode, n); gl.useProgram(pMain.p); };
+
+  // Зеркальный шар и его зал (disco-gl.js) — так же: приезжают, когда уровень близко. R.hall — свет зала в этом кадре (disco-draw.js)
+  let disco = null, discoOn = false;
+  R.discoReady = false; R.hall = null;
+  function initDisco() { disco = null; R.discoReady = false; R.hall = null; if (discoOn) { discoOn = false; R.discoArt(); } }
+  R.discoArt = (later = false) => {
+    if (discoOn || !R.ok || location.protocol === 'file:') return;
+    if (later) { AK.DiscoGL.fetch().catch(() => {}); return; }
+    discoOn = true;
+    const Q = AK.DiscoGL, mine = disco = Q.painter(gl, program, full, VS_FULL, hdr, FS_BG.replace('precision highp float;', 'precision highp float;\n#define HALL\n' + Q.LIB + Q.HALL));
+    mine.load().then(() => { if (disco === mine) R.discoReady = true; }).catch(e => {
+      if (disco !== mine || gl.isContextLost()) return;
+      console.warn('No ballroom pictures:', e.message); disco = null; discoOn = false;
+    });
+  };
+  R.discoState = () => disco.state;
+  R.discoData = () => disco.data;
+  R.discoPrepare = e => { disco.prepare(e, canvas.width, canvas.height); }; // до R.begin: пятна на стенах
+  R.discoDraw = (mode, e, n) => { flush(); disco.draw(mode, view, canvas.width, e, n); gl.useProgram(pMain.p); };
 
   R.resize = function (pw, ph) {
     if (!R.ok) return;
@@ -1235,35 +1297,36 @@
     gpuPoll();
     gpuStart('main');
     frameShake = [shx, shy];
-    paintSky();
+    if (!R.hall) paintSky();
     to(msaa || T.scene);
     gl.disable(gl.BLEND);
     const gi = R.gi ? 1 : 0;
     if (gi) bindTex(3, AK.GI.light.tex);
-    gl.useProgram(pBg.p);
-    gl.uniform1f(pBg.u.u_time, time);
-    gl.uniform3fv(pBg.u.u_c1, c1);
-    gl.uniform3fv(pBg.u.u_c2, c2);
-    gl.uniform2f(pBg.u.u_shake, shx, shy);
-    gl.uniform1f(pBg.u.u_gi, gi);
-    gl.uniform1i(pBg.u.u_light, 3);
-    gl.uniform2f(pBg.u.u_res, canvas.width, canvas.height);
-    fieldY(pBg.u.u_vy);
-    gl.uniform3f(pBg.u.u_deep, V1, R.deep ? 1 : 0, reef.at ? Math.min(1, (performance.now() - reef.at) / 900) : 0);
-    gl.uniform1i(pBg.u.u_reef, 7); gl.uniform1i(pBg.u.u_reefm, 12);
+    const bg = R.hall ? disco.bg : pBg, u = bg.u;
+    gl.useProgram(bg.p);
+    gl.uniform1f(u.u_time, time);
+    gl.uniform3fv(u.u_c1, c1);
+    gl.uniform3fv(u.u_c2, c2);
+    gl.uniform2f(u.u_shake, shx, shy);
+    gl.uniform1f(u.u_gi, gi);
+    gl.uniform1i(u.u_light, 3);
+    gl.uniform2f(u.u_res, canvas.width, canvas.height);
+    fieldY(u.u_vy);
+    gl.uniform3f(u.u_deep, V1, R.deep ? 1 : 0, reef.at ? Math.min(1, (performance.now() - reef.at) / 900) : 0);
+    gl.uniform1i(u.u_reef, 7); gl.uniform1i(u.u_reefm, 12);
     bindTex(7, reef.tex[0]); bindTex(12, reef.tex[1]);
-    gl.uniform3fv(pBg.u.u_amb, R.amb);
-    gl.uniform1f(pBg.u.u_dark, R.dark); gl.uniform1f(pBg.u.u_solo, R.solo);
+    gl.uniform3fv(u.u_amb, R.amb);
+    gl.uniform1f(u.u_dark, R.dark); gl.uniform1f(u.u_solo, R.solo);
     const sh = shipU;
-    gl.uniform4f(pBg.u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
-    gl.uniform4f(pBg.u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
-    gl.uniform4f(pBg.u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, 0);
-    gl.uniform1i(pBg.u.u_sky, 6);
+    gl.uniform4f(u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
+    gl.uniform4f(u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
+    gl.uniform4f(u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, 0);
+    gl.uniform1i(u.u_sky, 6);
     const live = R.skyEvery && liveSky; // остановили — снова сама картина
-    gl.uniform4fv(pBg.u.u_skyr, live ? SKY_RECT : WHOLE);
-    gl.uniform1f(pBg.u.u_skyl, live ? 0 : Math.max(0, Math.log2(skyW * 0.5 / canvas.width) - 0.25));
-    bindTex(6, live ? liveSky.tex : skyTex);
-    waterUniforms();
+    gl.uniform4fv(u.u_skyr, live ? SKY_RECT : WHOLE);
+    gl.uniform1f(u.u_skyl, live ? 0 : Math.max(0, Math.log2(skyW * 0.5 / canvas.width) - 0.25));
+    if (R.hall) disco.hall(u, R.hall); else bindTex(6, live ? liveSky.tex : skyTex);
+    waterUniforms(u);
     full();
     const t = msaa || T.scene;
     batchTo(t.fb, t.w, t.h, shx, shy, true);
@@ -1315,8 +1378,8 @@
   const wat = { w: null, hull: null };
   let wTex = null, wTw = 0, wTh = 0;
   R.water = function (w, hull = null) { wat.w = w; wat.hull = hull; };
-  function waterUniforms() {
-    const w = wat.w, u = pBg.u;
+  function waterUniforms(u) {
+    const w = wat.w;
     // сэмплер воды смотрит в свой блок всегда: по умолчанию он смотрел бы в нулевой, где лежит цель рендера
     gl.uniform1i(u.u_wtex, 4);
     gl.uniform1f(u.u_won, w ? 1 : 0);

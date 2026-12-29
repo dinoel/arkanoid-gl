@@ -32,6 +32,7 @@
     if (G.cav) return 'wave';
     if (G.tower) return 'floor';
     if (G.geode) return 'geode';
+    if (G.disco) return 'disco';
     if (code && !code.done) return code.order ? 'bells' : 'stars';
     if (f.keys.length && !G.puzzle.flip.a) return 'keys';
     if (f.lamp && !G.puzzle.flip[f.lamp.pz.fires]) return 'switch';
@@ -43,6 +44,7 @@
     if (stage === 'wave') return AK.Cavalry.stage(G);
     if (stage === 'floor') return Math.min(G.tower.n + 1, G.tower.floors.length) + '/' + G.tower.floors.length;
     if (stage === 'geode') return Math.round(100 * AK.Geode.done(G)) + '%';
+    if (stage === 'disco') return Math.round(100 * AK.Disco.done(G)) + '%';
     if (stage === 'switch') return '↗';
     if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.order || code.lamps).length;
     if (stage === 'lamps') return [...f.gate.pz.needs].filter(g => AK.Puzzle.flipped(G, g)).length + '/' + f.gate.pz.needs.length;
@@ -123,7 +125,7 @@
 
   // Кристалл: взят ли. В башне их по одному на этаж — нужны все; count — сколько уже
   function gem(G) {
-    if (!G.tower) return { got: G.cav ? G.cav.shell.got : G.geode ? AK.Geode.gem(G) : !G.focus.gem.alive, count: '' };
+    if (!G.tower) return { got: G.cav ? G.cav.shell.got : G.geode ? AK.Geode.gem(G) : G.disco ? AK.Disco.gem(G) : !G.focus.gem.alive, count: '' };
     const [n, all] = AK.Tower.gemsOf(G);
     return { got: n === all, count: ' ' + n + '/' + all };
   }
@@ -294,15 +296,15 @@
     const path = preview ? preview.path ||= [] : null, fire = G.lit(b), gone = gun ? [] : null;
     let x = b.x, y = b.y, dx = Math.cos(angle), dy = Math.sin(angle), from = 0, last = null, skip = b.skip, legs = 0, blown = 0, volt = b.volt || 0, bumped = b.bumped;
     if (gun) { x = gun.x + dx * AK.Gear.MUZZLE * gun.q; y = gun.y + dy * AK.Gear.MUZZLE * gun.q; }
-    const wind = !gun && AK.Fan.any(G), odd = !gun && !!G.geode && AK.GeodeTricks.bends(G), windy = wind || odd; // odd — путь гнут руда или водопад в глыбе
+    const wind = !gun && AK.Fan.any(G), odd = !gun && !!G.geode && AK.GeodeTricks.bends(G), pit = !gun && !!G.disco && AK.Disco.bends(G), windy = wind || odd || pit; // odd — путь гнут руда или водопад в глыбе, pit — дыра в зеркальном шаре
     if (preview) { path.length = 0; preview.count = 0; preview.toy = null; (preview.joints ||= []).length = 0; preview.holes = gone; }
     for (;;) {
       // в ветре — шаг за шагом, как полетит мяч; до ветра — одним прямым участком
       let limit = Infinity;
       if (windy) {
         tip.x = x; tip.y = y; tip.vx = dx * speed; tip.vy = dy * speed;
-        const w = wind && AK.Fan.turn(G, tip, G.STEP / substeps), u = odd && AK.GeodeTricks.turn(G, tip, G.STEP / substeps);
-        if (blown < GALE && (w || u)) { dx = tip.vx / speed; dy = tip.vy / speed; limit = step; blown++; } else limit = Math.min(wind ? AK.Fan.reach(G, x, y, dx, dy, step) : Infinity, odd ? AK.GeodeTricks.reach(G, x, y, dx, dy, step) : Infinity);
+        const w = wind && AK.Fan.turn(G, tip, G.STEP / substeps), u = odd ? AK.GeodeTricks.turn(G, tip, G.STEP / substeps) : pit && AK.Disco.turn(G, tip, G.STEP / substeps, from / speed);
+        if (blown < GALE && (w || u)) { dx = tip.vx / speed; dy = tip.vy / speed; limit = step; blown++; } else limit = Math.min(wind ? AK.Fan.reach(G, x, y, dx, dy, step) : Infinity, odd ? AK.GeodeTricks.reach(G, x, y, dx, dy, step) : pit ? AK.Disco.reach(G, x, y, dx, dy, step) : Infinity);
       }
       cast(G, x, y, b.r, dx, dy, from, step, substeps, last, skip, preview, limit, gone, fire);
       if (G.geode) {
@@ -314,6 +316,7 @@
         const e = from + AK.GeodeTricks.meet(G, x, y, b.r, dx, dy);
         if (e < seen.d) { seen.d = e; seen.target = { kind: 'eel', x: 0, y: 0, rad: 0 }; }
       }
+      if (G.disco) { const q = AK.Disco.meet(G, x, y, b.r, dx, dy, from, seen.d, speed); if (q) { seen.d = AK.Disco.met; seen.target = q; } }
       const { d, target: k } = seen, ex = x + (d - from) * dx, ey = y + (d - from) * dy;
       if (path) path.push(x, y, ex, ey);
       if (preview && G.focus.timed && limit !== step) openings(G, preview, x, y, b.r, dx, dy, from, d, k);
@@ -361,7 +364,7 @@
       return;
     }
     const { b, angle, path = a.path = [] } = a;
-    if (a.traced !== angle || (G.geode && (G.geode.falls.length || AK.Geode.moving(G) || AK.GeodeTricks.lively(G)))) { a.traced = angle; a.distance = trace(G, b, angle, a); }
+    if (a.traced !== angle || (G.geode && (G.geode.falls.length || AK.Geode.moving(G) || AK.GeodeTricks.lively(G))) || (G.disco && AK.Disco.lively(G))) { a.traced = angle; a.distance = trace(G, b, angle, a); }
     const gun = b.grip && G.gears.find(g => g.ball === b);
     if (gun) gun.a = angle;
     const x = path[path.length - 2], y = path[path.length - 1];
@@ -422,7 +425,7 @@
     r.lit(0);
     if (f.result && G.tower) return;
     if (f.result) {
-      if (G.puzzle.echo || G.geode) return; // там светает само (echo.js, geode.js)
+      if (G.puzzle.echo || G.geode || G.disco) return; // там светает само (echo.js, geode.js)
       const a = -G.clearT * 3.2, p = f.lantern;
       for (const s of [0, Math.PI]) {
         const u = a + s;
