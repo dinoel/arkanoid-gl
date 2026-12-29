@@ -159,7 +159,7 @@
     R.rect(L - 4, T, 4, H - T); R.rect(RX, T, 4, H - T); R.rect(L - 4, T - 4, RX - L + 8, 4);
     // лампы (lamps.js) светят в свой конус (см. gi.js); в список источников — раньше мячей, чтобы при
     // мультиболе в растр уходили лишние мячи, а не лампы
-    for (const s of spots) if (!s.over) { const k = s.gi || 1; R.giSpot(s.x, s.y, s.r, s.col[0] * k, s.col[1] * k, s.col[2] * k, s.ang, s.half, s.soft); }
+    for (const s of spots) if (!s.over && !s.tilt) { const k = s.gi || 1; R.giSpot(s.x, s.y, s.r, s.col[0] * k, s.col[1] * k, s.col[2] * k, s.ang, s.half, s.soft); }
     if (g.geode) AK.GeodeDraw.gi(g, t); // статуя: куски лягут поверх и заслонят её
     // кирпичи заслоняют свет и слабо светятся своим цветом; взрывные тлеют оранжевым; удар вспыхивает.
     // Стекло свет пропускает, растаявший призрак — тоже.
@@ -1399,6 +1399,7 @@
       if (g.geode) AK.GeodeDraw.under(g, t); // глыба со всеми кусками и статуей
       else if (g.disco) AK.DiscoDraw.under(g, t);
       else for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
+      AK.Lamps.rays(g, t, gloom);
       for (const e of g.explQ) if (e.k && !g.geode) armed(g, e, t);
       AK.Lamps.over(g, t);
       AK.Gear.over(g, t);

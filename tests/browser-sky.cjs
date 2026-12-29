@@ -74,14 +74,19 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
     AK.play('classic', { seed: 7, level: 11, score: 0, lives: 3 }); for (let i = 0; i < 90; i++) up.call(G, 1 / 60);
     const a = look(false), b = look(true), c = look(true); let n = 0;
     for (let i = 0; i < a.length; i += 4) { if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; }
+    const tilt = () => { AK.Draw.frame(5); return G.spots.filter(q => q.tilt > 0.2 && q.tilt < 0.8).length / G.spots.length; }; // сколько прожекторов приподнято
+    out.up = [tilt()];
     Object.assign(out, { on: R.gloss, part: n / (w * q), more: mean(b) / mean(a), still: Math.abs(mean(c) / mean(b) - 1) });
-    AK.play('classic', { seed: 7, level: 4, score: 0, lives: 3 }); AK.Draw.frame(5); out.boss = R.gloss;
-    AK.playPuzzle(0); AK.Draw.frame(5); out.puzzle = R.gloss; out.error = gl.getError();
+    AK.play('classic', { seed: 7, level: 34, score: 0, lives: 3 }); out.up.push(tilt());
+    AK.play('classic', { seed: 7, level: 4, score: 0, lives: 3 }); out.up.push(tilt()); out.boss = R.gloss;
+    AK.playPuzzle(0); out.up.push(tilt()); out.puzzle = R.gloss;
+    R.shine = false; AK.play('classic', { seed: 7, level: 11, score: 0, lives: 3 }); out.up.push(tilt()); out.error = gl.getError();
     R.shine = false; R.giOn = lit; G.update = up; AK.Show.update = show; AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 }); return out;
   })()`);
   assert.ok(gloss.on && gloss.part > 0.02 && gloss.part < 0.5, 'кирпичи отражают свет: ' + JSON.stringify(gloss));
   assert.ok(gloss.more > 0.9 && gloss.more < 1.15 && gloss.still < 0.01, 'без засветки и мигания: ' + JSON.stringify(gloss));
   assert.deepEqual([gloss.boss, gloss.puzzle, gloss.error], [false, false, 0]);
+  assert.deepEqual(gloss.up, [1, 0, 0, 0, 0], 'прожекторы приподняты на обычном уровне, но не в темноте, не у босса, не в головоломке и не без ссылки');
 
   // ---- Потеря WebGL ----
   await evaluate("window.lose = document.getElementById('live').getContext('webgl2').getExtension('WEBGL_lose_context'); lose.loseContext()");

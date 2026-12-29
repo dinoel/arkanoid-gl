@@ -44,20 +44,51 @@
   const lights = [], SOLO = Lamps.SOLO = { low: 0.8, gain: 0.85, show: 1.5, wide: 0.35 }; // show — нижние боковые: до босса их лучи почти не достают, им играть музыку в полную силу
   // Удильщик спрятался в темноте (hunt.js): верхние прожекторы гаснут, нижние играют, но уже тише
   const lost = (g, q) => 1 - (q.row < 1 ? 0.88 : 0.45) * (g.boss?.lurk || 0);
+  // Проба (?shine=1): на обычных уровнях прожекторы приподняты над стеной и светят на неё сверху вниз, как на сцене. Луч проходит
+  // над кирпичами и ложится пятном туда, куда лампа целится (q.far, lightshow.js): ближе цель — круче наклон и круглее пятно.
+  // В темноте дальних морей лампа по-прежнему заливает полполя
+  const raised = g => R.gi && R.gloss && !g.dark, CONE = 0.2;
   Lamps.lights = (g, gloom) => {
     lights.length = 0;
-    for (const q of g.spots) Lamps.place(q);
+    const up = raised(g);
+    for (const q of g.spots) { Lamps.place(q); q.tilt = up ? Math.atan(R.RISE / q.far) : 0; q.cone = CONE * lerp(0.85, 1.15, q.open); }
     R.shades(R.solo > 0.01 && g.boss ? AK.Shadows.cast(g.spots, g.bricks) : g.disco ? AK.Shadows.cast(g.spots, AK.DiscoDraw.solid(g)) : 0);
     for (const q of g.spots) {
       const K = Lamps.KINDS[q.kind], solo = R.solo, wide = K.flood ? R.dark * (1 - solo) : 0, s = q.light || (q.light = { col: [0, 0, 0] });
       const e = lerp(K.e, K.flood || K.e, wide) * lerp(q.e, SOLO.low + SOLO.gain * (q.row > 0 ? SOLO.show : 1) * q.e, solo) * (1 - 0.72 * gloom) * (q.burn > 0 ? 1 + 1.3 * R.dark : 1) * lost(g, q);
       if (e < 0.4) continue;
-      s.sha = q.sha; s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = lerp(Lamps.GI, 1.2, wide) * (1 - 0.15 * solo); s.half = lerp(K.half * lerp(0.85, 1.1, q.open) * (1 + SOLO.wide * solo), Lamps.FLOOD, wide); s.soft = lerp(Lamps.SOFT, 1, wide);
+      s.tilt = q.tilt; s.cone = q.cone; s.sha = q.sha; s.x = q.bx; s.y = q.by; s.r = K.src; s.ang = q.a; s.gi = lerp(Lamps.GI, 1.2, wide) * (1 - 0.15 * solo); s.half = lerp(K.half * lerp(0.85, 1.1, q.open) * (1 + SOLO.wide * solo), Lamps.FLOOD, wide); s.soft = lerp(Lamps.SOFT, 1, wide);
       for (let i = 0; i < 3; i++) s.col[i] = q.c[i] ** 1.5 * e; // сам свет гуще, чем лампа: иначе у лампы пол выгорает добела
       lights.push(s);
     }
     if (g.boss && g.boss.lights) for (const s of g.boss.lights()) lights.push(s); // взгляд Горгоны
     return lights;
+  };
+  // Пятна на стене и в них — короткие тени кирпичей: свет падает сбоку. add < 1 — где сошлись несколько пятен, ярче почти не становится
+  const DEEP = 9, SHADE = {}; // толщина кирпича, px
+  function pools(g) {
+    R.lit(0);
+    for (const q of g.spots) if (q.e > 0.03) { col(q.c, 0.16 * q.e, 1, 0.75); R.pool(q.bx, q.by, q.a, q.tilt, q.cone); }
+    for (const q of g.spots) {
+      const c = Math.cos(q.a), s = Math.sin(q.a), tc = Math.cos(q.tilt), ts = Math.sin(q.tilt), edge = Math.cos(q.cone);
+      if (q.e > 0.15) for (const k of g.bricks) {
+        const dx = k.x - q.bx, dy = k.y - q.by, l = dx * c + dy * s;
+        if (l < 60 || l > 480 || !k.alive || k.ghost || k.kind === 'glass' || k.show < 1) continue;
+        const D = Math.hypot(dx, dy, R.RISE), a = ((l * tc + R.RISE * ts) / D - edge) / (1 - edge);
+        if (a < 0.08) continue;
+        const W = k.world, n = k.n * 2, v = SHADE[n] || (SHADE[n] = new Float32Array(n));
+        R.color(0, 0.004, 0.02, 0.2 * Math.min(1, 1.6 * a) * Math.min(1, q.e));
+        for (let j = 1; j < 3; j++) { // два слоя: дальний край тени светлее
+          const far = Math.min(30, DEEP * D / R.RISE) / D * (0.35 + 0.35 * j);
+          for (let i = 0; i < n; i += 2) { v[i] = W[i] + dx * far; v[i + 1] = W[i + 1] + dy * far; }
+          R.poly(v);
+        }
+      }
+    }
+  }
+  // Сами лучи — перед стеной, поверх кирпичей; где луч лёг на стену, он кончается
+  Lamps.rays = (g, t, gloom) => {
+    if (raised(g)) for (const q of g.spots) if (q.e > 0.03) { col(q.c, 0.42 * q.e / (0.7 + 0.3 * q.e) * (1 - 0.4 * gloom), 1, 1); R.beam(q.bx, q.by, q.a, 1.5 * q.cone, 1.45 * q.far + 70, t * 0.5 + q.seed); }
   };
   // Дымка луча — на полу, под кирпичами
   Lamps.beams = (g, t, gloom) => {
@@ -68,6 +99,7 @@
       col(c, 0.12 * dark, 1, 1); R.soft(b.x, b.y, 240); col(c, 0.12 * dark, 1, 1); R.soft(b.x, b.y, 105);
     }
     if (g.disco) { AK.DiscoDraw.beams(g, t, 3.7 * k); return; }
+    if (raised(g)) { pools(g); return; }
     for (const q of g.spots) {
       const K = Lamps.KINDS[q.kind];
       if (q.e < 0.03) continue;

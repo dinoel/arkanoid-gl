@@ -140,13 +140,15 @@ test('светомузыка: в каждом море все лампы вод�
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/lightshow.js'), 'utf8'), { window: { AK } });
   for (let sea = 1; sea <= 10; sea++) {
     G.newGame(5, false, sea * 4 - 3, 'classic');
-    const seen = G.spots.map(() => ({ lo: 9, hi: -9, main: new Set(), top: 0 }));
+    const seen = G.spots.map(() => ({ lo: 9, hi: -9, main: new Set(), top: 0, near: 999, far: 0 }));
     on = true;
     for (let i = 0; i < 30 * 40; i++) {
       now += dt; AK.Show.update(G, now);
-      if (i > 60) G.spots.forEach((q, j) => { const o = seen[j]; o.lo = Math.min(o.lo, q.a); o.hi = Math.max(o.hi, q.a); o.top = Math.max(o.top, q.e); o.main.add(q.c.indexOf(Math.max(...q.c))); });
+      if (i > 60) G.spots.forEach((q, j) => { const o = seen[j]; o.lo = Math.min(o.lo, q.a); o.hi = Math.max(o.hi, q.a); o.top = Math.max(o.top, q.e); o.near = Math.min(o.near, q.far); o.far = Math.max(o.far, q.far); o.main.add(q.c.indexOf(Math.max(...q.c))); });
     }
     seen.forEach((o, j) => assert.ok(o.hi - o.lo > 0.5 && o.main.size > 1 && o.top > 0.9, `море ${sea}, лампа ${G.spots[j].kind} ${j}: луч ходит на ${(o.hi - o.lo).toFixed(2)} рад, цветов ${o.main.size}, ярче всего ${o.top.toFixed(2)}`));
+    // приподнятая лампа (?shine=1): пятно ходит ближе и дальше, но не под самую лампу и не через всё поле
+    seen.forEach((o, j) => assert.ok(o.near > 80 && o.far < 350 && o.far - o.near > 50, `море ${sea}, лампа ${j}: светит на ${Math.round(o.near)}–${Math.round(o.far)} px`));
     on = false;
     for (let i = 0; i < 30 * 8; i++) { now += dt; AK.Show.update(G, now); }
     for (const q of G.spots) { assert.ok(Math.abs(q.a - q.ang) < 0.15, 'в покое стоит'); q.c.forEach((v, i) => near(v, q.col[i], 0.02, 'цвет моря ' + sea)); }

@@ -20,6 +20,11 @@ function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
     .flatMap(e => (e.isDirectory() ? files(path.join(dir, e.name)) : path.join(dir, e.name)));
 }
+// Пробелы вокруг знаков в шейдерах. Минус перед подстановкой не трогаем: число в ней может само быть с минусом
+function tight(code) {
+  return code.replace(/`#version[^`]*`/g, shader => shader.split(/(\$\{[^}]*\})/).map((part, i) => (i % 2 ? part : part.split('\n').map(line => (line[0] === '#' ? line
+    : line.replace(/ *([=*/<>?:,;(){}&|]) */g, '$1').replace(/([\w)\].]) ([+-]) (?=[\w(])/g, '$1$2'))).join('\n'))).join(''));
+}
 // В начале записи — подпись программы, которая её сжала (ID3); игре она не нужна, сам звук начинается за ней
 function untag(mp3) {
   if (mp3.toString('latin1', 0, 3) !== 'ID3') return mp3;
@@ -53,7 +58,7 @@ function build() {
   const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\r\n/g, '\n').replace(/<script src="debug\/[^\n]*\n/g, '');
   const scripts = [...page.matchAll(SCRIPT)].map(m => m[1]);
   // Пояснения и отступы внутри шейдеров — для esbuild часть строки, так что их убираем сами
-  const code = scripts.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/(^|\s)\/\/ [^\n`]*[А-Яа-яЁё][^\n`]*/g, '$1').replace(/^[ \t]+/gm, '')).join('\n;\n');
+  const code = scripts.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/(^|\s)\/\/ [^\n`]*[А-Яа-яЁё][^\n`]*/g, '$1').replace(/^[ \t]+/gm, '')).map(tight).join('\n;\n');
   const html = page.replace(SCRIPT, '').replace('</body>', '<script src="game.js"></script>\n</body>')
     .replace(/<style>[\s\S]*?<\/style>/, css => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s+/gm, ''))
     .replace(/^\s+/gm, '');

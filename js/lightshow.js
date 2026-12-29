@@ -139,11 +139,14 @@
       if (g.disco) duty(g, clk, dt);
       for (const q of S.spots) {
         const idle = q.ang + q.amp * Math.sin(t * q.fr + q.ph);
-        const target = clk ? aim(q, FIGS[S.fig](q, S.n, g)) : idle;
+        const p = clk && FIGS[S.fig](q, S.n, g), target = p ? aim(q, p) : idle;
         q.af += (target - q.af) * (1 - f(clk ? follow : 25));
         let a = q.af + nod * q.side;
         if (q.row < 0) a -= leadOff * (q.x < W / 2 ? 1 : -1); // выше нота — ближе к середине
         q.a = idle + (a - idle) * D + 0.4 * q.sw; // толкнули лампу — качнулся и луч
+        // докуда светит приподнятая лампа (lamps-draw.js): до цели, а цель далеко — пятно гуляет само; на долю подпрыгивает
+        const far = 225 + 55 * Math.sin(t * 0.43 + q.ph * 1.7) + (q.row < 0 ? 45 * leadOff : 0);
+        q.far += (clamp(p ? Math.min(Math.hypot(p[0] - q.x, p[1] - q.y), far + 40) : far, 110, 320) * (1 - 1.6 * nod) - q.far) * (1 - f(clk ? 0.6 * follow : 3));
         if (star && q.row < 1) q.a += wrap(aim(q, [star.x, star.y]) - q.a) * LEAD[q.row + 1] * g.solo;
         if (g.disco) { // зажёгся — и повёл луч к шару; очередь прошла — отвёл
           const to = aim(q, [AK.Disco.X + 16 * Math.sin(t * 0.7 + q.ri * 2.1), AK.Disco.Y + 16 * Math.cos(t * 0.53 + q.ri)]), off = wrap(to - q.norm), u = clamp((q.duty - 0.2) / 0.8, 0, 1);

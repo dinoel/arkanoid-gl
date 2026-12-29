@@ -14,6 +14,8 @@
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
   const HAZE = 6; // дымка луча лампы (R.beam)
   const SPOT = 7; // прожектор: кадры картинки (R.spot)
+  const POOL = 8; // пятно света на стене от приподнятой лампы (R.pool)
+  const RISE = 84; // насколько такая лампа поднята над стеной, px
   const ROUND = "4.5"; // px: радиус скругления углов кирпича (не больше ширины фаски)
   const PILLOW = '4.5'; // px: ширина подушки у края
   const DOME = 7; // блеск: этим числом в R.faceM записан наклон у края грани
@@ -43,7 +45,7 @@
   uniform int u_ns; uniform vec3 u_sp[${MAX_TOP}]; uniform vec4 u_sd[${MAX_TOP}]; uniform vec3 u_sc[${MAX_TOP}];
   // тени в лучах (shadows.js): строка u_sha — прожектор, поперёк — тангенс угла от оси луча; r — где луч упёрся (px вдоль оси),
   // g — насколько он там перекрыт. u_sr — строка источника (меньше нуля — теней нет)
-  uniform sampler2D u_sha; uniform float u_sr[${MAX_TOP}];
+  uniform sampler2D u_sha; uniform float u_sr[${MAX_TOP}]; uniform vec2 u_su[${MAX_TOP}];
   uniform float u_solo; // светят одни прожекторы
   // блеск (R.gloss): в полированном верхе кирпича видно всё яркое вокруг — светящаяся часть прошлого кадра; nrm — куда смотрит эта
   // точка (z — к нам), hue — чем подкрашено отражение: у камня почти ничем, у металла — его цветом
@@ -122,15 +124,22 @@
   // Считаем, как каскады на полу: диск источника виден под долей направлений ≈ r / πD, — только расстояние
   // берём с высотой лампы над кирпичом и света даём меньше (TOP_K): кирпичи светлее пола и иначе выгорают
   // до белого. n — нормаль фаски (0 — сама грань): обращённая к лампе светлее.
+  // Лампа поднята над стеной на RISE и светит сверху вниз, как прожектор на сцене: сколько от неё достаётся точке в d px от неё.
+  // s — куда смотрит (xy) и косинусы края и середины луча, t — косинус и синус наклона. Дальний конец пятна сходит на нет
+  float raised(vec2 d, vec4 s, vec2 t) {
+    float D = sqrt(dot(d, d) + ${RISE * RISE}.0);
+    return smoothstep(s.z, s.w, (dot(d, s.xy) * t.x + ${RISE}.0 * t.y) / D) * ${RISE}.0 / (t.y * D) * (1.0 - smoothstep(360.0, 530.0, D));
+  }
   vec3 topLight(vec2 p, vec2 n) {
     vec3 s = vec3(0.0);
     for (int i = 0; i < ${MAX_TOP}; i++) {
       if (i >= u_ns) break;
       vec2 d = p - u_sp[i].xy;
       float D = max(length(d), 1e-3);
-      float cone = u_sd[i].z < -1.0 ? 1.0 : smoothstep(u_sd[i].z, u_sd[i].w, dot(d / D, u_sd[i].xy)); // ниже −1 — светит во все стороны
+      bool up = u_su[i].y > 0.0;
+      float cone = up ? raised(d, u_sd[i], u_su[i]) : u_sd[i].z < -1.0 ? 1.0 : smoothstep(u_sd[i].z, u_sd[i].w, dot(d / D, u_sd[i].xy)); // ниже −1 — светит во все стороны
       if (cone <= 0.0) continue;
-      float k = cone * ${TOP_K / Math.PI} * u_sp[i].z / sqrt(D * D + ${TOP_H * TOP_H}.0) * (0.45 + 0.55 * smoothstep(0.0, 110.0, D)); // вплотную к лампе свет скользит вдоль грани
+      float k = up ? cone * 0.018 : cone * ${TOP_K / Math.PI} * u_sp[i].z / sqrt(D * D + ${TOP_H * TOP_H}.0) * (0.45 + 0.55 * smoothstep(0.0, 110.0, D)); // вплотную к лампе свет скользит вдоль грани
       if (n != vec2(0.0)) k *= clamp(0.7 - 0.6 * dot(n, d / D), 0.1, 1.3);
       if (u_sr[i] >= 0.0) { // чем глубже за краем, обращённым к лампе, тем темнее: у тела есть светлый бок и тёмный
         float l = dot(d, u_sd[i].xy);
@@ -142,7 +151,7 @@
         float b = max(dot(nrm, normalize(normalize(vec3(-d, 90.0 + 0.7 * D)) + vec3(0.0, 0.0, 1.0))), 0.0);
         b *= b; b *= b; b *= b; b *= b; b *= b; b *= b;
         float c = b * b; c *= c; // мягкое пятно и в нём — острая искра
-        vec3 e = u_sc[i] * k * (b * 6.0 + c * c * 16.0) * (u_sd[i].z < -1.0 ? 2.2 : 1.0); // мяч — ярче ламп: он тут главный
+        vec3 e = u_sc[i] * k * (b * 6.0 + c * c * 16.0) * (u_sd[i].z < -1.0 ? 2.2 : up ? 0.38 : 1.0); // мяч — ярче ламп: он тут главный
         shine += hue * e / (1.0 + lum(e));
       }
     }
@@ -204,7 +213,7 @@
     float d = length(p), a = p.y / max(p.x * v_edge.x, 1e-3), n = d / v_edge.y, u = 1.0 - n;
     if (u <= 0.0 || abs(a) >= 1.0) return vec4(0.0);
     float k = 1.0 - a * a, q = a * v_edge.x * 9.0, s = v_edge.z;
-    k *= k * u * u * (1.0 + 0.6 * n) * (0.55 + 0.9 * exp(-d / 70.0)) * smoothstep(0.0, 14.0, d);
+    k *= k * u * u * (1.0 + 0.6 * n) * (0.55 + (u_gloss > 0.0 ? 0.25 : 0.9) * exp(-d / 70.0)) * smoothstep(0.0, 14.0, d);
     k *= 1.0 + smoothstep(20.0, 120.0, d) * (0.2 * sin(q + s) + 0.14 * sin(q * 2.3 - s * 1.7 + 1.0));
     float row = floor((v_uv.z - ${HAZE}.0) * 32.0 + 0.5); // R.beam: номер полоски теней плюс один
     if (row > 0.5) { // за кирпичом в луче темно; край тени чуть колышется, как всё в воде
@@ -228,6 +237,7 @@
     if (m < 0.5) return v_col;
     if (abs(m - ${HAZE}.0) < 0.5) return haze();
     if (abs(m - ${SPOT}.0) < 0.5) return spot();
+    if (abs(m - ${POOL}.0) < 0.5) return v_col * raised(v_uv.xy, vec4(1.0, 0.0, v_edge.z, 1.0), v_edge.xy);
     if (m > ${CELL - 0.5}) return cell();
     if (abs(m - ${MAT_GLASS}.0) < 0.5) { // гладкое, без узора (стекло, кристалл, призрак): отражает всё, что вокруг, как есть
       nrm = normalize(vec3(v_lit.yz * ${(0.42 / 7).toFixed(3)}, 1.0)); hue = vec3(min(v_col.a * 4.0, 1.0));
@@ -1387,20 +1397,22 @@
     gl.uniform1i(pMain.u.u_ns, top.n);
     if (top.n) {
       for (let i = 0; i < top.n; i++) { top.ps[i * 3] = top.p[i * 3] + shx; top.ps[i * 3 + 1] = top.p[i * 3 + 1] + shy; top.ps[i * 3 + 2] = top.p[i * 3 + 2]; }
-      gl.uniform3fv(pMain.u.u_sp, top.ps); gl.uniform4fv(pMain.u.u_sd, top.d); gl.uniform3fv(pMain.u.u_sc, top.c); gl.uniform1fv(pMain.u.u_sr, top.r);
+      gl.uniform3fv(pMain.u.u_sp, top.ps); gl.uniform4fv(pMain.u.u_sd, top.d); gl.uniform3fv(pMain.u.u_sc, top.c); gl.uniform1fv(pMain.u.u_sr, top.r); gl.uniform2fv(pMain.u.u_su, top.u);
     }
   };
 
   // Прожекторы, которые светят на верх кирпичей в этом кадре (задаются до R.begin): x, y — источник в px поля,
   // r — его радиус, ang — ось луча, half — полуугол конуса (π и больше — светит во все стороны), soft — доля полуугла, на которой свет гаснет
   // к краю (как у R.giSpot), col — излучение.
-  const top = { n: 0, p: new Float32Array(MAX_TOP * 3), ps: new Float32Array(MAX_TOP * 3), d: new Float32Array(MAX_TOP * 4), c: new Float32Array(MAX_TOP * 3), r: new Float32Array(MAX_TOP) };
+  const top = { n: 0, p: new Float32Array(MAX_TOP * 3), ps: new Float32Array(MAX_TOP * 3), d: new Float32Array(MAX_TOP * 4), c: new Float32Array(MAX_TOP * 3), r: new Float32Array(MAX_TOP), u: new Float32Array(MAX_TOP * 2) };
   R.topLights = function (list) {
     top.n = Math.min(list.length, MAX_TOP);
     for (let i = 0; i < top.n; i++) {
       const s = list[i];
       top.p.set([s.x, s.y, s.r], i * 3);
-      top.d.set(s.half < Math.PI ? [Math.cos(s.ang), Math.sin(s.ang), Math.cos(s.half), Math.cos(s.half * (1 - s.soft))] : [0, 0, -2, -1], i * 4);
+      const half = s.tilt ? s.cone : s.half, soft = s.tilt ? 1 : s.soft; // tilt — приподнята и наклонена на столько рад, cone — полуугол её луча
+      top.d.set(half < Math.PI ? [Math.cos(s.ang), Math.sin(s.ang), Math.cos(half), Math.cos(half * (1 - soft))] : [0, 0, -2, -1], i * 4);
+      top.u.set(s.tilt ? [Math.cos(s.tilt), Math.sin(s.tilt)] : [1, 0], i * 2);
       top.c.set(s.col, i * 3);
       top.r[i] = R.shaded && s.sha >= 0 ? (s.sha + 0.5) / AK.Shadows.ROWS : -1;
     }
@@ -1814,6 +1826,22 @@
     vert(x + len * c + h * sn, y + len * sn - h * c, cr, cg, cb, ca, len, -h, m);
     vert(x + len * c - h * sn, y + len * sn + h * c, cr, cg, cb, ca, len, h, m);
     face3();
+    ce0 = ce1 = ce2 = 0;
+  };
+
+  // Пятно на стене от приподнятой лампы (см. raised): ang — куда она смотрит, tilt — наклон, half — полуугол луча
+  const POOL_X = [0, 0.07, 0.25, 0.55, 0.85, 1];
+  R.RISE = RISE;
+  R.pool = (x, y, ang, tilt, half) => {
+    const c = Math.cos(ang), s = Math.sin(ang), a = RISE / Math.tan(tilt + half), b = Math.min(530, tilt > half + 0.02 ? RISE / Math.tan(tilt - half) : 530);
+    ce0 = Math.cos(tilt); ce1 = Math.sin(tilt); ce2 = Math.cos(half);
+    const n = POOL_X.length, put = (d, q) => vert(x + d * c - q * s, y + d * s + q * c, cr, cg, cb, ca, d, q, POOL);
+    ensure(2 * n);
+    for (const k of POOL_X) { // край пятна — где конус луча пересекает стену
+      const d = a + (b - a) * k, e = (d * ce0 + RISE * ce1) / ce2, w = 1.04 * Math.sqrt(Math.max(0, e * e - d * d - RISE * RISE)) + 1;
+      put(d, -w); put(d, w);
+    }
+    for (let i = 0, v = nv - 2 * n; i < n - 1; i++, v += 2) { idx[ni++] = v; idx[ni++] = v + 1; idx[ni++] = v + 2; idx[ni++] = v + 2; idx[ni++] = v + 1; idx[ni++] = v + 3; }
     ce0 = ce1 = ce2 = 0;
   };
 

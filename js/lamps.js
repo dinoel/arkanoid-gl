@@ -64,7 +64,7 @@
         kind, side, row, x: px, y: py, seed: rng.range(0, 100), col: pal[list.length % 3], pal,
         ang: side ? (side > 0 ? 0 : Math.PI) + side * rng.range(0.05, 0.4) : Math.PI / 2 + (px < W / 2 ? -1 : 1) * rng.range(0.05, 0.25), // куда смотрит в покое: чуть вниз и к середине
         half: K.half, amp: rng.range(0.04, 0.08), fr: rng.range(0.25, 0.4), ph: rng.range(0, TAU),
-        sw: 0, sv: 0, flare: 0, on: 1, burn: 0, touch: false, a: 0, c: pal[0], e: 1, open: 0.6, hx: 0, hy: 0, bx: 0, by: 0,
+        sw: 0, sv: 0, flare: 0, on: 1, burn: 0, touch: false, a: 0, c: pal[0], e: 1, open: 0.6, far: 230, hx: 0, hy: 0, bx: 0, by: 0,
       });
     };
     ROWS.forEach((y, row) => { add(L, y + rng.range(-10, 10), 1, row); add(RX, y + rng.range(-10, 10), -1, row); });
