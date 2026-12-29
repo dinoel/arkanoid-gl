@@ -26,6 +26,15 @@
   const stars = n => '★'.repeat(n) + '☆'.repeat(3 - n);
 
   // ---------- Что сохраняется: звёзды головоломок, рекорд и место, где игрок остановился ----------
+  // Начатые глыба и шар лежат отдельно от звёзд: раньше имя было одно ('geode', 'disco'), и победа стирала собственный рекорд
+  const LEFT = '-left', unfinished = (id, M) => {
+    const old = load(id);
+    if (M.valid(old)) { save(id + LEFT, old); save(id, null); }
+    const now = load(id + LEFT);
+    return M.valid(now) ? now : null;
+  };
+  // Жеода: глыба, какой её оставили после проигрыша (geode.js save); null — целая. И зеркальный шар «Последнего танца» (disco.js save)
+  let rock = unfinished('geode', AK.Geode), globe = unfinished('disco', AK.Disco);
   const records = {};
   for (const { focus: { id } } of AK.Levels) {
     const r = load(id);
@@ -46,10 +55,6 @@
   // «Морская кавалерия»: до какого выхода дошёл (cavalry.js), 0 — ещё не начинал или уже победил
   const lastWave = AK.Cavalry.ACTS.length - 1;
   let wave = Math.min(Math.max(Math.floor(Number(load('wave'))) || 0, 0), lastWave);
-  // Жеода: глыба, какой её оставили после проигрыша (geode.js save); null — целая
-  let rock = AK.Geode.valid(load('geode')) ? load('geode') : null;
-  // «Последний танец»: зеркальный шар, каким его оставили (disco.js save); null — целый
-  let globe = AK.Disco.valid(load('disco')) ? load('disco') : null;
   let classicBest = Number(load('classicBest')) || 0;
   // true — побит
   function saveClassic(score) {
@@ -176,9 +181,9 @@
       if (n) report('wave ' + (n + 1));
     },
     // Жеода: запомнить, что от неё осталось
-    geode(g) { const o = AK.Geode.save(g); if (AK.Geode.valid(o)) save('geode', rock = o); },
+    geode(g) { const o = AK.Geode.save(g); if (AK.Geode.valid(o)) save('geode' + LEFT, rock = o); },
     // …и от зеркального шара
-    disco(g) { const o = AK.Disco.save(g); if (AK.Disco.valid(o)) save('disco', globe = o); },
+    disco(g) { const o = AK.Disco.save(g); if (AK.Disco.valid(o)) save('disco' + LEFT, globe = o); },
     // Босс побеждён — его пленница в стае
     rescued(role) {
       AK.Chart.meet(role);
@@ -210,8 +215,8 @@
       $('overScore').textContent = result ? stars(result.stars) : AK.num(score);
       $('overSub').textContent = sub;
       const floor = !result && G.tower && AK.Tower.from, act = !result && G.cav ? Math.max(G.cav.n, 0) : 0;
-      if (G.geode) { if (result) save('geode', rock = null); AK.Geode.from = rock; } // та же глыба
-      if (G.disco) { if (result) save('disco', globe = null); AK.Disco.from = globe; } // тот же шар
+      if (G.geode) { if (result) save('geode' + LEFT, rock = null); AK.Geode.from = rock; } // та же глыба
+      if (G.disco) { if (result) save('disco' + LEFT, globe = null); AK.Disco.from = globe; } // тот же шар
       const hewn = !result && (G.geode ? rock : G.disco && globe);
       if (G.cav) AK.Cavalry.from = act; // ещё раз — с того же выхода
       if (result && G.cav) save('wave', wave = 0);

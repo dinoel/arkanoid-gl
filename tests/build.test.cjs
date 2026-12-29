@@ -44,3 +44,8 @@ test('сборка для Poki: состав, адреса, имя, размер
   assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы и зала меньше 5 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });
+
+test('в описании для Poki столько головоломок, сколько их в игре', () => {
+  const { game } = require('./headless.cjs'), said = fs.readFileSync(path.join(__dirname, '..', 'submission', 'README.md'), 'utf8').match(/(\w+)\s+(?:> )?hand-made/);
+  assert.equal(said?.[1], String(game(1).Levels.length));
+});
