@@ -67,6 +67,7 @@
       lit: 0, out: 0, pull: 0, breath: 0, shake: 0, // горят ли прожекторы; темнота; тяга у шара, px/с²; завод 0…1
       now: null, next: 1e9, plan: [], told: {}, queue: [], home: [],
       inside: [], fly: [], core: CORE, snap: 1, gap: Math.PI / 2, gapw: 0, turn: TURN[CORE - 1], whirl: 0, wheel: 0, rush: 0, glow: 0,
+      waltz: 0, step: 0, ball: 0,                  // бал: сколько оборотов сделала пара, её ход (1 — обычный), сколько секунд танцуют
       open: 0, hold: 0, shut: 0,                   // выбиты ли зубья большого колеса, 0…1; сколько с просвет ещё не зарастает; как быстро потом ping: 0, pinga: 0,
       run: rnd() * 6, pace: 0, key: 0, deep: 0,    // поворот шестерён и их ход, рад/с; поворот ключа; на сколько пространство внутри затянуло вглубь
       wake: null, again: false, saved: 0,
@@ -383,7 +384,7 @@
     g.ping = Math.max(0, g.ping - dt * 2.4);
     g.snap = Math.min(1, g.snap + dt / 0.8);
     if (g.rush > 0 && (g.rush -= dt) <= 0) AK.A.drag(0, 2.5);
-    works(g, dt);
+    works(g, dt); guest().waltz(g, dt);
     for (let i = 0; i < N; i++) {
       if (g.hot[i] > 0) g.hot[i] = Math.max(0, g.hot[i] - dt * 2.2);
       if (!g.hp[i] && g.gone[i] < 1) g.gone[i] = Math.min(1, g.gone[i] + dt * 5);

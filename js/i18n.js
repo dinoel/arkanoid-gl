@@ -242,7 +242,7 @@
     // Последний танец (disco.js)
     'Last Dance': 'Последний танец', 'While it plays, they dance': 'Пока играет — танцуют', 'The liner is afloat': 'Лайнер всплыл', DISCO: 'ДИСКО', 'Gold mirror': 'Золотое зеркальце',
     'Break the mirror ball and stop the music inside': 'Разбей зеркальный шар и останови музыку внутри',
-    'THEY ARE STILL DANCING': 'ОНИ ВСЁ ЕЩЁ ТАНЦУЮТ', 'Only the light shows them. Hit the pair, and they will throw the ball well': 'Их видно только в пятнах света. Попади в пару — и она метко бросит мяч',
+    'ONE PAIR COMES CLOSER': 'ОДНА ПАРА ПОДОШЛА БЛИЖЕ', 'Hit them, and they will throw the ball where most mirrors are left': 'Попади в неё — и она бросит мяч туда, где зеркал больше',
     'THE PADDLE IS A MIRROR': 'РАКЕТКА СТАЛА ЗЕРКАЛОМ', 'Lead the beam along the ball: the mirrors burst from the heat': 'Веди лучом по шару: зеркала лопаются от жара',
     'HE WINDS IT BACK': 'ОН КРУТИТ НАЗАД', 'Each pull on the record brings a mirror back. Hit him!': 'Каждый рывок пластинки возвращает зеркало. Попади в него!',
     'THE RECORD FLIES!': 'ПЛАСТИНКА УЛЕТЕЛА!', 'It cuts off a whole belt of mirrors': 'Она срезает целый пояс зеркал',

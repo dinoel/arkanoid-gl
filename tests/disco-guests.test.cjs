@@ -45,7 +45,7 @@ test('за игру двое: один добрый, один вредный, в
 test('призраки: поймали мяч — кружат, пока он у них, и бросают горячим туда, где зеркала целы', () => {
   const { G, D, L, g, b, call, secs, throwAt, heard, said } = start();
   const e = call('ghosts');
-  assert.ok(said.includes('THEY ARE STILL DANCING') && heard.includes('ghosts'));
+  assert.ok(said.includes('ONE PAIR COMES CLOSER') && heard.includes('ghosts'));
   assert.equal(L.target(g), null, 'пока проступают, сквозь них летит'); secs(3);
   // слева зеркала выбиты: бросать надо вправо
   for (const p of D.PLATES) if (D.spot(g, p)[0] < D.X + 30) { g.hp[p.id] = 0; g.gone[p.id] = 1; g.left--; }
@@ -59,6 +59,16 @@ test('призраки: поймали мяч — кружат, пока он у
   assert.ok(hit && hit.was === 2, 'попали в целое'); assert.ok(hit.x > D.X, 'справа');
   // уходят сами, и потом — тишина
   assert.ok(secs(26, () => !g.now)); assert.ok(g.next - g.t > D.GAP - 0.1);
+});
+
+test('бал: пока играет шкатулка, танцуют все и всегда; шаг у них её, а мячу они не мешают', () => {
+  const { G, D, L, g, b, call, secs } = start(), pairs = () => Array.from({ length: L.CROWD.n }, (_, i) => L.dancer(g, i)), pace = s => { const was = g.waltz, u = g.t; secs(s); return (g.waltz - was) * L.TURN / (g.t - u); };
+  g.next = 1e9; secs(9); assert.ok(pairs().every(p => p.show === 1), 'вышли все');
+  for (let k = 0; k < 40; k++) { secs(1); for (const p of pairs()) assert.ok(p.x > 60 && p.x < 660 && p.foot > 690 && p.foot < 830, 'на полу зала'); const q = pairs().sort((x, y) => x.x - y.x); assert.ok(q.at(-1).x - q[0].x > 260, 'не толпой'); }
+  assert.ok(Math.abs(pace(2) - 1) < 0.02); assert.equal(L.target(g), null, 'целиться не в кого');
+  g.now = { kind: 'breath', t: 0, n: 1 }; secs(1.5); assert.ok(pace(1) < 0.6, 'завод: вязнут'); g.now.choke = true; secs(0.4); assert.ok(pace(0.1) < 0.1, 'заклинило: замерли'); g.now = null; g.rush = 0;
+  secs(3); const e = call('ghosts'), c = L.dancer(g, e.who), p = L.pair(e); assert.ok(Math.hypot(c.x - p.x, c.foot - p.foot) < 130, 'подходит та, что танцевала рядом');
+  g.now = null; g.next = 1e9; g.stage = 'ring'; const steps = [3, 2, 1].map(n => { g.core = n; secs(3); return pace(1); }); assert.ok(steps[0] > steps[1] + 0.2 && steps[1] > steps[2] + 0.2, 'с каждым витком медленнее: ' + steps.map(x => x.toFixed(2)));
 });
 
 test('осьминог: шар дёргается вместе с пластинкой, каждый рывок возвращает зеркало; прицел это знает', () => {

@@ -1,6 +1,6 @@
 'use strict';
 // Как выглядят гости бального зала (правила — disco-guests.js, программа — disco-gl.js, картинки — tools/disco/guests.py).
-// Призраков видно там, где на них упало пятно со стены; осьминога и люстру освещают зал и шар; ракетка обрастает зеркальцами.
+// Призраков лучше всего видно там, где на них упало пятно со стены; осьминога и люстру освещают зал и шар; ракетка обрастает зеркальцами.
 // Картинка ещё едет или её нет — вместо гостя простой силуэт: мяч всё равно об него бьётся.
 (function (AK) {
   const { U } = AK, { clamp, TAU, lerp, smooth } = U;
@@ -10,8 +10,8 @@
   const who = (g, kind) => (g.now?.kind === kind ? g.now : null);
 
   const call = kind => { if (AK.DiscoGL.GUESTS[kind]) R.discoInvite(kind); };
-  // Листы — только тех, кто придёт в этой игре
-  V.prepare = G => { const g = G.disco; if (g.now) call(g.now.kind); g.plan.forEach(call); if (g.stage === 'ring' || g.wake) { call('ghosts'); call('bow'); } };
+  // Листы — только тех, кто придёт в этой игре; призраки танцуют в каждой
+  V.prepare = G => { const g = G.disco; call('ghosts'); if (g.now) call(g.now.kind); g.plan.forEach(call); if (g.stage === 'ring' || g.wake) call('bow'); };
   const o = { x: 0, y: 0, s: 1, a: 0, side: 1, f: 0, loop: 0, show: 1, glow: 0, line: 0, image: false };
   const put = (kind, more) => R.discoGuest(kind, W.env, Object.assign(o, { s: 1, a: 0, side: 1, f: 0, loop: 0, show: 1, glow: 0, line: 0, image: false }, more));
 
@@ -19,28 +19,53 @@
   V.under = (G, t) => {
     const g = G.disco, a = who(g, 'ghosts'), b = who(g, 'octo');
     if (g.wake) farewell(g.wake, t);
-    if (a) ghosts(a, t);
+    crowd(G, a, b, t);
+    if (a) ghosts(g, a, t);
     if (b) octo(b, t);
   };
-  function ghosts(e, t) {
-    const p = L.pair(e), show = L.ghostly(e), f = ((p.yaw * 24) % 24 + 24) % 24, at = { x: p.x, y: p.y, s: p.s, f: Math.min(f, 23.999), loop: 24, show, glow: e.glow };
-    if (!put('ghosts', { ...at, line: p.foot + 2, image: true, show: show * 0.8 })) {
+  // Весь бал: дальние пары раньше ближних. В темноте призраки светятся сами, а мяч, пролетая насквозь, зажигает их
+  const near = [];
+  function crowd(G, a, b, t) {
+    const g = G.disco, black = g.wake ? ease(1 - g.wake.t / 1.2) : 1, back = a ? 1 - 0.62 * L.ghostly(a) : 1; // одна пара вышла вперёд — остальные отступают в тень
+    near.length = 0;
+    for (let i = 0; i < L.CROWD.n; i++) {
+      const p = L.dancer(g, i);
+      p.show *= black * back * (a?.who === i ? (a.t < L.DANCE.rise ? 0 : ease((a.t - L.DANCE.rise - L.DANCE.stay) / L.DANCE.fade)) : 1);
+      if (b) p.show *= 1 - 0.8 * L.raised(b) * ease(1.6 - Math.abs(p.x - b.x) / 90); // осьминогу уступают место: в него целятся
+      if (p.show < 0.01) continue;
+      p.glow = 0.18 * back + 0.5 * g.out + 0.6 * (1 - g.snap);
+      for (const q of G.balls) if (!a && !q.stuck && !q.grip) p.glow += 0.9 * ease(1.4 - Math.hypot(q.x - p.x, (q.y - p.y) * 0.7) / (62 * p.s));
+      p.glow = Math.min(1, p.glow);
+      near.push(p);
+    }
+    near.sort((p, q) => p.foot - q.foot);
+    for (const p of near) pair(p, p.show, p.glow);
+  }
+  const pair = (p, show, glow) => {
+    const at = { x: p.x, y: p.y, s: p.s, f: Math.min(((p.yaw * 24) % 24 + 24) % 24, 23.999), loop: 24, show, glow };
+    return put('ghosts', { ...at, line: p.foot + 2, image: true, show: show * 0.8 }) && put('ghosts', at);
+  };
+  function ghosts(g, e, t) {
+    const p = L.pair(e), c = L.dancer(g, e.who), u = ease(e.t / (L.DANCE.rise * 0.6)), show = e.t < L.DANCE.rise ? lerp(c.show, 1, u) : L.ghostly(e);
+    if (u < 1) for (const k of ['x', 'y', 'foot', 's']) p[k] = lerp(c[k], p[k], u); // выходит из круга
+    if (!pair(p, show, Math.max(e.glow, 0.5))) {
       R.lit(0); R.color(0.45, 0.8, 0.9, 0.3 * show, 1);
       R.disc(p.x - 14, p.y - 40, 11); R.disc(p.x + 14, p.y - 36, 10); R.oval(p.x - 14, p.y + 14, 13, 0, 0, 46); R.oval(p.x + 16, p.y + 20, 26, 0, 0, 44);
       return;
     }
-    put('ghosts', at);
-    if (e.glow > 0.02) { // закружили мяч: искры разлетаются с подола
+    const fire = Math.max(e.glow, 0.45 * show * (e.rest > 0 ? 0.3 : 1));
+    if (fire > 0.02) { // вокруг подола кружат огоньки: в эту пару можно попасть. Закружили мяч — искры разлетаются
       R.lit(0);
-      for (let i = 0; i < 12; i++) { const u = (t * 0.9 + own(i, 1)) % 1, w = i / 12 * TAU + e.way * t * 5, r = 34 + 46 * u; R.color(0.6, 0.95, 1, 0.7 * e.glow * (1 - u), 1); R.disc(p.x + r * Math.cos(w), p.y + 34 * p.s + 0.35 * r * Math.sin(w) - 34 * u, 1.8); }
+      for (let i = 0; i < 12; i++) { const u = (t * 0.9 + own(i, 1)) % 1, w = i / 12 * TAU + e.way * t * 5, r = 34 + 46 * u; const px = p.x + r * Math.cos(w), py = p.y + 34 * p.s + 0.35 * r * Math.sin(w) - 34 * u; R.color(0.5, 0.9, 1, 0.22 * fire * (1 - u), 1); R.soft(px, py, 9); R.color(0.75, 1, 1, fire * (1 - u), 1); R.disc(px, py, 1.9); }
     }
   }
   // Финал. Вальс кончился: пары кружатся всё медленнее, встают, расступаются, кланяются друг другу и тают — светом вверх
-  const LAST = [[128, 752, 1.0, 1], [598, 758, 1.04, -1], [283, 690, 0.68, -1], [441, 687, 0.66, 1]], STOP = 1, BOWS = 7; // где ступают, размер, в какую сторону кружились; кадр вальса, на котором встали; последний кадр поклона
+  const LAST = [[118, 772, 0.94, 1], [604, 778, 0.97, -1], [226, 724, 0.74, -1], [500, 727, 0.75, 1], [312, 698, 0.58, 1], [414, 697, 0.57, -1]], STOP = 1, BOWS = 7; // где ступают, размер, в какую сторону кружились; кадр вальса, на котором встали; последний кадр поклона
   function farewell(w, t) {
     const T = D.T, u = w.t, from = T.burst + 0.3;
-    LAST.forEach(([x, foot, s, side], i) => {
-      const late = 0.17 * i, gone = ease((u - T.bow - 1.35 - late) / (T.free - T.bow - 1.9)), show = ease((u - from - late) / 1.1) * (1 - gone), stop = T.bow + late;
+    for (const i of [5, 4, 2, 3, 0, 1]) { // дальние раньше
+      const [x, foot, s, side] = LAST[i];
+      const late = 0.13 * i, gone = ease((u - T.bow - 1.35 - late) / (T.free - T.bow - 1.9)), show = ease((u - from - late) / 1.1) * (1 - gone), stop = T.bow + late;
       if (show > 0) {
         const left = Math.max(0, stop - u), f = STOP + 24 / L.TURN * left * left / (2 * (T.bow - T.burst)), b = ease((u - stop) / 1.1) * BOWS;
         const at = { x, y: foot - 84 * s, s, side, show, glow: 0.45 + 0.55 * gone, ...(u < stop ? { f: f % 24, loop: 24 } : { f: Math.min(b, BOWS - 0.001), loop: BOWS + 1 }) }, kind = u < stop ? 'ghosts' : 'bow';
@@ -48,13 +73,13 @@
         else { R.lit(0); R.color(0.45, 0.8, 0.9, 0.3 * show, 1); for (const d of [-16, 16]) { R.disc(x + d * s, foot - 124 * s, 11 * s); R.oval(x + d * s, foot - 60 * s, 14 * s, 0, 0, 50 * s); } }
       }
       R.lit(0);
-      for (let j = 0; j < 26; j++) { // с подола вверх уходят огоньки
+      for (let j = 0; j < 18; j++) { // с подола вверх уходят огоньки
         const v = (u - stop - 1.2 - 1.5 * own(j, 31 + i)) / (1.6 + own(j, 36 + i));
         if (v <= 0 || v >= 1) continue;
         const k = Math.sin(Math.PI * v) ** 0.7, px = x + (own(j, 41 + i) - 0.5) * 92 * s + 9 * Math.sin(t * 1.6 + j * 2.1) * v, py = foot - (12 + 128 * own(j, 46 + i)) * s - 150 * v * v - 26 * v;
         R.color(0.5, 0.86, 1, 0.09 * k, 1); R.soft(px, py, 12 * s); R.color(0.85, 1, 1, 0.8 * k, 1); R.disc(px, py, 1.7 * s);
       }
-    });
+    }
   }
   const ripple = (x, y, r, k, t) => { // круги на воде: лежат плоско
     for (let i = 0; i < 3; i++) { const u = (t * 0.55 + i / 3) % 1, q = r * (0.75 + 0.6 * u); for (let j = 0; j < 22; j++) { const w = j / 22 * TAU; R.color(0.45, 0.8, 0.85, 0.30 * k * (1 - u) * (0.5 + 0.5 * Math.sin(w * 3 + i * 2 + t)), 1); R.oval(x + q * Math.cos(w), y + q * 0.17 * Math.sin(w), -q * 0.15 * Math.sin(w), q * 0.026 * Math.cos(w), 0, 1.2); } }

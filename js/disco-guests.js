@@ -2,7 +2,8 @@
 // Гости бального зала («Последний танец», disco.js): за игру — один добрый и один вредный, по очереди и в тишине между другими событиями.
 // Как они выглядят — disco-guests-draw.js, картинки — tools/disco/guests.py.
 //
-//   ghosts — призраки танцоров. Кружат по залу, и видно их только в пятнах света. Поймают мяч — раскрутят и бросят в самое целое место шара.
+//   ghosts — пара призраков. Весь бал кружит в глубине зала, пока играет шкатулка (L.dancer), а эта пара подходит ближе. Поймает мяч —
+//            раскрутит и бросит в самое целое место шара.
 //   beam   — ракетка становится зеркалом. Прожектор светит на неё, луч отскакивает вверх: угол падения равен углу отражения, поэтому
 //            им можно вести по шару, и зеркала под ним лопаются.
 //   octo   — осьминог с граммофоном. Дёргает пластинку туда-сюда, и вместе с ней дёргается шар, а каждый рывок возвращает выбитое
@@ -17,7 +18,8 @@
   const DJ = { warn: 1.7, rise: 0.9, work: 20 * BEAT, sink: 0.9, x: 214, y: 760, s: 1.22, deep: 152, r: 60, amp: 0.42, home: 0.95 };   // y — уровень воды, deep — на сколько он под ней прячется
   const RAY = { warn: 1.5, stay: 10, fade: 0.8, tick: 0.27, wide: 20 };
   const LAMP = { down: 1.8, swing: 14 * BEAT, len: 230, x: 246, top: 24, s: 1.3, r: 54, near: 185, rainbow: 8 };
-  const L = D.Guests = { ALL, BEAT, DANCE, DJ, RAY, LAMP, first: null };           // first — с кого начать (ссылка ?guest=)
+  const CROWD = { n: 6, laps: 11, foot: 697, near: 112, x: 360, rx: 206, wide: 40, s: 0.56, big: 0.38, late: 0.6, rise: 1.8 }; // весь бал: сколько пар; оборотов пары на круг по залу; где пол у дальней стены и на сколько ближе передние; через сколько секунд выходит следующая
+  const L = D.Guests = { ALL, BEAT, DANCE, DJ, RAY, LAMP, CROWD, first: null };           // first — с кого начать (ссылка ?guest=)
   const K = () => D.kit;
 
   // Кто придёт: один добрый, один вредный
@@ -33,7 +35,7 @@
   L.start = (G, e) => {
     const { rnd, api, tell } = K(), g = G.disco;
     e.side = rnd() < 0.5 ? -1 : 1;
-    if (e.kind === 'ghosts') { Object.assign(e, { a: rnd() * TAU, way: e.side, n: 0, rest: 0, glow: 0, hold: null }); api.sfx('ghosts', 0); tell(G, 'ghosts', AK.T('THEY ARE STILL DANCING'), AK.T('Only the light shows them. Hit the pair, and they will throw the ball well')); }
+    if (e.kind === 'ghosts') { e.who = Math.floor(rnd() * CROWD.n); const c = L.dancer(g, e.who); Object.assign(e, { a: c.a, yaw: c.yaw, way: 1, n: 0, rest: 0, glow: 0, hold: null }); api.sfx('ghosts', 0); tell(G, 'ghosts', AK.T('ONE PAIR COMES CLOSER'), AK.T('Hit them, and they will throw the ball where most mirrors are left')); }
     if (e.kind === 'octo') { Object.assign(e, { x: X + e.side * DJ.x, pulls: 0, hit: 0, disc: null }); api.sfx('bubble', api.pan(e.x)); }
     if (e.kind === 'beam') { // светит верхняя боковая: её лучу шар не мешает
       Object.assign(e, { cells: [], lamp: G.spots.find(q => q.row === 0 && q.side === -e.side) || { bx: X + 325 * e.side, by: 172 }, on: 0, tick: 0, spot: null });
@@ -42,12 +44,29 @@
     if (e.kind === 'lustre') { Object.assign(e, { x: X + e.side * LAMP.x, y: 0, vx: 0, vy: 0, w: 0, hit: 0, fall: 0 }); api.sfx('jingle', api.pan(e.x)); tell(G, 'lustre', AK.T('THE CHANDELIER IS COMING LOOSE'), AK.T('Knock it down before the chain snaps, or keep away')); }
   };
 
-  // ---------- Призраки ----------
+  // ---------- Бал ----------
+  // Пока играет шкатулка, гости танцуют и остановиться не могут. Шаг у них её: завод — вязнут, отпустило — бегут, заклинило — замерли,
+  // лопнул виток — медленнее. Мячу они не мешают
+  L.waltz = (g, dt) => {
+    const e = g.now?.kind === 'breath' ? g.now : null;
+    const want = g.wake || g.stage === 'hush' || e?.choke ? 0 : e ? 0.4 : g.rush > 0 ? 1.7 : [0.45, 0.72, 1][clamp(g.core - 1, 0, 2)];
+    g.step += (want - g.step) * (1 - Math.exp(-dt * (want ? 2.5 : 9)));
+    g.waltz += g.step * dt / DANCE.turn;
+    if (g.stage !== 'hush') g.ball += dt;
+  };
+  // Пара i: где ступает, размер, поворот, сколько её видно
+  L.dancer = (g, i) => {
+    const w = g.waltz, u = TAU * (i / CROWD.n + w / CROWD.laps), a = u + 0.22 * Math.sin(2 * u) + 0.08 * Math.sin(w * 0.9 + i * 2.4), d = // круг виден почти с ребра: у боков проходят быстрее, чтобы там не толпиться
+      0.5 + 0.5 * Math.sin(a), s = CROWD.s + CROWD.big * d, foot = CROWD.foot + CROWD.near * d;
+    return { a, x: CROWD.x + (CROWD.rx + CROWD.wide * d) * Math.cos(a), y: foot - DANCE.tall * s - 5 * s * Math.abs(Math.sin(TAU * w)), foot, s, yaw: w + i * 0.37, show: smooth(clamp((g.ball - 0.8 - i * CROWD.late) / CROWD.rise, 0, 1)) };
+  };
+
+  // ---------- Пара, что подошла ближе ----------
   // Где пара через t с: пояс (x, y), размер (ближе — крупнее), поворот. Подпрыгивает на каждую сильную долю
   L.TURN = DANCE.turn;
   L.pair = (e, t = 0) => {
     const u = e.t + t, a = e.a + e.way * TAU * u / DANCE.lap, n = Math.sin(a), s = 0.96 + 0.13 * n, foot = DANCE.y + DANCE.ry * n;
-    return { x: DANCE.x + DANCE.rx * Math.cos(a), y: foot - DANCE.tall * s - 5 * Math.abs(Math.sin(TAU * u / (6 * BEAT))), foot, s, yaw: e.way * u / DANCE.turn };
+    return { x: DANCE.x + DANCE.rx * Math.cos(a), y: foot - DANCE.tall * s - 5 * Math.abs(Math.sin(TAU * u / (6 * BEAT))), foot, s, yaw: (e.yaw || 0) + e.way * u / DANCE.turn };
   };
   L.ghostly = e => Math.min(smooth(clamp(e.t / DANCE.rise, 0, 1)), smooth(clamp((DANCE.rise + DANCE.stay + DANCE.fade - e.t) / DANCE.fade, 0, 1)));
   const dancing = e => e.t > DANCE.rise * 0.6 && e.t < DANCE.rise + DANCE.stay;
