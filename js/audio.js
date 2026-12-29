@@ -1069,6 +1069,89 @@
     const t = ctx.currentTime, v = 0.2 + 0.2 * free;
     [[0, 1], [0.21, 0.62]].forEach(([at, k]) => { tone({ t: t + at, f: 74, f2: 40, glide: 0.09, a: 0.008, d: 0.2, vol: v * k, pan }); tone({ t: t + at, f: 148, f2: 82, glide: 0.07, d: 0.09, vol: 0.18 * v * k, type: 'triangle', pan }); });
   };
+  // Сюрпризы (geode-tricks.js). Всё низкое и мягкое: резкий верх режет ухо
+  // Бульканье в глубине камня: кто-то дышит, или копится вода
+  A.gurgle = pan => {
+    if (!A.ready || !gate('gurgle', 0.15)) return;
+    const t = ctx.currentTime;
+    noise({ ft: 'lowpass', f: 380, f2: 170, a: 0.12, d: 0.6, vol: 0.16, pan });
+    for (let i = 0; i < 6; i++) { const f = 95 + Math.random() * 120; tone({ t: t + i * 0.085 + Math.random() * 0.05, f, f2: f * 1.9, glide: 0.07, a: 0.012, d: 0.08, vol: 0.12, pan }); }
+  };
+  A.hiss = pan => {
+    if (!A.ready || !gate('hiss', 0.2)) return;
+    noise({ f: 1000, f2: 1500, q: 0.8, a: 0.09, d: 0.42, vol: 0.15, pan });
+    tone({ f: 130, f2: 84, glide: 0.4, a: 0.03, d: 0.4, vol: 0.13, type: 'sawtooth', lp: 420, pan });
+  };
+  // Пасть захлопнулась
+  A.snap = pan => {
+    if (!A.ready || !gate('snap', 0.1)) return;
+    tone({ f: 330, f2: 90, glide: 0.05, d: 0.08, vol: 0.4, type: 'triangle', pan });
+    noise({ ft: 'lowpass', f: 2400, f2: 400, d: 0.06, vol: 0.32, pan });
+    tone({ t: ctx.currentTime + 0.12, f: 150, f2: 62, glide: 0.2, a: 0.03, d: 0.22, vol: 0.24, pan }); // глотает
+  };
+  A.eelSpit = pan => {
+    if (!A.ready || !gate('eelSpit', 0.1)) return;
+    tone({ f: 120, f2: 420, glide: 0.09, a: 0.006, d: 0.12, vol: 0.28, pan });
+    noise({ f: 700, f2: 1700, q: 0.8, a: 0.01, d: 0.16, vol: 0.22, pan });
+  };
+  // Лопнул карман с чернилами: тяжёлый мокрый выдох, и всё глохнет
+  A.inkBurst = pan => {
+    if (!A.ready || !gate('inkBurst', 0.2)) return;
+    noise({ ft: 'lowpass', f: 1500, f2: 110, q: 0.7, a: 0.01, d: 1.3, vol: 0.4, pan });
+    tone({ f: 120, f2: 34, glide: 0.8, a: 0.01, d: 1.4, vol: 0.34, pan });
+    [0, 1, 3].forEach((s, i) => tone({ t: ctx.currentTime + 0.25 + i * 0.16, f: A.note(s) / 2, a: 0.25, d: 1.6, vol: 0.06, type: 'triangle', lp: 600, pan }));
+  };
+  // Вода вырвалась из камня и льётся
+  A.gush = pan => {
+    if (!A.ready || !gate('gush', 0.3)) return;
+    tone({ f: 100, f2: 38, glide: 0.3, d: 0.5, vol: 0.34, pan });
+    noise({ ft: 'lowpass', f: 900, f2: 1500, q: 0.6, a: 0.12, d: 5.8, vol: 0.2, pan });
+    noise({ ft: 'lowpass', f: 320, f2: 200, q: 0.6, a: 0.3, d: 5.8, vol: 0.2, pan });
+  };
+  // Магнитная руда гудит: два близких низких тона, между ними биения
+  A.hum = pan => {
+    if (!A.ready || !gate('hum', 0.4)) return;
+    for (const f of [82, 85.5, 164.6]) tone({ f, f2: f * 1.04, glide: 1, a: 0.35, d: 1.3, vol: f > 100 ? 0.05 : 0.13, type: 'triangle', lp: 500, pan });
+  };
+  // Лопнул корень: сухой треск и струна
+  A.rootSnap = pan => {
+    if (!A.ready || !gate('rootSnap', 0.1)) return;
+    noise({ f: 900, f2: 300, q: 0.8, d: 0.09, vol: 0.5, pan });
+    tone({ f: 210, f2: 74, glide: 0.12, d: 0.3, vol: 0.36, type: 'triangle', pan });
+    for (let i = 0; i < 4; i++) noise({ t: ctx.currentTime + 0.05 + i * 0.05 + Math.random() * 0.03, f: 600 + Math.random() * 500, q: 3, d: 0.03, vol: 0.16, pan });
+  };
+  // Глыба повисла: корни приняли вес
+  A.jolt = () => {
+    if (!A.ready || !gate('jolt', 0.3)) return;
+    tone({ f: 72, f2: 25, glide: 0.5, d: 1.1, vol: 0.55 });
+    noise({ ft: 'lowpass', f: 700, f2: 90, q: 0.7, a: 0.006, d: 0.8, vol: 0.45 });
+  };
+  // Кристалл растёт: тихая нота снизу вверх, как пальцем по краю бокала
+  A.iceGrow = (pan, n) => {
+    if (!A.ready || !gate('iceGrow', 0.1)) return;
+    const f = A.note(2 + (n || 0) % 8);
+    tone({ f: f * 0.94, f2: f, glide: 0.5, a: 0.4, d: 1.1, vol: 0.09, pan }); tone({ f: f * 1.89, f2: f * 2.01, glide: 0.6, a: 0.5, d: 0.8, vol: 0.022, pan });
+  };
+  // …и бьётся, как тонкий бокал
+  A.iceBreak = (pan, note) => {
+    if (!A.ready || !gate('iceBreak', 0.03)) return;
+    const n = 5 + (note || 0) % 7;
+    goblet(A.note(n), 0.16, pan, 1.6); goblet(A.note(n + 4), 0.07, pan, 1.2, ctx.currentTime + 0.05);
+    noise({ f: 1900, f2: 900, q: 0.9, d: 0.07, vol: 0.16, pan });
+  };
+  // Чёрное стекло: глухой хруст
+  A.slagBreak = pan => {
+    if (!A.ready || !gate('slagBreak', 0.03)) return;
+    noise({ f: 850, f2: 400, q: 0.8, d: 0.14, vol: 0.4, pan });
+    tone({ f: 240, f2: 110, glide: 0.07, d: 0.12, vol: 0.24, type: 'triangle', pan });
+  };
+  // Малёк: три быстрые нотки вверх
+  A.foal = pan => {
+    if (!A.ready || !gate('foal', 0.2)) return;
+    [4, 6, 8].forEach((s, i) => goblet(A.note(s), 0.08, pan, 0.5, ctx.currentTime + i * 0.09));
+  };
+  // Музыка замирает на sec секунд и возвращается
+  A.lull = sec => { if (A.ready) AK.Orchestra.lull(sec); };
   // Последний кристалл разбит: камень раскрывается, вступает тема пробуждения
   A.unstone = () => {
     if (!A.ready) return;

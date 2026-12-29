@@ -1,8 +1,8 @@
 'use strict';
 // «Жеода»: одна огромная глыба под потолком, а внутри неё спит золотой морской конёк. Глыба сложена из сотни кусков
 // неправильной формы (чертёж — geode-art.js): снаружи базальт, под ним полосатый агат, в середине кристаллы.
-//   Удар — кусок: базальт раскалывается сразу, агат — со второго удара, кристаллы у самого конька — с третьего (прицельный
-//     бьёт за два).
+//   Удар. Первый сбивает с куска верх — под ним полосатый агат, второй выбивает кусок совсем; кристаллы у самого конька
+//     держатся до третьего (прицельный бьёт за два).
 //   Доли. Базальт с агатом поделены трещинами на семь долей. Доля держится за середину, немного за соседок, а верхние —
 //     ещё и за корни в потолке. Каждый удар по доле расшатывает её — трещина вокруг светится ярче, — а по краю трещины
 //     сильнее всего. Осталось мало — она трещит, отрывается и падает целиком: поднимает волну и уровень
@@ -13,24 +13,28 @@
 //   Жемчужина — в одной из долей (звезда уровня): выбить её надо мячом, вместе с упавшей долей она тонет.
 //   Конёк. Где кристалл разбит, статуя открыта: мяч отскакивает от неё со звоном. Разбиты почти все — остальное
 //     осыпается само, конёк просыпается и уплывает (wake).
+//   Сюрпризы — по одному, с тишиной между ними: мурена, пемза, чернила, малёк, вода, магнитная руда, обрыв, рост кристаллов
+//     (geode-tricks.js).
 // Состояние — G.geode; уровень включает всё это через look: 'geode'. Рисунок — geode-draw.js и geode-gl.js.
 (function (AK) {
   const { U, P } = AK, { clamp, TAU, smooth } = U;
   const ART = AK.GeodeArt, N = ART.cells.length;
-  const KIND = ['basalt', 'agate', 'quartz'], HP = [1, 2, 2], TIGHT = 3;  // TIGHT — кристалл, что держит самого конька
-  const POCKETS = [2, 4, 5, 6];            // доли, в которых спрятана лава
+  const KIND = ['basalt', 'agate', 'quartz'], HP = [2, 2, 2], TIGHT = 3;  // TIGHT — кристалл, что держит самого конька
+  const POCKETS = [2, 5];                  // доли, в которых спрятана лава
   const PEARL = 3;                         // доля с жемчужиной
   const CORE = 1, SIDE = 0.3, ROOT = 2.2;  // насколько крепко держат px общего края: с серединой, с соседней долей, с корнями
-  const WEAK = 0.4;                        // осталась такая доля опоры — отрывается
-  const EDGE = 0.17, MID = 0.11;           // на столько расшатывает долю удар по краю трещины и в середину
+  const WEAK = 0.24;                       // осталась такая доля опоры — отрывается
+  const EDGE = 0.065, MID = 0.055;          // на столько расшатывает долю удар по краю трещины и в середину
   const CREAK = 0.75;                      // с, трещит перед тем, как упасть
   const FALL_G = 430, SINK_G = 70, SINK_V = 95; // px/s²: падает величаво; в воде тонет не быстрее SINK_V
   const RISE = 1.6;                        // px воды за каждый упавший кусок
   const KEEP = 3;                          // столько последних кристаллов осыпаются сами
   const POUR = 5;                          // с, льётся лава из кармана
   const WAKE = 10.5;                       // с, от последнего кристалла до экрана победы
+  const PX = 360, PY = 30, DOWN = 92;      // за эту точку глыба подвешена, когда корни оборвались; на столько px она тогда ниже
+  const DIP = { k: 2.1, w: 6.2 }, ROCK = { k: 0.3, w: 2.1 }; // как затухают и как часто идут прыжок на корнях и качание
   const rnd = U.rng(20261228);             // свои случайные числа: только для красоты
-  const Z = AK.Geode = { KEEP, WAKE, FALL_G };
+  const Z = AK.Geode = { KEEP, WAKE, FALL_G, DOWN, from: null }; // from — глыба, с которой продолжать (Z.save)
   let api = null;
   Z.init = a => { api = a; };
 
@@ -58,6 +62,63 @@
   const HOT = POCKETS.map(l => { const q = deep(l, 1); return q[q.length >> 1].i; }), STAR = deep(PEARL, 1)[1].i;
   Object.assign(Z, { CELLS, PARTS, COVER, HOT, STAR, N });
 
+  // ---------- Где глыба ----------
+  // Чертёж — в координатах самой глыбы; пока корни целы, это и есть место на поле. Оборвались — она висит ниже и качается, как
+  // маятник. Оба движения — затухающие колебания по формуле, поэтому прицел знает, где камень окажется, когда долетит мяч.
+  const ring = (o, x, v, t) => Math.exp(-o.k * t) * (x * Math.cos(o.w * t) + (v + o.k * x) / o.w * Math.sin(o.w * t));
+  const rate = (o, x, v, t) => Math.exp(-o.k * t) * (v * Math.cos(o.w * t) - (o.k * v + (o.k * o.k + o.w * o.w) * x) / o.w * Math.sin(o.w * t));
+  const cur = { dy: 0, a: 0, c: 1, s: 0, vy: 0, w: 0 }, then = { ...cur };
+  // Поза через dt с: dy — на сколько ниже, a — наклон, vy и w — их скорости
+  function pose(g, dt, o) {
+    const q = g.sway;
+    if (!q) return Object.assign(o, { dy: 0, a: 0, c: 1, s: 0, vy: 0, w: 0 });
+    const t = q.t + dt;
+    o.dy = DOWN + (q.live ? ring(DIP, q.y, q.vy, t) : 0); o.a = q.live ? ring(ROCK, q.a, q.va, t) : 0; o.c = Math.cos(o.a); o.s = Math.sin(o.a);
+    o.vy = q.live ? rate(DIP, q.y, q.vy, t) : 0; o.w = q.live ? rate(ROCK, q.a, q.va, t) : 0;
+    return o;
+  }
+  Z.pose = cur; Z.PIVOT = [PX, PY];
+  // Точка глыбы (x, y) на поле — и обратно
+  Z.put = (x, y) => { const X = x - PX, Y = y + cur.dy - PY; return [PX + X * cur.c - Y * cur.s, PY + X * cur.s + Y * cur.c]; };
+  Z.back = (x, y) => { const X = x - PX, Y = y - PY; return [PX + X * cur.c + Y * cur.s, PY - X * cur.s + Y * cur.c - cur.dy]; };
+  function place(k, x, y) {
+    [k.x, k.y] = Z.put(x, y); k.ang = cur.a;
+    k.w = cur.w; k.vx = -cur.w * (k.y - PY); k.vy = cur.w * (k.x - PX) + cur.vy;
+    P.transform(k.local, k.x, k.y, k.ang, k.world); P.transform(k.inset, k.x, k.y, k.ang, k.worldIn);
+  }
+  Z.place = k => { if (k.kind === 'statue') { const [x, y] = PARTS[k.pz.part]; place(k, x + SX, y + SY); } else place(k, CELLS[k.pz.geo].x, CELLS[k.pz.geo].y); };
+  const placeAll = g => { for (const k of g.cells) if (k.alive) Z.place(k); for (const k of g.parts) Z.place(k); };
+  // Корни оборвались: глыба падает, повисает на последних и раскачивается; still — уже давно висит
+  Z.hang = (G, still) => { const g = G.geode; g.sway = { y: -DOWN, vy: 0, a: 0, va: 0.23, t: 0, live: !still }; pose(g, 0, cur); if (still) placeAll(g); };
+  // Качнулась от удара
+  const kick = (g, va) => { const q = g.sway; if (!q) return; pose(g, 0, cur); g.sway = { y: cur.dy - DOWN, vy: cur.vy, a: cur.a, va: cur.w + va, t: 0, live: true }; };
+  Z.moving = G => !!G.geode?.sway?.live;
+  function rock(G, dt) {
+    const g = G.geode, q = g.sway;
+    if (!q?.live) return;
+    q.t += dt;
+    pose(g, 0, cur);
+    if (Math.abs(cur.a) + Math.abs(cur.w) < 0.0012 && Math.abs(cur.dy - DOWN) + Math.abs(cur.vy) < 0.1) { q.live = false; pose(g, 0, cur); }
+    placeAll(g);
+    if (G.focus) { if ((g.grid = (g.grid || 0) + 1) % 4 === 0 || !q.live) G.focus.gridDirty = true; if (!q.live && G.focus.aim) G.focus.aim.traced = null; }
+  }
+  // Луч прицела и качающаяся глыба: на каком расстоянии мяч встретит её (Z.met) и какой кусок
+  Z.meet = (G, x, y, r, dx, dy, from, d, speed) => {
+    const g = G.geode;
+    for (let s = from; s < d; s += 3) {
+      const p = pose(g, s / speed, then), X = x + (s - from) * dx - PX, Y = y + (s - from) * dy - PY, u = PX + X * p.c + Y * p.s, v = PY - X * p.s + Y * p.c - p.dy;
+      const far = Math.hypot((u - ART.cx) / ART.rx, (v - ART.cy) / ART.ry);
+      if (far > 1.3) { s += Math.min(60, (far - 1.25) * ART.ry * 0.5); continue; }
+      for (const k of g.cells) {
+        if (!k.alive || k.ghost) continue;
+        const c = CELLS[k.pz.geo];
+        if (Math.hypot(u - c.x, v - c.y) < k.rad + r && P.circleVsPoly(u, v, r, c.pts, k.orient)) { Z.met = s; return k; }
+      }
+      for (const k of g.parts) if (!k.ghost) { const [a, b, q] = PARTS[k.pz.part]; if (Math.hypot(u - SX - a, v - SY - b) < q + r) { Z.met = s; return k; } }
+    }
+    return null;
+  };
+
   // Кирпичи уровня (puzzle.js build)
   Z.specs = () => {
     const out = CELLS.map(c => {
@@ -80,31 +141,59 @@
       peel: new Uint8Array(N),                     // корка осыпается
       fresh: new Float32Array(N),                  // только что треснул или открылся
       lobes: [], crumbs: [], spill: [], quartz: cells.filter(k => k.kind === 'quartz').length, wake: null, taught: false, gem: 0, dirty: true, stage: 1,
+      sway: null, ink: 0, again: false, saved: 0,  // оборвались ли корни; насколько темно от чернил; продолжаем ли прошлую глыбу; сколько было сделано, когда её записали
       show: 0, dim: 0, haze: 0, masked: false, // geode-draw.js: сколько статуи видно, приглушён ли общий свет, сила лучей, готова ли маска
     };
     for (let l = 0; l < ART.lobes; l++) g.lobes.push({ l, hold0: 0, area0: 0, load: 1, wear: 0, creak: 0, gone: false, heat: 0 });
-    G.geode = g;
+    G.geode = g; lead[0] = lead[1] = lead[2] = 0;
+    pose(g, 0, cur);
     for (const q of g.lobes) { const m = measure(g, q.l); q.hold0 = m.hold; q.area0 = m.area; }
+    const was = G.demo ? null : Z.from;
+    if (was) resume(G, was);
+    AK.GeodeTricks.start(G, was?.plan);
   };
+  // Глыба, какой её оставили: цел ли кусок и сколько в нём осталось, есть ли на нём корка, доли, жемчужина, корни
+  Z.save = G => {
+    const g = G.geode;
+    return g.wake ? null : { hp: g.cells.map(k => (holds(k) ? Math.min(9, k.hp) : 0)).join(''), skin: [...g.skin].map(v => (v >= 1 ? 1 : 0)).join(''), lobes: g.lobes.map(b => [+b.wear.toFixed(3), b.gone ? 1 : 0]),
+      gem: Z.gem(G) ? 1 : 0, down: g.sway ? 1 : 0, score: G.score, done: +Z.done(G).toFixed(3), plan: AK.GeodeTricks.save(G) };
+  };
+  Z.valid = o => !!o && typeof o.hp === 'string' && o.hp.length === N && /^\d+$/.test(o.hp) && typeof o.skin === 'string' && o.skin.length === N && Array.isArray(o.lobes) && o.lobes.length === ART.lobes && o.done > 0 && o.done < 1;
+  function resume(G, o) {
+    const g = G.geode;
+    for (let i = 0; i < N; i++) {
+      const k = g.cells[i], hp = Number(o.hp[i]);
+      if (!hp) { k.alive = false; k.fell = true; k.hp = 0; } else if (hp < k.maxHp) k.hp = hp;
+      if (o.skin[i] === '0') { g.skin[i] = 0; g.peel[i] = 1; }
+      if (hp && k.kind !== 'explosive' && k.hp < k.maxHp) AK.Shards.crack(k, 0, 0);
+    }
+    o.lobes.forEach(([wear, gone], i) => { g.lobes[i].wear = clamp(Number(wear) || 0, 0, 1); g.lobes[i].gone = !!gone; });
+    if (o.gem) { g.cells[STAR].got = true; g.gem = 1; }
+    if (o.down) Z.hang(G, true);
+    g.again = true; g.taught = true; g.saved = o.done;
+    G.score = Math.max(0, Number(o.score) || 0);
+  }
   const alive = (g, i) => g.cells[i].alive;
+  // Настоящий камень: то, что наросло в проломе (тонкие кристаллы — ice, чёрное стекло — slag), ничего не держит и не считается
+  const holds = k => k.alive && !k.ice && !k.slag;
   // Чем держится доля l: px опоры и сколько в ней осталось камня
   function measure(g, l) {
     let hold = 0, sum = 0;
-    for (const c of CELLS) if (c.lobe === l && alive(g, c.i)) {
+    for (const c of CELLS) if (c.lobe === l && holds(g.cells[c.i])) {
       sum += c.area; hold += c.root * ROOT;
-      for (const [j, len] of c.near) if (CELLS[j].lobe !== l && alive(g, j)) hold += len * (CELLS[j].lobe < 0 ? CORE : SIDE);
+      for (const [j, len] of c.near) if (CELLS[j].lobe !== l && holds(g.cells[j])) hold += len * (CELLS[j].lobe < 0 ? CORE : SIDE);
     }
     return { hold, area: sum };
   }
   // Сколько кристаллов ещё держит конька
-  const quartz = g => { let n = 0; for (const k of g.cells) if (k.alive && k.kind === 'quartz') n++; return n; };
+  const quartz = g => { let n = 0; for (const k of g.cells) if (k.kind === 'quartz' && holds(k)) n++; return n; };
   Z.left = G => (G.geode.wake ? 0 : Math.max(0, quartz(G.geode) - KEEP));
   // Сколько сделано, 0…1: растёт от каждого куска. Кристаллы весят больше: уровень кончается, когда кончились они
   Z.done = G => {
     const g = G.geode;
     if (g.wake) return 1;
     let rock = 0;
-    for (const k of g.cells) if (!k.alive && k.kind !== 'quartz') rock++;
+    for (const k of g.cells) if (!holds(k) && k.kind !== 'quartz') rock++;
     return Math.min(0.99, 0.4 * rock / (N - g.quartz) + 0.6 * (1 - Z.left(G) / (g.quartz - KEEP)));
   };
 
@@ -112,11 +201,11 @@
   // Что ни за что не держится — падает; ослабшая доля начинает трещать
   function settle(G) {
     const g = G.geode, seen = new Uint8Array(N), q = [];
-    for (const c of CELLS) if (alive(g, c.i) && (c.root > 0 || c.stat)) { seen[c.i] = 1; q.push(c.i); }
-    for (const i of q) for (const [j] of CELLS[i].near) if (!seen[j] && alive(g, j)) { seen[j] = 1; q.push(j); }
-    for (let i = 0; i < N; i++) if (!seen[i] && alive(g, i)) { // остров
+    for (const c of CELLS) if (holds(g.cells[c.i]) && (c.root > 0 || c.stat)) { seen[c.i] = 1; q.push(c.i); }
+    for (const i of q) for (const [j] of CELLS[i].near) if (!seen[j] && alive(g, j) && !g.cells[j].ice) { seen[j] = 1; q.push(j); }
+    for (let i = 0; i < N; i++) if (!seen[i] && alive(g, i) && !g.cells[i].ice) { // остров
       const isle = [i]; seen[i] = 1;
-      for (const a of isle) for (const [j] of CELLS[a].near) if (!seen[j] && alive(g, j)) { seen[j] = 1; isle.push(j); }
+      for (const a of isle) for (const [j] of CELLS[a].near) if (!seen[j] && alive(g, j) && !g.cells[j].ice) { seen[j] = 1; isle.push(j); }
       drop(G, isle);
     }
     for (const b of g.lobes) {
@@ -124,7 +213,7 @@
       const m = measure(g, b.l);
       if (!m.area) { b.gone = true; continue; }
       b.load = m.hold / b.hold0 * (1 - b.wear) / Math.sqrt(m.area / b.area0);
-      if (b.load < WEAK) { b.creak = CREAK; api.sfx('creak', api.pan(center(g, b.l)[0])); api.shake(3); }
+      if (b.load < WEAK) { b.creak = CREAK; api.sfx('creak', api.pan(Z.put(...center(g, b.l))[0])); api.shake(3); }
     }
   }
   const center = Z.center = (g, l) => { let x = 0, y = 0, n = 0; for (const c of CELLS) if (c.lobe === l && alive(g, c.i)) { x += c.x; y += c.y; n++; } return n ? [x / n, y / n] : [ART.cx, ART.cy]; };
@@ -132,23 +221,25 @@
   // Куски ids отрываются и дальше падают вместе, как одно твёрдое тело
   function drop(G, ids, quiet) {
     const g = G.geode, list = ids.map(i => ({ i, k: g.cells[i], a: CELLS[i].area }));
-    let m = 0, x = 0, y = 0, star = null;
-    for (const c of list) { m += c.a; x += c.k.x * c.a; y += c.k.y * c.a; }
-    x /= m; y /= m;
-    const b = { cells: list, x, y, x0: x, y0: y, a: 0, vx: 0, vy: 0, w: 0, m, r: 0, t: 0, n: list.length, wet: 0, deep: 0, over: false, hot: 0, gem: null };
+    let m = 0, x0 = 0, y0 = 0, star = null;
+    for (const c of list) { m += c.a; x0 += CELLS[c.i].x * c.a; y0 += CELLS[c.i].y * c.a; }
+    x0 /= m; y0 /= m;
+    const [x, y] = Z.put(x0, y0); // x0, y0 — где он на чертеже, x, y — где на поле
+    const b = { cells: list, x, y, x0, y0, a: cur.a, vx: -cur.w * (y - PY), vy: cur.w * (x - PX) + cur.vy, w: 0, m, r: 0, t: 0, n: list.length, wet: 0, deep: 0, over: false, hot: 0, gem: null };
     for (const c of list) {
-      c.dx = c.k.x - x; c.dy = c.k.y - y; c.poly = c.k.world.slice(); c.star = c.k === G.focus?.gem;
+      c.dx = CELLS[c.i].x - x0; c.dy = CELLS[c.i].y - y0; c.poly = CELLS[c.i].pts; c.star = c.k === G.focus?.gem;
       b.r = Math.max(b.r, Math.hypot(c.dx, c.dy) + c.k.rad);
       c.k.alive = false; c.k.fell = true;
       if (c.star) star = c;
       dust(c.k, 0.5);
     }
     const out = (x - ART.cx) / ART.rx;
-    b.vx = out * 46; b.w = (out || 0.2) * (0.35 + 0.25 * rnd()); b.hot = 1; b.gem = star;
+    b.vx += out * 46; b.w = cur.w + (out || 0.2) * (0.35 + 0.25 * rnd()); b.hot = 1; b.gem = star;
     g.falls.push(b);
     g.dirty = true;
     if (G.focus) G.focus.gridDirty = true;
     bare(g, ids);
+    AK.GeodeTricks.fell(G, b);
     if (quiet) return b;
     api.shake(3 + Math.min(9, list.length)); api.sfx('rockFall', api.pan(x), Math.min(1, list.length / 10));
     if (list.length > 2) {
@@ -171,7 +262,7 @@
 
   // Где кусок c тела b в пространстве (и в будущем, через dt с, пока тело ещё в воздухе)
   const spot = { x: 0, y: 0, a: 0, ca: 1, sa: 0 }, poly = [];
-  function at(b, dt = 0) { spot.x = b.x + b.vx * dt; spot.y = b.y + b.vy * dt + FALL_G * dt * dt / 2; spot.a = b.a + b.w * dt; spot.ca = Math.cos(spot.a); spot.sa = Math.sin(spot.a); return spot; }
+  function at(b, dt = 0) { if (b.afloat) dt = 0; spot.x = b.x + b.vx * dt; spot.y = b.y + b.vy * dt + FALL_G * dt * dt / 2; spot.a = b.a + b.w * dt; spot.ca = Math.cos(spot.a); spot.sa = Math.sin(spot.a); return spot; }
   function shape(b, c, s) {
     const v = c.poly;
     poly.length = v.length;
@@ -194,7 +285,7 @@
   Z.aim = (G, x, y, r, dx, dy, from, d, speed) => {
     let best = null, end = d;
     for (const b of G.geode.falls) {
-      if (b.wet || b.over) continue;
+      if ((b.wet && !b.afloat) || b.over) continue;
       for (let s = from; s < end; s += 6) if (touch(b, x + (s - from) * dx, y + (s - from) * dy, r, s / speed)) { end = s; best = b; break; }
     }
     Z.met = end;
@@ -232,13 +323,14 @@
   // Мяч и падающие глыбы (game.js updateBall): true — ударился
   Z.ball = (G, b) => {
     for (const f of G.geode.falls) {
-      if (f.over || f.wet > 0.2) continue;
+      if (f.over || (f.wet > 0.2 && !f.afloat)) continue;
       const h = touch(f, b.x, b.y, b.r, 0);
       if (!h) continue;
       b.x += h.nx * h.pen; b.y += h.ny * h.pen;
       const s = at(f), rx = h.px - s.x, ry = h.py - s.y;
       P.resolve(b, b.r, h.nx, h.ny, f.vx - f.w * ry, f.vy + f.w * rx, 0.97, 0.2, 0.4);
       b.precise = false;
+      if (f.pumice) { AK.GeodeTricks.bounce(G, f, b, h); return true; }
       shatter(G, f, b, h);
       return true;
     }
@@ -256,15 +348,19 @@
   Z.hurt = (G, k) => {
     const g = G.geode, i = k.pz.geo;
     wear(g, i);
-    g.fresh[i] = 1; if (g.skin[i] >= 1 && CELLS[i].layer > 0) g.peel[i] = 1;
+    g.fresh[i] = 1; if (g.skin[i] >= 1) g.peel[i] = 1; // верх отлетел
     dust(k, 0.5);
+    kick(g, (k.x < PX ? 1 : -1) * 0.03);
+    AK.GeodeTricks.hurt(G, k);
     api.sfx(k.kind === 'quartz' ? 'quartz' : 'rock', api.pan(k.x), k.note);
   };
   // Кусок разбит (destroyBrick)
   Z.broken = (G, k) => {
     const g = G.geode, i = k.pz.geo;
+    if (AK.GeodeTricks.broken(G, k)) return; // то, что наросло
     wear(g, i);
     bare(g, [i]);
+    kick(g, (k.x < PX ? 1 : -1) * 0.05);
     if (k === G.focus?.gem) take(G, k);
     if (k.kind === 'quartz') { api.sfx('quartzBreak', api.pan(k.x), k.note); for (let n = 0; n < 10; n++) { const a = rnd.range(0, TAU); g.crumbs.push(spark(k.x + Math.cos(a) * 12, k.y + Math.sin(a) * 12, Math.cos(a), Math.sin(a))); } }
     dust(k);
@@ -273,25 +369,25 @@
   const spark = (x, y, dx, dy) => ({ x, y, vx: dx * rnd.range(30, 140), vy: dy * rnd.range(30, 140) - 30, t: 0, max: rnd.range(0.9, 2.2), ph: rnd.range(0, TAU), s: rnd.range(1.2, 2.6) });
   // Карман с лавой рванул: из дыры льётся
   Z.burst = (G, k) => {
-    const g = G.geode;
-    bare(g, [k.pz.geo]); g.dirty = true;
-    flood(G, k, k.x, k.y - k.rad * 0.6);
+    const g = G.geode, c = CELLS[k.pz.geo];
+    bare(g, [c.i]); g.dirty = true;
+    flood(G, k, c.x, c.y - k.rad * 0.6);
     api.sfx('forgeBreak', api.pan(k.x));
   };
-  // Из камня k в точке (x, y) льётся лава
-  function flood(G, k, x, y) {
-    const l = { type: 'lava', bare: true, k: { alive: false, x: k.x, y: k.y, world: k.world, pz: {} }, x, y, q: 0.85, t: 0, heat: 1, pour: POUR, acc: 0, tick: 0, drops: [], seed: rnd.range(0, TAU), wet: 0 };
+  // Из камня k в точке (x, y) чертежа льётся лава
+  function flood(G, k, X, Y) {
+    const [x, y] = Z.put(X, Y), l = { from: [X, Y], type: 'lava', bare: true, k: { alive: false, x: k.x, y: k.y, world: k.world, pz: {} }, x, y, q: 0.85, t: 0, heat: 1, pour: POUR, acc: 0, tick: 0, drops: [], seed: rnd.range(0, TAU), wet: 0 };
     G.gears.push(l); G.geode.spill.push(l);
   }
   // Доля оторвалась вместе с карманом hot: лава бежит из места отрыва, из ближайшего камня, что остался
   function wound(G, hot) {
     const g = G.geode, h = CELLS[hot], far = c => Math.hypot(c.x - h.x, c.y - h.y);
     let c = null;
-    for (const q of CELLS) if (alive(g, q.i) && (!c || far(q) < far(c))) c = q;
+    for (const q of CELLS) if (holds(g.cells[q.i]) && (!c || far(q) < far(c))) c = q;
     if (!c) return;
     const k = g.cells[c.i], d = far(c) || 1, r = Math.min(k.rad * 0.6, d);
     flood(G, k, c.x + (h.x - c.x) / d * r, c.y + (h.y - c.y) / d * r);
-    api.sfx('ignite', api.pan(c.x));
+    api.sfx('ignite', api.pan(k.x));
   }
   // Под аммонитом лежит бонус
   Z.shell = k => k.pz?.geo != null && ART.shells.includes(k.pz.geo);
@@ -312,7 +408,9 @@
   Z.step = (G, dt) => {
     const g = G.geode;
     g.t += dt;
-    if (g.wake) waking(G, dt);
+    if (g.again && G.focus) { G.focus.clean = false; if (g.cells[STAR].fell && !g.cells[STAR].got) G.focus.gem.lost = true; g.again = false; } // звезда за игру без потерь — только с целой глыбы
+    if (g.wake) waking(G, dt); else rock(G, dt);
+    AK.GeodeTricks.step(G, dt);
     // сердце бьётся тем чаще, чем меньше камня вокруг
     const free = 1 - Math.max(0, quartz(g) - KEEP) / (g.quartz - KEEP);
     g.free += (free - g.free) * (1 - Math.exp(-dt * 1.5));
@@ -321,8 +419,8 @@
     const A = AK.A, clk = A.ready && A.playing && A.musicOn ? AK.Music.clock(A.now()) : null, was = g.thud, every = g.free > 0.5 ? 1 : 2;
     if (clk && clk.piece === 'geode') { g.beat = clk.beat / every % 1; g.thud = (AK.Music.clock(A.ctx.currentTime) || clk).beat / every % 1; }
     else g.thud = g.beat = (g.beat + dt / U.lerp(1.9, 0.94, g.free)) % 1;
-    if (g.thud < was - 0.5 && !G.demo && G.state === 'play') api.sfx('heart', 0, g.free);
-    g.pulse = Math.exp(-g.beat * 7) + 0.6 * Math.exp(-Math.abs(g.beat - 0.22) * 12);
+    if (g.thud < was - 0.5 && !G.demo && G.state === 'play' && !g.hush) api.sfx('heart', 0, g.free);
+    g.pulse = g.hush ? g.pulse * Math.exp(-dt * 4) : Math.exp(-g.beat * 7) + 0.6 * Math.exp(-Math.abs(g.beat - 0.22) * 12); // hush — замерло (обрыв)
     g.warm = Math.max(0, g.warm - dt * 1.2);
     if (g.touch && (g.touch[2] -= dt * 1.6) <= 0) g.touch = null;
     for (let i = 0; i < N; i++) {
@@ -339,12 +437,12 @@
       if (b.gone || b.creak <= 0) continue;
       b.creak -= dt;
       if (rnd() < dt * 40) { const c = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)); if (c.length) dust(g.cells[rnd.pick(c).i], 0.2); }
-      if (b.creak <= 0) { b.gone = true; const ids = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)).map(q => q.i); if (ids.length) { const hot = ids.find(i => HOT.includes(i)); drop(G, ids); lick(G, ids); if (hot != null) wound(G, hot); } }
+      if (b.creak <= 0) { b.gone = true; const ids = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)).map(q => q.i); if (ids.length) { const hot = ids.find(i => g.cells[i].kind === 'explosive'); drop(G, ids); lick(G, ids); if (hot != null && !AK.GeodeTricks.wait(G, hot)) wound(G, hot); } }
     }
     for (const k of g.parts) {
       if (k.pz.ring > 0) k.pz.ring = Math.max(0, k.pz.ring - dt * 1.6);
-      if (!k.ghost) { k.vis = Math.min(1, k.vis + dt * 2); continue; }
       const c = COVER[k.pz.part];
+      if (!k.ghost) { k.vis = Math.min(1, k.vis + dt * 2); if (c >= 0 && alive(g, c) && !g.cells[c].ghost) { k.ghost = true; k.vis = 0; } continue; } // снова заросло
       if (g.wake || (c >= 0 && alive(g, c)) || G.balls.some(b => !b.stuck && P.circleVsCircle(b.x, b.y, b.r + 3, k.x, k.y, k.circle))) continue;
       k.ghost = false; k.pz.ring = 1; g.warm = 1; G.score += 100;
       if (G.focus) G.focus.gridDirty = true;
@@ -354,6 +452,7 @@
     if (g.falls.some(b => b.over)) g.falls = g.falls.filter(b => !b.over);
     if (g.spill.length) {
       for (const l of g.spill) {
+        if (g.sway?.live) [l.x, l.y] = Z.put(...l.from);
         if (l.pour > 0.5 && !g.cells.some(k => k.alive && Math.hypot(k.x - l.x, k.y - l.y + 14) < k.rad * 1.5)) l.pour = 0.5; // камень, из которого текло, отвалился
         if (l.pour <= 0 && !l.drops.length) l.over = true;
       }
@@ -367,13 +466,14 @@
   // Из разорванной трещины плещет лава: пара капель
   function lick(G, ids) {
     const xs = ids.flatMap(i => CELLS[i].near.filter(([j]) => CELLS[j].lobe !== CELLS[i].lobe && alive(G.geode, j)).map(() => CELLS[i]));
-    for (let n = 0; n < Math.min(4, xs.length); n++) { const c = rnd.pick(xs); for (let m = 0; m < 5; m++) api.goo(c.x + rnd.range(-14, 14), c.y + rnd.range(-14, 14), rnd.range(-90, 90), rnd.range(-160, 20), rnd.range(2, 4), [1, 0.42, 0.08]); }
+    for (let n = 0; n < Math.min(4, xs.length); n++) { const c = rnd.pick(xs); const [x, y] = Z.put(c.x, c.y); for (let m = 0; m < 5; m++) api.goo(x + rnd.range(-14, 14), y + rnd.range(-14, 14), rnd.range(-90, 90), rnd.range(-160, 20), rnd.range(2, 4), [1, 0.42, 0.08]); }
   }
   function falling(G, b, dt) {
     const g = G.geode, p = G.paddle, Wt = AK.Water;
     b.t += dt; b.hot = Math.max(0, b.hot - dt * 0.7);
+    if (b.afloat) { AK.GeodeTricks.float(G, b, dt); return; } // пемза на воде
     if (!b.wet) b.vy += FALL_G * dt;
-    else { b.wet += dt; b.vy += SINK_G * dt; const k = Math.exp(-dt * 2.6); b.vx *= k; b.w *= k; if (b.vy > SINK_V) b.vy += (SINK_V - b.vy) * (1 - Math.exp(-dt * 5)); }
+    else { b.wet += dt; if (b.soak) b.soak += dt; b.vy += SINK_G * dt; const k = Math.exp(-dt * 2.6); b.vx *= k; b.w *= k; if (b.vy > SINK_V) b.vy += (SINK_V - b.vy) * (1 - Math.exp(-dt * 5)); }
     b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
     if (b.x - b.r * 0.6 < G.L) { b.x = G.L + b.r * 0.6; b.vx = Math.abs(b.vx) * 0.3; }
     if (b.x + b.r * 0.6 > G.R) { b.x = G.R - b.r * 0.6; b.vx = -Math.abs(b.vx) * 0.3; }
@@ -383,12 +483,13 @@
       const big = Math.min(1, b.n / 9);
       if (big > 0.3) api.slam(b.x); else if (Wt.on) Wt.splash(b.x, shore, 0.8, b.r);
       if (big > 0.6) for (const d of [-1, 1]) if (Wt.on) Wt.splash(b.x + d * b.r * 0.8, shore, 1, 22);
-      if (Wt.on) { Wt.push(b.x, shore, 3 + 4 * big, b.r); Wt.add(RISE * b.n); }
+      if (Wt.on) { Wt.push(b.x, shore, 3 + 4 * big, b.r); Wt.add(RISE * b.n * (b.pumice ? 0.4 : 1)); }
       api.sfx('plunge', api.pan(b.x), big);
+      if (b.pumice) { b.afloat = true; b.lie = b.a; }
       if (b.gem && G.focus && !b.gem.k.got) { G.focus.gem.lost = true; if (!G.demo) AK.UI.banner(AK.T('THE PEARL SANK'), AK.T('One star is lost: smash the boulder before it falls into the sea'), 2.6); }
     }
     // ракетка под глыбой
-    if (!b.hit && !g.wake && b.n > 1 && b.wet < 0.35 && touch(b, clamp(b.x, p.x - p.hw, p.x + p.hw), p.y, p.r + 2, 0)) { b.hit = true; api.stun({ x: b.x, y: p.y - p.r, col: [0.6, 0.6, 0.7] }); }
+    if (!b.hit && !b.pumice && !g.wake && b.n > 1 && b.wet < 0.35 && touch(b, clamp(b.x, p.x - p.hw, p.x + p.hw), p.y, p.r + 2, 0)) { b.hit = true; api.stun({ x: b.x, y: p.y - p.r, col: [0.6, 0.6, 0.7] }); }
     if (b.y - b.r > G.H + AK.Deep.depth) b.over = true;
   }
 
@@ -398,11 +499,17 @@
   const T = Z.T = { eye: 1.7, up: 2.7, swim: 4.1, dive: 0 };
   Z.wake = G => {
     const g = G.geode;
+    pose(g, 0, cur);
+    if (g.sway) { // откуда поплывёт: глыба висела ниже и чуть наклонилась
+      g.sway.live = false;
+      const [x, y] = Z.put(...NECK); lead[0] = x - NECK[0]; lead[1] = y - NECK[1]; lead[2] = cur.a;
+    }
     g.wake = { t: 0, next: 0, order: [], eye: 0, up: 0, trail: [], in: false };
+    AK.GeodeTricks.wake(G);
     for (const k of g.cells) if (k.alive && k.kind === 'quartz') api.destroy(k, (k.x - SX) * 3, (k.y - SY) * 3, 600, true);
     // сначала нижние доли, корни сдаются последними
     g.wake.order = g.lobes.filter(b => !b.gone).sort((a, b) => center(g, b.l)[1] - center(g, a.l)[1]);
-    api.wave(SX, SY, 420, false);
+    api.wave(...Z.put(SX, SY), 420, false);
   };
   function waking(G, dt) {
     const g = G.geode, w = g.wake, was = w.t;
@@ -411,10 +518,10 @@
     if (w.t > 0.35 + w.next * 0.32 && w.next < w.order.length) {
       const b = w.order[w.next++]; b.gone = true;
       const ids = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)).map(q => q.i);
-      if (ids.length) { drop(G, ids, true); api.sfx('rockFall', api.pan(center(g, b.l)[0]), 0.5); api.shake(4); }
+      if (ids.length) { drop(G, ids, true); api.sfx('rockFall', api.pan(CELLS[ids[0]].x), 0.5); api.shake(4); }
     }
     w.eye = smooth(clamp((w.t - T.eye) / 0.5, 0, 1)); w.up = smooth(clamp((w.t - T.up) / 1.5, 0, 1));
-    if (past(T.eye)) { api.sfx('awake'); api.wave(SX, SY, 300, true); }
+    if (past(T.eye)) { api.sfx('awake'); api.wave(...Z.put(SX, SY), 300, true); }
     for (const k of g.parts) k.ghost = true;
     if (w.t > T.swim && (w.drip = (w.drip || 0) + dt) > 0.02) { // за ним сыплются искры
       w.drip = 0;
@@ -443,14 +550,17 @@
   const gone = t => { const q = Math.max(0, t - T.swim); return 16 * smooth(clamp((t - T.up) / 1.4, 0, 1)) + V * (q < 1.6 ? q * q / 3.2 : q - 0.8); };
   T.dive = (() => { let t = T.swim; while (t < WAKE && TRACK[Math.min(TRACK.length - 1, (gone(t) / STEP) | 0)][1] < 800) t += 0.05; return t; })();
   // Где на пути точка тела, что отстаёт от шеи на back px, в момент t пробуждения: x, y, a — куда плывёт, d — сколько шея уже проплыла
-  const pos = { x: 0, y: 0, a: 0, d: 0, go: 0 };
+  const pos = { x: 0, y: 0, a: 0, d: 0, go: 0 }, lead = [0, 0, 0]; // lead — насколько ниже и под каким углом он висел: путь начинается оттуда
   Z.path = (t, back = 0) => {
     const d = gone(t), q = (d - back) / STEP;
     pos.d = d; pos.go = smooth(clamp((t - T.swim) / 1.2, 0, 1));
-    if (q <= 0) { pos.x = NECK[0]; pos.y = NECK[1] - q * STEP; pos.a = -Math.PI / 2; return pos; }
+    if (q <= 0) { pos.a = lead[2] - Math.PI / 2; pos.x = NECK[0] + lead[0] + q * STEP * Math.cos(pos.a); pos.y = NECK[1] + lead[1] + q * STEP * Math.sin(pos.a); return pos; }
     const i = Math.min(TRACK.length - 2, q | 0), f = Math.min(1, q - i), a = TRACK[i], b = TRACK[i + 1];
-    pos.x = U.lerp(a[0], b[0], f); pos.y = U.lerp(a[1], b[1], f); pos.a = U.lerp(a[2], b[2], f);
+    const k = 1 - smooth(clamp(q * STEP / 330, 0, 1));
+    pos.x = U.lerp(a[0], b[0], f) + lead[0] * k; pos.y = U.lerp(a[1], b[1], f) + lead[1] * k; pos.a = U.lerp(a[2], b[2], f) + lead[2] * k;
     return pos;
   };
   Z.TRACK = TRACK;
+  // Чем действуют сюрпризы (geode-tricks.js)
+  Z.tools = { holds, drop, dust, spark, wound, rnd, get api() { return api; } };
 })(window.AK);

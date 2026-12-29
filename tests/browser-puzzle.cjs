@@ -159,7 +159,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   })()`), ['THE PARADE IS OVER', 'NEXT PUZZLE', '★★☆']);
   // ---- «Жеода»: картинки приехали, глыба рисуется целой, треснувшей, падающей и с лавой, а конёк — всю дорогу до моря; следующей головоломки нет ----
   await evaluate('AK.playPuzzle(21); AK.R.geodeArt()');
-  for (let i = 0; i < 100 && !await evaluate('AK.R.geodeReady'); i++) await sleep(100);
+  for (let i = 0; i < 100 && !await evaluate('AK.R.geodeReady && /Pearl/.test(starGem.textContent)'); i++) await sleep(100); // и картинки, и счёт на экране
   const stone = await evaluate(`(() => {
     const { G, Draw, Geode: Z } = AK, g = G.geode, gl = document.getElementById('gl').getContext('webgl2'), errors = [], shown = () => !document.getElementById('overlay').classList.contains('hidden');
     const run = secs => { for (let i = 0; i < secs * 60 && !shown(); i++) { G.lives = 3; for (const b of G.balls) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1 }); if (G.state === 'serve') G.state = 'play'; G.update(1 / 60); if (i % 20 === 0) Draw.frame(G, i / 60); } for (let e; (e = gl.getError());) errors.push(e); };
@@ -193,6 +193,37 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
   assert.deepEqual(await evaluate('[puzzlePicker.open, document.activeElement.dataset.i]'), [true, '21']);
   await evaluate('document.activeElement.click()'); await sleep(300);
   assert.equal(await evaluate('!!AK.G.geode'), true);
+  // Все восемь сюрпризов рисуются без ошибок видеокарты, с картинками и без них
+  await evaluate('AK.R.geodeArt()');
+  for (let i = 0; i < 100 && !await evaluate('AK.R.geodeReady'); i++) await sleep(100);
+  for (const art of [true, false]) assert.deepEqual(await evaluate(`(() => {
+    const { G, Draw, Geode: Z, GeodeTricks: X } = AK, gl = document.getElementById('gl').getContext('webgl2'), out = [], was = AK.R.geodeReady;
+    AK.R.geodeReady = ${art}; while (gl.getError()) {}
+    for (const kind of Object.keys(X.KIND)) {
+      AK.playPuzzle(21); const g = G.geode;
+      const run = secs => { for (let i = 0; i < secs * 60; i++) { G.lives = 3; for (const b of G.balls) if (!b.grip) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1 }); if (G.state === 'serve') G.state = 'play'; G.update(1 / 60); if (i % 24 === 0) Draw.frame(G, i / 60); } };
+      const kill = i => { while (g.cells[i].alive) G.destroyBrick(g.cells[i], 0, 0, 300); };
+      for (const c of Z.CELLS.filter(q => q.lobe === 4 && q.layer < 2).slice(0, 3)) kill(c.i);
+      if (kind === 'ice') for (const c of Z.CELLS.filter(q => q.layer === 2).slice(0, 8)) kill(c.i);
+      run(0.5); const began = X.play(G, kind); run(6);
+      out.push([kind, began, gl.getError()]);
+    }
+    AK.R.geodeReady = was; return out;
+  })()`), ['eel', 'raft', 'ink', 'fry', 'spring', 'ore', 'fall', 'ice'].map(k => [k, true, 0]), 'картинки: ' + art);
+  // ---- Проиграл — «Продолжить» с той же глыбой: и сразу, и из списка головоломок ----
+  await evaluate(`(() => { const { G } = AK; AK.playPuzzle(21); G.state = 'play'; for (const c of AK.Geode.CELLS.filter(q => q.lobe === 4).slice(0, 4)) while (G.geode.cells[c.i].alive) G.destroyBrick(G.geode.cells[c.i], 0, 0, 300);
+    G.lives = 1; for (const b of G.balls) Object.assign(b, { stuck: false, x: 600, y: 990, vx: 0, vy: 500 });
+    for (let i = 0; i < 1200 && overlay.classList.contains('hidden'); i++) { G.input.x = 100; G.update(1 / 60); } })()`);
+  await sleep(900);
+  const [txt, open, whole] = await evaluate("[againText.textContent, againLevel.textContent, JSON.parse(localStorage.getItem('brick-tide.geode')).hp]");
+  assert.equal(txt, 'CONTINUE'); assert.match(open, /^Opened [1-9]\d? %$/); assert.match(whole, /0/);
+  await click('again'); await sleep(300);
+  const same = "AK.G.geode.cells.map(k => (k.alive ? k.hp : 0)).join('')";
+  assert.equal(await evaluate(same), whole); assert.equal(await evaluate('AK.G.lives'), 3);
+  await tab.send('Page.navigate', { url: base + '/index.html?puzzle=geode&trick=ore' }); await sleep(200); await ready('/index.html');
+  assert.equal(await evaluate("puzzleList.querySelector('.more').textContent"), 'CONTINUE' + open);
+  await evaluate("puzzleList.querySelector('.more').click()"); await sleep(300);
+  assert.deepEqual(await evaluate(`[${same}, AK.GeodeTricks.first]`), [whole, 'ore']);
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   console.log('Puzzle browser test passed:', titles.join(', '));
 }).catch(e => { console.error(e); process.exitCode = 1; });

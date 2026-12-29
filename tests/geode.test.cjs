@@ -20,6 +20,11 @@ function start(seed = 3, water = false) {
   return { AK, G, g, Z, b, secs, kill, heard, scenes, said, names: () => heard.map(h => h[0]) };
 }
 const lobe = (Z, l) => Z.CELLS.filter(c => c.lobe === l);
+// Подрубить долю l: выбивать её куски от краёв трещин, пока не затрещит; keep — не трогать этот
+function undercut({ g, Z, kill, secs }, l, keep = -1) {
+  const out = c => c.near.filter(([j]) => Z.CELLS[j].lobe !== l).length;
+  for (const c of lobe(Z, l).sort((a, b) => out(b) - out(a))) if (c.i !== keep && !g.lobes[l].creak && !g.lobes[l].gone) { kill(c.i); secs(0.05); }
+}
 
 test('чертёж: куски выпуклые, держатся за корни или за конька, статуя закрыта кристаллами', () => {
   const { AK, g, Z } = start(), { CELLS } = Z;
@@ -77,6 +82,19 @@ test('подрубленная доля трещит и падает целик�
   assert.equal(g.falls.length, 0, 'утонула');
 });
 
+test('корка держит два удара: первый сбивает верх, и под ним виден слой агата, второй выбивает кусок', () => {
+  const { G, g, Z, secs } = start();
+  assert.equal(Z.HOT.length, 2, 'карманов с лавой — два');
+  for (const layer of [0, 1]) {
+    const c = Z.CELLS.find(q => q.layer === layer && q.i !== Z.STAR && !Z.HOT.includes(q.i)), k = g.cells[c.i];
+    assert.equal(k.maxHp, 2);
+    G.damageBrick(k, 1, k.x, k.y, 0, -400, 500, 0, 1); secs(1);
+    assert.ok(k.alive && k.hp === 1 && g.skin[c.i] < 0.05, 'верх слетел: видно, что удар сделан');
+    G.damageBrick(k, 1, k.x, k.y, 0, -400, 500, 0, 1);
+    assert.ok(!k.alive);
+  }
+});
+
 test('кусок без дороги к корням и к коньку падает сразу', () => {
   const { g, Z, secs, kill } = start();
   // кусок края: выбиваем всех соседей
@@ -88,7 +106,7 @@ test('кусок без дороги к корням и к коньку пада
 
 test('падающую глыбу можно разбить: прицел её видит, мяч отскакивает, очки — за каждый кусок', () => {
   const { AK, G, g, Z, b, secs, kill, names } = start();
-  for (const c of lobe(Z, 6).slice(0, 5)) { kill(c.i); secs(0.05); }
+  undercut({ g, Z, kill, secs }, 4); // нижняя: под ней ничего нет
   assert.ok(secs(2, () => g.falls.some(f => f.n > 2)));
   const f = g.falls.find(q => q.n > 2);
   for (let i = 0; i < 20; i++) G.update(STEP);
@@ -115,7 +133,8 @@ test('жемчужина: выбитая мячом — звезда, утону
   won.kill(star);
   assert.ok(won.Z.gem(won.G));
   const lost = start(), l = lost.Z.CELLS[star].lobe;
-  for (const c of lobe(lost.Z, l)) if (c.i !== star && lost.g.cells[star].alive) { lost.kill(c.i); lost.secs(0.05); }
+  undercut(lost, l, star);
+  if (lost.g.cells[star].alive) { lost.g.lobes[l].wear = 1; lost.g.dirty = true; } // расшатана вконец
   lost.secs(4);
   assert.ok(!lost.g.cells[star].alive, 'упала вместе с долей');
   assert.ok(!lost.Z.gem(lost.G));
@@ -153,7 +172,7 @@ test('карман: взрыв, и из дыры несколько секунд
 
 test('доля упала вместе с карманом — лава бежит из места отрыва', () => {
   const { G, g, Z, secs, kill } = start(), hot = Z.HOT[1], l = Z.CELLS[hot].lobe;
-  for (const c of lobe(Z, l)) if (c.i !== hot && !g.lobes[l].creak && !g.lobes[l].gone) { kill(c.i); secs(0.05); }
+  undercut({ g, Z, kill, secs }, l, hot);
   assert.ok(g.cells[hot].alive, 'карман цел');
   assert.ok(secs(2, () => g.spill.length > 0));
   assert.ok(!g.cells[hot].alive && G.gears.length === 1);

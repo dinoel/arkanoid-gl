@@ -5,7 +5,8 @@
 Слой — это краска (webp, цвет при ровном свете) и свет (серый webp): насколько яркой точка выходит при свете слева, справа,
 сверху и снизу — четыре клетки 1024², а под ними рассеянный снимок вчетверо меньше. Краска общая для всех пяти, поэтому
 вместо пяти цветных картинок — одна. field.webp — расстояния (px поля): до края куска, до трещины между долями, до края глыбы;
-id.png — номер куска и номер соседа за ближайшей границей.
+id.png — номер куска и номер соседа за ближайшей границей. beast — мурена (четыре головы и туловище) и магнитная руда на одном
+листе, frost — тонкие кристаллы, frost-born — в каком порядке каждый кусок ими зарастает, fry — малёк с шестнадцати сторон.
 """
 import json, os, sys
 import numpy as np
@@ -14,7 +15,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import plan, rock, roots
+import beasts, plan, rock, roots
 from bake import HORSE, SIDES
 
 RAW, ROOT = sys.argv[1], os.path.dirname(os.path.dirname(HERE))
@@ -31,9 +32,9 @@ def shrink(a, n):
     return a[:n * k, :a.shape[1] // k * k].reshape(n, k, -1, k, *a.shape[2:]).mean((1, 3))
 
 GAMMA = 2.0         # свет хранится корнем: в тенях больше ступеней
-def layer(name, q, ql, top):
+def layer(name, q, ql, top, shots=None):
     """Делит пять снимков на общую краску и пять карт света; top — какая яркость станет белой."""
-    shots = [load(f'{name}-{k}') for k in [*SIDES, 'soft']]
+    shots = shots or [load(f'{name}-{k}') for k in [*SIDES, 'soft']]
     alpha = shots[-1][..., 3]
     c = np.stack([np.clip(s[..., :3], 0, None) for s in shots])
     w = np.array([1, 1, 1, 1, 0.9])[:, None, None, None]
@@ -85,6 +86,42 @@ else:
     field = np.stack([np.clip(m['edge'] / 24, 0, 1), np.clip(fiss / 48, 0, 1), np.clip((m['out'] + 8) / 48, 0, 1)])
     save(Image.fromarray(u8(np.concatenate([shrink(f, 512) for f in field], 1))), 'field.webp', quality=92, method=6)
 
+    # ---------- Звери и руда ----------
+    # Лист: головы в ряд, под ними туловище и руда. Вокруг каждой картинки — пустая кромка, чтобы соседи не протекали
+    BW, BH, S = 840, 380, 2.4
+    put, at, x, y = {}, 4, 4, 4
+    for n in ('eel0', 'eel1', 'eel2', 'eel3', 'eel', 'ore'):
+        h, w = load(n + '-soft').shape[:2]
+        if n == 'eel': x, y = 4, 212
+        put[n] = (x, y, w, h); x += w + 4
+    def sheet(k):
+        a = np.zeros((BH, BW, 4))
+        for n, (x, y, w, h) in put.items(): a[y:y + h, x:x + w] = load(f'{n}-{k}')
+        return a
+    layer('beast', 82, 70, 2.4, [sheet(k) for k in [*SIDES, 'soft']])
+    beast = {n: [x, y, w, h] for n, (x, y, w, h) in put.items()}
+    # Малёк: свет запечён, краски мало — одной картинкой 8 × 2
+    f = [load(f'fry{i}') for i in range(beasts.VIEWS)]
+    fh, fw = f[0].shape[:2]
+    a = np.zeros((fh * 2, fw * 8, 4))
+    for i, q in enumerate(f): a[fh * (i // 8):fh * (i // 8 + 1), fw * (i % 8):fw * (i % 8 + 1)] = q
+    c = np.clip(a[..., :3], 0, None) / np.maximum(a[..., 3:], 1e-3); c = c / (1 + 0.22 * c.max(-1, keepdims=True))
+    save(Image.fromarray(np.dstack([u8(np.clip(c, 0, 1) ** (1 / 2.2)), u8(a[..., 3])])), 'fry.webp', quality=84, method=6, alpha_quality=90)
+
+    # ---------- Кристаллы, что нарастают ----------
+    _, _, alpha = layer('frost', 78, 58, 3.0)
+    born = load('frost-born')[..., 0]
+    fx0, fx1, fy0, fy1 = plan.FROST
+    h, w = alpha.shape
+    X, Y = np.meshgrid(fx0 + (np.arange(w) + 0.5) * (fx1 - fx0) / w, fy0 + (np.arange(h) + 0.5) * (fy1 - fy0) / h)
+    who = m['id'][((Y - plan.Y0) * plan.K).astype(int), ((X - plan.X0) * plan.K).astype(int)]
+    rank = np.ones(alpha.shape)
+    for i in np.unique(who):                                                           # в каждом куске иглы растут от нуля до единицы
+        q = (who == i) & (alpha > 0.25)
+        if q.sum() > 20: rank[q] = np.argsort(np.argsort(born[q] + 1e-5 * X[q])) / q.sum()
+    rank = np.where(alpha > 0.25, rank, gaussian_filter(rank * (alpha > 0.25), 2) / np.maximum(gaussian_filter((alpha > 0.25) * 1.0, 2), 1e-3))
+    save(Image.fromarray(u8(shrink(np.clip(rank, 0, 1), h // 2))), 'frost-born.webp', quality=80, method=6)
+
     # Средний цвет куска (для искр и пыли) и сколько в нём золота
     def mean(l):
         p, li, _ = l
@@ -126,9 +163,14 @@ with open(os.path.join(ROOT, 'js', 'geode-art.js'), 'w') as f:
 (function (AK) {{
   AK.GeodeArt = {{
     x: {plan.X0:g}, y: {plan.Y0:g}, side: {plan.SIDE:g}, cx: {plan.CX:g}, cy: {plan.CY:g}, rx: {plan.RX:g}, ry: {plan.RY:g}, lobes: {plan.LOBES}, // картинка на поле и сама глыба
-    max: {{ skin: 2.2, core: 3, horse: 4, roots: 1.6, glow: {GLOW:g} }},          // какая яркость в картинках света — белая
+    max: {{ skin: 2.2, core: 3, horse: 4, roots: 1.6, glow: {GLOW:g}, beast: 2.4, frost: 3 }},          // какая яркость в картинках света — белая
     statue: {js([float(v) for v in plan.STATUE])}, horse: {js(HORSE[:2])},   // где стоит конёк и размер его картинки, px
     roots: {js([roots.X0, roots.Y0, roots.W, roots.H])},   // картинка корней на поле
+    frost: {js([float(v) for v in plan.FROST])},   // картинка тонких кристаллов на поле: x0, x1, y0, y1
+    // мурена и руда: лист (точек), сколько точек на px, рамки картинок на листе, а в px от своей середины — рамки x0, x1, y0, y1; шарнир челюсти, глаз, раскрытие кадров, рад
+    beast: {{ w: {BW}, h: {BH}, k: {S:g}, at: {js(beast)},
+      head: {js(beasts.HEAD)}, trunk: {js(beasts.TRUNK)}, ore: {js(beasts.ORE)}, eye: {js(beasts.EYE[:2])}, hinge: {js(beasts.HINGE.tolist())}, jaws: {js(beasts.JAWS)}, girth: {beasts.GIRTH:g} }},
+    fry: {{ box: {js(beasts.FRY)}, n: {beasts.VIEWS} }},   // малёк: рамка и число сторон (0 — смотрит влево, четверть круга — на нас)
     // куски: слой (0 базальт, 1 агат, 2 кристаллы), доля (−1 — середина), сколько в нём золота, цвет, углы
     cells: [
     {rows},

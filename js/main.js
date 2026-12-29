@@ -46,6 +46,8 @@
   // «Морская кавалерия»: до какого выхода дошёл (cavalry.js), 0 — ещё не начинал или уже победил
   const lastWave = AK.Cavalry.ACTS.length - 1;
   let wave = Math.min(Math.max(Math.floor(Number(load('wave'))) || 0, 0), lastWave);
+  // Жеода: глыба, какой её оставили после проигрыша (geode.js save); null — целая
+  let rock = AK.Geode.valid(load('geode')) ? load('geode') : null;
   let classicBest = Number(load('classicBest')) || 0;
   // true — побит
   function saveClassic(score) {
@@ -68,6 +70,8 @@
   const act = ask('wave', lastWave + 1);
   if (act) wave = act - 1;
   // ?puzzle=geode — откроет список головоломок на этой (имена — focus.id в levels.js)
+  // …и &trick=eel — первым выйдет этот сюрприз: eel, raft, ink, fry, spring, ore (geode-tricks.js)
+  AK.GeodeTricks.first = AK.GeodeTricks.POOL.find(k => k === new URLSearchParams(location.search).get('trick')) || null;
   const riddle = AK.Levels.findIndex(lv => lv.focus.id === new URLSearchParams(location.search).get('puzzle'));
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
@@ -167,6 +171,8 @@
       if (n > wave) save('wave', Math.max(wave = n, Number(load('wave')) || 0)); // пришёл по ссылке ?wave — сохранённое не убавится
       if (n) report('wave ' + (n + 1));
     },
+    // Жеода: запомнить, что от неё осталось
+    geode(g) { const o = AK.Geode.save(g); if (AK.Geode.valid(o)) save('geode', rock = o); },
     // Босс побеждён — его пленница в стае
     rescued(role) {
       AK.Chart.meet(role);
@@ -198,10 +204,12 @@
       $('overScore').textContent = result ? stars(result.stars) : AK.num(score);
       $('overSub').textContent = sub;
       const floor = !result && G.tower && AK.Tower.from, act = !result && G.cav ? Math.max(G.cav.n, 0) : 0;
+      if (G.geode) { if (result) save('geode', rock = null); AK.Geode.from = rock; } // та же глыба
+      const hewn = G.geode && !result && rock;
       if (G.cav) AK.Cavalry.from = act; // ещё раз — с того же выхода
       if (result && G.cav) save('wave', wave = 0);
-      $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor || act ? 'CONTINUE' : 'TRY AGAIN');
-      $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : act ? T('Wave {0}', act + 1) : m || G.challenge ? '' : T('Level {0}', level);
+      $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor || act || hewn ? 'CONTINUE' : 'TRY AGAIN');
+      $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : act ? T('Wave {0}', act + 1) : hewn ? T('Opened {0} %', Math.round(hewn.done * 100)) : m || G.challenge ? '' : T('Level {0}', level);
       afterWin = next;
       // Вторая попытка за рекламу — раз за игру и только если реклама вообще бывает
       $('revive').hidden = revived || G.challenge || !AK.Poki.ready;
@@ -804,6 +812,7 @@
     puzzleIndex = index;
     if (AK.Levels[index].floors && AK.Tower.from !== from) AK.UI.floor(AK.Tower.from = from); // башню — с начала или с чекпойнта
     AK.Cavalry.from = Number(from) || 0; // и кавалерию
+    AK.Geode.from = AK.Geode.valid(from) ? from : null; // и глыбу
     pickerPause = false;
     closePuzzles();
     start('puzzle');
@@ -833,17 +842,17 @@
       if (id === 'cavalry' || id === 'geode') b.className = 'full'; // каждая — на всю строку
       if (floors) b.className = 'tower'; // большая — на две трети ширины
       // начатые — ещё и с кнопкой «Продолжить»
-      const from = floors ? AK.Tower.from : id === 'cavalry' ? wave : null;
+      const from = floors ? AK.Tower.from : id === 'cavalry' ? wave : id === 'geode' ? rock : null;
       if (!from) return;
       const c = document.createElement('button');
       c.className = b.className + ' more';
       c.style.setProperty('--tone', tones[id]);
-      c.innerHTML = `<b>${T('CONTINUE')}<small>${floors ? T('Floor {0}', from.floor + 1) : T('Wave {0}', from + 1)}</small></b>`;
+      c.innerHTML = `<b>${T('CONTINUE')}<small>${floors ? T('Floor {0}', from.floor + 1) : id === 'geode' ? T('Opened {0} %', Math.round(from.done * 100)) : T('Wave {0}', from + 1)}</small></b>`;
       c.addEventListener('click', () => choosePuzzle(i, from));
       list.append(c);
     });
     picker.showModal();
-    AK.R.geodeArt(true); // картинки жеоды (900 КБ) — заранее, пока выбирают
+    AK.R.geodeArt(true); // картинки жеоды (1,3 МБ) — заранее, пока выбирают
     list.querySelector(`[data-i="${puzzleIndex}"]`).focus();
   }
   function closePuzzles() {

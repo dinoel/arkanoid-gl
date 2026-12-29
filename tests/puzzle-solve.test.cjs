@@ -15,6 +15,7 @@ game(1).Levels.forEach((lv, i) => {
     const runs = [1, 2, 3].map(seed => play(i, seed));
     for (const r of runs) assert.ok(r.stars, JSON.stringify(r));
     assert.ok(runs.filter(r => r.stars === 3).length >= 2, JSON.stringify(runs.map(r => r.stars)));
-    assert.ok(runs.every(r => r.time < 150), 'дольше двух с половиной минут не ходит');
+    const most = lv.look === 'geode' ? 270 : 150; // «Жеода» — самая долгая из тех, что без этажей: в ней пять сюрпризов с паузами
+    assert.ok(runs.every(r => r.time < most), 'дольше ' + most + ' с не ходит: ' + runs.map(r => Math.round(r.time)));
   });
 });

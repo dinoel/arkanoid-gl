@@ -1014,7 +1014,7 @@
     const sp = Math.hypot(b.vx, b.vy);
     const n = Math.max(1, Math.ceil((sp * dt) / (b.r * 0.45)));
     const h = dt / n;
-    const windy = AK.Fan.any(G), tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && !b.straight && pulled() ? fallSpeed2(b, tgt) : 0;
+    const windy = AK.Fan.any(G), bends = G.geode && AK.GeodeTricks.bends(G), tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && !b.straight && pulled() ? fallSpeed2(b, tgt) : 0;
     for (let i = 0; i < n; i++) {
       const spin = b.straight ? 0 : KM * b.w;
       let ax = -spin * b.vy, ay = spin * b.vx;
@@ -1029,6 +1029,7 @@
       }
       b.vx += ax * h; b.vy += ay * h;
       if (windy && !(b.pierce > 0)) AK.Fan.turn(G, b, h, G.puzzle && !b.precise);
+      if (bends) AK.GeodeTricks.turn(G, b, h);
       if (G.magnet > 0.01) magnetTurn(b, h);
       if (G.boss) seek(b, h);
       const y0 = b.y;
@@ -1036,7 +1037,7 @@
       if (G.focus?.doors.length) AK.Focus.checkDoors(G, b, y0);
       if (G.puzzle && G.puzzle.portals.length) AK.Puzzle.ball(G, b, pzApi);
       collideBall(b, h);
-      if (G.geode?.falls.length) AK.Geode.ball(G, b);
+      if (G.geode) { if (G.geode.falls.length) AK.Geode.ball(G, b); if (AK.GeodeTricks.ball(G, b) && b.grip) return; }
     }
     b.ang += b.w * dt;
     regulate(b, dt, fall2);
@@ -1056,7 +1057,7 @@
         G.particles.push({ x: b.x, y: b.y, vx: rand(-30, 30), vy: rand(-30, 30), life, max: life, size: rand(6, 8), col: [1, 0.5, 0.15], g: -200, drag: 1, type: 1 });
       }
     }
-    if (b.y - b.r > H + 30) { b.dead = true; G.lost = b; AK.Deep.lose(b); }
+    if (b.y - b.r > H + 30 && !(G.geode && AK.GeodeTricks.rescue(G, b))) { b.dead = true; G.lost = b; AK.Deep.lose(b); }
   }
 
   // Мяч и вода: всплеск, когда он в неё влетает или выскакивает, в воде — след; намокший мяч какое-то время
@@ -1890,6 +1891,7 @@
     AK.Flow.lost(G);
     tell('lost');
     if (G.focus) G.focus.clean = false;
+    if (G.geode) AK.UI.geode?.(G);
     G.lives--;
     G.shake = 14; G.aberr = 1.5; G.flash = 0.25;
     sfx('lose');
@@ -2103,7 +2105,7 @@
     AK.Blast.dust(G, k.x, k.y, 90, k.color, 1);
   }
 
-  const isGoal = k => (G.puzzle?.goal === 'hearts' ? k.kind === 'heart' : G.geode ? k.kind === 'quartz' : !FIXED[k.kind]);
+  const isGoal = k => (G.puzzle?.goal === 'hearts' ? k.kind === 'heart' : G.geode ? k.kind === 'quartz' && !k.ice : !FIXED[k.kind]);
   // Кончится ли бой или уровень, если кирпич k потеряет dmg
   function ends(k, dmg) {
     const bs = G.boss;

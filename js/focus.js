@@ -82,6 +82,7 @@
     // У мультимяча выбираем самый высокий — тот, что уже забрался в башню.
     let b;
     for (const ball of G.balls) {
+      if (ball.grip && !G.gears.some(g => g.ball === ball)) continue; // в пасти мурены, у малька (geode-tricks.js)
       if (ball.y < G.paddle.y && (!b || ball.y < b.y)) b = ball;
     }
     if (!b) return false;
@@ -239,8 +240,9 @@
       dy < 0 ? (G.T + r - y) / dy : dy > 0 ? (G.paddle.y - y) / dy : Infinity);
     d = Math.min(d, from + limit);
     o.x = x - from * dx; o.y = y - from * dy;
+    const sway = !!G.geode && AK.Geode.moving(G); // глыба качается: её куски ищет geode.js
     for (const k of G.bricks) {
-      if (!k.alive || k.ghost || k === last || (k.kind === 'glass' && !(gone?.length < AK.Gear.SHOT)) || (fire && !G.isFixed(k)) || gone?.includes(k)) continue;
+      if (!k.alive || k.ghost || (sway && k.pz) || k === last || (k.kind === 'glass' && !(gone?.length < AK.Gear.SHOT)) || (fire && !G.isFixed(k)) || gone?.includes(k)) continue;
       if (k.kind === 'gate' && dx * k.pz.pass[0] + dy * k.pz.pass[1] > 0) continue;
       if (k.motion && k.pz?.mt != null && AK.Puzzle.running(G, k) && !settled(k)) {
         const hit = intercept(k, r, dx, dy, from, d, step, substeps, G.STEP);
@@ -292,19 +294,25 @@
     const path = preview ? preview.path ||= [] : null, fire = G.lit(b), gone = gun ? [] : null;
     let x = b.x, y = b.y, dx = Math.cos(angle), dy = Math.sin(angle), from = 0, last = null, skip = b.skip, legs = 0, blown = 0, volt = b.volt || 0, bumped = b.bumped;
     if (gun) { x = gun.x + dx * AK.Gear.MUZZLE * gun.q; y = gun.y + dy * AK.Gear.MUZZLE * gun.q; }
-    const windy = !gun && AK.Fan.any(G);
+    const wind = !gun && AK.Fan.any(G), odd = !gun && !!G.geode && AK.GeodeTricks.bends(G), windy = wind || odd; // odd — путь гнут руда или водопад в глыбе
     if (preview) { path.length = 0; preview.count = 0; preview.toy = null; (preview.joints ||= []).length = 0; preview.holes = gone; }
     for (;;) {
       // в ветре — шаг за шагом, как полетит мяч; до ветра — одним прямым участком
       let limit = Infinity;
       if (windy) {
         tip.x = x; tip.y = y; tip.vx = dx * speed; tip.vy = dy * speed;
-        if (blown < GALE && AK.Fan.turn(G, tip, G.STEP / substeps)) { dx = tip.vx / speed; dy = tip.vy / speed; limit = step; blown++; } else limit = AK.Fan.reach(G, x, y, dx, dy, step);
+        const w = wind && AK.Fan.turn(G, tip, G.STEP / substeps), u = odd && AK.GeodeTricks.turn(G, tip, G.STEP / substeps);
+        if (blown < GALE && (w || u)) { dx = tip.vx / speed; dy = tip.vy / speed; limit = step; blown++; } else limit = Math.min(wind ? AK.Fan.reach(G, x, y, dx, dy, step) : Infinity, odd ? AK.GeodeTricks.reach(G, x, y, dx, dy, step) : Infinity);
       }
       cast(G, x, y, b.r, dx, dy, from, step, substeps, last, skip, preview, limit, gone, fire);
-      if (G.geode?.falls.length) { // падающая глыба: где она будет, когда долетит мяч
-        const f = AK.Geode.aim(G, x, y, b.r, dx, dy, from, seen.d, speed);
-        if (f) { seen.d = AK.Geode.met; seen.target = { kind: 'boulder', x: 0, y: 0, rad: 0, body: f }; }
+      if (G.geode) {
+        if (AK.Geode.moving(G)) { const q = AK.Geode.meet(G, x, y, b.r, dx, dy, from, seen.d, speed); if (q) { seen.d = AK.Geode.met; seen.target = q; } }
+        if (G.geode.falls.length) { // падающая глыба: где она будет, когда долетит мяч
+          const f = AK.Geode.aim(G, x, y, b.r, dx, dy, from, seen.d, speed);
+          if (f) { seen.d = AK.Geode.met; seen.target = { kind: 'boulder', x: 0, y: 0, rad: 0, body: f }; }
+        }
+        const e = from + AK.GeodeTricks.meet(G, x, y, b.r, dx, dy);
+        if (e < seen.d) { seen.d = e; seen.target = { kind: 'eel', x: 0, y: 0, rad: 0 }; }
       }
       const { d, target: k } = seen, ex = x + (d - from) * dx, ey = y + (d - from) * dy;
       if (path) path.push(x, y, ex, ey);
@@ -346,13 +354,14 @@
     r.lit(0);
     if (!a) {
       for (const b of G.balls) {
+        if (b.grip?.hide) continue;
         r.color(...ICE, 0.55 + 0.2 * Math.sin(t * 5), 1);
         r.ring(b.x, b.y, b.r + 6 + Math.sin(t * 5), 0.09);
       }
       return;
     }
     const { b, angle, path = a.path = [] } = a;
-    if (a.traced !== angle) { a.traced = angle; a.distance = trace(G, b, angle, a); }
+    if (a.traced !== angle || (G.geode && (G.geode.falls.length || AK.Geode.moving(G) || AK.GeodeTricks.lively(G)))) { a.traced = angle; a.distance = trace(G, b, angle, a); }
     const gun = b.grip && G.gears.find(g => g.ball === b);
     if (gun) gun.a = angle;
     const x = path[path.length - 2], y = path[path.length - 1];

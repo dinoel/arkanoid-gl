@@ -1,6 +1,6 @@
 'use strict';
 // Как выглядит «Жеода» (правила — geode.js, камень и статуя на видеокарте — geode-gl.js): что сейчас светит на глыбу, какие
-// куски на месте, корни под потолком, трещины, жемчужина, падающие доли, оживший конёк. Без картинок (страница открыта с
+// куски на месте, корни под потолком, трещины, жемчужина, падающие доли, оживший конёк. Сюрпризы — geode-tricks-draw.js. Без картинок (страница открыта с
 // диска, файлы ещё едут) куски рисуются простыми многоугольниками.
 (function (AK) {
   const { U, P, H } = AK, { clamp, TAU, lerp, smooth } = U;
@@ -16,7 +16,7 @@
   for (const c of Z.CELLS) for (const [j] of c.near) if (j > c.i && Z.CELLS[j].lobe !== c.lobe) {
     const o = Z.CELLS[j].pts, on = [];
     for (let i = 0; i < c.pts.length; i += 2) for (let k = 0; k < o.length; k += 2) if (Math.hypot(c.pts[i] - o[k], c.pts[i + 1] - o[k + 1]) < 4) { on.push([c.pts[i], c.pts[i + 1]]); break; }
-    if (on.length > 1) SEAMS.push([c.i, j, ...on[0], ...on[on.length - 1]]);
+    if (on.length > 1) SEAMS.push([c.i, j, ...on[0], ...on[on.length - 1], on]);
   }
 
   // ---------- Чем освещена глыба ----------
@@ -29,12 +29,12 @@
     for (const b of G.balls) if (!b.stuck && lights.length < 4) light(b.x, b.y, 20, 62, G.ablaze(b) ? [1, 0.5, 0.18] : [0.8, 0.92, 1], 1.5);
     const open = g.show, s = w ? Z.path(w.t) : null;
     if (w) light(s.x, s.y, 60, 170, GOLD, 0.5 + 0.35 * w.up);
-    else light(SX, SY, 34, 120, GOLD, open * (0.5 + 0.4 * g.pulse) + 0.3 * g.warm);
+    else light(...Z.put(SX, SY), 34, 120, GOLD, open * (0.5 + 0.4 * g.pulse) + 0.3 * g.warm);
     for (const l of g.spill) if (l.pour > 0) light(l.x, l.y + 10, 18, 74, LAVA, 2.3 + 0.4 * Math.sin(t * 9 + l.seed));
     for (const q of G.waves) { const f = (q.f || 0) / q.max; if (f < 0.3 && !q.cold) light(q.x, q.y, 34, 130, [1, 0.82, 0.58], (0.3 - f) * 9); }
-    for (const b of g.lobes) if (b.creak > 0) { const c = Z.center(g, b.l); light(c[0], c[1], 30, 90, LAVA, 1.2 * b.heat); }
-    const dim = R.gi ? 1 : 1.5;
-    for (let i = 0; i < 3; i++) { art.amb[i] = R.amb[i] * 6 * dim + [0.24, 0.25, 0.3][i]; art.key[i] = [1.7, 1.85, 2.15][i] * (0.75 + 0.25 * g.dim) * dim; }
+    for (const b of g.lobes) if (b.creak > 0) { const c = Z.put(...Z.center(g, b.l)); light(c[0], c[1], 30, 90, LAVA, 1.2 * b.heat); }
+    const dim = (R.gi ? 1 : 1.5) * (1 - 0.86 * g.ink);
+    for (let i = 0; i < 3; i++) { art.amb[i] = R.amb[i] * 6 * dim + [0.24, 0.25, 0.3][i] * (1 - 0.86 * g.ink); art.key[i] = [1.7, 1.85, 2.15][i] * (0.75 + 0.25 * g.dim) * dim; }
     art.live.set([t, g.pulse, g.free, w ? 0 : 1]);
     const c = g.touch;
     art.touch.set([c ? c[0] : 0, c ? c[1] : 0, c ? c[2] : 0, w ? w.up : 0]);
@@ -42,6 +42,7 @@
 
   // ---------- Таблица кусков ----------
   let was = null, wasOwn = new Uint8Array(N * 2);
+  const stain = (g, i) => { const e = g.tricks.now; return e && e.kind === 'ink' && e.i === i ? e.stain : 0; };
   function table(G, t) {
     const g = G.geode, s = R.geodeState(), row = Q.CELLS * 4;
     let dirty = was !== g || !g.masked;
@@ -52,13 +53,16 @@
     g.falls.forEach((b, n) => { for (const c of b.cells) fall.set(c.i, n); });
     for (let i = 0; i < N; i++) {
       const k = g.cells[i], c = Z.CELLS[i], f = fall.get(i), a = arm.get(i), at = i * 4, b = at + row, hurt = (k.maxHp - k.hp) / k.maxHp;
-      const own = k.alive || a != null ? 1 : f != null ? 2 + f : 0, crack = byte(k.alive ? hurt : f != null ? 0.4 : 0);
+      const own = k.alive && k.ice ? Q.ICE : k.alive || a != null ? 1 : f != null ? 2 + f : 0, crack = byte(k.alive ? hurt : f != null ? 0.4 : 0);
       if (wasOwn[i] !== own || wasOwn[i + N] !== crack) { dirty = true; wasOwn[i] = own; wasOwn[i + N] = crack; }
-      s[at] = own; s[at + 1] = byte(c.layer ? g.skin[i] : 1); s[at + 2] = crack; s[at + 3] = byte(k.flash * 0.9);
+      s[at] = own; s[at + 1] = byte(k.slag && k.alive ? 0 : g.skin[i]); s[at + 2] = crack; s[at + 3] = byte(k.flash * 0.9);
       const pocket = k.kind === 'explosive' ? (a != null ? 0.45 + 0.55 * a * (0.8 + 0.2 * Math.sin(t * 40)) : 0.2 + 0.06 * Math.sin(t * 2.3 + i)) : 0;
       s[b] = byte(f != null ? g.falls[f].hot * 0.7 : c.lobe < 0 ? 0 : g.lobes[c.lobe].heat);
       s[b + 1] = byte(Math.max(pocket, (k.melt || 0) / AK.Gear.MELT * 0.5));
       s[b + 2] = byte(c.layer / 2); s[b + 3] = byte(g.fresh[i]);
+      const e = g.tricks.now, m = b + row;
+      s[m] = byte(k.ice || 0); s[m + 1] = byte(k.slag || 0); s[m + 2] = byte(f != null ? (g.falls[f].pumice ? 1 : 0) : e?.kind === 'raft' && e.ids.includes(i) ? e.pale : 0);
+      s[m + 3] = byte(k.ice ? (e?.kind === 'ice' && !e.stopped && e.seed === i ? 1 : 0) : stain(g, i));
     }
     g.masked = true;
     return dirty;
@@ -72,7 +76,9 @@
     const s = w ? Z.path(w.t) : { x: SX, y: SY }, out = w ? 1 - smooth(clamp((w.t - Z.T.dive) / 0.8, 0, 1)) : 1;
     g.haze = (w ? lerp(0.6, 0.2, w.up) : 0.3 + 0.55 * g.free + 0.35 * g.pulse * (0.3 + g.free) + 0.4 * g.warm) * out;
     lit(G, t);
-    R.geodePrepare(table(G, t), [s.x, s.y - 8, 95 * (w ? 1 - 0.4 * w.up : 1), g.haze], t);
+    const at = w && w.t > Z.T.up ? Z.back(s.x, s.y) : [s.x, s.y]; // лучи считаются на чертеже: там же, где маска
+    if (w && w.t <= Z.T.up) { at[0] = SX; at[1] = SY; }
+    R.geodePrepare(table(G, t), [at[0], at[1] - 8, 95 * (w ? 1 - 0.4 * w.up : 1), g.haze], t);
   };
 
   // ---------- Слои ----------
@@ -89,18 +95,23 @@
     }
   }
   const layer = (mode, fill) => { n = 0; data = R.geodeData(); fill(); if (n) R.geodeDraw(mode, n); };
-  const WHOLE = [ART.x, ART.y, ART.x + ART.side, ART.y + ART.side];
+  const WHOLE = [ART.x, ART.y, ART.x + ART.side, ART.y + ART.side], RAYS = [Q.RX0, Q.RY0, Q.RX0 + Q.RS, Q.RY0 + Q.RS], [PX, PY] = Z.PIVOT;
+  // Картинка с чертежа — на поле, туда, где глыба сейчас; (ox, oy) — ещё сдвинуть
+  const hung = (box, id, dim, w, ox = 0, oy = 0) => sheet(...box, PX, PY - Z.pose.dy, PX + ox, PY + oy, Z.pose.c, Z.pose.s, id, dim, w);
+  Object.assign(D, { v: (...a) => v(...a), sheet: (...a) => sheet(...a), hung, layer, art, get n() { return n; } }); // geode-tricks-draw.js рисует тем же
 
   D.under = (G, t) => {
     const g = G.geode;
-    if (!ready()) { plain(G, t); return; }
+    if (!ready()) { AK.GeodeTricksDraw.behind(G, t); plain(G, t); return; }
     R.geodeFrame(art);
     const left = g.cells.some(k => k.alive);
-    if (left) layer(0, () => sheet(Q.RX0, Q.RY0, Q.RX0 + Q.RS, Q.RY0 + Q.RS, SX, SY, SX + 9, SY + 17, 1, 0, 0, 1, 0.55));
-    if (g.lobes[0].gone || g.lobes[1].gone) roots(G, true);
+    if (left) layer(0, () => hung(RAYS, 0, 1, 0.55, 9, 17));
+    if (g.lobes[0].gone || g.lobes[1].gone || g.torn) roots(G, true);
     if (!g.wake || g.wake.t < Z.T.swim) statue(G, t);
-    if (left || G.explQ.length) layer(1, () => sheet(...WHOLE, 0, 0, 0, 0, 1, 0, 1, 1, 1));
+    if (AK.GeodeTricksDraw.behind(G, t)) R.geodeFrame(art);
+    if (left || G.explQ.length) layer(1, () => hung(WHOLE, 1, 1, 1));
     roots(G, false);
+    AK.GeodeTricksDraw.under(G, t);
     cracks(G);
     const k = g.cells[Z.STAR];
     if (k.alive) pearl(k.x, k.y, t);
@@ -123,7 +134,7 @@
       if (b.gem && !b.gem.k.got) pearl(b.x + b.gem.dx * c - b.gem.dy * s, b.y + b.gem.dx * s + b.gem.dy * c, t);
     }
     if (g.wake && g.wake.t >= Z.T.swim) { trail(G, t); if (on) statue(G, t); }
-    if (on && g.haze > 0.01) { R.geodeFrame(art); layer(4, () => sheet(Q.RX0, Q.RY0, Q.RX0 + Q.RS, Q.RY0 + Q.RS, 0, 0, 0, 0, 1, 0, 0, 1, 1)); }
+    if (on && g.haze > 0.01) { R.geodeFrame(art); layer(4, () => hung(RAYS, 0, 1, 1)); }
     if (g.chips.length) { // щебень — кусочки того же камня
       if (on) layer(3, () => { for (const c of g.chips) { if (n + 15 > Q.MAX) break; const C = Math.cos(c.a), S = Math.sin(c.a), f = Math.min(1, (c.max - c.t) * 4); for (let j = 0; j < 5; j++) { v(c.x, c.y, c.sx, c.sy, C, S, 0, 0, c.layer, 1, 0, f); for (const i of [j, (j + 1) % 5]) { const e = i * TAU / 5 + c.a, r = c.r * (0.7 + 0.5 * U.hash(i + c.sx)); v(c.x + Math.cos(e) * r, c.y + Math.sin(e) * r, c.sx + Math.cos(e - c.a) * r, c.sy + Math.sin(e - c.a) * r, C, S, Math.cos(e) * 0.8, Math.sin(e) * 0.8, c.layer, 0, 0, f); } } } });
       else for (const c of g.chips) { R.color(0.4, 0.38, 0.45); R.disc(c.x, c.y, c.r * 0.7); }
@@ -132,6 +143,7 @@
       const f = c.t / c.max, a = Math.min(1, c.t * 8) * (1 - f) * (0.6 + 0.4 * Math.sin(t * 13 + c.ph)), k = c.s * (1 - 0.4 * f);
       R.color(1, 0.75, 0.38, 0.4 * a, 1); R.soft(c.x, c.y, k * 5); R.color(1, 0.94, 0.8, a, 1); R.disc(c.x, c.y, k * 0.75);
     }
+    AK.GeodeTricksDraw.over(G, t);
   };
 
   // Лава из кармана (gear-draw.js): капли связаны в одну струю, корка плывёт вместе с ней
@@ -156,26 +168,33 @@
     });
     return true;
   };
-  // Корни: держат две верхние доли; доля упала — обрываются. Глубже — те, что оплели самого конька: рвутся, когда он проснулся
+  // Корни: держат две верхние доли; доля упала — обрываются. Глубже — те, что оплели самого конька: рвутся, когда он проснулся.
+  // Обрыв (geode-tricks.js): передние лопаются, а глубокие вытягиваются вслед за глыбой и держат
   function roots(G, deep) {
-    const g = G.geode, [x, y, w, h] = ART.roots, up = [0, 1].map(l => (g.lobes[l].gone ? 0 : 1)), hold = g.wake && g.wake.t > 0.7 ? 0 : 1;
+    const g = G.geode, [x, y, w, h] = ART.roots, up = [0, 1].map(l => (g.lobes[l].gone || (g.torn || 0) > l ? 0 : 1)), hold = g.wake && g.wake.t > 0.7 ? 0 : 1;
     if (!deep) g.roots = (g.roots || [1, 1, 1]).map((v, i) => v + (((i < 2 ? up[i] : hold) ? 1 : i < 2 ? 0.3 : 0.12) - v) * 0.12);
-    const [a, b] = deep ? [268, 440] : [x, x + w], k = deep ? 1.62 : 1, wide = deep ? 0.86 : 1, r = g.roots || [1, 1, 1], top = (72 - y) / h;
-    layer(5, () => { for (const j of SIX) { const X = j === 1 || j === 2 ? b : a, q = j > 1 ? 1 : top; v(deep ? SX + 2 + (X - 354) * wide : X, 72 + (q - top) * h * k, (X - x) / w, q, 1, 0, 0, 0, deep ? r[2] : r[0], deep ? r[2] : r[1], (deep ? hold : up[0] + up[1]) ? 0 : 1, 1); } });
+    const [a, b] = deep ? [268, 440] : [x, x + w], k = deep ? 1.62 : 1, wide = deep ? 0.86 : 1, r = g.roots || [1, 1, 1], top = (72 - y) / h, far = Z.pose.dy * r[2] || 0;
+    const put = (X, q) => { const u = deep ? SX + 2 + (X - 354) * wide : X, z = 72 + (q - top) * h * k; if (!deep || !far) return [u, z]; const [m, n] = Z.put(u, z), f = smooth(clamp((q - top) / (1 - top) * 1.25, 0, 1)); return [lerp(u, m, f), lerp(z, n, f)]; };
+    const rows = deep && far ? 7 : 1, cols = rows > 1 ? 4 : 1;
+    layer(5, () => { for (let i = 0; i < rows; i++) for (let c = 0; c < cols; c++) for (const j of SIX) {
+      const X = lerp(a, b, (c + (j === 1 || j === 2 ? 1 : 0)) / cols), q = lerp(top, 1, (i + (j > 1 ? 1 : 0)) / rows), [u, z] = put(X, q);
+      v(u, z, (X - x) / w, q, 1, 0, 0, 0, deep ? r[2] : r[0], deep ? r[2] : r[1], (deep ? hold : up[0] + up[1]) ? 0 : 1, 1);
+    } });
   }
   // Трещины: внутри глыбы свет, и он пробивается наружу
-  function cracks(G) {
-    const g = G.geode;
+  const cracks = D.cracks = G => {
+    const g = G.geode, C = Z.pose.c, S = Z.pose.s, seg = (k, p, i, w) => { const a = p[i], b = p[i + 1], c = p[i + 2], d = p[i + 3]; R.line(k.x + a * C - b * S, k.y + a * S + b * C, k.x + c * C - d * S, k.y + c * S + d * C, w); };
     R.lit(0);
     for (const k of g.cells) {
       if (!k.alive || !k.cracks.length) continue;
       const gem = k.kind === 'quartz', e = 0.55 + 0.45 * g.pulse + 0.7 * k.flash, near = Math.exp(-((k.x - SX) ** 2 + (k.y - SY) ** 2) / 50000);
-      const line = (w, a, c) => { R.color(c[0], c[1], c[2], a, 1); for (const p of k.cracks) for (let i = 0; i + 3 < p.length; i += 2) R.line(k.x + p[i], k.y + p[i + 1], k.x + p[i + 2], k.y + p[i + 3], w); };
-      R.color(0.01, 0.008, 0.02, 0.8); for (const p of k.cracks) for (let i = 0; i + 3 < p.length; i += 2) R.line(k.x + p[i], k.y + p[i + 1], k.x + p[i + 2], k.y + p[i + 3], 2.6);
+      const line = (w, a, c) => { R.color(c[0], c[1], c[2], a, 1); for (const p of k.cracks) for (let i = 0; i + 3 < p.length; i += 2) seg(k, p, i, w); };
+      R.color(0.01, 0.008, 0.02, 0.8 * (1 - g.ink)); for (const p of k.cracks) for (let i = 0; i + 3 < p.length; i += 2) seg(k, p, i, 2.6);
       line(6, 0.16 * e, GOLD); line(2.6, 0.4 * e * (0.5 + near), GOLD); line(1.1, 0.9 * e, gem ? [1, 0.93, 0.8] : [1, 0.82, 0.5]);
     }
-  }
+  };
   // Жемчужина: розовая, в раскрытой раковине-гребешке — с мячом не спутать
+  D.pearl = pearl;
   function pearl(x, y, t) {
     const n = 9, s = Math.max(0, Math.sin(t * 1.7)) ** 6, at = (i, r) => { const a = -Math.PI / 2 + (i / n - 0.5) * 3.5; return [x + Math.cos(a) * r, y + 5 + Math.sin(a) * r * 0.95]; };
     R.lit(0);
@@ -236,9 +255,9 @@
     if (w && w.t > Z.WAKE - 0.2) return;
     R.geodeFrame(art);
     if (!w || w.t < Z.T.up) { // спит
-      const y = w ? Math.sin(w.t * 34) * 0.7 * Math.exp(-w.t) : 0;
-      layer(2, () => { for (const k of SIX) { const u = k === 1 || k === 2 ? 1 : 0, q = k > 1 ? 1 : 0; v(SX + (u - 0.5) * HW + y, SY + (q - 0.5) * HH, u, q, 1, 0, 0, 0, 0, 0, 1, 1); } });
-      if (w) eye(SX + EYE[0] + y, SY + EYE[1], 1, 0, w.eye, t);
+      const y = w ? Math.sin(w.t * 34) * 0.7 * Math.exp(-w.t) : 0, C = Z.pose.c, S = Z.pose.s;
+      layer(2, () => { for (const k of SIX) { const u = k === 1 || k === 2 ? 1 : 0, q = k > 1 ? 1 : 0, [X, Y] = Z.put(SX + (u - 0.5) * HW + y, SY + (q - 0.5) * HH); v(X, Y, u, q, C, S, 0, 0, 0, 0, 1, 1); } });
+      if (w) eye(...Z.put(SX + EYE[0] + y, SY + EYE[1]), C, S, w.eye, t);
       return;
     }
     pose1(g, t);
@@ -288,7 +307,8 @@
   // ---------- Осколки ----------
   // Куски глыбы разлетаются со своим рисунком: шейдеру нужна точка камня, от которой они откололись. true — нарисован
   D.debris = (G, t, film) => {
-    if (!G.geode || !ready()) return false;
+    const g = G.geode;
+    if (!g || !ready()) return false;
     const list = G.debris.filter(d => d.k.pz?.geo != null);
     if (!list.length) return true;
     R.geodeFrame(art);
@@ -296,9 +316,9 @@
       for (const d of list) {
         const m = d.local.length / 2;
         if (n + m * 3 > Q.MAX) break;
-        const c = Z.CELLS[d.k.pz.geo], q = d.piece, sx = c.x + q.x, sy = c.y + q.y, C = Math.cos(d.a), S = Math.sin(d.a), l = d.local, hot = d.hot > 0 ? Math.min(1, d.hot) : 0, dim = 1;
-        const at = j => { const x = l[j * 2], y = l[j * 2 + 1], X = x * C - y * S, Y = x * S + y * C, e = Math.hypot(X, Y) || 1; v(d.x + X, d.y + Y, sx + x, sy + y, C, S, X / e * 0.8, Y / e * 0.8, c.layer, 0, hot, dim); };
-        for (let j = 0; j < m; j++) { v(d.x, d.y, sx, sy, C, S, 0, 0, c.layer, 1, hot, dim); at(j); at((j + 1) % m); }
+        const c = Z.CELLS[d.k.pz.geo], kind = d.glassy ? 3 : g.skin[c.i] < 0.5 ? Math.max(1, c.layer) : c.layer, q = d.piece, sx = c.x + q.x, sy = c.y + q.y, C = Math.cos(d.a), S = Math.sin(d.a), l = d.local, hot = d.hot > 0 ? Math.min(1, d.hot) : 0, dim = 1;
+        const at = j => { const x = l[j * 2], y = l[j * 2 + 1], X = x * C - y * S, Y = x * S + y * C, e = Math.hypot(X, Y) || 1; v(d.x + X, d.y + Y, sx + x, sy + y, C, S, X / e * 0.8, Y / e * 0.8, kind, 0, hot, dim); };
+        for (let j = 0; j < m; j++) { v(d.x, d.y, sx, sy, C, S, 0, 0, kind, 1, hot, dim); at(j); at((j + 1) % m); }
       }
     });
     for (const d of list) if (d.inW) { // под водой
@@ -312,19 +332,30 @@
   // Статуя светит золотом: пока куски на месте, они её заслоняют, а в пролом вырываются лучи. Рисуется до кирпичей.
   D.gi = (G, t) => {
     const g = G.geode, w = g.wake, e = (w ? 1.1 + 0.7 * w.up : 0.75 + 0.5 * g.pulse + 0.5 * g.warm) * (1 + 0.35 * g.free);
-    if (!w) { R.color(GOLD[0] * e, GOLD[1] * e, GOLD[2] * e * 0.8, 1); for (const [x, y, r] of Z.PARTS) R.disc(x + SX, y + SY, r * 0.8); return; }
+    if (!w) { R.color(GOLD[0] * e, GOLD[1] * e, GOLD[2] * e * 0.8, 1); for (const k of g.parts) R.disc(k.x, k.y, k.circle * 0.8); return; }
     if (w.t > Z.WAKE - 0.2) return;
     pose1(g, t);
     R.color(GOLD[0] * e, GOLD[1] * e, GOLD[2] * e * 0.9, 1);
     for (let i = 0; i < M; i += 3) R.disc(pose.x[i], pose.y[i], B[i][4] * pose.q * 0.8);
+  };
+  // Жилы лавы поверх темноты; a — сила
+  D.seams = (G, a) => {
+    const g = G.geode;
+    R.lit(0);
+    for (const [i, j, , , , , on] of SEAMS) {
+      const p = Z.CELLS[i].lobe, q = Z.CELLS[j].lobe, h = Math.max(p < 0 ? 0 : g.lobes[p].heat, q < 0 ? 0 : g.lobes[q].heat) * a;
+      if (h < 0.05 || !g.cells[i].alive || !g.cells[j].alive || g.cells[i].slag || g.cells[j].slag) continue;
+      const w = on.map(o => Z.put(...o));
+      for (const [k, al, c] of [[7, 0.13, 0.25], [2.2, 0.75, 0.5]]) { R.color(1, c, 0.08, al * h, 1); for (let n = 0; n + 1 < w.length; n++) R.line(...w[n], ...w[n + 1], k); }
+    }
   };
   // После кирпичей: разломы с лавой, падающие глыбы
   D.gi2 = (G, t) => {
     const g = G.geode;
     for (const [a, b, x0, y0, x1, y1] of SEAMS) {
       const p = Z.CELLS[a].lobe, q = Z.CELLS[b].lobe, h = Math.max(p < 0 ? 0 : g.lobes[p].heat, q < 0 ? 0 : g.lobes[q].heat);
-      if (h < 0.05 || !g.cells[a].alive || !g.cells[b].alive) continue;
-      const e = h * h * 2.6 * (0.85 + 0.15 * Math.sin(t * 7 + x0)); R.color(LAVA[0] * e, LAVA[1] * e, LAVA[2] * e, 1); R.line(x0, y0, x1, y1, 3);
+      if (h < 0.05 || !g.cells[a].alive || !g.cells[b].alive || g.cells[a].slag || g.cells[b].slag) continue;
+      const e = h * h * 2.6 * (0.85 + 0.15 * Math.sin(t * 7 + x0)); R.color(LAVA[0] * e, LAVA[1] * e, LAVA[2] * e, 1); R.line(...Z.put(x0, y0), ...Z.put(x1, y1), 3);
     }
     for (const b of g.falls) {
       const c = Math.cos(b.a), s = Math.sin(b.a), e = 0.7 * b.hot;
@@ -335,6 +366,8 @@
   // Своё свечение куска в расчёте света
   D.glow = (G, k, t) => {
     const g = G.geode, f = k.flash * 0.6;
+    if (k.slag) return [f, f, f];
+    if (k.ice) { const e = (0.05 + 0.1 * g.pulse) * k.ice + (g.tricks.now?.seed === k.pz.geo && !g.tricks.now.stopped ? 0.12 : 0); return [e + f, e * 0.8 + f, e * 0.95 + f]; }
     if (k.kind === 'quartz') { const e = (0.1 + 0.16 * g.pulse + 0.2 * (1 - k.hp / k.maxHp)); return [e * 1.1 + f, e * 0.6 + f, e * 0.75 + f]; }
     if (k.kind === 'explosive') { const e = 0.3 + 0.08 * Math.sin(t * 2.3 + k.pz.geo); return [e + f, e * 0.32 + f, e * 0.05 + f]; }
     return [f * 0.8, f * 0.8, f * 0.8];
@@ -345,16 +378,17 @@
     const g = G.geode;
     R.lit(0);
     const e = 0.7 + 0.3 * g.pulse;
-    if (!g.wake) for (const [x, y, r] of Z.PARTS) { R.color(e, e * 0.66, e * 0.26); R.disc(x + SX, y + SY, r); }
+    if (!g.wake) for (const k of g.parts) { R.color(e, e * 0.66, e * 0.26); R.disc(k.x, k.y, k.circle); }
     for (const k of g.cells) {
       if (!k.alive) continue;
-      const c = k.color, q = Z.CELLS[k.pz.geo], a = q.layer === 2 ? 0.86 : 1, m = q.layer && g.skin[q.i] > 0.5 ? 0.45 : 0.85, hot = k.kind === 'explosive' ? 0.3 : 0;
+      const c = k.slag ? [0.08, 0.09, 0.12] : k.color, q = Z.CELLS[k.pz.geo], a = k.ice ? 0.5 * k.ice : q.layer === 2 ? 0.86 : 1, m = g.skin[q.i] > 0.5 ? 0.45 : 0.85, hot = k.kind === 'explosive' ? 0.3 : 0;
       R.lit(R.gi ? 0.6 : 0, 0, 0, R.gi ? 1 : 0);
       R.color(0.03, 0.03, 0.05, a); R.poly(k.world);
       R.color(c[0] * m + hot, c[1] * m + hot * 0.4, c[2] * m, a); R.poly(k.worldIn);
       if (k.flash > 0) { R.lit(0); R.color(1, 1, 1, k.flash * 0.3, 1); R.poly(k.world); }
     }
     R.lit(0);
+    AK.GeodeTricksDraw.under(G, t);
     cracks(G);
     if (g.cells[Z.STAR].alive) pearl(g.cells[Z.STAR].x, g.cells[Z.STAR].y, t);
   }

@@ -200,3 +200,45 @@ def crystals():
             c = mix(c, np.array([0.93, 0.86, 1.0]), pale)
             cs += [mix(c, np.array([0.96, 0.94, 1.0]), 0.55)] * 6 + [c] * 6 + [c * 0.92]
     return np.array(vs), fs, np.array(cs)
+
+def needles():
+    """Тонкие кристаллы, что затягивают пролом: от стенки к середине и друг другу навстречу, пучками. Возвращает вершины, грани,
+    цвет вершин и когда вершина выросла (px роста от начала)."""
+    d = heart()
+    r = np.random.default_rng(29)
+    rimmed, deep = np.argwhere(np.abs(d + 1) < 4), np.argwhere(d < -24)
+    vs, fs, cs, ts = [], [], [], []
+    def needle(root, ax, l, q, born, c):
+        u = np.cross(ax, [0.31, 0.82, 0.48]); u /= np.linalg.norm(u); w = np.cross(ax, u)
+        t0 = r.uniform(0, tau); ring = [(cos(t0 + k * tau / 6) * r.uniform(0.8, 1.15), sin(t0 + k * tau / 6) * r.uniform(0.8, 1.15)) for k in range(6)]
+        v0, cuts = len(vs), np.linspace(0, 1, 5)
+        tip = min(l * 0.3, q * 3.4)
+        for f in cuts:
+            o = root + ax * (l - tip) * f; k = q * (1 - 0.28 * f)
+            for a, b in ring: vs.append(o + k * (a * u + b * w)); ts.append(born + (l - tip) * f); cs.append(c * (0.82 + 0.25 * f))
+        vs.append(root + ax * l + 0.2 * q * (r.normal() * u + r.normal() * w)); ts.append(born + l); cs.append(c * 1.1)
+        for i in range(4):
+            for k in range(6): k1 = (k + 1) % 6; a = v0 + i * 6; fs.append((a + k, a + k1, a + 6 + k1, a + 6 + k))
+        for k in range(6): a = v0 + 24; fs.append((a + k, a + (k + 1) % 6, v0 + 30, v0 + 30))
+    def cluster(p, z, aim, spread, n, long, born):
+        pale = r.random()
+        for _ in range(n):
+            a = aim + r.normal(0, spread); lean = r.uniform(1.0, 1.5) if r.random() < 0.8 else r.uniform(0.4, 1.0)
+            ax = np.array([cos(a) * sin(lean), sin(a) * sin(lean), cos(lean)])
+            l = long * r.uniform(0.4, 1.15) * (0.55 if lean < 1 else 1)
+            hue = r.random()
+            c = mix(np.array([0.62, 0.86, 1.0]), np.array([0.90, 0.72, 1.0]), np.clip(pale * 0.7 + hue * 0.3, 0, 1)) * r.uniform(0.85, 1.05)
+            needle(np.array([p[0] + r.normal(0, 3), p[1] + r.normal(0, 3), z + r.uniform(-3, 5)]) - ax * 5, ax, l, r.uniform(0.75, 1.8) * (1 + long / 120), born + r.uniform(0, 14), c)
+    pts = []
+    for _ in range(4000):
+        i, j = rimmed[r.integers(len(rimmed))]; x, y = X[i, j], Y[i, j]
+        if any((x - a) ** 2 + (y - b) ** 2 < 19 ** 2 for a, b in pts): continue
+        pts.append((x, y))
+        cluster((x, y), 12, np.arctan2(plan.CY - y, plan.CX - x), 0.62, int(r.integers(13, 19)), r.uniform(46, 104), 0)
+    pts = []
+    for _ in range(4000):
+        i, j = deep[r.integers(len(deep))]; x, y = X[i, j], Y[i, j]
+        if any((x - a) ** 2 + (y - b) ** 2 < 25 ** 2 for a, b in pts): continue
+        pts.append((x, y))
+        cluster((x, y), 10, r.uniform(0, tau), 2.6, int(r.integers(15, 22)), r.uniform(32, 60), 34 + min(50, -d[i, j] * 0.6))
+    return np.array(vs), fs, np.clip(np.array(cs), 0.01, 1), np.array(ts), d

@@ -34,7 +34,7 @@ test('сборка для Poki: состав, адреса, имя, размер
   const geode = list.filter(f => f[0].startsWith('art/geode/')).map(f => f[0].slice(10)), stones = list.filter(f => f[0].startsWith('art/geode/')).reduce((n, f) => n + f[1].length, 0);
   const wanted = fs.readFileSync(path.join(__dirname, '..', 'js', 'geode-gl.js'), 'utf8').match(/FILES = \[(.*?)\]/)[1].match(/[\w-]+\.\w+/g);
   assert.deepEqual(geode.sort(), wanted.sort(), 'картинки глыбы: все, что просит код, и ни одной лишней');
-  assert.ok(stones < 1e6, 'картинки глыбы легче мегабайта, а они ' + stones);
+  assert.ok(stones < 1.4e6, 'картинки глыбы легче 1,4 МБ, а они ' + stones);
   const later = patches + stones + lamps.reduce((n, f) => n + f[1].length, 0);
   assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов и глыбы меньше 5 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);

@@ -146,6 +146,14 @@
     p.setValueAtTime(420, t + 0.9); p.exponentialRampToValueAtTime(open, t + 2.4);
   };
 
+  // Музыка замолкает, держит паузу и возвращается; sec — вместе
+  O.lull = sec => {
+    if (!bus) return;
+    const t = ctx.currentTime, p = bus.gain;
+    p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); p.linearRampToValueAtTime(0.03, t + 0.7);
+    p.setValueAtTime(0.03, t + sec); p.linearRampToValueAtTime(1, t + sec + 1.6);
+  };
+
   // ---------- Сцена ----------
   // Затухание после конца ноты (с) и сглаживание начала: у протяжных, у остальных — если ноту глушат
   const REL = { strings: 0.14, trem: 0.12, violin: 0.09, horn: 0.09, brass: 0.08, flute: 0.06, oboe: 0.05, clarinet: 0.06, harmonica: 0.05, glass: 0.4, organ: 0.1,

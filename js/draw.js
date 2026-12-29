@@ -1352,7 +1352,7 @@
       // темнота Удильщика: лампы и рассеянный свет слабеют, поле освещают его фонарь и мячи
       // В последнем море ночь: то же самое, пока там нет босса
       gloom = g.boss ? g.boss.dark : Math.max(AK.Events.gloom(g), g.sea?.night ? 0.85 * clamp((g.levelTime - 0.8) / 2.5, 0, 1) : 0);
-      const night = AK.Lamps.gloom(g), dark = Math.max(night, g.boss ? 0.62 * g.boss.dark : 0); // настоящая темнота дальних морей (lamps.js) и та, что наводит Удильщик
+      const night = Math.max(AK.Lamps.gloom(g), AK.GeodeTricks.gloom(g)), dark = Math.max(night, g.boss ? 0.62 * g.boss.dark : 0); // настоящая темнота дальних морей (lamps.js), чернила в «Жеоде» и та, что наводит Удильщик
       R.solo = R.gi ? (g.solo || 0) * (1 - night) : 0; // общий свет погашен, светят одни прожекторы
       R.dark = R.gi ? Math.max(dark, 0.84 * R.solo) : 0; // без расчёта света поле закрывает пелена
       gloom *= 1 - night;
