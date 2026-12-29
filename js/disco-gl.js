@@ -428,6 +428,47 @@
     o = vec4(u_c.rgb * k, 0.0);
   }`;
 
+  // Чёрная жемчужина: гладкий шар, в котором отражается сам зал — окна, пятна, прожекторы, — и перламутр: цвет зависит от того, под каким углом смотришь
+  const VS_PEARL = `#version 300 es
+  layout(location=0) in vec2 a_p;
+  uniform vec4 u_view, u_at; out vec2 v_q; // u_at: x, y, радиус (px поля), сколько радиусов в одной точке экрана
+  void main() { v_q = a_p * 1.12; gl_Position = vec4((u_at.xy + vec2(v_q.x, -v_q.y) * u_at.z) * u_view.xy + u_view.zw, 0.0, 1.0); }`;
+  const FS_PEARL = `#version 300 es
+  precision highp float;
+  in vec2 v_q; out vec4 o;
+  uniform vec4 u_at, u_k; uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}]; // u_k: поворот, видимость, свет от шара, 0
+  ${LIB}
+  ${HALL}
+  // Отлив таитянского жемчуга: в середине зелень, дальше слива, потом морская вода, по краю серебро
+  vec3 nacre(float u) {
+    vec3 c = mix(vec3(0.16, 0.46, 0.34), vec3(0.50, 0.16, 0.42), smoothstep(0.03, 0.30, u));
+    c = mix(c, vec3(0.13, 0.46, 0.58), smoothstep(0.28, 0.60, u));
+    return mix(c, vec3(0.62, 0.72, 0.80), smoothstep(0.62, 1.0, u));
+  }
+  void main() {
+    float d = length(v_q), al = (1.0 - smoothstep(1.0 - u_at.w, 1.0 + u_at.w, d)) * u_k.y;
+    if (al <= 0.0) discard;
+    vec2 m = v_q * min(1.0, 0.999 / max(d, 1e-4));
+    vec3 n = vec3(m, sqrt(max(0.0, 1.0 - dot(m, m))));
+    float c = cos(u_k.x), s = sin(u_k.x); vec3 w = vec3(n.x * c + n.z * s, n.y, n.z * c - n.x * s); // точка самой жемчужины: по ней видно, что она вертится
+    float skin = hn(w.xy * 2.3 + w.z * 1.7 + 7.0) * 0.65 + hn(vec2(w.y * 7.0, w.x * 2.0 + w.z * 3.0)) * 0.35, rim = 1.0 - n.z;
+    vec3 room = vec3(0.0); float wet;
+    for (int i = 0; i < 7; i++) { // отражение размыто слоями перламутра
+      float a = float(i) * 2.4, r = 0.11 * sqrt(float(i));
+      vec2 q = m + r * vec2(cos(a), sin(a)); float z = sqrt(max(0.0, 1.0 - dot(q, q)));
+      room += hall(u_at.xy + vec2(q.x, -q.y) * z * 640.0, 4.5, vec3(0.0), wet) / 7.0;
+    }
+    vec3 tone = nacre(clamp(rim + 0.30 * (skin - 0.5), 0.0, 1.0));
+    vec3 l = normalize(vec3((C.x - u_at.x) / 100.0, (u_at.y - C.y) / 100.0 + 0.35, 1.1));
+    float top = max(dot(n, l), 0.0); vec3 lit = vec3(0.0), hot = vec3(0.0);
+    for (int i = 0; i < ${LAMPS}; i++) { if (i >= u_n) break; float k = max(dot(n, normalize(u_l[i] + vec3(0.0, 0.0, 0.55))), 0.0); lit += u_c[i] * pow(k, 12.0); hot += u_c[i] * pow(k, 160.0); }
+    float key = max(dot(n, normalize(vec3(-0.46, 0.60, 0.80))), 0.0);
+    vec3 col = vec3(0.006, 0.008, 0.011) + tone * (0.045 + 0.20 * top * top * u_k.z + 0.30 * pow(key, 5.0)); // почти чёрная, а свет выходит из глубины
+    col += room * mix(vec3(0.8), tone * 2.2, 0.5) * (0.20 + 0.9 * rim * rim) + tone * lit * 0.22 + hot * 0.16;
+    col += tone * pow(rim, 2.5) * 0.55 + vec3(1.0, 0.98, 0.96) * (0.30 * pow(key, 40.0) + 0.85 * smoothstep(0.972, 0.996, key));
+    o = vec4(col * al, al);
+  }`;
+
   const VS_FULL2 = VS_QUAD; // шар и дыра рисуются четырёхугольником
   // Глубина лежит в двух каналах без потерь: старший байт и младший. Мельчает в две стороны, поэтому разворачиваем один раз
   const FS_DEPTH = `#version 300 es
@@ -442,7 +483,7 @@
 
   Q.painter = function (gl, program, full, VS_FULL, hdr, bgSource) {
     const pSpots = program(VS_FULL, FS_SPOTS, true), pRays = program(VS_FULL, FS_RAYS, true), pBall = program(VS_FULL2, FS_BALL, true), pFly = program(VS_FLY, FS_FLY, true), pHole = program(VS_FULL2, FS_HOLE, true);
-    const pLens = program(VS_FULL, FS_LENS, true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), pGuest = program(VS_GUEST, FS_GUEST, true), pRay = program(VS_RAY, FS_RAY, true), all = [pSpots, pRays, pBall, pFly, pHole, pLens, pDepth, pBg, pGuest, pRay];
+    const pLens = program(VS_FULL, FS_LENS, true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), pGuest = program(VS_GUEST, FS_GUEST, true), pRay = program(VS_RAY, FS_RAY, true), pPearl = program(VS_PEARL, FS_PEARL, true), all = [pSpots, pRays, pBall, pFly, pHole, pLens, pDepth, pBg, pGuest, pRay, pPearl];
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const A = { bg: pBg, state: new Uint8Array(ROUND * BELTS * 4) }, tex = {}, data = A.data = new Float32Array(MAX * FL);
     const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
@@ -572,6 +613,12 @@
     A.ray = (view, t, x0, y0, x1, y1, w0, w1, k0, k1, c) => {
       const u = pRay.u;
       gl.useProgram(pRay.p); gl.uniform4fv(u.u_view, view); gl.uniform4f(u.u_seg, x0, y0, x1, y1); gl.uniform4f(u.u_wid, w0, w1, k0, k1); gl.uniform4f(u.u_c, c[0], c[1], c[2], t);
+      gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);
+    };
+    A.pearl = (view, w, e, x, y, r, a, k) => {
+      const u = pPearl.u;
+      hang(); gl.useProgram(pPearl.p); gl.uniform4fv(u.u_view, view); hallOf(u, e); lampsOf(u, e);
+      gl.uniform4f(u.u_at, x, y, r, 720 / (w * r)); gl.uniform4f(u.u_k, a, k, e.on, 0);
       gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);
     };
     A.lens = () => !!tex.lens;

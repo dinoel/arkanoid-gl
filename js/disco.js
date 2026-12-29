@@ -12,7 +12,7 @@
 // Мало зеркал — скорлупа рушится внутрь, и вокруг дыры закручивается кольцо из осколков. В кольце просвет: трижды попасть через
 // него в середину. Каждый раз кольцо горячее, а просвет ýже. Потом — темнота и свет.
 (function (AK) {
-  const { U, P } = AK, { clamp, TAU } = U;
+  const { U, P } = AK, { clamp, TAU, smooth, lerp } = U;
   const X = 360, Y = 330, R = 150;                 // шар, px поля
   const BELTS = 13, ROUND = 26;                    // поясов и зеркал в самом широком
   const KEEP = 0.42;                               // осталось меньше — скорлупа рушится
@@ -391,7 +391,8 @@
 
   // ---------- Финал ----------
   // Музыка садится, свет стягивается в точку, тишина — и всё летит обратно: зеркала, цвета, за окнами светает. T — вехи, с
-  const T = D.T = { black: 1.5, burst: 2.6, ball: 5.2, end: 9 };
+  // black — гаснет, burst — вспышка: дыра сжалась в жемчужину; name — она висит перед шаром, и сказано, что это; sink — опускается; land — легла на ракетку
+  const T = D.T = { black: 1.5, burst: 2.6, name: 3.4, sink: 5.3, land: 7.3, end: 10.6 }, PEARL = D.PEARL = { r: 44, small: 20 };
   D.wake = G => {
     const g = G.disco;
     g.now = null; g.queue.length = 0; g.inside.length = 0; g.home.length = 0;
@@ -407,11 +408,18 @@
     if (past(T.burst)) {
       api.sfx('bloom', 0); api.wave(X, Y, 560, true); api.shake(10); g.flash = 1;
       g.hp.fill(2); g.gone.fill(0); g.left = N; g.kick = KICK_MAX;
+      w.pearl = { x: X, y: Y, r: 0, a: 0, held: 0 };
     }
-    // чёрная жемчужина падает в ракетку
-    const p = G.paddle, q = w.pearl || (w.t > T.burst && (w.pearl = { x: X, y: Y, vy: -60, held: 0 }));
-    if (q && !q.held) { q.vy += 210 * dt; q.y += q.vy * dt; q.x += clamp(p.x - q.x, -160, 160) * dt * 1.2; if (q.y > p.y - p.r - 9) { q.held = 0.001; api.sfx('gold', api.pan(p.x), 7); api.sparks(q.x, q.y, 24, [0.7, 0.8, 1], 320); p.flash = 1; } }
-    if (q && q.held) { q.held += dt; q.x = p.x; q.y = p.y - p.r - 9; }
+    if (past(T.name)) { api.sfx('gold', 0, 9); if (!G.demo) api.banner(AK.T('THE BLACK PEARL'), AK.T('It is all that is left of the black hole')); }
+    // дыра сжалась в чёрную жемчужину: сначала висит перед шаром, потом плавно опускается на ракетку
+    const p = G.paddle, q = w.pearl;
+    if (!q) return;
+    const grow = smooth(clamp((w.t - T.burst - 0.15) / 0.8, 0, 1)), u = clamp((w.t - T.sink) / (T.land - T.sink), 0, 1), low = u * u * (1.6 - 0.6 * u);
+    q.r = lerp(PEARL.r, PEARL.small, smooth(u)) * grow; q.a += dt * (0.5 + 1.6 * Math.sin(Math.PI * u));
+    const on = p.y - p.r - PEARL.small + 1;
+    if (q.held) { q.held += dt; q.x = p.x; q.y = on; return; }
+    q.x = lerp(X, p.x, smooth(u)) + 16 * Math.sin(u * TAU) * (1 - u); q.y = lerp(Y + 5 * Math.sin((w.t - T.burst) * 1.7), on, low);
+    if (u >= 1) { q.held = dt; api.sfx('gold', api.pan(p.x), 7); api.sparks(q.x, q.y + q.r, 30, [0.7, 0.85, 1], 340); api.wave(q.x, q.y, 200, false); p.flash = 1; }
   }
 
   // ---------- Продолжить с тем же шаром ----------

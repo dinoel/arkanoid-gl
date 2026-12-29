@@ -213,13 +213,27 @@
     R.lit(0);
     for (const b of G.balls) if (b.nova > 0 && !b.grip) { const k = Math.min(1, b.nova * 2); R.color(1, 0.55, 0.2, 0.5 * k, 1); R.soft(b.x, b.y, 34); R.color(1, 0.8, 0.5, 0.5 * k, 1); R.soft(b.x, b.y, 18); }
     if (g.flash > 0 && !w) for (const q of G.spots) { R.color(q.c[0], q.c[1], q.c[2], 0.5 * g.flash, 1); R.soft(q.bx, q.by, 60); }
-    if (w?.pearl) pearl(w.pearl.x, w.pearl.y, t);
+    if (w?.pearl) pearl(w.pearl, w, t);
   };
-  function pearl(x, y, t) {
-    R.color(0.35, 0.6, 1, 0.5, 1); R.soft(x, y, 34);
-    R.color(0.015, 0.018, 0.035, 1); R.disc(x, y, 9.5);
-    R.color(0.30, 0.42, 0.75, 0.55, 1); R.soft(x + 2.5, y + 3.5, 7);
-    R.color(0.9, 0.95, 1, 0.95); R.disc(x - 3.2, y - 3.6, 1.9 + 0.2 * Math.sin(t * 3));
+  // Чёрная жемчужина. Вокруг неё, то спереди, то сзади, кружат последние искры дыры
+  function pearl(q, w, t) {
+    const { x, y, r } = q;
+    if (r < 0.5) return;
+    const spark = side => {
+      for (let i = 0; i < 16; i++) {
+        const a = i * 2.399 + t * (1.5 + 0.7 * own(i, 21)), far = r * (1.35 + 0.75 * own(i, 22)), z = Math.sin(a);
+        if ((z > 0) !== side) continue;
+        const lean = (own(i, 23) - 0.5) * 1.3, h = U.hsl(0.45 + 0.4 * own(i, 24), 0.8, 0.72), k = 0.35 + 0.65 * Math.max(0, Math.sin(t * 5 + i * 1.7));
+        R.color(h[0], h[1], h[2], k, 1); R.disc(x + far * Math.cos(a), y + far * (0.32 * z + lean * Math.cos(a) * 0.6), (side ? 1.9 : 1.3) * (0.6 + r / 60));
+      }
+    };
+    R.lit(0);
+    R.color(0.34, 0.26, 0.62, 0.34, 1); R.soft(x, y, r * 2.6); R.color(0.12, 0.42, 0.46, 0.3, 1); R.soft(x, y, r * 1.8);
+    if (!q.held) for (let i = 1; i < 9; i++) { const u = clamp((w.t - D.T.sink) * 3, 0, 1) * (1 - i / 9); R.color(0.5, 0.75, 1, 0.5 * u, 1); R.disc(x + 7 * Math.sin(t * 3 + i * 1.3), y - r - i * 13, 2.2 * u); } // след
+    spark(false);
+    if (!R.discoPearl(e, x, y, r, q.a, 1)) { R.color(0.05, 0.06, 0.09, 1); R.disc(x, y, r); R.color(0.45, 0.7, 0.75, 0.5, 1); R.soft(x + r * 0.2, y + r * 0.3, r * 0.75); R.color(0.95, 0.97, 1, 0.95); R.disc(x - r * 0.33, y - r * 0.38, r * 0.17); }
+    R.lit(0);
+    spark(true);
   }
 
   // ---------- Свет игры ----------

@@ -248,6 +248,7 @@
     'THE RECORD FLIES!': 'ПЛАСТИНКА УЛЕТЕЛА!', 'It cuts off a whole belt of mirrors': 'Она срезает целый пояс зеркал',
     'THE CHANDELIER IS COMING LOOSE': 'ЛЮСТРА СРЫВАЕТСЯ', 'Knock it down before the chain snaps, or keep away': 'Сбей её, пока держит цепь, или отойди подальше',
     'RAINBOW': 'РАДУГА', 'The crystals crack the mirrors of the ball': 'От хрусталя треснули зеркала шара',
+    'THE BLACK PEARL': 'ЧЁРНАЯ ЖЕМЧУЖИНА', 'It is all that is left of the black hole': 'Всё, что осталось от чёрной дыры',
     'LAST DANCE': 'ПОСЛЕДНИЙ ТАНЕЦ', 'Break the mirrors: each one throws its own light on the walls': 'Бей зеркала: каждое бросает на стены свой свет',
     'THERE IS SOMETHING INSIDE': 'ВНУТРИ ЧТО-ТО ЕСТЬ', 'A ball that flies into a hole comes out hot': 'Мяч, влетевший в дыру, вылетает горячим',
     'IT BREATHES IN': 'ОНА ДЕЛАЕТ ВДОХ', 'Send the ball into a hole now — it will choke': 'Попади сейчас мячом в дыру — и она подавится',

@@ -191,6 +191,21 @@ test('финал: всё чернеет, потом шар снова цел, в
   assert.equal(D.done(G), 1); assert.equal(G.focus.result.stars, 3); assert.ok(b.grip, 'мяч остался внутри');
 });
 
+test('жемчужину не пропустишь: крупная висит перед шаром, названа, опускается на ракетку, и до этого финал не пролистать', () => {
+  const { G, D, g, b, ring, shoot, said } = start(); ring(1); g.at = 5; let done = false; G.lives = 3;
+  assert.ok(shoot(g.gap + g.turn * 0.06)); let near = 0, named = 0, land = 0, skip = 0;
+  for (let t = 0; t < 16 && !done; t += STEP) {
+    if (G.state === 'serve') G.state = 'play'; G.paddle.x = G.input.x = 250; G.input.fire = true; G.update(STEP); const w = g.wake, q = w?.pearl; done = G.state === 'over';
+    if (!q) continue;
+    if (!named && said.includes('THE BLACK PEARL')) named = w.t;
+    if (q.r > 40 && Math.abs(q.y - D.Y) < 12) near += STEP;
+    if (q.held && !land) { land = w.t; assert.ok(Math.abs(q.x - G.paddle.x) < 1 && Math.abs(q.y + q.r - G.paddle.y + G.paddle.r) < 3, 'лежит на ракетке'); }
+    if (!land) assert.ok(G.clearT > 1, 'пролистал раньше жемчужины');
+    else if (!skip && G.clearT <= 0.3) skip = w.t;
+  }
+  assert.ok(near > 1.5, 'висит крупной ' + near.toFixed(1) + ' с'); assert.ok(named > D.T.burst && named < D.T.sink); assert.ok(land && skip - land < 0.1, 'потом можно пролистать'); assert.ok(b.grip);
+});
+
 test('золотое зеркальце: выбил сам — звезда, досталось дыре — звезды нет', () => {
   const one = start(); one.g.stage = 'dance'; one.g.hp[one.g.gold] = 1;
   const { D, g } = one, p = D.PLATES[g.gold];
