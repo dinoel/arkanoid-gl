@@ -226,7 +226,7 @@
     'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}': 'СЧЁТ {0} · УДАРЫ {1} · ЛУЧШАЯ ИГРА {2} / {3}',
     // Жеода (geode.js)
     'The Geode': 'Жеода', 'Someone sleeps inside': 'Внутри кто-то спит', 'The seahorse swims free': 'Конёк на свободе', GEODE: 'ЖЕОДА', Pearl: 'Жемчужина',
-    'MORAY EEL': 'МУРЕНА', 'It steals the ball. Hit it on the head': 'Ворует мяч. Бей по голове',
+    'MORAY EEL': 'МУРЕНА', 'It steals the ball. While it is out, hit it on the head': 'Ворует мяч. Высунулась — бей по голове',
     PUMICE: 'ПЕМЗА', 'It floats: the ball bounces off, but it blocks the way': 'Не тонет: мяч от неё отскакивает, но она мешает пройти',
     INK: 'ЧЕРНИЛА', 'Only light can be seen': 'Видно только свет',
     'The pearl glows through the stone': 'Жемчужина светится сквозь камень', 'A FOAL': 'МАЛЁК',
@@ -236,7 +236,7 @@
     'The boulder hangs lower and swings': 'Глыба повисла ниже и качается', 'THE CRYSTALS GROW BACK': 'КРИСТАЛЛЫ РАСТУТ',
     'Break the brightest one to stop it': 'Разбей самый яркий, и они остановятся', 'Opened {0} %': 'Вскрыто {0}%',
     'Break the boulder open. Cut a block loose and it falls whole': 'Расколи глыбу. Подруби кусок — и он упадёт целиком',
-    'A BOULDER FALLS': 'ГЛЫБА ПАДАЕТ', 'Smash it in the air: points for every piece': 'Разбей её на лету: очки за каждый кусок',
+    'IT HANGS BY THE ROOTS': 'ПОВИСЛА НА КОРНЯХ', 'Aim and smash it before they snap: points for every piece': 'Прицелься и разбей, пока не оборвались: очки за каждый кусок',
     '★ PEARL': '★ ЖЕМЧУЖИНА', 'THE PEARL SANK': 'ЖЕМЧУЖИНА УТОНУЛА', 'One star is lost: smash the boulder before it falls into the sea': 'Одной звезды не будет: глыбу с ней надо разбить на лету',
     // Эхо (echo.js)
     Echo: 'Эхо', 'See with your ears': 'Смотри ушами', 'The whale wakes up': 'Кит проснулся',

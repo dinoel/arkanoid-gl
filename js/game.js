@@ -2053,12 +2053,12 @@
         else if (AK.UI.levelDone && !G.demo) AK.UI.levelDone(); // страница сама решит, когда дальше: перед уровнем бывает реклама
         else G.nextLevel();
       }
-    } else if (goal === 0 && !G.explQ.length) {
+    } else if (goal === 0 && !burning()) {
       G.state = 'clear';
       G.clearT = CLEAR_T;
       AK.Flow.cleared(G);
       tell('clear');
-      if (G.geode) { AK.Geode.wake(G); G.clearT = AK.Geode.WAKE; }
+      if (G.geode) G.clearT = AK.Geode.wake(G);
       if (!G.boss) lastBrick(); // у босса — раньше, когда разбито сердце
       const bonus = 1000 + 250 * G.level + (G.focus ? AK.Focus.finish(G) : 0);
       if (!G.demo) {
@@ -2151,7 +2151,7 @@
           const heart = k.boss === 'core', hard = armored(k, h.nx, h.ny);
           if (low && !hard && ends(k, fire && !heart ? 99 : b.precise || (heart && fire) ? CORE_HIT : 1)) return 2;
           if (k.kind === 'explosive') {
-            if (t <= LEAD && (G.challenge || chainOf(k) >= CHAIN)) best = 1;
+            if (t <= LEAD && (G.challenge ? !waits(k) : chainOf(k) >= CHAIN)) best = 1;
             break path;
           }
           const through = !hard && !heart && (k.kind === 'glass' || (fire && !FIXED[k.kind] && (b.pierce > 0 || !(k.boss || k.esc)))) || (k.kind === 'gate' && AK.Puzzle.passes(k, b, h.nx, h.ny));
@@ -2162,13 +2162,15 @@
     return best;
   }
 
+  // Карман «Жеоды», задетый во время сюрприза, рванёт только после него (geode-tricks.js): замедлять время ещё не из-за чего
+  const waits = k => k.pz?.geo != null && !!G.geode.tricks.now, burning = () => G.explQ.some(e => !(e.k && waits(e.k)));
   function blastPace(dt) {
     const s = G.slo, end = AK.End.near(G), floor = end ? AK.End.floor(G) : BLAST, next = end ? 2 : ahead(); // end — падает последний мяч
     s.rest = Math.max(0, s.rest - dt);
     if (next === 2 && !s.last) { s.last = true; s.used = 0; }
-    if (!s.on && (s.last || (!s.rest && (s.hold > 0 || (G.challenge && G.explQ.length > 0) || next > 0)))) { s.on = true; s.used = 0; }
+    if (!s.on && (s.last || (!s.rest && (s.hold > 0 || (G.challenge && burning()) || next > 0)))) { s.on = true; s.used = 0; }
     if (s.on) {
-      const want = s.hold > 0 || G.explQ.length > 0 || next > 0;
+      const want = s.hold > 0 || burning() || next > 0;
       s.used += dt;
       if (!want || s.used > BLAST_MAX) {
         s.on = false;

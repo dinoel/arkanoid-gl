@@ -4,36 +4,75 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { start, STEP } = require('./geode-lab.cjs');
 
-test('мурена: загораются глаза, хватает мяч и выплёвывает из другой дыры; удар по голове прогоняет её', () => {
-  const { G, g, X, s, b, secs, put, open, play, heard, said } = start();
-  for (const l of g.lobes) l.hold0 = 1; // доли держатся намертво: проверяем мурену, а не обвал
-  open(4, 4); open(3, 3); secs(1);
-  const e = play('eel'), den = e.den.slice();
-  assert.ok(Math.hypot(e.way[0] - den[0], e.way[1] - den[1]) > 110, 'другая дыра — в стороне');
-  secs(1.5);
-  assert.ok(e.phase === 'eyes' && e.eyes > 0.9 && e.out < 0.05, 'сначала только глаза');
+// Глыба с двумя проломами, доли держатся намертво: проверяем мурену, а не обвал
+function dens(seed) {
+  const q = start(seed);
+  for (const l of q.g.lobes) l.hold0 = 1;
+  q.open(4, 4); q.open(3, 3); q.open(5, 3); q.secs(1);
+  return q;
+}
+// Мяч летит мимо её дыры, туда-обратно: лёгкая добыча
+const pass = ({ G, Z, b, put }, e) => { const [x, y] = Z.put(...e.den); if (!b.grip && (b.y > y + 330 || b.y < y + 60 || Math.hypot(b.vx, b.vy) < 100)) put(x + 40, y + 320, -60, -530); G.lives = 3; G.update(STEP); };
+test('мурена: загораются глаза, бросается наперерез и глотает; мяч ползёт сквозь камень и вылетает из другой дыры мимо ракетки — и так три раза', () => {
+  const q = dens(), { G, Z, X, s, b, secs, play, heard, said } = q, e = play('eel');
+  assert.ok(secs(1.5) === false && e.phase === 'eyes' && e.eyes > 0.9 && e.out < 0.05, 'сначала только глаза');
   assert.ok(heard.includes('gurgle'));
-  const bait = d => put(e.x + Math.cos(e.a) * d, e.y + Math.sin(e.a) * d, 10, 5);
-  for (let i = 0; i < 90 || e.phase === 'eyes'; i++) { bait(170); G.update(STEP); }
-  assert.ok(e.phase === 'hunt' && e.out > 0.6 && said.includes('MORAY EEL'));
-  let n = 0;
-  while (e.phase === 'hunt' && n++ < 300) { bait(98); G.update(STEP); }
-  assert.ok(e.phase === 'gulp' && b.grip?.hide && heard.includes('snap'), 'проглотила');
-  const v = G.targetSpeed();
-  n = 0; while (e.ball && n++ < 400) G.update(STEP);
-  assert.ok(!b.grip && G.balls.includes(b), 'вернула');
-  assert.ok(n > 60 && n < 300, 'через ' + (n / 60).toFixed(1) + ' с');
-  assert.ok(Math.hypot(e.den[0] - den[0], e.den[1] - den[1]) > 110, 'из другой дыры');
-  assert.ok(Math.abs(Math.hypot(b.vx, b.vy) - v) < v * 0.12, 'с обычной скоростью');
-  // теперь — по голове
-  const was = G.score; let hit = false;
-  for (let i = 0; i < 1500 && s.now === e && !e.beaten; i++) {
-    if (e.phase === 'spit' && !e.ball || (e.phase === 'hunt' && e.out > 0.8)) { const c = Math.cos(e.a), q = Math.sin(e.a); put(e.x + c * 25 - q * 37, e.y + q * 25 + c * 37, q * 500, -c * 500); } else put(40, 800, 0, -1);
-    G.update(STEP); hit ||= e.beaten;
+  let was = e.phase, swim = 0, den = null, out = 0; const seen = [], shots = [];
+  for (let i = 0; i < 60 * 70 && s.now === e; i++) {
+    if (e.phase === 'aim' && e.p < 0.02) G.paddle.x = G.input.x = 360;
+    pass(q, e);
+    if (e.phase === 'through') { swim = Math.max(swim, e.p); assert.ok(b.grip?.hide && Math.hypot(b.grip.x - X.route(e, Math.min(1, e.p / X.THROUGH))[0], 0) < 20); }
+    if (e.phase === was) continue;
+    seen.push(was = e.phase);
+    if (was === 'gulp') { den = e.den.slice(); assert.ok(b.grip?.hide, 'проглотила'); }
+    if (was === 'daze') { out++; assert.ok(!b.grip && Math.hypot(e.den[0] - den[0], e.den[1] - den[1]) > 110, 'из другой дыры'); assert.ok(Math.abs(Math.hypot(b.vx, b.vy) - G.targetSpeed()) < 60, 'с обычной скоростью'); shots.push(b.vy > 0 ? Math.abs(b.x + b.vx / b.vy * (900 - b.y) - G.paddle.x) : 999); }
   }
-  assert.ok(hit && G.score >= was + 300);
-  secs(4); assert.equal(s.now, null, 'спряталась насовсем');
+  assert.equal(s.now, null, 'наелась и ушла');
+  assert.equal(e.grabs, 3 + e.hits, String(seen)); assert.equal(out, e.grabs); // ненароком получила своим же мячом — ловит ещё раз
+  assert.ok(seen.filter(n => n === 'lunge').length <= 5, 'почти каждый бросок — в цель: ' + seen);
+  assert.ok(shots.every(d => d > 110), 'мимо ракетки: ' + shots.map(d => d.toFixed(0)));
+  assert.ok(swim > 0.9 && said.includes('MORAY EEL') && heard.includes('snap') && heard.includes('eelSpit') && Z.CELLS.length);
+});
+
+test('мурену бьют по голове, пока она вытянулась: раз — в другую дыру, два — уплывает и оставляет бонус', () => {
+  const q = dens(5), { G, X, s, b, put, play, secs } = q, e = play('eel'), was = G.score, hits = [];
+  let bonus = 0;
+  for (let i = 0; i < 60 * 60 && s.now === e && e.phase !== 'flee'; i++) {
+    if (e.phase === 'watch' || e.phase === 'eyes') assert.equal(X.meet(G, e.x, e.y + 300, 9, 0, -1), Infinity, 'в дыре её не достать');
+    if (e.phase === 'daze' && e.out > 0.5 && !b.precise) { // прицельный мяч ей в темя: замерла, прицел не врёт
+      const c = Math.cos(e.a), v = Math.sin(e.a), x = e.x + c * 28, y = e.y + v * 28; put(x - v * 90, y + c * 90, v * 500, -c * 500); b.precise = true;
+      const at = [e.x, e.y]; G.update(STEP); assert.ok(e.hits || Math.hypot(e.x - at[0], e.y - at[1]) < 0.01);
+    } else pass(q, e);
+    if (e.hits > hits.length) hits.push(e.grabs);
+    bonus = Math.max(bonus, G.powerups.length);
+  }
+  assert.equal(e.hits, 2); assert.ok(e.beaten && hits[1] > hits[0], 'между ударами она снова ловила: ' + hits);
+  assert.ok(G.score >= was + 1000 && bonus > 0 && G.focus.ready);
+  assert.ok(secs(9, () => s.now !== e), 'уплыла');
   assert.ok(X.POOL.includes('eel') && s.done.includes('eel'));
+});
+
+test('карман с лавой, задетый во время сюрприза, ждёт — и время при этом не замедляется', () => {
+  const { G, g, Z, s, b, put, open, play, secs } = start();
+  open(4, 4); secs(1); play('ore'); secs(2);
+  const k = g.cells[Z.HOT[0]];
+  put(k.x, k.y + 200, 0, -540); G.damageBrick(k, 1, k.x, k.y, 0, -400, 500, 0, 1);
+  assert.ok(G.explQ.length, 'запущен');
+  let low = 1; const calm = secs(9, () => { low = Math.min(low, G.pace); return !s.now; });
+  assert.ok(!calm && low > 0.99 && G.explQ.length, 'время идёт как шло: ' + low);
+  for (const c of g.cells) if (c.ore) { while (c.alive) G.destroyBrick(c, 0, 0, 300); }
+  assert.ok(secs(3, () => g.spill.length > 0), 'сюрприз кончился — рванул');
+  assert.ok(b);
+});
+
+test('нора упала, а мурена ещё не ловила — перебирается в другую дыру и охотится дальше', () => {
+  const q = dens(), { g, s, secs, play } = q, e = play('eel'), lost = e.lobe;
+  secs(1);
+  g.lobes[lost].wear = 1; g.dirty = true;
+  assert.ok(secs(3, () => g.lobes[lost].gone));
+  let away = false;
+  for (let i = 0; i < 60 * 30 && s.now === e && e.grabs < 1; i++) { pass(q, e); away ||= e.phase === 'flee'; }
+  assert.ok(!away && e.lobe !== lost && e.grabs === 1, 'поймала из другой дыры');
 });
 
 test('доля с норой мурены упала — мяч на свободе, а она уплывает', () => {
@@ -41,7 +80,7 @@ test('доля с норой мурены упала — мяч на свобо�
   open(4, 4); secs(4, () => !g.falls.length);
   const e = play('eel');
   secs(3);
-  g.lobes[e.lobe].wear = 1; g.dirty = true;
+  e.grabs = 2; g.lobes[e.lobe].wear = 1; g.dirty = true; // уже наохотилась
   assert.ok(secs(3, () => e.phase === 'flee'));
   let low = 0; const seen = secs(10, () => { low = Math.max(low, e.y); return s.now !== e; });
   assert.ok(seen && low > 960, 'ушла под воду: ' + low);

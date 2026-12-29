@@ -109,6 +109,7 @@
     if (g.lobes[0].gone || g.lobes[1].gone || g.torn) roots(G, true);
     if (!g.wake || g.wake.t < Z.T.swim) statue(G, t);
     if (AK.GeodeTricksDraw.behind(G, t)) R.geodeFrame(art);
+    for (const b of g.falls) if (b.hang || b.cords) cords(G, b, t); // из-под камня
     if (left || G.explQ.length) layer(1, () => hung(WHOLE, 1, 1, 1));
     roots(G, false);
     AK.GeodeTricksDraw.under(G, t);
@@ -179,6 +180,36 @@
     layer(5, () => { for (let i = 0; i < rows; i++) for (let c = 0; c < cols; c++) for (const j of SIX) {
       const X = lerp(a, b, (c + (j === 1 || j === 2 ? 1 : 0)) / cols), q = lerp(top, 1, (i + (j > 1 ? 1 : 0)) / rows), [u, z] = put(X, q);
       v(u, z, (X - x) / w, q, 1, 0, 0, 0, deep ? r[2] : r[0], deep ? r[2] : r[1], (deep ? hold : up[0] + up[1]) ? 0 : 1, 1);
+    } });
+  }
+  // Корни, на которых висит оторванная доля: две половинки одного корня с картинки, толстым концом к камню, сходятся посередине.
+  // VEINS — середины корней на картинке: доля ширины, доля высоты, полуширина (px поля)
+  const VEINS = [[[833, 14, 22], [815, 90, 20], [797, 160, 17], [786, 230, 14], [776, 300, 13], [760, 380, 9], [750, 470, 5]], [[724, 20, 25], [726, 130, 26], [714, 200, 20], [698, 260, 12], [686, 330, 11], [671, 440, 5]], [[234, 20, 20], [272, 90, 17], [281, 170, 14], [271, 240, 13], [254, 300, 9], [265, 370, 5]]]
+    .map(l => l.map(([x, y, r]) => [x / 1000, y / 576, r]));
+  const vein = (m, f) => { const q = clamp(f, 0, 0.999) * (m.length - 1), i = q | 0; return m[i].map((a, n) => lerp(a, m[i + 1][n], q - i)); };
+  function cords(G, b, t) {
+    const list = (b.hang?.cords || b.cords || []).filter(c => c.cut < 0.7);
+    for (const c of list) {
+      const [x0, y0] = c.from < 0 && G.geode.sway ? c.up : Z.put(...c.up), [x1, y1] = Z.tip(b, c), l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l, ny = (x1 - x0) / l;
+      const tense = c.cut ? 0 : b.hang?.tense && b.hang.next < 0.7 && c === b.hang.order.map(i => b.hang.cords[i]).find(q => q && !q.cut) ? b.hang.tense : 0;
+      const bow = (9 * Math.sin(c.seed) + 5 * Math.sin(t * 1.9 + c.seed)) * (1 - 0.8 * tense) + 1.6 * tense * Math.sin(t * 70), slack = smooth(clamp(c.cut / 0.5, 0, 1));
+      c.pts = [];
+      for (let i = 0; i <= 14; i++) {
+        const f = i / 14, up = f <= 0.5, e = up ? 2 * f : 2 - 2 * f; // e: 0 — у камня, 1 — посередине
+        const r = (1 - 0.72 * slack) * (up ? f : 1 - f), q = up ? r : 1 - r, s = bow * Math.sin(Math.PI * q) + 3 * Math.sin(q * 9 + c.seed) * Math.sin(Math.PI * q), curl = slack * e * e * 16 * Math.sin(c.seed * 3 + t * 9);
+        c.pts.push([lerp(x0, x1, q) + nx * (s + curl), lerp(y0, y1, q) + ny * (s + curl), e, (1 - 0.45 * tense * e * e) * (1 - slack * 0.6), up]);
+      }
+    }
+    R.lit(0); R.color(0, 0.004, 0.012, 0.4);
+    for (const c of list) for (const [x, y, e] of c.pts) R.soft(x + 7, y + 12, 15 - 6 * e);
+    if (!ready()) { R.color(0.36, 0.25, 0.18); for (const c of list) for (let i = 0; i < 14; i++) if (i !== 7 || !c.cut) R.line(c.pts[i][0], c.pts[i][1], c.pts[i + 1][0], c.pts[i + 1][1], 9 - 4 * c.pts[i][2]); return; }
+    R.geodeFrame(art);
+    layer(5, () => { for (const c of list) {
+      const m = VEINS[(c.seed * 10 | 0) % 3], row = i => {
+        const [x, y, e, w] = c.pts[i], a = c.pts[Math.max(0, i - 1)], d = c.pts[Math.min(14, i + 1)], l = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1, ux = (d[0] - a[0]) / l, uy = (d[1] - a[1]) / l, [u, z, r] = vein(m, 0.08 + 0.74 * e), R0 = r * 0.62 * w + 1.5, U = r / 792;
+        return [-1, 1].map(k => [x - uy * R0 * k, y + ux * R0 * k, u + k * U, z]);
+      };
+      for (let i = 0; i < 14; i++) { if (i === 7 && c.cut) continue; const p = row(i), q = row(i + 1); for (const o of [p[0], p[1], q[1], p[0], q[1], q[0]]) v(o[0], o[1], o[2], o[3], 1, 0, 0, 0, 1, 1, 0, 0); }
     } });
   }
   // Трещины: внутри глыбы свет, и он пробивается наружу
@@ -252,7 +283,7 @@
   }
   function statue(G, t) {
     const g = G.geode, w = g.wake;
-    if (w && w.t > Z.WAKE - 0.2) return;
+    if (w && w.t > w.end) return;
     R.geodeFrame(art);
     if (!w || w.t < Z.T.up) { // спит
       const y = w ? Math.sin(w.t * 34) * 0.7 * Math.exp(-w.t) : 0, C = Z.pose.c, S = Z.pose.s;
@@ -261,7 +292,7 @@
       return;
     }
     pose1(g, t);
-    const q = pose.q, flap = Math.sin(t * 15) * w.up;
+    const q = pose.q, flap = Math.sin(t * 15) * w.up, shore = G.surfAt(360);
     layer(2, () => {
       const p = [0, 1].map(() => []);
       for (let i = 0; i < M; i++) {
@@ -273,7 +304,7 @@
           p[side].push([pose.x[i] + (X + Math.cos(a) * fin) * q, pose.y[i] + (Y + Math.sin(a) * fin) * q, (bx + ux) / HW + 0.5, (by + uy) / HH + 0.5, c, s]);
         });
       }
-      const put = o => v(o[0], o[1], o[2], o[3], o[4], o[5], 0, 0, 0, 0, 1, 1);
+      const put = o => v(o[0], o[1], o[2], o[3], o[4], o[5], 0, 0, 0, w.in ? 0.75 * smooth(clamp((o[1] - shore) / 320, 0, 1)) : 0, 1, 1); // под водой золото синеет
       for (let i = M - 2; i >= 0; i--) { const [A, C] = p; put(A[i]); put(C[i]); put(C[i + 1]); put(A[i]); put(C[i + 1]); put(A[i + 1]); } // хвост — под туловищем
       const da = pose.a[0] - REST[0], c = Math.cos(da), s = Math.sin(da), o = HEAD.map(([x, y]) => { const dx = x - B[0][0], dy = y - B[0][1]; return [pose.x[0] + (dx * c - dy * s) * q, pose.y[0] + (dx * s + dy * c) * q, x / HW + 0.5, y / HH + 0.5, c, s]; });
       for (let i = 1; i + 1 < o.length; i++) { put(o[0]); put(o[i]); put(o[i + 1]); }
@@ -333,7 +364,7 @@
   D.gi = (G, t) => {
     const g = G.geode, w = g.wake, e = (w ? 1.1 + 0.7 * w.up : 0.75 + 0.5 * g.pulse + 0.5 * g.warm) * (1 + 0.35 * g.free);
     if (!w) { R.color(GOLD[0] * e, GOLD[1] * e, GOLD[2] * e * 0.8, 1); for (const k of g.parts) R.disc(k.x, k.y, k.circle * 0.8); return; }
-    if (w.t > Z.WAKE - 0.2) return;
+    if (w.t > w.end) return;
     pose1(g, t);
     R.color(GOLD[0] * e, GOLD[1] * e, GOLD[2] * e * 0.9, 1);
     for (let i = 0; i < M; i += 3) R.disc(pose.x[i], pose.y[i], B[i][4] * pose.q * 0.8);
@@ -379,6 +410,7 @@
     R.lit(0);
     const e = 0.7 + 0.3 * g.pulse;
     if (!g.wake) for (const k of g.parts) { R.color(e, e * 0.66, e * 0.26); R.disc(k.x, k.y, k.circle); }
+    for (const b of g.falls) if (b.hang || b.cords) cords(G, b, t);
     for (const k of g.cells) {
       if (!k.alive) continue;
       const c = k.slag ? [0.08, 0.09, 0.12] : k.color, q = Z.CELLS[k.pz.geo], a = k.ice ? 0.5 * k.ice : q.layer === 2 ? 0.86 : 1, m = g.skin[q.i] > 0.5 ? 0.45 : 0.85, hot = k.kind === 'explosive' ? 0.3 : 0;

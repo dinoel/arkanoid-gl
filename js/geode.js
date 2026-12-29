@@ -5,8 +5,9 @@
 //     держатся до третьего (прицельный бьёт за два).
 //   Доли. Базальт с агатом поделены трещинами на семь долей. Доля держится за середину, немного за соседок, а верхние —
 //     ещё и за корни в потолке. Каждый удар по доле расшатывает её — трещина вокруг светится ярче, — а по краю трещины
-//     сильнее всего. Осталось мало — она трещит, отрывается и падает целиком: поднимает волну и уровень
-//     воды, оглушает ракетку, если та внизу. Мяч может разбить её на лету — это очки за каждый кусок.
+//     сильнее всего. Осталось мало — она трещит, отрывается и повисает на корнях (hang). Корни лопаются по одному, и она
+//     падает целиком: поднимает волну и уровень воды, оглушает ракетку, если та внизу. Пока висит или летит, её можно разбить —
+//     это очки за каждый кусок: прицельный удар разносит всю, обычный отбивает часть.
 //   Кусок, от которого не осталось дороги до корней или до конька, падает тоже.
 //   Лава. В нескольких кусках агата — карманы с лавой (вид explosive): удар, треск, взрыв — и из дыры льётся лава. Упала доля
 //     с целым карманом — лава бежит из места отрыва.
@@ -27,14 +28,15 @@
   const EDGE = 0.065, MID = 0.055;          // на столько расшатывает долю удар по краю трещины и в середину
   const CREAK = 0.75;                      // с, трещит перед тем, как упасть
   const FALL_G = 430, SINK_G = 70, SINK_V = 95; // px/s²: падает величаво; в воде тонет не быстрее SINK_V
+  const SNAPS = [[4.4], [2.7, 2.1], [1.9, 1.7, 1.5]]; // с: через сколько лопаются корни, на которых висит доля, — когда их один, два и три
+  const SLUMP = 70, SAG = 13;              // px: на столько она оседает, когда отрывается, и ещё на столько — с каждым корнем
   const RISE = 1.6;                        // px воды за каждый упавший кусок
   const KEEP = 3;                          // столько последних кристаллов осыпаются сами
   const POUR = 5;                          // с, льётся лава из кармана
-  const WAKE = 10.5;                       // с, от последнего кристалла до экрана победы
   const PX = 360, PY = 30, DOWN = 92;      // за эту точку глыба подвешена, когда корни оборвались; на столько px она тогда ниже
-  const DIP = { k: 2.1, w: 6.2 }, ROCK = { k: 0.3, w: 2.1 }; // как затухают и как часто идут прыжок на корнях и качание
+  const DIP = { k: 2.1, w: 6.2 }, ROCK = { k: 0.3, w: 2.1 }, SWING = { k: 0.55, w: 2.7 }; // как затухают и как часто идут прыжок на корнях и качание
   const rnd = U.rng(20261228);             // свои случайные числа: только для красоты
-  const Z = AK.Geode = { KEEP, WAKE, FALL_G, DOWN, from: null }; // from — глыба, с которой продолжать (Z.save)
+  const Z = AK.Geode = { KEEP, FALL_G, DOWN, from: null }; // from — глыба, с которой продолжать (Z.save)
   let api = null;
   Z.init = a => { api = a; };
 
@@ -218,8 +220,8 @@
   }
   const center = Z.center = (g, l) => { let x = 0, y = 0, n = 0; for (const c of CELLS) if (c.lobe === l && alive(g, c.i)) { x += c.x; y += c.y; n++; } return n ? [x / n, y / n] : [ART.cx, ART.cy]; };
 
-  // Куски ids отрываются и дальше падают вместе, как одно твёрдое тело
-  function drop(G, ids, quiet) {
+  // Куски ids отрываются и дальше движутся вместе, как одно твёрдое тело. Крупные сперва повисают на корнях; loose — сразу падают
+  function drop(G, ids, quiet, loose) {
     const g = G.geode, list = ids.map(i => ({ i, k: g.cells[i], a: CELLS[i].area }));
     let m = 0, x0 = 0, y0 = 0, star = null;
     for (const c of list) { m += c.a; x0 += CELLS[c.i].x * c.a; y0 += CELLS[c.i].y * c.a; }
@@ -234,19 +236,103 @@
       dust(c.k, 0.5);
     }
     const out = (x - ART.cx) / ART.rx;
-    b.vx += out * 46; b.w = cur.w + (out || 0.2) * (0.35 + 0.25 * rnd()); b.hot = 1; b.gem = star;
+    b.spin = (out || 0.2) * (0.35 + 0.25 * rnd());
+    if (!quiet && !loose && list.length > 2) hang(g, b, ids, out);
+    if (!b.hang) { b.vx += out * 46; b.w = cur.w + b.spin; }
+    b.hot = 1; b.gem = star;
     g.falls.push(b);
     g.dirty = true;
     if (G.focus) G.focus.gridDirty = true;
     bare(g, ids);
     AK.GeodeTricks.fell(G, b);
     if (quiet) return b;
-    api.shake(3 + Math.min(9, list.length)); api.sfx('rockFall', api.pan(x), Math.min(1, list.length / 10));
+    api.shake(3 + Math.min(b.hang ? 4 : 9, list.length)); api.sfx('rockFall', api.pan(x), Math.min(b.hang ? 0.35 : 1, list.length / 10));
     if (list.length > 2) {
-      if (G.focus) AK.Focus.charge(G, { kind: 'rock' }); // прицелиться по падающей — всегда можно
-      if (!g.taught && !G.demo) { g.taught = true; if (G.focus) G.focus.slow = 0.7; AK.UI.banner(AK.T('A BOULDER FALLS'), AK.T('Smash it in the air: points for every piece'), 2.4); }
+      if (G.focus) AK.Focus.charge(G, { kind: 'rock' }); // прицелиться по ней — всегда можно
+      if (b.hang && !g.taught && !G.demo) { g.taught = true; AK.UI.banner(AK.T('IT HANGS BY THE ROOTS'), AK.T('Aim and smash it before they snap: points for every piece'), 2.8); }
     }
     return b;
+  }
+
+  // ---------- Повисла на корнях ----------
+  // Корни тянутся от соседних кусков, что остались на месте, а у верхних долей — от потолка. Висит доля вместе с глыбой: место
+  // hang.X, hang.Y — на чертеже, а вокруг него — затухающие колебания по формуле, как у самой глыбы: прицел знает её будущее.
+  function hang(g, b, ids, out) {
+    const mine = new Set(ids), ties = [];
+    for (const i of ids) {
+      const c = CELLS[i], own = [c.x - b.x0, c.y - b.y0];
+      if (c.root && !g.sway) ties.push({ i, own, up: [c.x, 66], from: -1, k: 0 });
+      for (const q of CELLS) { const d = Math.hypot(q.x - c.x, q.y - c.y); if (d < 140 && !mine.has(q.i) && holds(g.cells[q.i])) ties.push({ i, own, up: [q.x, q.y], from: q.i, k: q.y - c.y + d * 0.8 }); }
+    }
+    if (!ties.length) return;
+    // у каждого куска — самый удобный: повыше и поближе; из кусков, что привязаны лучше других, — левый, правый и средний
+    ties.sort((p, q) => p.k - q.k);
+    const top = ties.filter((t, n) => ties.findIndex(q => q.i === t.i) === n).slice(0, Math.max(3, ids.length >> 1)).sort((p, q) => p.own[0] - q.own[0]), pick = [...new Set([top[0], top[top.length - 1], top[top.length >> 1]])];
+    const cords = pick.map(t => {
+      const dx = t.up[0] - b.x0 - t.own[0], dy = t.up[1] - b.y0 - t.own[1], d = Math.hypot(dx, dy) || 1, r = g.cells[t.i].rad * 0.42, u = t.from < 0 ? 0 : g.cells[t.from].rad * 0.35;
+      return { i: t.i, from: t.from, q: [t.own[0] + dx / d * r, t.own[1] + dy / d * r], up: [t.up[0] - dx / d * u, t.up[1] - dy / d * u], seed: rnd.range(0, 50), cut: 0 };
+    });
+    const lean = (out || 0.2) * 0.1;
+    b.hang = { X: b.x0 + clamp(out * 16, -9, 9), Y: b.y0 + SLUMP, A: lean, t: 0, x: [0, 0], y: [-SLUMP, 0], a: [-lean, (out || 0.2) * 0.5], cords, order: rnd() < 0.5 ? [0, 2, 1] : [2, 0, 1], wait: SNAPS[cords.length - 1], next: SNAPS[cords.length - 1][0], n: 0, tense: 0 };
+    b.hang.x[0] = b.x0 - b.hang.X;
+  }
+  // Место и наклон висящей доли через dt с
+  function swing(b, dt, o) {
+    const h = b.hang, t = h.t + dt, p = pose(AK.G.geode, dt, then), X = h.X + ring(SWING, ...h.x, t) - PX, Y = h.Y + ring(DIP, ...h.y, t) + p.dy - PY;
+    o.x = PX + X * p.c - Y * p.s; o.y = PY + X * p.s + Y * p.c; o.a = h.A + ring(SWING, ...h.a, t) + p.a;
+    return o;
+  }
+  // Толкнули (vx, vy, va) и сместили место покоя (dx, dy, da): колебания — отсюда заново
+  function jolt(b, vx, vy, va, dx = 0, dy = 0, da = 0) {
+    const h = b.hang, t = h.t, now = (o, q) => [ring(o, ...q, t), rate(o, ...q, t)], [x, y, a] = [now(SWING, h.x), now(DIP, h.y), now(SWING, h.a)];
+    h.X += dx; h.Y += dy; h.A += da;
+    h.x = [x[0] - dx, x[1] + vx]; h.y = [y[0] - dy, y[1] + vy]; h.a = [a[0] - da, a[1] + va]; h.t = 0;
+  }
+  const tied = h => h.cords.filter(c => !c.cut);
+  // Лопнул корень c: доля оседает и кренится в другую сторону
+  function snap(G, b, c) {
+    const h = b.hang, s = Math.sign(c.q[0] || 0.01);
+    c.cut = 0.001; h.n++; h.next = h.wait[Math.min(h.wait.length - 1, h.n)];
+    if (tied(h).length) jolt(b, -s * 14, 0, s * 0.25, 0, SAG, s * 0.11);
+    const [x, y] = tip(b, c);
+    api.sfx('rootSnap', api.pan(x)); api.shake(3);
+    for (let i = 0; i < 9; i++) api.crumb(x + rnd.range(-12, 12), y + rnd.range(-22, 4), [0.34, 0.24, 0.17]);
+    for (let i = 0; i < 2; i++) dust(near(b, c.i).k, 0.4);
+  }
+  const near = (b, i) => b.cells.find(q => q.i === i) || b.cells[0];
+  // Где на поле нижний конец корня
+  const tip = (b, c) => [b.x + c.q[0] * Math.cos(b.a) - c.q[1] * Math.sin(b.a), b.y + c.q[0] * Math.sin(b.a) + c.q[1] * Math.cos(b.a)];
+  Z.tip = tip;
+  // Больше ничто не держит: падает
+  function release(G, b) {
+    const h = b.hang;
+    if (!h) return;
+    b.hang = null; b.cords = h.cords; for (const c of b.cords) c.cut = c.cut || 0.001;
+    b.w += b.spin * 0.7; b.vx += Math.sign(b.x - PX) * 14; b.t = 0; b.hot = 1;
+    api.sfx('rockFall', api.pan(b.x), Math.min(1, b.n / 9)); api.shake(3 + Math.min(7, b.n));
+    bleed(G, b);
+  }
+  // Из места отрыва плещет лава, а был внутри карман (hot) — бежит несколько секунд. У той, что висит, — когда оборвётся
+  function bleed(G, b) {
+    if (!b.torn) return;
+    const { ids, hot } = b.torn;
+    b.torn = null; lick(G, ids);
+    if (hot != null && !G.geode.wake && !AK.GeodeTricks.wait(G, hot)) wound(G, hot);
+  }
+  function hanging(G, b, dt) {
+    const h = b.hang, g = G.geode, x = b.x, y = b.y, a = b.a;
+    for (const c of h.cords) if (c.cut) c.cut += dt; else if (c.from >= 0 && !holds(g.cells[c.from])) snap(G, b, c); // выбили камень, за который он держался
+    h.t += dt;
+    swing(b, 0, b);
+    if (dt > 0) { b.vx = (b.x - x) / dt; b.vy = (b.y - y) / dt; b.w = (b.a - a) / dt; }
+    b.hot = Math.max(0.16 + 0.1 * Math.sin(g.t * 5), b.hot - dt * 0.8);
+    // прицельный мяч уже летит — корни подождут: где прицел показал глыбу, там она и будет. Ждут и тогда, когда бить нечем: мяч на ракетке или в мурене
+    const free = G.balls.filter(q => !q.stuck && !q.grip);
+    if (free.length && !free.some(q => q.precise)) h.next -= dt;
+    h.tense = clamp(1 - h.next / 0.7, 0, 1);
+    if (h.tense > 0 && rnd() < dt * 22 * h.tense) dust(rnd.pick(b.cells).k, 0.15);
+    if (h.next <= 0) { const c = h.order.map(i => h.cords[i]).find(c => c && !c.cut); if (c) snap(G, b, c); }
+    if (!tied(h).length) release(G, b);
   }
   // Пропали куски ids — с соседей осыпается корка
   function bare(g, ids) { for (const i of ids) for (const [j] of CELLS[i].near) if (g.skin[j] >= 1 && CELLS[j].layer > 0) g.peel[j] = 1; }
@@ -262,7 +348,7 @@
 
   // Где кусок c тела b в пространстве (и в будущем, через dt с, пока тело ещё в воздухе)
   const spot = { x: 0, y: 0, a: 0, ca: 1, sa: 0 }, poly = [];
-  function at(b, dt = 0) { if (b.afloat) dt = 0; spot.x = b.x + b.vx * dt; spot.y = b.y + b.vy * dt + FALL_G * dt * dt / 2; spot.a = b.a + b.w * dt; spot.ca = Math.cos(spot.a); spot.sa = Math.sin(spot.a); return spot; }
+  function at(b, dt = 0) { if (b.hang) { swing(b, dt, spot); spot.ca = Math.cos(spot.a); spot.sa = Math.sin(spot.a); return spot; } if (b.afloat) dt = 0; spot.x = b.x + b.vx * dt; spot.y = b.y + b.vy * dt + FALL_G * dt * dt / 2; spot.a = b.a + b.w * dt; spot.ca = Math.cos(spot.a); spot.sa = Math.sin(spot.a); return spot; }
   function shape(b, c, s) {
     const v = c.poly;
     poly.length = v.length;
@@ -292,18 +378,43 @@
     return best;
   };
 
-  // Мяч разбил падающую глыбу: рассыпается вся
-  function shatter(G, b, ball, h) {
-    const g = G.geode, s = at(b), pts = 60 * b.n;
-    b.over = true;
-    for (const c of b.cells) {
+  // Куски list тела b разлетаются от удара в (px, py)
+  function burst(G, b, list, h) {
+    const s = at(b), boom = [];
+    for (const c of list) {
       const { k } = c;
       k.x = s.x + c.dx * s.ca - c.dy * s.sa; k.y = s.y + c.dx * s.sa + c.dy * s.ca; k.ang = s.a;
       k.vx = b.vx + (c.dx * s.ca - c.dy * s.sa) * 1.6; k.vy = b.vy * 0.4 - 60; k.w = b.w;
       if (c.star) take(G, k);
       api.debris(k, 0, 0, { x: h.px, y: h.py });
-      if (k.kind === 'explosive') api.explode(k.x, k.y, 'brick', 0);
+      if (k.kind === 'explosive') { boom.push([k.x, k.y]); if (b.torn) b.torn.hot = null; } // карман рванул здесь — из места отрыва уже не потечёт
     }
+    for (const [x, y] of boom) api.explode(x, y, 'brick', 0);
+  }
+  // Обычный удар по висящей: отлетает кусок, в который попал мяч, и треть остальных — те, что рядом. true — если от неё ещё что-то осталось
+  function chip(G, b, h) {
+    const c0 = h.cell, far = c => Math.hypot(c.dx - c0.dx, c.dy - c0.dy), hit = b.cells.slice().sort((p, q) => far(p) - far(q)).slice(0, Math.ceil(b.cells.length / 3) + 1);
+    const off = new Set(hit), left = b.cells.filter(c => !off.has(c));
+    // что больше ни за один корень не держится — рассыпается тоже
+    const kept = new Set(tied(b.hang).map(c => c.i).filter(i => left.some(c => c.i === i)));
+    for (const i of kept) for (const [j] of CELLS[i].near) if (left.some(c => c.i === j)) kept.add(j);
+    if (kept.size < 3) return false;
+    for (const c of left) if (!kept.has(c.i)) off.add(c);
+    const list = [...off], pts = 60 * list.length;
+    burst(G, b, list, h);
+    b.cells = b.cells.filter(c => !off.has(c)); b.n = b.cells.length;
+    if (b.gem && off.has(b.gem)) b.gem = null;
+    for (const c of b.hang.cords) if (!c.cut && !kept.has(c.i)) c.cut = 0.001;
+    G.score += pts; api.popup(h.px, pts, list.length, [1, 0.8, 0.35], h.py);
+    api.shake(5); api.sfx('shatter', api.pan(h.px), Math.min(0.6, list.length / 9)); api.sparks(h.px, h.py, 18, [1, 0.85, 0.5], 380); api.dust(h.px, h.py, 40, [0.5, 0.46, 0.5]);
+    return true;
+  }
+  // Мяч разбил падающую или висящую глыбу: рассыпается вся
+  function shatter(G, b, ball, h) {
+    const g = G.geode, s = at(b), pts = 60 * b.n;
+    b.over = true;
+    burst(G, b, b.cells, h);
+    at(b);
     G.score += pts; api.popup(s.x, pts, b.n, [1, 0.8, 0.35], s.y);
     api.wave(s.x, s.y, 120 + b.r, false); api.shake(6 + b.n * 0.5); api.sfx('shatter', api.pan(s.x), Math.min(1, b.n / 10));
     api.sparks(h.px, h.py, 30, [1, 0.85, 0.5], 460);
@@ -328,8 +439,10 @@
       if (!h) continue;
       b.x += h.nx * h.pen; b.y += h.ny * h.pen;
       const s = at(f), rx = h.px - s.x, ry = h.py - s.y;
+      const aimed = b.precise, push = Math.hypot(b.vx, b.vy) / 540;
       P.resolve(b, b.r, h.nx, h.ny, f.vx - f.w * ry, f.vy + f.w * rx, 0.97, 0.2, 0.4);
       b.precise = false;
+      if (f.hang && !aimed && chip(G, f, h)) { jolt(f, -h.nx * 46 * push, -h.ny * 60 * push, (rx * -h.ny + ry * h.nx) / f.r * 0.9 * push); return true; }
       if (f.pumice) { AK.GeodeTricks.bounce(G, f, b, h); return true; }
       shatter(G, f, b, h);
       return true;
@@ -371,6 +484,7 @@
   Z.burst = (G, k) => {
     const g = G.geode, c = CELLS[k.pz.geo];
     bare(g, [c.i]); g.dirty = true;
+    if (g.wake) return;
     flood(G, k, c.x, c.y - k.rad * 0.6);
     api.sfx('forgeBreak', api.pan(k.x));
   };
@@ -437,7 +551,7 @@
       if (b.gone || b.creak <= 0) continue;
       b.creak -= dt;
       if (rnd() < dt * 40) { const c = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)); if (c.length) dust(g.cells[rnd.pick(c).i], 0.2); }
-      if (b.creak <= 0) { b.gone = true; const ids = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)).map(q => q.i); if (ids.length) { const hot = ids.find(i => g.cells[i].kind === 'explosive'); drop(G, ids); lick(G, ids); if (hot != null && !AK.GeodeTricks.wait(G, hot)) wound(G, hot); } }
+      if (b.creak <= 0) { b.gone = true; const ids = CELLS.filter(q => q.lobe === b.l && alive(g, q.i)).map(q => q.i); if (ids.length) { const hot = ids.find(i => g.cells[i].kind === 'explosive'), f = drop(G, ids); f.torn = { ids, hot }; if (!f.hang) bleed(G, f); } }
     }
     for (const k of g.parts) {
       if (k.pz.ring > 0) k.pz.ring = Math.max(0, k.pz.ring - dt * 1.6);
@@ -470,7 +584,9 @@
   }
   function falling(G, b, dt) {
     const g = G.geode, p = G.paddle, Wt = AK.Water;
+    if (b.hang) { hanging(G, b, dt); return; }
     b.t += dt; b.hot = Math.max(0, b.hot - dt * 0.7);
+    if (b.cords) for (const c of b.cords) c.cut += dt;
     if (b.afloat) { AK.GeodeTricks.float(G, b, dt); return; } // пемза на воде
     if (!b.wet) b.vy += FALL_G * dt;
     else { b.wet += dt; if (b.soak) b.soak += dt; b.vy += SINK_G * dt; const k = Math.exp(-dt * 2.6); b.vx *= k; b.w *= k; if (b.vy > SINK_V) b.vy += (SINK_V - b.vy) * (1 - Math.exp(-dt * 5)); }
@@ -495,7 +611,8 @@
 
   // ---------- Пробуждение ----------
   // Последний кристалл разбит. Остатки кристаллов лопаются, доли одна за другой падают в море, конёк открывает глаза,
-  // распрямляет хвост, делает круг по полю и ныряет. T — вехи, с.
+  // распрямляет хвост, делает круг по полю, ныряет и уходит вглубь, за нижний край экрана. T — вехи, с; wake.end — когда не видно
+  // уже ни хвоста, ни мальков: на высоком экране воды под полем много, плыть дольше.
   const T = Z.T = { eye: 1.7, up: 2.7, swim: 4.1, dive: 0 };
   Z.wake = G => {
     const g = G.geode;
@@ -504,12 +621,14 @@
       g.sway.live = false;
       const [x, y] = Z.put(...NECK); lead[0] = x - NECK[0]; lead[1] = y - NECK[1]; lead[2] = cur.a;
     }
-    g.wake = { t: 0, next: 0, order: [], eye: 0, up: 0, trail: [], in: false };
+    g.wake = { t: 0, next: 0, order: [], eye: 0, up: 0, in: false, end: leaves(G.H + AK.Deep.depth) };
+    for (const b of g.falls) release(G, b);
     AK.GeodeTricks.wake(G);
     for (const k of g.cells) if (k.alive && k.kind === 'quartz') api.destroy(k, (k.x - SX) * 3, (k.y - SY) * 3, 600, true);
     // сначала нижние доли, корни сдаются последними
     g.wake.order = g.lobes.filter(b => !b.gone).sort((a, b) => center(g, b.l)[1] - center(g, a.l)[1]);
     api.wave(...Z.put(SX, SY), 420, false);
+    return g.wake.end;
   };
   function waking(G, dt) {
     const g = G.geode, w = g.wake, was = w.t;
@@ -531,12 +650,13 @@
     const s = Z.path(w.t);
     const wet = s.y > G.surfAt(clamp(s.x, G.L, G.R));
     if (wet !== w.in) { w.in = wet; if (w.t > T.swim) { api.slam(s.x); api.sfx('splash', 0.8, api.pan(s.x)); } }
+    if (wet && w.t > T.swim && rnd() < dt * 34) { const q = Z.path(w.t, rnd.range(-60, LONG)); if (q.y > G.surfAt(clamp(q.x, G.L, G.R)) + 20) AK.Deep.bubble(q.x + rnd.range(-30, 30), q.y, rnd.range(1.5, 4.5)); } // в воде за ним бегут пузыри
   }
   // Путь конька: от того места, где он спал, вверх, кругом по полю и в море. Плывёт, вытянувшись вдоль пути, головой вперёд,
   // брюшком внутрь круга, — поэтому ему ни разу не надо разворачиваться боком. TRACK — точки через STEP px и направление в них
-  const NECK = [SX + ART.bone[0][0], SY + ART.bone[0][1]], STEP = 5, TRACK = [], V = 410;
+  const NECK = [SX + ART.bone[0][0], SY + ART.bone[0][1]], STEP = 5, TRACK = [], V = 410, DASH = 150; // DASH — на столько px/с быстрее он уходит вглубь
   (() => {
-    const L = [NECK, [NECK[0] - 1, NECK[1] - 36], [348, 158], [262, 142], [160, 214], [116, 366], [176, 530], [324, 604], [490, 546], [566, 396], [506, 248], [380, 200], [270, 288], [244, 470], [286, 670], [322, 880], [330, 1090], [332, 1420]];
+    const L = [NECK, [NECK[0] - 1, NECK[1] - 36], [348, 158], [262, 142], [160, 214], [116, 366], [176, 530], [324, 604], [490, 546], [566, 396], [506, 248], [380, 200], [270, 288], [244, 470], [286, 670], [322, 880], [352, 1090], [366, 1320], [348, 1600], [330, 1900], [344, 2300], [344, 2800]];
     let px = L[0][0], py = L[0][1], left = 0;
     TRACK.push([px, py, -Math.PI / 2]);
     for (let i = 0; i + 1 < L.length; i++) for (let k = 1; k <= 60; k++) {
@@ -547,8 +667,11 @@
       left += l; px = x; py = y;
     }
   })();
-  const gone = t => { const q = Math.max(0, t - T.swim); return 16 * smooth(clamp((t - T.up) / 1.4, 0, 1)) + V * (q < 1.6 ? q * q / 3.2 : q - 0.8); };
-  T.dive = (() => { let t = T.swim; while (t < WAKE && TRACK[Math.min(TRACK.length - 1, (gone(t) / STEP) | 0)][1] < 800) t += 0.05; return t; })();
+  const gone = t => { const q = Math.max(0, t - T.swim), u = Math.max(0, t - T.dive); return 16 * smooth(clamp((t - T.up) / 1.4, 0, 1)) + V * (q < 1.6 ? q * q / 3.2 : q - 0.8) + DASH * (u < 1 ? u * u / 2 : u - 0.5); };
+  const when = (t0, y, back = 0) => { let t = t0; while (t < 20 && TRACK[clamp(((gone(t) - back) / STEP) | 0, 0, TRACK.length - 1)][1] < y) t += 0.05; return t; }; // когда точка тела в back px от шеи опустится до y
+  T.dive = 99; T.dive = when(T.swim + 3, 800);
+  const LONG = ART.bone.reduce((s, [x, y], i, l) => s + (i ? Math.hypot(x - l[i - 1][0], y - l[i - 1][1]) : 0), 0) * 1.12;
+  const leaves = floor => when(T.dive, floor + 60, 520); // последний малёк держится в 520 px позади
   // Где на пути точка тела, что отстаёт от шеи на back px, в момент t пробуждения: x, y, a — куда плывёт, d — сколько шея уже проплыла
   const pos = { x: 0, y: 0, a: 0, d: 0, go: 0 }, lead = [0, 0, 0]; // lead — насколько ниже и под каким углом он висел: путь начинается оттуда
   Z.path = (t, back = 0) => {

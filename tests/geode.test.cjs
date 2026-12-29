@@ -7,7 +7,7 @@ const { game } = require('./headless.cjs');
 const STEP = 1 / 60;
 function start(seed = 3, water = false) {
   const AK = game(seed, { water }), G = AK.G, heard = [], scenes = [], said = [];
-  for (const n of ['rock', 'quartz', 'quartzBreak', 'gold', 'creak', 'rockFall', 'shatter', 'plunge', 'heart', 'unstone', 'awake', 'clear', 'forgeBreak']) AK.A[n] = (...a) => heard.push([n, ...a]);
+  for (const n of ['rock', 'quartz', 'quartzBreak', 'gold', 'creak', 'rockFall', 'shatter', 'plunge', 'heart', 'unstone', 'awake', 'clear', 'forgeBreak', 'rootSnap']) AK.A[n] = (...a) => heard.push([n, ...a]);
   AK.A.scene = (name, o) => scenes.push([name, o?.stage]);
   AK.UI.banner = s => said.push(s);
   G.newGame(seed, false, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'geode')), 'puzzle');
@@ -51,7 +51,7 @@ test('нетронутая глыба стоит, а сердце в ней бь
   assert.equal(G.state, 'play');
 });
 
-test('подрубленная доля трещит и падает целиком, поднимает море и оглушает ракетку', () => {
+test('подрубленная доля трещит, повисает на корнях, а потом падает целиком: поднимает море и оглушает ракетку', () => {
   const { AK, G, g, Z, secs, kill, names, said } = start(3, true);
   AK.Water.on = true;
   // из нижней доли выбиваем куски, пока не затрещит
@@ -67,10 +67,16 @@ test('подрубленная доля трещит и падает целик�
   assert.ok(left >= 3, 'падает заметный кусок: ' + left);
   assert.ok(names().includes('creak'));
   const sea = AK.Water.level;
-  assert.ok(secs(1.2, () => g.falls.some(b => b.n === left)), 'упало всё, что осталось');
+  assert.ok(secs(1.2, () => g.falls.some(b => b.n === left)), 'оторвалось всё, что осталось');
   assert.ok(lobe(Z, l).every(c => !g.cells[c.i].alive));
-  assert.ok(said.includes('A BOULDER FALLS'));
-  const f = g.falls.find(b => b.n === left);
+  assert.ok(said.includes('IT HANGS BY THE ROOTS'));
+  const f = g.falls.find(b => b.n === left), y0 = f.y, cords = f.hang.cords;
+  assert.ok(cords.length >= 2 && cords.length <= 3, 'корней: ' + cords.length);
+  const cut = []; let t = 0;
+  secs(8, () => { t += STEP; const n = cords.filter(c => c.cut).length; if (n > cut.length) cut.push(t); assert.ok(!f.hang || f.y < y0 + 130, 'висит, а не падает'); return !f.hang; });
+  assert.equal(cut.length, cords.length, 'лопались по одному');
+  assert.ok(cut[0] > 1.5 && t > 3.4, 'есть время прицелиться: ' + t.toFixed(1));
+  assert.ok(names().filter(n => n === 'rootSnap').length >= cords.length);
   G.input.x = f.x;
   let hit = false;
   secs(3, () => { G.input.x = f.x; hit ||= f.hit; return f.wet > 0; });
@@ -126,6 +132,41 @@ test('падающую глыбу можно разбить: прицел её �
   assert.ok(names().includes('shatter'));
 });
 
+// Нижняя доля висит, успокоилась
+const hung = s => {
+  s.g.lobes[4].wear = 1; s.g.dirty = true;
+  assert.ok(s.secs(2, () => s.g.falls.some(f => f.hang)));
+  s.secs(1);
+  return s.g.falls.find(f => f.hang);
+};
+test('висящая доля: прицельный удар разносит всю — прицел знает, где она будет, а обычный отбивает часть', () => {
+  const s = start(), { AK, G, b } = s, f = hung(s), pv = {}, n = f.n;
+  Object.assign(b, { x: f.x, y: 860, vx: 0, vy: -540, stuck: false });
+  G.focus.ready = true; assert.ok(AK.Focus.begin(G, 1)); AK.Focus.steer(G.focus.aim, -Math.PI / 2);
+  AK.Focus.trace(G, b, -Math.PI / 2, pv); assert.equal(pv.target?.kind, 'boulder');
+  const end = pv.path[pv.path.length - 1], next = f.hang.next; let low = 1e9;
+  AK.Focus.release(G);
+  for (let i = 0; i < 90 && !f.over; i++) { assert.ok(f.hang.next >= next - STEP, 'корни ждут'); G.update(STEP); if (!f.over) low = Math.min(low, b.y); }
+  assert.ok(f.over && Math.abs(low - end) < 14, 'разбита там, где показал прицел: ' + (low - end).toFixed(1));
+
+  const q = start(), h = hung(q), was = q.G.score; h.hang.next = 9;
+  Object.assign(q.b, { x: h.x, y: h.y + 150, vx: 0, vy: -540, stuck: false });
+  for (let i = 0; i < 40 && q.b.vy < 0; i++) q.G.update(STEP);
+  assert.ok(!h.over && h.n < n && h.n >= 3 && h.cells.length === h.n && h.hang, 'осталось ' + h.n + ' из ' + n);
+  assert.equal(q.G.score - was >= 60 * (n - h.n), true);
+  h.hang.next = 1; q.secs(8); assert.ok(!q.g.falls.includes(h) || h.wet > 0, 'остаток потом упал');
+});
+
+test('выбили камень, за который держится корень, — корень оборвался', () => {
+  const s = start(), f = hung(s), c = f.hang.cords.find(q => q.from >= 0), left = f.hang.next;
+  for (let i = 0; i < 240; i++) { Object.assign(s.b, { stuck: true }); s.G.update(STEP); }
+  assert.ok(f.hang.next > left - 0.05, 'мяч ещё на ракетке — корни ждут');
+  f.hang.next = 9; s.kill(c.from); s.secs(0.1);
+  assert.ok(c.cut > 0);
+  for (const q of f.hang.cords) if (!q.cut) s.kill(q.from);
+  s.secs(0.1); assert.ok(!f.hang, 'держать больше нечему — падает');
+});
+
 test('жемчужина: выбитая мячом — звезда, утонувшая — нет', () => {
   const won = start(), star = won.Z.STAR;
   assert.equal(won.g.cells[star].kind, 'crystal');
@@ -135,7 +176,7 @@ test('жемчужина: выбитая мячом — звезда, утону
   const lost = start(), l = lost.Z.CELLS[star].lobe;
   undercut(lost, l, star);
   if (lost.g.cells[star].alive) { lost.g.lobes[l].wear = 1; lost.g.dirty = true; } // расшатана вконец
-  lost.secs(4);
+  lost.secs(9);
   assert.ok(!lost.g.cells[star].alive, 'упала вместе с долей');
   assert.ok(!lost.Z.gem(lost.G));
   assert.ok(lost.said.includes('THE PEARL SANK'));
@@ -174,7 +215,8 @@ test('доля упала вместе с карманом — лава бежи
   const { G, g, Z, secs, kill } = start(), hot = Z.HOT[1], l = Z.CELLS[hot].lobe;
   undercut({ g, Z, kill, secs }, l, hot);
   assert.ok(g.cells[hot].alive, 'карман цел');
-  assert.ok(secs(2, () => g.spill.length > 0));
+  assert.ok(secs(2, () => g.falls.some(f => f.hang)));
+  assert.ok(secs(8, () => { if (g.falls.some(f => f.hang)) assert.equal(g.spill.length, 0, 'пока висит — не льётся'); return g.spill.length > 0; }));
   assert.ok(!g.cells[hot].alive && G.gears.length === 1);
   const s = g.spill[0];
   assert.ok(g.cells.some(k => k.alive && Math.hypot(k.x - s.x, k.y - s.y) < k.rad), 'источник — на камне, что остался');
@@ -213,7 +255,7 @@ test('последний кристалл: доли падают, конёк о�
     if (g.wake && g.wake.t > Z.T.swim) { const p = Z.path(g.wake.t); way.push([p.x, p.y]); high = Math.max(high, Math.abs(p.x - 360)); if (p.y > 960) wet++; }
   }
   assert.ok(result, 'победа объявлена');
-  assert.ok(t > Z.WAKE && t < Z.WAKE + 2, 'досмотрели до конца: ' + t.toFixed(1));
+  assert.ok(g.wake.end > Z.T.dive + 1 && t > g.wake.end && t < g.wake.end + 2, 'досмотрели до конца: ' + t.toFixed(1));
   assert.ok(g.lobes.every(l => l.gone), 'все доли упали');
   assert.ok(g.cells.every(k => !k.alive));
   for (const n of ['unstone', 'rockFall', 'awake']) assert.ok(names().includes(n), n);
@@ -221,6 +263,20 @@ test('последний кристалл: доли падают, конёк о�
   assert.ok(high > 180 && way.every(([x]) => x > 40 && x < 680), 'круг во всё поле и не за стену');
   assert.ok(wet > 0, 'нырнул');
   assert.ok(G.focus.result.stars >= 1);
+});
+
+test('в конце конёк уплывает вниз за край экрана — и на высоком телефоне, где под полем ещё полэкрана воды', () => {
+  for (const depth of [0, 556, 760]) {
+    const { AK, G, Z, kill } = start();
+    AK.Deep.set(depth);
+    for (const c of Z.CELLS.filter(q => q.layer === 2)) if (Z.left(G) > 0) kill(c.i);
+    G.balls.forEach(b => Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1 })); G.state = 'play';
+    G.update(STEP);
+    const w = G.geode.wake, tail = Z.path(w.end, 440).y;
+    assert.ok(tail > 960 + depth + 40, `${depth}: хвост ушёл за край — ${tail.toFixed(0)}`);
+    assert.ok(Math.abs(G.clearT - w.end) < 0.1 && w.end < 16, 'экран победы — после: ' + w.end.toFixed(1));
+    let y = 0; for (let t = Z.T.dive; t < w.end; t += 0.05) { const p = Z.path(t); assert.ok(p.y > y && p.x > 200 && p.x < 520, 'только вниз'); y = p.y; }
+  }
 });
 
 test('пробуждение можно пропустить, но не случайным касанием в первые секунды', () => {
@@ -242,5 +298,5 @@ test('в заставке уровень играет сам и не сыпле�
   AK.UI.banner = s => said.push(s);
   AK.G.newGame(5, true, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'geode')));
   for (let i = 0; i < 60 * 60; i++) { AK.G.lives = 3; AK.G.update(STEP); }
-  assert.ok(!said.includes('A BOULDER FALLS'));
+  assert.ok(!said.includes('IT HANGS BY THE ROOTS'));
 });

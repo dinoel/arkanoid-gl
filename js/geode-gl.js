@@ -309,6 +309,7 @@
       c += (paint * 0.45 + 0.55) * rain * So * 0.5 * up;
       c += paint * 0.1 * up;
     }
+    c = mix(c, c * vec3(0.48, 0.78, 0.86) + vec3(0.0, 0.025, 0.05), v_ex.y);                                    // под водой
     return vec4(tame(c) * x.a, x.a) * v_ex.w;
   }
 
@@ -335,7 +336,7 @@
     vec4 sh = textureLod(u_a, uv - vec2(0.012, 0.045), u_lod + 2.2); vec2 ss = textureLod(u_ca, uv - vec2(0.012, 0.045), 0.0).rg;
     float jag = 0.05 * sin(v_src.x * 170.0) + 0.04 * sin(v_src.x * 410.0 + 1.0);
     float a = x.a * step(1.0 - (s.r > s.g ? v_ex.x : v_ex.y), max(s.r, s.g) + jag);
-    float dark = sh.a * 0.6 * step(1.0 - (ss.r > ss.g ? v_ex.x : v_ex.y), max(ss.r, ss.g) + jag) * step(0.05, max(ss.r, ss.g));
+    float dark = sh.a * 0.6 * step(1.0 - (ss.r > ss.g ? v_ex.x : v_ex.y), max(ss.r, ss.g) + jag) * step(0.05, max(ss.r, ss.g)) * v_ex.w; // v_ex.w = 0 — корень натянут сам по себе (geode-draw.js cords)
     vec3 paint = pow(x.rgb / max(x.a, 0.02), vec3(2.2));
     Dm = y * y * ${f1(ART.max.roots)}; So = dot(Dm, vec4(0.25)) * 0.9; Ro = vec2(1.0, 0.0); Ti = vec2(0.0);
     return vec4(tame(paint * lights(v_pos) * 1.25) * a, a + (1.0 - a) * dark);

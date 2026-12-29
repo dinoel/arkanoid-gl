@@ -40,7 +40,7 @@
   const roll = { v: 1, to: 1 };
   B.big = AK.GeodeTricks.EEL.k;
   function eel(G, e, t) {
-    const flee = e.phase === 'flee', [dx, dy] = Z.put(...e.den);
+    const flee = e.phase === 'flee', [dx, dy] = Z.put(...e.den), mad = e.hits ? 1 : 0, IRIS = mad ? [1, 0.5, 0.16] : [0.9, 1, 0.35]; // получила раз — глаза злые
     R.lit(0);
     if (!flee) { // нора: чёрная глубина, в ней глаза
       const k = Math.max(e.eyes, smooth(clamp(e.out * 3, 0, 1)), e.phase === 'gulp' || e.phase === 'through' ? 1 : 0);
@@ -50,8 +50,8 @@
         const blink = Math.abs((t * 0.31 + 0.2) % 1 - 0.5) < 0.02 ? 0.1 : 1, c = Math.cos(e.a), s = Math.sin(e.a), open = lit * blink;
         for (const q of [-1, 1]) {
           const x = dx + c * 4 + q * 8.5, y = dy + s * 5 - 2;
-          R.color(0.75, 1, 0.25, 0.35 * lit, 1); R.soft(x, y, 17);
-          R.color(0.9, 1, 0.35, lit); R.oval(x, y, 4.3, 0, 0, 3.7 * open + 0.2);
+          R.color(...IRIS, 0.35 * lit, 1); R.soft(x, y, 17);
+          R.color(...IRIS, lit); R.oval(x, y, 4.3, 0, 0, 3.7 * open + 0.2);
           R.color(0.02, 0.03, 0, lit); R.oval(x + c * 1.3, y + s * 1.2, 1.35, 0, 0, 3 * open);
         }
       }
@@ -88,9 +88,13 @@
     });
     { // глаз горит
       const c = -Math.cos(e.a), s = -Math.sin(e.a), X = B.eye[0] * k, Y = B.eye[1] * k * main, x = e.x + X * c - Y * s, y = e.y + X * s + Y * c;
-      R.color(0.85, 1, 0.3, 0.35 * near, 1); R.soft(x, y, 11); R.color(0.95, 1, 0.45, near); R.disc(x, y, 2.6); R.color(0.02, 0.03, 0, near); R.disc(x + Math.cos(e.a) * 0.5, y + Math.sin(e.a) * 0.5, 1.2);
+      R.color(...IRIS, 0.35 * near, 1); R.soft(x, y, 11); R.color(...IRIS, near); R.disc(x, y, 2.6); R.color(0.02, 0.03, 0, near); R.disc(x + Math.cos(e.a) * 0.5, y + Math.sin(e.a) * 0.5, 1.2);
     }
-    if (e.phase === 'spit' && e.p > 0.6 && !flee) for (let i = 0; i < 3; i++) { const u = t * 5 + i * TAU / 3, x = e.x + Math.cos(e.a) * 30 + Math.cos(u) * 26, y = e.y + Math.sin(e.a) * 30 - 26 + Math.sin(u) * 7; R.color(1, 0.95, 0.6, 0.5, 1); R.soft(x, y, 7); } // одурела: можно бить
+    if (e.ball && e.phase === 'aim' && e.bulge >= 0) { // проглоченный мяч светится сквозь горло: видно, что вот-вот вылетит
+      const i = Math.min(n - 1, e.bulge / 11), a = p[i | 0], u = clamp(1 - e.bulge / 60, 0, 1), x = lerp(a[0], e.x + Math.cos(e.a) * 34, u), y = lerp(a[1], e.y + Math.sin(e.a) * 34, u);
+      R.color(0.35, 0.85, 1, 0.2, 1); R.soft(x, y, 44); R.color(0.8, 0.97, 1, 0.22, 1); R.soft(x, y, 17);
+    }
+    if (e.phase === 'daze') for (let i = 0; i < 3; i++) { const u = t * 5 + i * TAU / 3, x = e.x + Math.cos(e.a) * 30 + Math.cos(u) * 26, y = e.y + Math.sin(e.a) * 30 - 26 + Math.sin(u) * 7; R.color(1, 0.95, 0.6, 0.5, 1); R.soft(x, y, 7); } // одурела: можно бить
   }
 
   // ---------- Руда ----------
@@ -143,7 +147,7 @@
         return [p.x + Math.cos(ph) * r * 1.25 * far, p.y + Math.sin(ph) * r * 0.85 * far + 12];
       };
       const [x, y] = at(w.t), [x2, y2] = at(w.t + 0.05), vx = (x2 - x) / 0.05, vy = (y2 - y) / 0.05;
-      if (y > G.H + 30) continue;
+      if (y > G.H + AK.Deep.depth + 30) continue;
       list.push([x, y, Math.PI / 2 * (1 + clamp(vx / 130, -1, 1)), clamp(vy / 900, -0.3, 0.3) * Math.sign(vx || 1), (0.44 + 0.24 * h) * smooth(clamp(age / 0.35, 0, 1)), Math.sin(age * 9 + i)]);
     }
     R.lit(0);
@@ -187,7 +191,11 @@
       R.lit(0); R.color(0.7, 0.4, 1, 0.05 + 0.06 * p, 1); R.soft(x, y, 78 + 12 * p); if (!e.n) { R.color(1, 0.95, 1, 0.3 + 0.3 * p, 1); R.soft(x, y, 16); }
     }
     if (e?.kind === 'ore') ore(G, e, t);
-    if (e?.kind === 'eel' && e.phase === 'through' && e.ball) { const f = clamp(e.p / 0.35, 0, 1), a = Z.put(...e.den), b = Z.put(...e.way); R.lit(0); R.color(0.3, 0.85, 1, 0.4, 1); R.soft(lerp(a[0], b[0], f), lerp(a[1], b[1], f), 44); } // мяч светит сквозь камень
+    if (e?.kind === 'eel' && e.phase === 'through' && e.ball) { // мяч ползёт внутри: светится сквозь камень, за ним тянется след
+      const T = AK.GeodeTricks, f = clamp(e.p / T.THROUGH, 0, 1), on = Math.min(1, 5 * f, 5 * (1 - f) + 0.35);
+      R.lit(0);
+      for (let i = 7; i >= 0; i--) { const q = f - i * 0.045; if (q < 0) continue; const [x, y] = T.route(e, q), k = (1 - i / 8) ** 1.5 * on; R.color(0.25, 0.8, 1, 0.2 * k, 1); R.soft(x, y, 62 - 4 * i); if (i < 3) { R.color(0.7, 0.95, 1, 0.24 * k, 1); R.soft(x, y, 22 - 4 * i); } }
+    }
     if (s.fry?.mode === 'egg' && g.cells[s.fry.i].alive) egg(G, s.fry, t);
   };
   TD.over = (G, t) => {

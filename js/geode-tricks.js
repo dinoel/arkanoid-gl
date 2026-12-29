@@ -2,8 +2,8 @@
 // Сюрпризы «Жеоды» (geode.js): что глыба выкидывает, пока её раскалывают. Строго по одному, между ними не меньше QUIET с
 // тишины, перед плохим — всегда знак: свет или звук. За игру пять: три случайных из шести (POOL), потом обрыв и рост
 // кристаллов — эти два всегда, и всегда на своём месте.
-//   eel — мурена: в проломе загораются глаза, высовывается, хватает мяч и выплёвывает из другой дыры. Удар по голове — прячется
-//     насовсем, упала её доля — уплывает.
+//   eel — мурена: в проломе загораются глаза; бросается наперерез мячу, глотает его и выплёвывает из другой дыры, мимо
+//     ракетки. И так до трёх раз. Два удара по голове или упавшая доля — уплывает.
 //   raft — доля из пемзы: падает и не тонет. Мяч от неё отскакивает, но пройти под ней нельзя, надо толкать.
 //   ink — чёрный карман: на DARK с темно, зато жемчужина светится сквозь камень.
 //   fry — малёк в пузыре: выбьешь кусок — поплывёт рядом и один раз спасёт мяч.
@@ -35,13 +35,19 @@
   const col = { black: [0.015, 0.012, 0.03], water: [0.45, 0.85, 1], ice: [0.85, 0.9, 1] };
 
   // ---------- Мурена ----------
-  const EEL = T.EEL = { reach: 172, v: 300, out: 8.5, grabs: 2, max: 21, seg: 13, long: 21, k: 1.22 }; // k — крупнее картинки во столько
+  // Поединок. Глаза в проломе (eyes) → высунула голову и следит (watch) → бросок навстречу мячу (lunge): проглотила (gulp) или
+  // щёлкнула мимо (miss). Мяч светится сквозь камень, пока ползёт к другой дыре (through); там снова глаза (poke), она целится
+  // мимо ракетки (aim), плюёт и какое-то время не в себе (daze). Достать её можно, пока она вытянулась: miss, aim, daze. Первый
+  // удар по голове — удирает в другую дыру, второй — уплывает совсем. Наелась (grabs), засиделась (max) — прячется сама.
+  const EEL = T.EEL = { reach: 172, v: 300, bite: 255, mouth: 70, grabs: 3, hits: 2, max: 40, seg: 13, long: 21, k: 1.22 }; // k — крупнее картинки во столько
+  const OUT = { miss: 1, daze: 1, aim: 1, lunge: 1, back: 1, flee: 1 }, IN = { eyes: 1, poke: 1, through: 1 };
+  const THROUGH = 1.1, AIM = 0.95;             // с: столько мяч ползёт сквозь камень; столько она целится
   const bend = (a, b, w) => a + clamp(Math.atan2(Math.sin(b - a), Math.cos(b - a)), -w, w);
+  const solidAt = (g, x, y, r) => g.cells.some(k => k.alive && Math.hypot(k.x - x, k.y - y) < k.rad + r);
   // Как далеко от (x, y) в сторону a нет камня
   function open(G, x, y, a) {
-    const g = G.geode;
     let s = 20;
-    for (; s < 190; s += 12) { const u = x + Math.cos(a) * s, v = y + Math.sin(a) * s; if (u < G.L + 14 || u > G.R - 14 || v < G.T + 14 || g.cells.some(k => k.alive && Math.hypot(k.x - u, k.y - v) < k.rad + 8)) break; }
+    for (; s < 190; s += 12) { const u = x + Math.cos(a) * s, v = y + Math.sin(a) * s; if (u < G.L + 14 || u > G.R - 14 || v < G.T + 14 || solidAt(G.geode, u, v, 8)) break; }
     return s;
   }
   const clearest = (G, x, y) => { const out = Math.atan2(y - ART.cy - 40, x - ART.cx); let a = out, v = -1; for (let i = 0; i < 24; i++) { const q = out + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * TAU / 24, s = open(G, x, y, q) - Math.abs(i) * 2.2 + 26 * Math.sin(q); if (s > v) { v = s; a = q; } } return a; };
@@ -50,76 +56,148 @@
     const g = G.geode, q = best(CELLS.filter(c => holds(g.cells[c.i]) && Math.hypot(c.x - e.den[0], c.y - e.den[1]) < 130), c => near(g, c.i, j => g.cells[j].alive) * 9 - Math.hypot(c.x - e.den[0], c.y - e.den[1]));
     return q ? Z.put(q.x, q.y) : Z.put(...e.den);
   }
+  // Дыра подальше от той, где она сейчас: откуда мяч виден и где есть за чем сидеть
+  function other(G, e) {
+    const g = G.geode, r = g.tricks.rnd;
+    return best(CELLS.filter(c => c.layer < 2 && dead(g, c.i) && c.y > 150 && Math.hypot(c.x - e.den[0], c.y - e.den[1]) > 110 && near(g, c.i, j => g.cells[j].alive) >= 1), c => r() + near(g, c.i, j => g.cells[j].alive) * 0.15 + (gone(g, c.lobe) ? 0 : 0.3) + c.y / 900);
+  }
+  function settle(G, e, c) { // перебралась в дыру c
+    if (c) { e.den = [c.x, c.y]; e.lobe = c.lobe; }
+    e.base = lair(G, e); [e.x, e.y] = e.base; e.vx = e.vy = 0; e.a = e.lean = clearest(G, ...Z.put(...e.den));
+  }
+  // Где она перехватит мяч b: через сколько секунд; 0 — не достать (далеко, за камнем, или он раньше отскочит)
+  function intercept(G, b, dx, dy) {
+    const g = G.geode;
+    for (let s = 0.04; s < 0.7; s += 0.04) {
+      const x = b.x + b.vx * s, y = b.y + b.vy * s, d = Math.hypot(x - dx, y - dy);
+      if (x < G.L + 20 || x > G.R - 20 || y < G.T + 20 || y > G.paddle.y - 110 || solidAt(g, x, y, b.r - 6)) return 0;
+      if (s < 0.27 || d < 96 || d > EEL.bite) continue;
+      const c = (x - dx) / d, q = (y - dy) / d; let free = true;
+      for (let u = 60; free && u < d - 30; u += 16) free = !solidAt(g, dx + c * u, dy + q * u, -2);
+      if (free) return s;
+    }
+    return 0;
+  }
+  // Куда плюнуть: чтобы вылетело из камня и прилетело к воде подальше от ракетки
+  function sight(G, e, dx, dy) {
+    const p = G.paddle, list = [];
+    for (let i = 0; i < 40; i++) {
+      const a = i / 40 * TAU, s = open(G, dx, dy, a), k = Math.sin(a), x = dx + Math.cos(a) / Math.max(k, 0.01) * (p.y - dy);
+      if (s > 122) list.push([a, (k > 0.3 && x > G.L + 40 && x < G.R - 40 ? 90 + Math.min(330, Math.abs(x - p.x)) : 0) + s * 0.3]);
+    }
+    return best(list, q => q[1])?.[0] ?? clearest(G, dx, dy);
+  }
+  // Точка пути мяча сквозь камень, f — 0…1
+  T.route = (e, f) => { const u = 1 - f, a = Z.put(...e.den), b = Z.put(...e.way), c = e.via; return [u * u * a[0] + 2 * u * f * c[0] + f * f * b[0], u * u * a[1] + 2 * u * f * c[1] + f * f * b[1]]; };
+  T.THROUGH = THROUGH;
   const eel = {
     can(G) {
       const g = G.geode, holes = CELLS.filter(c => c.layer < 2 && dead(g, c.i) && !gone(g, c.lobe) && c.y > 170 && near(g, c.i, j => holds(g.cells[j])) >= 2);
-      const den = best(holes, c => near(g, c.i, j => holds(g.cells[j])) + g.tricks.rnd() * 2);
-      if (!den) return null;
-      const way = best(CELLS.filter(c => c.layer < 2 && dead(g, c.i) && Math.hypot(c.x - den.x, c.y - den.y) > 110 && near(g, c.i, j => g.cells[j].alive) >= 1), c => g.tricks.rnd() + near(g, c.i, j => g.cells[j].alive) * 0.2) || den;
-      return { den: [den.x, den.y], lobe: den.lobe, way: [way.x, way.y] };
+      const den = best(holes, c => near(g, c.i, j => holds(g.cells[j])) + g.tricks.rnd() * 2 + 4 * Math.min(1, g.lobes[c.lobe].load)); // где камень ещё держится: не успела поймать мяч, а нора уже упала — скучно
+      return den && { den: [den.x, den.y], lobe: den.lobe };
     },
     start(G, e) {
-      Object.assign(e, { phase: 'eyes', p: 0, eyes: 0, out: 0, x: 0, y: 0, vx: 0, vy: 0, a: 0, jaw: 0, ball: null, bulge: -1, grabs: 0, flinch: 0, flash: 0, body: [], base: null });
-      e.a = clearest(G, ...Z.put(...e.den)); e.base = lair(G, e); [e.x, e.y] = e.base;
+      Object.assign(e, { phase: 'eyes', p: 0, eyes: 0, out: 0, jaw: 0, ball: null, prey: null, bulge: -1, grabs: 0, hits: 0, left: 0, flash: 0, body: [], leave: false });
+      settle(G, e);
       api.sfx('gurgle', api.pan(e.x));
     },
     step(G, e, dt) {
-      const [dx, dy] = Z.put(...e.den), frozen = e.phase === 'hunt' && G.balls.some(b => b.precise && !b.stuck && !b.grip); // засмотрелась на прицельный удар
-      e.p += dt; e.flash = Math.max(0, e.flash - dt * 4); e.flinch = Math.max(0, e.flinch - dt);
-      const go = (phase) => { e.phase = phase; e.p = 0; };
-      const eyes = e.phase === 'eyes' || e.phase === 'poke' ? 1 : 0;
-      e.eyes += (eyes - e.eyes) * (1 - Math.exp(-dt * 5));
-      if (e.phase === 'flee') return flee(G, e, dt);
+      const [dx, dy] = Z.put(...e.den), go = phase => { e.phase = phase; e.p = 0; };
+      e.flash = Math.max(0, e.flash - dt * 4);
+      if (e.phase === 'flee') { e.p += dt; return flee(G, e, dt); }
+      e.eyes += ((e.phase === 'eyes' || e.phase === 'poke' ? 1 : 0) - e.eyes) * (1 - Math.exp(-dt * 6));
       const home = lair(G, e), slip = 1 - Math.exp(-dt * 9); e.base[0] += (home[0] - e.base[0]) * slip; e.base[1] += (home[1] - e.base[1]) * slip;
-      let out = 0, want = e.a, jaw = 0, far = EEL.reach, quick = 1;
-      const b = prey(G, dx, dy);
-      if (e.phase === 'eyes') { if (b) want = Math.atan2(b.y - dy, b.x - dx); if (e.p > (e.grabs ? 1.3 : 2.4) && b) { go('hunt'); if (!e.told) { e.told = true; tell(G, AK.T('MORAY EEL'), AK.T('It steals the ball. Hit it on the head')); } api.sfx('hiss', api.pan(dx)); } }
-      else if (e.phase === 'hunt') {
-        out = e.flinch > 0 ? 0.25 : 1;
+      if (OUT[e.phase] && !e.ball && G.balls.some(b => b.precise && !b.stuck && !b.grip)) { body(G, e, dx, dy); return false; } // прицельный удар уже летит: застыла — прицел не врёт
+      e.p += dt;
+      let out = 0, want = e.a, jaw = 0, quick = 1, turn = 5;
+      const b = prey(G, dx, dy), look = b ? Math.atan2(b.y - dy, b.x - dx) : e.a;
+      if (e.phase === 'eyes') {
+        want = look;
+        if (e.p > (e.told ? 1.1 : 2.4) && b) { go('watch'); if (!e.told) { e.told = true; tell(G, AK.T('MORAY EEL'), AK.T('It steals the ball. While it is out, hit it on the head')); } }
+      } else if (e.phase === 'watch') {
+        const full = e.grabs >= EEL.grabs + e.hits || e.t > EEL.max || G.explQ.length > 0 || G.geode.tricks.later != null; // карман с лавой ждёт — не задерживается
+        out = 0.24; quick = 1.3;
         if (b) {
           const d = Math.hypot(b.x - e.x, b.y - e.y);
-          want = Math.atan2(b.y - e.y, b.x - e.x); far = clamp(Math.hypot(b.x - dx, b.y - dy) - 46, 46, EEL.reach);
-          e.lean = Math.atan2(b.y - dy, b.x - dx); if (open(G, dx, dy, e.lean) < 74) e.lean = clearest(G, dx, dy); // камень на пути — тянется туда, где свободно
-          jaw = e.flinch > 0 ? 0 : clamp((190 - d) / 110, 0.12, 1);
+          want = Math.atan2(b.y - e.y, b.x - e.x); e.lean = open(G, dx, dy, look) < 74 ? clearest(G, dx, dy) : look; // камень на пути — тянется туда, где свободно
+          jaw = clamp((330 - d) / 300, 0.08, 0.5);
+          if (d < 105) { out = 0.04; quick = 2.4; } // слишком близко — прячется
+          if (!full && e.p > 0.6) for (const q of live(G)) if (!q.precise && (e.left = intercept(G, q, dx, dy))) { e.prey = q; go('lunge'); api.sfx('hiss', api.pan(dx)); break; }
         }
-        if (e.p > EEL.out && !frozen) go('back');
-      } else if (e.phase === 'gulp') { jaw = 0; quick = 1.6; e.bulge += dt * 260; if (e.out < 0.06) { go('through'); api.sfx('gurgle', api.pan(dx)); } }
+        if (e.phase === 'watch' && (full ? e.p > 0.5 : e.p > 5)) { e.leave = full; go('back'); }
+      } else if (e.phase === 'lunge') { lunge(G, e, dt, dx, dy, go); body(G, e, dx, dy); return false; }
+      else if (e.phase === 'miss') { out = 1; jaw = e.p < 0.1 ? 0 : 0.35; quick = 0.4; if (e.p > 0.95) go('back'); }
+      else if (e.phase === 'gulp') { quick = 1.7; e.bulge += dt * 260; if (e.out < 0.06) { go('through'); e.way = null; const c = other(G, e), p = Z.put(...e.den); e.to = c; e.way = c ? [c.x, c.y] : e.den; const q = Z.put(...e.way), w = rnd() < 0.5 ? -0.3 : 0.3; e.via = [(p[0] + q[0]) / 2 - (q[1] - p[1]) * w, (p[1] + q[1]) / 2 + (q[0] - p[0]) * w]; api.sfx('gurgle', api.pan(dx)); } }
       else if (e.phase === 'through') {
-        if (e.p > 0.35 && !e.moved) { e.moved = true; [e.den, e.way] = [e.way, e.den]; const [x, y] = Z.put(...e.den); e.base = lair(G, e); [e.x, e.y] = e.base; e.a = e.lean = clearest(G, x, y); go('poke'); api.sfx('gurgle', api.pan(x)); }
-      } else if (e.phase === 'poke') { if (rnd() < dt * 24) api.crumb(dx + rnd.range(-14, 14), dy + 8, [0.4, 0.38, 0.45]); if (e.p > 1.05) go('spit'); }
-      else if (e.phase === 'spit') {
-        out = 0.62; quick = 1.7; jaw = e.p > 0.42 ? 1 : 0;
-        if (e.p > 0.55 && e.ball) spit(G, e);
-        if (e.p > 2.3) go('back'); // плюнула и отдыхает: самое время ударить
-      } else if (e.phase === 'back') { quick = 1.4; if (e.out < 0.05) { if (e.grabs >= EEL.grabs || e.t > EEL.max || e.beaten) return true; go('eyes'); e.moved = false; } }
-      if (frozen) { body(G, e, dx, dy); return false; }
+        const [x, y] = T.route(e, clamp(e.p / THROUGH, 0, 1));
+        if (rnd() < dt * 14) { const k = G.geode.cells.find(k => k.alive && Math.hypot(k.x - x, k.y - y) < k.rad); if (k) dust(k, 0.2); }
+        if (e.ball) { e.ball.grip.x = x; e.ball.grip.y = y; }
+        if (e.p > THROUGH) { settle(G, e, e.to); go('poke'); api.sfx('gurgle', api.pan(x)); }
+      } else if (e.phase === 'poke') { if (rnd() < dt * 24) api.crumb(dx + rnd.range(-14, 14), dy + 8, [0.4, 0.38, 0.45]); if (e.p > 0.6) { go('aim'); e.to = e.lean = sight(G, e, dx, dy); } }
+      else if (e.phase === 'aim') { // мяч ползёт к пасти, голова поворачивается туда, куда плюнет
+        out = 0.62; quick = 1.8; turn = 9; jaw = smooth(clamp((e.p - 0.45) / 0.3, 0, 1));
+        if (e.p > 0.3 && e.p - dt <= 0.3) e.to = e.lean = sight(G, e, dx, dy); // ракетка уже подвинулась — перецелится, но только раз
+        want = e.to; e.bulge = lerp(170, 0, clamp(e.p / (AIM - 0.1), 0, 1));
+        if (e.p > AIM) { spit(G, e); go('daze'); }
+      } else if (e.phase === 'daze') { out = 0.62; quick = 0.8; jaw = 0.3 + 0.12 * Math.sin(e.p * 9); want = e.lean + 0.3 * Math.sin(e.p * 4.4); if (e.p > 2.1) go('back'); }
+      else if (e.phase === 'back') { quick = 1.5; if (e.out < 0.05) { if (e.leave) return true; settle(G, e, other(G, e)); go('eyes'); api.sfx('gurgle', api.pan(e.x)); } }
       // шея тянется к цели с разгоном, голова доворачивает
       const T0 = 1 - Math.exp(-dt * 6 * quick);
-      e.a = bend(e.a, want, dt * 5);
+      e.a = bend(e.a, want, dt * turn);
       e.out += (out - e.out) * (1 - Math.exp(-dt * (out > e.out ? 3.4 : 4.6) * quick));
       e.jaw += (jaw - e.jaw) * (1 - Math.exp(-dt * 11));
-      const L = far * e.out, u = e.phase === 'hunt' ? e.lean ?? e.a : e.a, k = smooth(clamp(e.out * 2.5, 0, 1)), m = EEL.v * quick;
-      const tx = lerp(e.base[0], dx + Math.cos(u) * L, k), ty = lerp(e.base[1], dy + Math.sin(u) * L, k);
+      const L = EEL.reach * e.out, u = e.lean, k = smooth(clamp(e.out * 2.5, 0, 1)), m = EEL.v * quick;
+      const tx = e.phase === 'miss' ? e.x : lerp(e.base[0], dx + Math.cos(u) * L, k), ty = e.phase === 'miss' ? e.y : lerp(e.base[1], dy + Math.sin(u) * L, k);
       let vx = (tx - e.x) * 5 * quick, vy = (ty - e.y) * 5 * quick;
       const v = Math.hypot(vx, vy); if (v > m) { vx *= m / v; vy *= m / v; }
       e.vx += (vx - e.vx) * T0; e.vy += (vy - e.vy) * T0;
       e.x += e.vx * dt; e.y += e.vy * dt;
-      if (e.phase === 'through' || e.phase === 'poke' || e.phase === 'eyes') { [e.x, e.y] = e.base; e.vx = e.vy = 0; e.out = Math.min(e.out, 0.02); }
-      if (e.ball) { const q = e.ball.grip; q.x = e.phase === 'gulp' ? e.x : dx; q.y = e.phase === 'gulp' ? e.y : dy; }
+      if (IN[e.phase]) { [e.x, e.y] = e.base; e.vx = e.vy = 0; e.out = Math.min(e.out, 0.02); }
+      if (e.ball && e.phase !== 'through') { const q = e.ball.grip; q.x = e.phase === 'gulp' ? e.x : dx; q.y = e.phase === 'gulp' ? e.y : dy; }
       body(G, e, dx, dy);
       return false;
     },
-    // Доля с норой упала — мурену вынесло вместе с камнем
+    // Доля с норой оторвалась. Почти не охотилась и есть куда — юркнет за соседний камень, в другую дыру; а нет — вынесло наружу
     fell(G, e, b) {
-      if (e.phase === 'flee' || !b.cells.some(c => CELLS[c.i].lobe === e.lobe)) return;
+      if (e.phase === 'flee' || !gone(G.geode, e.lobe) || !b.cells.some(c => CELLS[c.i].lobe === e.lobe)) return; // отвалилась мелочь — ей всё равно
+      const inside = e.phase === 'through';
+      if (e.grabs >= 2 || !(inside ? e.to : other(G, e))) { rout(G, e, 500); return; }
+      if (inside) return; // она в толще камня и вылезет уже в другом месте
       if (e.ball) spit(G, e);
-      const [dx, dy] = Z.put(...e.den);
-      if (!e.body.length) for (let i = 0; i < EEL.long; i++) e.body.push([dx, dy - i * 3]);
-      if (e.phase !== 'hunt') { e.x = dx; e.y = dy; }
-      e.phase = 'flee'; e.p = 0; e.out = 1; e.eyes = 0; e.jaw = 0.4; e.side = dx < 360 ? -1 : 1; e.flash = 1;
-      G.score += 500; api.popup(dx, 500, 1, [0.6, 1, 0.8], dy); api.sfx('hiss', api.pan(dx));
+      e.prey = null; e.phase = 'back'; e.p = 0; e.jaw = 0; api.sfx('hiss', api.pan(e.x));
     },
   };
+  // Бросок: чуть подалась назад, а потом пасть летит туда, где мяч будет через left с. Он мог и отскочить — доворачивает
+  function lunge(G, e, dt, dx, dy, go) {
+    const b = e.prey, s = Math.max(0, e.left -= dt), A = Math.atan2(b.y + b.vy * s - dy, b.x + b.vx * s - dx), D = Math.min(EEL.bite, Math.hypot(b.x + b.vx * s - dx, b.y + b.vy * s - dy)) - EEL.mouth;
+    e.a = bend(e.a, A, dt * 15); e.lean = A;
+    e.out += (1 - e.out) * (1 - Math.exp(-dt * 9)); e.jaw += (1 - e.jaw) * (1 - Math.exp(-dt * 16));
+    let vx = -Math.cos(A) * 130, vy = -Math.sin(A) * 130;
+    if (e.p > 0.1) { const T1 = Math.max(s, 0.03); vx = (dx + Math.cos(A) * D - e.x) / T1; vy = (dy + Math.sin(A) * D - e.y) / T1; const v = Math.hypot(vx, vy); if (v > 1150) { vx *= 1150 / v; vy *= 1150 / v; } }
+    e.vx = vx; e.vy = vy; e.x += vx * dt; e.y += vy * dt;
+    if (!G.balls.includes(b) || b.precise || b.grip || e.left < -0.14) { e.vx = e.vy = 0; e.jaw = 0; go('miss'); api.sfx('snap', api.pan(e.x)); return; }
+    if (e.p < 0.12 || Math.hypot(e.x + Math.cos(e.a) * EEL.mouth - b.x, e.y + Math.sin(e.a) * EEL.mouth - b.y) > 36) return;
+    e.ball = b; e.prey = null; go('gulp'); e.bulge = 0; e.grabs++; e.jaw = 0.1; // хвать
+    b.grip = { x: b.x, y: b.y, hide: true }; b.w = 0; b.pierce = 0; b.trail.length = 0;
+    api.sfx('snap', api.pan(b.x)); api.shake(3);
+  }
+  // Уплывает насовсем, pts — очки игроку
+  function rout(G, e, pts) {
+    if (e.ball) spit(G, e);
+    const [dx, dy] = Z.put(...e.den);
+    if (!OUT[e.phase]) { e.x = dx; e.y = dy; e.body.length = 0; }
+    if (!e.body.length) for (let i = 0; i < EEL.long; i++) e.body.push([dx, dy - i * 3]);
+    Object.assign(e, { phase: 'flee', p: 0, out: 1, eyes: 0, jaw: 0.4, side: e.x < 360 ? -1 : 1, flash: 1, prey: null });
+    G.score += pts; api.popup(e.x, pts, 1, [0.6, 1, 0.8], e.y); api.sfx('hiss', api.pan(e.x));
+  }
+  // По голове: первый удар — в другую дыру, последний — прочь, и после него остаётся бонус
+  function strike(G, e, x, y) {
+    api.sfx('slap', api.pan(x)); api.shake(5);
+    for (let i = 0; i < 6; i++) api.goo(x, y, rnd.range(-160, 160), rnd.range(-200, 0), rnd.range(1.5, 3), [0.7, 0.75, 0.4]);
+    if (++e.hits >= EEL.hits) { e.beaten = true; rout(G, e, 700); api.drop(null, x, y, 0); if (G.focus) AK.Focus.charge(G, { kind: 'rock' }); return; }
+    if (e.ball) spit(G, e);
+    e.phase = 'back'; e.p = 0; e.jaw = 0; G.score += 300; api.popup(x, 300, 1, [1, 0.85, 0.4], y); api.sfx('hiss', api.pan(x));
+  }
   // Тело — плавная дуга от шеи к норе; точки через seg px, первая — у шеи
   function body(G, e, mx, my) {
     const [dx, dy] = e.base, gx = mx - dx, gy = my - dy, gl = Math.hypot(gx, gy) || 1; // из-за камня — к пролому, оттуда — к голове
@@ -132,7 +210,7 @@
     }
   }
   function spit(G, e) {
-    const b = e.ball, v = api.speed(), a = e.phase === 'spit' ? e.a : clearest(G, e.x, e.y), c = Math.cos(a), s = Math.sin(a);
+    const b = e.ball, v = api.speed(), a = e.phase === 'aim' ? e.a : clearest(G, e.x, e.y), c = Math.cos(a), s = Math.sin(a);
     e.ball = null; e.bulge = -1;
     if (!G.balls.includes(b)) return;
     b.grip = null; b.x = clamp(e.x + c * 78, G.L + b.r + 1, G.R - b.r - 1); b.y = Math.max(G.T + b.r + 1, e.y + s * 78);
@@ -157,17 +235,10 @@
     for (let i = 1; i < n; i++) out.push([e.body[i][0], e.body[i][1], 14 * EEL.k, 0]);
     return out;
   }
-  const solid = e => e.out > 0.3 && (e.phase === 'hunt' || e.phase === 'spit' || e.phase === 'back' || e.phase === 'flee');
+  const solid = e => e.out > 0.3 && !!OUT[e.phase];
   // Мяч и мурена: true — задел
   function eelBall(G, e, b) {
-    if (!solid(e) || b.grip) return false;
-    const c = Math.cos(e.a), s = Math.sin(e.a), rx = b.x - e.x, ry = b.y - e.y, along = rx * c + ry * s, off = ry * c - rx * s;
-    if (e.phase === 'hunt' && !b.precise && !e.ball && e.jaw > 0.3 && !e.flinch && along > 44 && along < 100 && Math.abs(off) < 25) { // хвать
-      e.ball = b; e.phase = 'gulp'; e.p = 0; e.bulge = 0; e.grabs++; e.moved = false; e.jaw = 0.1;
-      b.grip = { x: b.x, y: b.y, hide: true }; b.w = 0; b.pierce = 0; b.trail.length = 0;
-      api.sfx('snap', api.pan(b.x)); api.shake(3);
-      return true;
-    }
+    if (!solid(e) || b.grip || (e.phase === 'lunge' && !b.precise)) return false; // в броске её пасть и так летит на мяч
     for (const [x, y, r, head] of parts(e)) {
       const h = P.circleVsCircle(b.x, b.y, b.r, x, y, r);
       if (!h) continue;
@@ -175,12 +246,7 @@
       P.resolve(b, b.r, h.nx, h.ny, e.vx * 0.5, e.vy * 0.5, 0.97, 0.2, 0.4);
       b.precise = false; b.pierce = 0; e.flash = 1;
       api.sparks(h.px, h.py, 10, [0.9, 0.85, 0.6], 260, h.nx, h.ny, 1);
-      if (e.phase === 'flee') { api.sfx('slap', api.pan(x)); return true; }
-      if (head) { // по голове: больше не покажется
-        e.beaten = true; e.phase = 'back'; e.p = 0; e.jaw = 0; G.score += 300; api.popup(x, 300, 1, [1, 0.85, 0.4], y); api.sfx('slap', api.pan(x)); api.sfx('hiss', api.pan(x)); api.shake(5);
-        for (let i = 0; i < 6; i++) api.goo(x, y, rnd.range(-160, 160), rnd.range(-200, 0), rnd.range(1.5, 3), [0.7, 0.75, 0.4]);
-        if (e.ball) spit(G, e);
-      } else { e.flinch = 0.9; api.sfx('slap', api.pan(x)); }
+      if (head && e.phase !== 'flee') strike(G, e, x, y); else api.sfx('slap', api.pan(x));
       return true;
     }
     return false;
@@ -205,7 +271,7 @@
       if (e.t > 1.3 && !e.creak) { e.creak = true; api.sfx('creak', api.pan(g.cells[e.ids[0]].x)); }
       if (e.t < 2.3) return false;
       g.lobes[e.lobe].gone = true;
-      e.body = drop(G, e.ids);
+      e.body = drop(G, e.ids, false, true);
       this.off(G, e);
       return false;
     },
@@ -539,7 +605,7 @@
     if (g.wake) { g.ink = Math.max(0, g.ink - dt); return; }
     if (s.now) {
       s.now.t += dt;
-      for (const e of G.explQ) if (e.k?.pz?.geo != null) e.t = Math.max(e.t, 0.3); // карман дождётся своей очереди
+      for (const e of G.explQ) if (e.k?.pz?.geo != null) e.t = Math.max(e.t, 0.3); // карман дождётся своей очереди: тлеет, а время из-за него не замедляется (game.js waits)
       if (KIND[s.now.kind].step(G, s.now, dt)) end(G);
       return;
     }
