@@ -1213,39 +1213,76 @@
     tone({ f: 90, f2: 420, glide: 0.16, a: 0.01, d: 0.24, vol: 0.28, pan });
     noise({ ft: 'lowpass', f: 500, f2: 1900, q: 0.7, a: 0.03, d: 0.26, vol: 0.22, pan });
   };
-  // Вдох: низкий гул растёт, воздух втягивается; выдох — всё отпускает
-  A.inhale = pan => {
-    if (!A.ready || !gate('inhale', 1)) return;
+  // Музыкальная шкатулка. Зубец стального гребня: щипок и чистая нота, без резкого верха
+  const tine = (f, vol, pan, d, t) => { tone({ t, f, a: 0.002, d, vol, pan }); if (f < 1100) tone({ t, f: f * 2.76, a: 0.002, d: d * 0.16, vol: vol * 0.22, pan }); tone({ t, f: f * 0.5, f2: f * 0.42, a: 0.001, d: 0.05, vol: vol * 0.6, type: 'triangle', lp: 900, pan }); };
+  const clack = (t, f, vol, pan) => { noise({ t, ft: 'lowpass', f: f * 5, f2: f * 1.6, q: 0.9, d: 0.035, vol, pan }); tone({ t, f, f2: f * 0.6, glide: 0.03, d: 0.05, vol: vol * 0.7, type: 'triangle', lp: 1200, pan }); };
+  // Мяч катится по шестерням: каждый зуб — щелчок и нота, всё выше
+  A.cog = (pan, n) => {
+    if (!A.ready || !gate('cog', 0.02)) return;
     const t = ctx.currentTime;
-    for (const [i, f] of [41, 41.6, 62].entries()) tone({ f: f * 0.8, f2: f * 1.5, glide: 4.6, a: 1.6, d: 3.6, vol: i < 2 ? 0.2 : 0.09, pan });
-    noise({ ft: 'lowpass', f: 110, f2: 760, q: 0.9, a: 1.9, d: 3.1, vol: 0.3, pan });
-    tone({ t: t + 1.6, f: 82, f2: 123, glide: 3, a: 0.6, d: 2.6, vol: 0.09, type: 'triangle', lp: 480, pan });
+    clack(t, 230, 0.17, pan); tine(A.note(2 + (n || 0)), 0.17, pan, 1.1, t + 0.004); tine(A.note(4 + (n || 0)), 0.06, -pan, 0.9, t + 0.05);
   };
-  A.exhale = pan => {
-    if (!A.ready || !gate('exhale', 1)) return;
-    noise({ ft: 'lowpass', f: 700, f2: 110, q: 0.7, a: 0.05, d: 1.1, vol: 0.2, pan }); tone({ f: 92, f2: 40, glide: 0.8, a: 0.03, d: 0.9, vol: 0.2, pan });
+  // Шкатулка заводится: ключ взялся за пружину, потом собачка щёлкает — всё выше и туже
+  A.windup = pan => {
+    if (!A.ready || !gate('windup', 1)) return;
+    const t = ctx.currentTime;
+    clack(t, 130, 0.34, pan); clack(t + 0.09, 170, 0.26, pan);
+    for (const [i, f] of [41, 41.7].entries()) tone({ f, f2: f * 1.12, glide: 1.4, a: 0.3, d: 1.5, vol: 0.18 - i * 0.03, pan });
   };
-  // Поперхнулась: два глухих толчка изнутри и звон целого пояса
+  A.ratchet = (pan, n) => {
+    if (!A.ready || !gate('ratchet', 0.05)) return;
+    const t = ctx.currentTime, u = Math.min(1, (n || 0) / 26);
+    clack(t, 175 + 130 * u + (n % 2) * 22, 0.5, pan); clack(t + 0.045, 150 + 90 * u, 0.26, pan);
+    for (const k of [1, 1.013]) tone({ t: t + 0.02, f: (58 + 62 * u) * k, f2: (62 + 68 * u) * k, glide: 0.16, a: 0.05, d: 0.2, vol: 0.10 + 0.05 * u, type: 'triangle', lp: 520, pan }); // пружина кряхтит
+  };
+  // Завелась: отпустили — жужжит, и гребень пробегает снизу вверх
+  A.wound = pan => {
+    if (!A.ready || !gate('wound', 1)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 16; i++) clack(t + 0.9 * (1 - (1 - i / 16) ** 1.6), 260 - 6 * i, 0.10, pan);
+    tone({ f: 124, f2: 66, glide: 0.8, a: 0.02, d: 0.9, vol: 0.16, type: 'triangle', lp: 700, pan });
+    for (let i = 0; i < 10; i++) tine(A.note(i), 0.09, (i / 9 - 0.5) * 0.9, 1, t + 0.12 + i * 0.05);
+  };
+  // Пояс зеркал сорван: звенит от края до края
+  const belt = (pan, t) => { for (let i = 0; i < 9; i++) goblet(A.note(2 + i), 0.075, pan + (i / 8 - 0.5) * 1.2, 1, t + i * 0.075); };
   A.choke = pan => {
     if (!A.ready || !gate('choke', 0.5)) return;
     const t = ctx.currentTime;
     for (const [at, v] of [[0, 1], [0.17, 0.75]]) { tone({ t: t + at, f: 120, f2: 34, glide: 0.2, d: 0.45, vol: 0.5 * v, pan }); noise({ t: t + at, ft: 'lowpass', f: 1300, f2: 160, d: 0.25, vol: 0.4 * v, pan }); }
-    for (let i = 0; i < 9; i++) goblet(A.note(2 + i), 0.075, (i / 8 - 0.5) * 1.2, 1, t + 0.28 + i * 0.075);
+    belt(pan, t + 0.28);
   };
-  // Скорлупа рушится внутрь: стекло сыплется всё ниже, под ним растёт гул
+  // Мяч попал между зубьев: хруст, колёса проскакивают — и встали; шар дёрнуло, пояс зеркал слетел
+  A.jam = pan => {
+    if (!A.ready || !gate('jam', 0.5)) return;
+    const t = ctx.currentTime;
+    noise({ f: 620, f2: 240, q: 1.6, d: 0.3, vol: 0.5, pan }); tone({ f: 120, f2: 32, glide: 0.24, d: 0.6, vol: 0.55, pan });
+    for (const f of [147, 155.5, 208]) tone({ f, f2: f * 0.62, glide: 0.28, a: 0.004, d: 0.5, vol: 0.10, type: 'sawtooth', lp: 900, lp2: 240, pan }); // металл стонет
+    [0.10, 0.17, 0.27, 0.42].forEach((at, i) => clack(t + at, 210 - 30 * i, 0.30 - 0.04 * i, pan));
+    belt(pan, t + 0.36);
+  };
+  // Из большого колеса вылетели зубья: хруст, сталь звякает, и свет вырывается наружу
+  A.teeth = pan => {
+    if (!A.ready || !gate('teeth', 0.2)) return;
+    const t = ctx.currentTime;
+    noise({ f: 780, f2: 300, q: 1.2, d: 0.22, vol: 0.46, pan }); tone({ f: 150, f2: 44, glide: 0.16, d: 0.36, vol: 0.46, pan });
+    for (let i = 0; i < 6; i++) clack(t + 0.03 + i * 0.045 + Math.random() * 0.02, 260 - 18 * i, 0.24 - 0.025 * i, pan + (Math.random() - 0.5) * 0.4);
+    [6, 9, 4, 8].forEach((s, i) => tine(A.note(s), 0.11 - i * 0.018, pan + (i - 1.5) * 0.15, 0.8, t + 0.06 + i * 0.06));
+  };
+  // Лопнул виток пружины: удар стали, гудит, ноты гребня осыпаются — с каждым витком ниже
+  A.coil = (pan, n) => {
+    if (!A.ready || !gate('coil', 0.3)) return;
+    const t = ctx.currentTime, k = 0.84 ** ((n || 1) - 1);
+    noise({ ft: 'lowpass', f: 1700, f2: 140, q: 0.7, d: 0.5, vol: 0.42, pan }); tone({ f: 130 * k, f2: 28, glide: 0.5, d: 1.2, vol: 0.55, pan });
+    for (const [i, f] of [196, 293.7, 199].entries()) for (const c of [0, 1]) tone({ t: t + c * 0.17, f: f * k * (c ? 0.94 : 1.35), f2: f * k * (c ? 1.02 : 0.9), glide: 0.16, a: 0.003, d: c ? 1.3 - 0.2 * i : 0.2, vol: 0.13 - 0.03 * i, type: 'triangle', lp: 1300, lp2: 320, pan });
+    for (let i = 0; i < 7; i++) tine(A.note(11 - i) * k, 0.10 - i * 0.008, (i - 3) * 0.16, 0.9, t + 0.12 + i * i * 0.013 + i * 0.075);
+  };
+  // Скорлупа осыпается в воду: стекло всё ниже, под ним плещет и гудит
   A.collapse = pan => {
     if (!A.ready || !gate('collapse', 1)) return;
     const t = ctx.currentTime;
-    for (let i = 0; i < 16; i++) goblet(A.note(12 - i * 0.7 | 0), 0.07, (Math.random() - 0.5) * 1.2, 0.8, t + i * 0.1 + Math.random() * 0.05);
-    tone({ f: 38, f2: 88, glide: 2.2, a: 1.6, d: 0.9, vol: 0.4, pan }); noise({ ft: 'lowpass', f: 1800, f2: 180, q: 0.7, a: 0.05, d: 2.2, vol: 0.32, pan });
-    tone({ t: t + 2.3, f: 96, f2: 30, glide: 0.5, d: 1.1, vol: 0.5, pan });
-  };
-  // Попал в самую середину; n — который раз
-  A.coreHit = (pan, n) => {
-    if (!A.ready || !gate('coreHit', 0.3)) return;
-    const t = ctx.currentTime;
-    tone({ f: 130, f2: 28, glide: 0.6, d: 1.3, vol: 0.6, pan }); noise({ ft: 'lowpass', f: 2400, f2: 120, q: 0.6, d: 1.1, vol: 0.4, pan });
-    [0, 2, 4, 7].forEach((s, i) => goblet(A.note(1 + 2 * (n || 1) + s), 0.12, (i - 1.5) * 0.25, 1.6, t + 0.08 + i * 0.07));
+    tone({ f: 96, f2: 30, glide: 0.5, d: 1.1, vol: 0.5, pan }); noise({ ft: 'lowpass', f: 1800, f2: 180, q: 0.7, a: 0.03, d: 2.0, vol: 0.28, pan });
+    for (let i = 0; i < 18; i++) goblet(A.note(13 - i * 0.65 | 0), 0.07, (Math.random() - 0.5) * 1.2, 0.8, t + 0.05 + i * 0.1 + Math.random() * 0.05);
+    for (let i = 0; i < 9; i++) noise({ t: t + 0.9 + i * 0.17 + Math.random() * 0.08, ft: 'lowpass', f: 900 + Math.random() * 500, f2: 240, q: 0.8, a: 0.01, d: 0.22, vol: 0.12, pan: (Math.random() - 0.5) * 0.9 });
   };
   // Финал: музыка садится, как пластинка, которую остановили, — и тишина
   A.sink = pan => {

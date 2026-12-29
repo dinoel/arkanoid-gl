@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { game } = require('./headless.cjs');
 
-const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'choke', 'inhale', 'exhale', 'powerCut', 'collapse', 'gold', 'ghosts', 'waltz', 'bubble', 'surface', 'scratch', 'jingle', 'crystal', 'crash', 'rootSnap'];
+const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'choke', 'windup', 'ratchet', 'wound', 'jam', 'cog', 'coil', 'teeth', 'powerCut', 'collapse', 'gold', 'ghosts', 'waltz', 'bubble', 'surface', 'scratch', 'jingle', 'crystal', 'crash', 'rootSnap'];
 function start(seed = 3, from = null) {
   const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, L = D.Guests, heard = [], said = [], drag = [];
   for (const n of SOUNDS) AK.A[n] = () => heard.push(n);
@@ -138,7 +138,7 @@ test('проиграл — гости впереди те же; старое с�
 
 test('у каждого гостя есть картинка и звук, и на сайт они попадут', () => {
   const root = path.join(__dirname, '..'), gl = fs.readFileSync(path.join(root, 'js', 'disco-gl.js'), 'utf8'), audio = fs.readFileSync(path.join(root, 'js', 'audio.js'), 'utf8');
-  const files = gl.match(/const GUESTS = \{[\s\S]*?\n  \};/)[0].match(/[\w-]+\.webp/g); assert.equal(files.length, 5);
+  const files = gl.match(/const GUESTS = \{[\s\S]*?\n  \};/)[0].match(/[\w-]+\.webp/g); assert.equal(files.length, 6);
   for (const f of files) assert.ok(fs.statSync(path.join(root, 'art', 'disco', f)).size > 5000, f);
   for (const s of ['disco-guests.js', 'disco-guests-draw.js']) for (const [, n] of fs.readFileSync(path.join(root, 'js', s), 'utf8').matchAll(/sfx\('(\w+)'/g)) assert.ok(audio.includes(`A.${n} = `), n);
 });

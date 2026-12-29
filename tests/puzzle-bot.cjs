@@ -60,10 +60,11 @@ function value(G, b, p) {
   if (id === 'kraken') return pz.flip[k.pz.fires] ? 0 : 3;
   return 0;
 }
-// Последний танец: золотое зеркальце — первым, в дыру — на вдохе, в кольце — только в просвет
+// Последний танец: золотое зеркальце — первым, в дыру — пока шкатулка заводится, потом выбить зубья колеса и в просвет
 function dance(G, k) {
   const g = G.disco;
   if (k.kind === 'core') return 5;
+  if (k.kind === 'ringside') return g.open < 0.35 ? 3 : 0; // выбить зубья
   if (k.kind === 'hole') return g.now?.kind === 'breath' && !g.now.choke ? 6 : 0.4;
   if (k.kind !== 'mirrorlet') return 0;
   return !g.got && k.i === g.gold ? 5 : g.hp[k.i] === 1 ? 2 : 1;

@@ -11,13 +11,14 @@
 
   const call = kind => { if (AK.DiscoGL.GUESTS[kind]) R.discoInvite(kind); };
   // Листы — только тех, кто придёт в этой игре
-  V.prepare = G => { const g = G.disco; if (g.now) call(g.now.kind); g.plan.forEach(call); };
+  V.prepare = G => { const g = G.disco; if (g.now) call(g.now.kind); g.plan.forEach(call); if (g.stage === 'ring' || g.wake) { call('ghosts'); call('bow'); } };
   const o = { x: 0, y: 0, s: 1, a: 0, side: 1, f: 0, loop: 0, show: 1, glow: 0, line: 0, image: false };
   const put = (kind, more) => R.discoGuest(kind, W.env, Object.assign(o, { s: 1, a: 0, side: 1, f: 0, loop: 0, show: 1, glow: 0, line: 0, image: false }, more));
 
   // ---------- За мячом: призраки, осьминог ----------
   V.under = (G, t) => {
     const g = G.disco, a = who(g, 'ghosts'), b = who(g, 'octo');
+    if (g.wake) farewell(g.wake, t);
     if (a) ghosts(a, t);
     if (b) octo(b, t);
   };
@@ -33,6 +34,27 @@
       R.lit(0);
       for (let i = 0; i < 12; i++) { const u = (t * 0.9 + own(i, 1)) % 1, w = i / 12 * TAU + e.way * t * 5, r = 34 + 46 * u; R.color(0.6, 0.95, 1, 0.7 * e.glow * (1 - u), 1); R.disc(p.x + r * Math.cos(w), p.y + 34 * p.s + 0.35 * r * Math.sin(w) - 34 * u, 1.8); }
     }
+  }
+  // Финал. Вальс кончился: пары кружатся всё медленнее, встают, расступаются, кланяются друг другу и тают — светом вверх
+  const LAST = [[128, 752, 1.0, 1], [598, 758, 1.04, -1], [283, 690, 0.68, -1], [441, 687, 0.66, 1]], STOP = 1, BOWS = 7; // где ступают, размер, в какую сторону кружились; кадр вальса, на котором встали; последний кадр поклона
+  function farewell(w, t) {
+    const T = D.T, u = w.t, from = T.burst + 0.3;
+    LAST.forEach(([x, foot, s, side], i) => {
+      const late = 0.17 * i, gone = ease((u - T.bow - 1.35 - late) / (T.free - T.bow - 1.9)), show = ease((u - from - late) / 1.1) * (1 - gone), stop = T.bow + late;
+      if (show > 0) {
+        const left = Math.max(0, stop - u), f = STOP + 24 / L.TURN * left * left / (2 * (T.bow - T.burst)), b = ease((u - stop) / 1.1) * BOWS;
+        const at = { x, y: foot - 84 * s, s, side, show, glow: 0.45 + 0.55 * gone, ...(u < stop ? { f: f % 24, loop: 24 } : { f: Math.min(b, BOWS - 0.001), loop: BOWS + 1 }) }, kind = u < stop ? 'ghosts' : 'bow';
+        if (put(kind, { ...at, line: foot + 2, image: true, show: show * 0.8 })) put(kind, at);
+        else { R.lit(0); R.color(0.45, 0.8, 0.9, 0.3 * show, 1); for (const d of [-16, 16]) { R.disc(x + d * s, foot - 124 * s, 11 * s); R.oval(x + d * s, foot - 60 * s, 14 * s, 0, 0, 50 * s); } }
+      }
+      R.lit(0);
+      for (let j = 0; j < 26; j++) { // с подола вверх уходят огоньки
+        const v = (u - stop - 1.2 - 1.5 * own(j, 31 + i)) / (1.6 + own(j, 36 + i));
+        if (v <= 0 || v >= 1) continue;
+        const k = Math.sin(Math.PI * v) ** 0.7, px = x + (own(j, 41 + i) - 0.5) * 92 * s + 9 * Math.sin(t * 1.6 + j * 2.1) * v, py = foot - (12 + 128 * own(j, 46 + i)) * s - 150 * v * v - 26 * v;
+        R.color(0.5, 0.86, 1, 0.09 * k, 1); R.soft(px, py, 12 * s); R.color(0.85, 1, 1, 0.8 * k, 1); R.disc(px, py, 1.7 * s);
+      }
+    });
   }
   const ripple = (x, y, r, k, t) => { // круги на воде: лежат плоско
     for (let i = 0; i < 3; i++) { const u = (t * 0.55 + i / 3) % 1, q = r * (0.75 + 0.6 * u); for (let j = 0; j < 22; j++) { const w = j / 22 * TAU; R.color(0.45, 0.8, 0.85, 0.30 * k * (1 - u) * (0.5 + 0.5 * Math.sin(w * 3 + i * 2 + t)), 1); R.oval(x + q * Math.cos(w), y + q * 0.17 * Math.sin(w), -q * 0.15 * Math.sin(w), q * 0.026 * Math.cos(w), 0, 1.2); } }
@@ -55,8 +77,8 @@
   V.tiles = (G, t, tile) => {
     const g = G.disco;
     for (const q of g.home) {
-      const [x1, y1, z1] = D.spot(g, D.PLATES[q.i]), u = ease(q.t), v = q.t * q.t * (3 - 2 * q.t);
-      tile(lerp(q.x, x1, u), lerp(q.y, y1, v) - 60 * Math.sin(Math.PI * q.t), z1 / 100 * u, 8.5, q.t * 7, (1 - u) * 9, 0, 0.3 * (1 - q.t), q.i === g.gold ? 1 : 0, clamp(q.t * 6, 0, 1));
+      const [x, y, z, u] = L.flight(g, q);
+      tile(x, y, z / 100, 8.5, q.t * 7, (1 - u) * 9, 0, 0.3 * (1 - q.t), q.i === g.gold ? 1 : 0, clamp(q.t * 6, 0, 1));
     }
   };
 

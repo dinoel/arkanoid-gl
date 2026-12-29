@@ -783,7 +783,7 @@
     inp.fire = false;
     if (G.demo) { G.serveT += dt; fire = G.serveT > 0.9; }
     const stuck = G.balls.filter(b => b.stuck);
-    if (fire && (G.geode?.wake?.t > 3 || G.disco?.wake?.pearl?.held)) G.clearT = Math.min(G.clearT, 0.3); // досмотрел
+    if (fire && (G.geode?.wake?.t > 3 || G.disco?.wake?.key?.held)) G.clearT = Math.min(G.clearT, 0.3); // досмотрел
     if (fire && AK.Gear.fire(G)) G.magLock = true; // выстрел из пушки (gear.js)
     else if (fire && stuck.length && !AK.Tower.busy(G)) { stuck.forEach(launch); G.magLock = true; }
     else if ((fire || inp.held) && G.pw.laser > 0 && p.cool <= 0 && !G.demo && !(p.stone > 0)) {

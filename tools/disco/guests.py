@@ -130,6 +130,19 @@ def part(box, h, build, mat, col):
     g = Clay(box, h); v, f, n = g.mesh(build(g)); return v, f, mat, col
 
 
+def moved(box, h, build, mat, col, at, a, by=(0, 0)):
+    """Та же лепка, но часть тела наклонена на a вокруг точки at и сдвинута на by."""
+    c, s = cos(a), sin(a)
+    go = lambda x, y: (c * (x - at[0]) - s * (y - at[1]) + at[0] + by[0], s * (x - at[0]) + c * (y - at[1]) + at[1] + by[1])
+    q = [go(x, y) for x in box[0] for y in box[1]]
+    b2 = tuple((min(k) - 1, max(k) + 1) for k in zip(*q)) + (box[2],)
+    def shifted(g):
+        k = Clay.__new__(Clay); x, y = g.X - at[0] - by[0], g.Y - at[1] - by[1]
+        k.X, k.Y, k.Z = c * x + s * y + at[0], c * y - s * x + at[1], g.Z
+        return build(k)
+    return part(b2, h, shifted, mat, col), go
+
+
 def skull(at, face, tilt, m, hat=False):
     """Череп: face — куда смотрит по x (+1/-1), tilt — запрокинут."""
     x0, y0, z0 = at
@@ -164,15 +177,23 @@ def skull(at, face, tilt, m, hat=False):
     return parts
 
 
-def couple(m):
+def couple(m, b=0.0):
+    """b — поклон, 0…1: пара расступается, он сгибается, рука у пояса, она приседает и придерживает платье."""
     P = []
+    mix = lambda p, q: tuple(x + (y - x) * b for x, y in zip(p, q))
+    HIP, HIM, HER, WAIST, LOW = (-13, -7), (-50 * b, 0), (18 * b, 17 * b), (14, -11), 17 * b
+    def his(box, h, build, col): P.append(moved(box, h, build, m, col, HIP, 0.86 * b, HIM)[0])
+    def hers(box, h, build, col): P.append(moved(box, h, build, m, col, WAIST, -0.30 * b, HER)[0])
+    him = lambda x, y: (HIP[0] + cos(0.86 * b) * (x - HIP[0]) - sin(0.86 * b) * (y - HIP[1]) + HIM[0], HIP[1] + sin(0.86 * b) * (x - HIP[0]) + cos(0.86 * b) * (y - HIP[1]))
+    her = lambda x, y: (WAIST[0] + cos(0.30 * b) * (x - WAIST[0]) + sin(0.30 * b) * (y - WAIST[1]) + HER[0], WAIST[1] - sin(0.30 * b) * (x - WAIST[0]) + cos(0.30 * b) * (y - WAIST[1]) + HER[1])
     # Кавалер: стоит слева, смотрит вправо
+    E1, W1, E2, W2 = mix((-3, -26, 20), (-13, -19, 20)), mix((13, -24, 12), (-2, -17, 8)), mix((-10, -31, -26), (-27, -27, -21)), mix((-1, -44, -37), (-39, -13, -27))
     def coat(g):
         d = join(g.cone((-14, -38, 0), (-13, -8, 0), 9.0, 7.4), g.cone((-14, -37, -9.5), (-14, -37, 9.5), 4.6, 4.6), 5)     # грудь и плечи
-        d = join(d, g.cone((-14, -37, 10), (-3, -26, 20), 4.2, 3.4), 2.5); d = join(d, g.cone((-3, -26, 20), (13, -24, 12), 3.3, 2.5), 1.5) # правая рука — у неё на спине
-        d = join(d, g.cone((-14, -37, -10), (-10, -31, -26), 4.2, 3.3), 2.5); d = join(d, g.cone((-10, -31, -26), (-1, -44, -37), 3.2, 2.4), 1.5)
+        d = join(d, g.cone((-14, -37, 10), E1, 4.2, 3.4), 2.5); d = join(d, g.cone(E1, W1, 3.3, 2.5), 1.5) # правая рука — у неё на спине
+        d = join(d, g.cone((-14, -37, -10), E2, 4.2, 3.3), 2.5); d = join(d, g.cone(E2, W2, 3.2, 2.4), 1.5)
         return d
-    P.append(part(((-34, 22), (-52, 6), (-46, 32)), 0.6, coat, m, COAT))
+    his(((-50 if b else -34, 22), (-52, 6), (-46, 32)), 0.6, coat, COAT)
     def tails(g): # фалды: летят назад и в сторону поворота
         s = np.clip((g.Y + 12) / 62, 0, 1)
         cx, cz = -14 - 15 * s ** 1.3, 11 * s ** 1.6
@@ -181,47 +202,51 @@ def couple(m):
         d = np.abs(r - R) - 0.9
         d = np.maximum(d, (g.X - cx) - 2.5 + 8 * s)                       # спереди открыты
         return np.maximum(d, np.maximum(-12 - g.Y, g.Y - 48 - 5 * np.cos(2 * a))) * 0.75
-    P.append(part(((-52, 4), (-14, 58), (-26, 36)), 0.7, tails, m, COAT))
+    P.append(moved(((-52, 4), (-14, 58), (-26, 36)), 0.7, tails, m, COAT, HIP, 0.22 * b, HIM)[0])
     def legs(g):
         return np.minimum(join(g.cone((-13, -8, 4), (-9, 34, 7), 6.0, 4.4), g.cone((-9, 34, 7), (-15, 76, 9), 4.4, 3.4), 2),
                           join(g.cone((-13, -8, -4), (-17, 32, -5), 6.0, 4.4), g.cone((-17, 32, -5), (-24, 74, -8), 4.4, 3.4), 2))
-    P.append(part(((-34, 4), (-16, 82), (-16, 18)), 0.8, legs, m, tuple(0.8 * c for c in COAT)))
-    P.append(part(((-12, 2), (-44, -8), (-10, 10)), 0.5, lambda g: np.maximum(g.ell((-9.6, -27, 0), (5.4, 15, 5.6)), 0 * g.X + (-g.X - 11)), m, SHIRT))
-    P += skull((-11, -57, 0), 1, -0.06, m, hat=True)
-    for a, b in [((13, -24, 12), (18, -23, 9)), ((-1, -44, -37), (3, -47, -38))]:
-        P.append(part(tuple((min(p, q) - 5, max(p, q) + 5) for p, q in zip(a, b)), 0.5, lambda g: g.cone(a, b, 2.2, 1.7), m, BONE))
+    P.append(moved(((-34, 4), (-16, 82), (-16, 18)), 0.8, legs, m, tuple(0.8 * c for c in COAT), HIP, 0, HIM)[0])
+    his(((-12, 2), (-44, -8), (-10, 10)), 0.5, lambda g: np.maximum(g.ell((-9.6, -27, 0), (5.4, 15, 5.6)), 0 * g.X + (-g.X - 11)), SHIRT)
+    P += skull((*him(-11, -57), 0), 1, -0.06 - 1.10 * b, m, hat=True)
+    for a, e in [(W1, mix((18, -23, 9), (3, -18, 4))), (W2, mix((3, -47, -38), (-44, -12, -28)))]:
+        his(tuple((min(p, q) - 5, max(p, q) + 5) for p, q in zip(a, e)), 0.5, lambda g: g.cone(a, e, 2.2, 1.7), BONE)
     # Дама: справа, запрокинула голову
     def bodice(g):
         d = join(g.cone((15, -33, 0), (14, -10, 0), 6.8, 5.0), g.cone((15, -34, -6), (15, -34, 6), 3.4, 3.4), 3)
         return join(d, g.ell((9.5, -27, 0), (5, 5, 6.2)), 3)
-    P.append(part(((2, 28), (-42, 0), (-14, 14)), 0.5, bodice, m, GOWN))
+    hers(((2, 28), (-42, 0), (-14, 14)), 0.5, bodice, GOWN)
+    F1, H1, F2, H2 = mix((14, -34, -24), (22, -21, -21)), mix((2, -45, -37), (17, -3, -29)), mix((5, -30, 15), (20, -21, 21)), mix((-11, -39, 12), (12, -3, 28))
     def arms(g):
-        d = join(g.cone((15, -35, -8), (14, -34, -24), 2.6, 2.1), g.cone((14, -34, -24), (2, -45, -37), 2.1, 1.6), 1.2)
-        return np.minimum(d, join(g.cone((15, -35, 8), (5, -30, 15), 2.6, 2.1), g.cone((5, -30, 15), (-11, -39, 12), 2.1, 1.6), 1.2))
-    P.append(part(((-16, 22), (-50, -24), (-42, 20)), 0.5, arms, m, BONE))
-    P.append(part(((8, 22), (-50, -30), (-6, 6)), 0.5, lambda g: g.cone((15, -46, 0), (15, -34, 0), 2.6, 3.0), m, BONE))
+        d = join(g.cone((15, -35, -8), F1, 2.6, 2.1), g.cone(F1, H1, 2.1, 1.6), 1.2)
+        return np.minimum(d, join(g.cone((15, -35, 8), F2, 2.6, 2.1), g.cone(F2, H2, 2.1, 1.6), 1.2))
+    hers(((-16, 32 if b else 22), (-50, 4 if b else -24), (-42, 32 if b else 20)), 0.5, arms, BONE)
+    hers(((8, 22), (-50, -30), (-6, 6)), 0.5, lambda g: g.cone((15, -46, 0), (15, -34, 0), 2.6, 3.0), BONE)
     def skirt(g): # колокол со складками, закручен вслед повороту
-        s = np.clip((g.Y + 12) / 88, 0, 1)
-        cx, cz = 14 + 7 * s, -6 * s ** 1.5
+        s = np.clip((g.Y + 12 - LOW) / (88 - LOW), 0, 1)
+        cx, cz = 14 + HER[0] + 7 * s, -6 * s ** 1.5
         a = np.arctan2(g.Z - cz, g.X - cx); r = np.hypot(g.X - cx, g.Z - cz)
         tw = a + 0.9 * s
         fold = 0.6 * np.cos(11 * tw) + 0.35 * np.cos(17 * tw + 1.3) + 0.45 * np.cos(4 * tw + 0.6)
-        R = 5.4 + 33 * (1 - (1 - s) ** 1.9) ** 1.05 + fold * (0.4 + 4.6 * s ** 1.2)
+        R = 5.4 + (33 + 5 * b) * (1 - (1 - s) ** (1.9 + 0.8 * b)) ** 1.05 + fold * (0.4 + 4.6 * s ** 1.2)
         d = np.abs(r - R + 0.9) - 0.9
-        return np.maximum(d, np.maximum(-12 - g.Y, g.Y - 76 - 2.5 * fold)) * 0.6
-    P.append(part(((-28, 64), (-14, 84), (-50, 42)), 0.8, skirt, m, GOWN))
-    P += skull((15, -55, 0), -1, -0.30, m)
+        return np.maximum(d, np.maximum(LOW - 12 - g.Y, g.Y - 76 - 2.5 * fold)) * 0.6
+    P.append(part(((-28, 64 + 18 * b), (-14, 84), (-50 - 5 * b, 42 + 5 * b)), 0.8, skirt, m, GOWN))
+    P += skull((*her(15, -55), 0), -1, -0.30 - 0.62 * b, m)
     def hair(g):
         d = join(g.ell((20, -60, 0), (6.5, 6.0, 6.6)), g.ell((26, -60, 0), (4.6, 4.6, 4.6)), 2)
         return np.maximum(d, -g.ell((13.5, -53, 0), (7.6, 8.4, 7.0)))
-    P.append(part(((8, 34), (-70, -48), (-10, 10)), 0.5, hair, m, HAIR))
+    def head(box, h, build, col): # волосы и вуаль — вместе с головой
+        a, at, (x, y) = -0.62 * b, (15, -55), her(15, -55)
+        P.append(moved(box, h, build, m, col, at, a, (x - at[0], y - at[1]))[0])
+    head(((8, 34), (-70, -48), (-10, 10)), 0.5, hair, HAIR)
     def veil(g): # вуаль от пучка волос — тонкая волнистая лента
         u = np.clip((g.X - 24) / 34, 0, 1)
         cy, cz = -58 + 46 * u ** 1.15 + 3 * np.sin(u * 7), -16 * u ** 1.4 + 3.5 * np.sin(u * 9 + 1)
         w = 3 + 10 * u
         d = np.hypot(np.maximum(np.abs(g.Y - cy) - w, 0), np.maximum(np.abs(g.Z - cz - 1.8 * np.sin(g.Y * 0.55 + u * 4)) - 0.7, 0)) - 0.5
         return np.maximum(d, np.maximum(24 - g.X, g.X - 57)) * 0.7
-    P.append(part(((22, 60), (-72, 10), (-30, 10)), 0.6, veil, m, GOWN))
+    head(((22, 60), (-72, 10), (-30, 10)), 0.6, veil, GOWN)
     return P
 
 
@@ -240,6 +265,20 @@ def ghosts(sc, out, samples, scale, only):
         np.savez_compressed(f'{out}/ghosts-{k:02d}.npz', col=col, edge=edge[..., 0], amb=amb[..., 0], top=top[..., 0])
         print('кадр', k, f'{time.time() - t:.1f} с', flush=True)
 
+
+BOW, TURNED, WIDE = 8, 1, (-104, 96, -90, 84) # кадров в поклоне; на каком повороте пара остановилась (кадр вальса); кадр: пара расступилась
+def bow(sc, out, samples, scale, only):
+    m = paint()
+    lamp(sc, (0, -260, 170), 1.2, 60)
+    frame(sc, WIDE, scale)
+    a = TURNED / TURNS * tau; c, s = cos(a), sin(a)
+    for k in only if only is not None else range(BOW):
+        t = time.time(); clear(); u = k / (BOW - 1)
+        for i, (v, f, mt, col) in enumerate(couple(m, u)):
+            mesh(f'g{i}', np.stack([v[:, 0] * c + v[:, 2] * s, v[:, 1], v[:, 2] * c - v[:, 0] * s], -1), f, mt, col)
+        col, edge, amb, top = takes(sc, f'{out}/bow', samples)
+        np.savez_compressed(f'{out}/bow-{k:02d}.npz', col=col, edge=edge[..., 0], amb=amb[..., 0], top=top[..., 0])
+        print('поклон', k, f'{time.time() - t:.1f} с', flush=True)
 
 
 # ---------- Осьминог с граммофоном ----------
@@ -524,9 +563,11 @@ def pack(src, dst):
     def put(name, a, q): im = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA'); im.save(f'{dst}/{name}.webp', quality=q, method=6, exact=True, alpha_quality=90); print(name, im.size, os.path.getsize(f'{dst}/{name}.webp') // 1024, 'КБ')
     straight = lambda a: np.concatenate([a[..., :3] / np.maximum(a[..., 3:], 1e-3), a[..., 3:]], -1)
     lum = lambda z: (z['col'][..., :3] / np.maximum(z['col'][..., 3:], 1e-3)) @ [0.3, 0.5, 0.2]
-    g = sheet(src, 'ghosts', 6, [lambda z: np.stack([root(z['amb'] * lum(z)), np.clip(z['edge'], 0, 1), root(z['top'] * lum(z)), z['col'][..., 3]], -1)])[0]
-    put('ghosts', bleed(g), 84)
+    for who, cols, q in (('ghosts', 6, 84), ('bow', 4, 72)):
+        if not os.path.exists(f'{src}/{who}-00.npz'): continue
+        put(who, bleed(sheet(src, who, cols, [lambda z: np.stack([root(z['amb'] * lum(z)), np.clip(z['edge'], 0, 1), root(z['top'] * lum(z)), z['col'][..., 3]], -1)])[0]), q)
     for who, cols in (('octo', 5), ('lustre', 1)):
+        if not os.path.exists(f'{src}/{who}-00.npz'): continue
         hall, top = sheet(src, who, cols, [lambda z: straight(z['hall']), lambda z: np.concatenate([straight(z['top'])[..., :3], z['hall'][..., 3:]], -1)])
         glow = np.clip((hall[..., 0] - 0.8) * 5, 0, 1) * np.clip((0.75 - hall[..., 2]) * 5, 0, 1) * np.clip((hall[..., 1] - 0.5) * 5, 0, 1) if who == 'lustre' else np.zeros(hall.shape[:2])
         put(who, bleed(np.concatenate([root(hall[..., :3]), hall[..., 3:]], -1)), 88)
@@ -539,4 +580,4 @@ if __name__ == '__main__':
     samples, scale = int(sys.argv[3]) if len(sys.argv) > 3 else 48, float(sys.argv[4]) if len(sys.argv) > 4 else 1.7
     only = [int(k) for k in sys.argv[5].split(',')] if len(sys.argv) > 5 else None
     os.makedirs(out, exist_ok=True)
-    {'ghosts': ghosts, 'octo': octo, 'lustre': lustre}[who](scene(samples), out, samples, scale, only)
+    {'ghosts': ghosts, 'bow': bow, 'octo': octo, 'lustre': lustre}[who](scene(samples), out, samples, scale, only)

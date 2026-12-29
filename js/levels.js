@@ -542,9 +542,9 @@
     },
     {
       // Зеркальный шар в бальном зале затонувшего лайнера, а в шаре — чёрная дыра (disco.js)
-      title: 'Last Dance', name: 'A black hole in a mirror ball',
+      title: 'Last Dance', name: 'While it plays, they dance',
       focus: { id: 'disco', win: 'The liner is afloat' },
-      hint: 'Break the mirror ball. The more holes, the harder it pulls',
+      hint: 'Break the mirror ball and stop the music inside',
       hue: 0.62, spread: 0.1, speed: 540, look: 'disco', parts: [],
     },
   ];

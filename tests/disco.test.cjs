@@ -1,5 +1,5 @@
 'use strict';
-// node --test tests/disco.test.cjs — головоломка «Последний танец» (disco.js): зеркала, прицел, чёрная дыра внутри, вдох, темнота, кольцо, финал
+// node --test tests/disco.test.cjs — головоломка «Последний танец» (disco.js): зеркала, прицел, музыкальная шкатулка внутри, завод, темнота, пружина, финал
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,12 +7,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { game } = require('./headless.cjs');
 
-const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'choke', 'inhale', 'exhale', 'powerCut', 'collapse', 'coreHit', 'sink', 'bloom', 'gold', 'clear', 'unstone'];
+const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'cog', 'windup', 'ratchet', 'wound', 'jam', 'powerCut', 'collapse', 'coil', 'teeth', 'sink', 'bloom', 'gold', 'clear', 'unstone'];
 function start(seed = 3, from = null) {
-  const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, heard = [], scenes = [], said = [];
+  const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, heard = [], scenes = [], said = [], drag = [];
   for (const n of SOUNDS) AK.A[n] = () => heard.push(n);
   AK.A.scene = (name, o) => scenes.push(name + (o?.stage || ''));
   AK.A.still = () => scenes.push('тихо');
+  AK.A.drag = s => drag.push(s);
   AK.UI.banner = s => said.push(s);
   D.from = from;
   G.newGame(seed, false, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'disco')), 'puzzle');
@@ -29,8 +30,8 @@ function start(seed = 3, from = null) {
   };
   // выбить n зеркал, кроме золотого
   const lose = n => { for (let i = 0; n > 0 && i < D.N; i++) { const k = i * 37 % D.N; if (k !== g.gold && g.hp[k]) { g.hp[k] = 0; g.gone[k] = 1; g.left--; n--; } } };
-  const ring = core => { lose(130); g.stage = 'ring'; g.at = 5; g.core = core; g.ruin = g.hp.slice(); g.now = null; };
-  return { AK, G, D, g, b, secs, shoot, lose, ring, heard, scenes, said };
+  const ring = core => { lose(130); g.stage = 'ring'; g.at = 5; g.core = core; g.ruin = g.hp.slice(); g.now = null; g.open = 1; g.hold = 1e6; g.shut = 1; };
+  return { AK, G, D, g, b, secs, shoot, lose, ring, heard, scenes, said, drag };
 }
 
 test('шар — поясá зеркал, у каждого есть соседи, и крутится он ровно в долю музыки', () => {
@@ -69,7 +70,7 @@ test('прицел не врёт: какое зеркало показал, в �
       g.hp.fill(2); g.gone.fill(0); g.left = D.N; g.inside.length = g.queue.length = g.fly.length = 0; g.stage = 'dance'; g.lit = 1; g.next = 1e8; g.now = null; b.grip = null; g.kick = rnd.range(0, 0.7);
       lose(mode === 'few' ? 10 : 100);
       if (mode === 'breath') g.now = { kind: 'breath', t: rnd.range(0, 4), n: 1 };
-      if (mode === 'ring') { g.stage = 'ring'; g.at = 5; g.gap = rnd.range(0, 6); }
+      if (mode === 'ring') { g.stage = 'ring'; g.at = 5; g.gap = rnd.range(0, 6); g.whirl = n % 3 ? 0 : rnd.range(-9, 9); g.open = 1; g.hold = rnd.range(0, 1.5); g.shut = 0.5; }
       let x, y; do { x = rnd.range(30, 690); y = rnd.range(90, 880); } while (Math.hypot(x - D.X, y - D.Y) < 175);
       const a = Math.atan2(D.Y - y, D.X - x) + rnd.range(-0.4, 0.4);
       Object.assign(b, { stuck: false, x, y, vx: Math.cos(a), vy: Math.sin(a), w: 0, nova: 0, dead: false }); G.state = 'play'; G.lives = 3; G.focus.ready = true; G.focus.aim = null;
@@ -87,10 +88,10 @@ test('прицел не врёт: какое зеркало показал, в �
     }
   }
   assert.ok(n > 50 && near <= n * 0.05, `мимо зеркала ${near} из ${n}`);
-  for (const k of ['few:mirrorlet', 'many:hole', 'breath:mirrorlet', 'ring:ringside']) assert.ok(kinds.has(k), k);
+  for (const k of ['few:mirrorlet', 'many:hole', 'breath:mirrorlet', 'ring:ringside', 'ring:core']) assert.ok(kinds.has(k), k);
 });
 
-test('в дыру мяч влетает, огибает сингулярность и вылетает с другой стороны горячим, с той же скоростью', () => {
+test('в дыру мяч влетает, катится по шестерням — каждый зуб звенит — и вылетает с другой стороны горячим, с той же скоростью', () => {
   const { G, D, g, b, shoot, heard } = start();
   g.stage = 'dance'; g.hp.fill(0); g.left = 0; g.next = 1e8; g.hp[0] = 2; g.left = 200;
   for (const a of [0.1, 1.2, 2.4, 3.3, 5]) {
@@ -102,7 +103,7 @@ test('в дыру мяч влетает, огибает сингулярност
     assert.ok(b.vx * Math.cos(out) + b.vy * Math.sin(out) > 0 && b.nova > 0, 'летит наружу и горит');
     const v = Math.hypot(b.vx, b.vy); assert.ok(v > 300 && v < 1200, 'скорость ' + v);
   }
-  assert.ok(heard.includes('gulp') && heard.includes('sling'));
+  assert.equal(heard.filter(h => h === 'sling').length, 5); assert.ok(heard.filter(h => h === 'cog').length >= 5 * 8, 'звенят зубья'); assert.ok(g.pace, 'и шестерни подхватило');
 });
 
 test('чем больше дыр, тем сильнее тянет, но у ракетки мяч летит прямо, и скорость тяга не меняет', () => {
@@ -114,7 +115,7 @@ test('чем больше дыр, тем сильнее тянет, но у ра
   assert.equal(D.turn(G, far, STEP), false); assert.equal(far.vx, 300);
 });
 
-test('события — по одному, между ними 25 секунд тишины; первый гость — не раньше чем через 20 с после первой дыры, за ним вдох', () => {
+test('события — по одному, между ними 25 секунд тишины; первый гость — не раньше чем через 20 с после первой дыры, за ним завод', () => {
   const { D, g, shoot, secs, said } = start(), plan = [...g.plan];
   shoot(0); g.hp.fill(1); assert.equal(g.next, 1e9, 'пока дыр нет, ничего не случится');
   shoot(0); assert.equal(g.left, D.N - 1);
@@ -123,22 +124,33 @@ test('события — по одному, между ними 25 секунд 
   const kinds = log.filter(e => e[0]); assert.deepEqual(kinds.map(e => e[0]).slice(0, 4), plan.slice(0, 4)); assert.equal(plan[1] + plan[3], 'breathdark');
   assert.ok(kinds[0][1] > 20, 'первый гость на ' + kinds[0][1]);
   for (let i = 0; i + 1 < log.length; i++) if (!log[i][0] && log[i + 1]) assert.ok(log[i + 1][1] - log[i][1] > 24.9, 'тишина ' + (log[i + 1][1] - log[i][1]));
-  assert.ok(said.includes('IT BREATHES IN') && said.includes('THE LIGHTS ARE OUT'));
+  assert.ok(said.includes('IT WINDS ITSELF UP') && said.includes('THE LIGHTS ARE OUT'));
 });
 
-test('вдох: сначала знак, потом тянет всё, даже ракетку; попал в дыру — подавилась и теряет целый пояс', () => {
-  const { G, D, g, shoot, lose, secs, heard, said } = start();
-  g.stage = 'dance'; g.lit = 1; g.next = 1e8; lose(60); g.now = { kind: 'breath', t: 0, n: 1 };
+test('завод: сначала трещит ключ, потом тянет всё, даже ракетку, а вальс вязнет; мяч в дыру — шестерни заклинило, и слетел целый пояс', () => {
+  const { G, D, g, shoot, lose, secs, heard, said, drag } = start();
+  g.stage = 'dance'; g.lit = 1; g.next = 1e8; lose(60); g.now = { kind: 'breath', t: 0, n: 1 }; const key = g.key;
   const calm = D.pullAt(g, 0);
-  secs(1); assert.ok(D.pullAt(g, 0) < calm + 200, 'знак раньше тяги'); assert.ok(heard.includes('inhale'));
-  G.paddle.x = 200; secs(1.6); assert.ok(D.pullAt(g, 0) > calm + 900, 'тянет изо всех сил'); assert.ok(G.paddle.x > 200, 'и ракетку');
+  secs(1); assert.ok(D.pullAt(g, 0) < calm + 200, 'знак раньше тяги'); assert.ok(heard.includes('windup') && heard.filter(h => h === 'ratchet').length > 3 && g.key > key + 1, 'ключ повернулся и щёлкает');
+  G.paddle.x = 200; secs(1.6); assert.ok(D.pullAt(g, 0) > calm + 700, 'тянет изо всех сил'); assert.ok(G.paddle.x > 200, 'и ракетку');
   const a = [0, 0.4, 2.8, 3.1, 0.8, 5.6, 1.6, 4.7].find(q => !g.hp[D.rim(g, Math.cos(q), Math.sin(q), 0.06)]) ?? 0;
   g.hp[D.rim(g, Math.cos(a), Math.sin(a))] = 0; for (const j of D.PLATES[D.rim(g, Math.cos(a), Math.sin(a))].near) g.hp[j] = 0;
   g.left = [...g.hp].filter(Boolean).length; const n = g.left;
-  assert.ok(shoot(a)); assert.ok(g.now?.choke, 'подавилась'); assert.ok(heard.includes('choke') && said.includes('THE HOLE CHOKED!'));
+  assert.ok(shoot(a)); assert.ok(g.now?.choke, 'заклинило'); assert.ok(heard.includes('jam') && said.includes('THE GEARS JAMMED!')); assert.equal(g.home.length, 0, 'зеркала, что летели обратно, упали');
   secs(2); assert.ok(n - g.left >= 4, 'пояс сорван: ' + (n - g.left)); assert.equal(g.now, null); assert.ok(g.next - g.t > 20, 'и снова тишина');
-  // сама по себе она отпускает
-  g.now = { kind: 'breath', t: 0, n: 1 }; secs(D.WARN + D.LONG + D.FADE + 0.1); assert.equal(g.now, null); assert.ok(heard.includes('exhale')); assert.ok(D.pullAt(g, 0) < 400);
+  // сама по себе она доигрывает завод
+  g.now = { kind: 'breath', t: 0, n: 1 }; drag.length = 0; secs(D.WARN + D.LONG + D.FADE + 0.1); assert.equal(g.now, null); assert.ok(heard.includes('wound')); secs(3); assert.deepEqual(drag, [3, -2, 0], 'вальс вязнет, бежит и выравнивается'); assert.ok(D.pullAt(g, 0) < 400);
+});
+
+test('пока шкатулка заводится, выбитые зеркала летят из воды на свои места: не помешал — шар подлатан, но не весь; прицел знает, где уже будет зеркало', () => {
+  for (const n of [1, 2]) {
+    const { D, g, lose, secs, heard } = start(5 + n);
+    g.stage = 'dance'; g.lit = 1; g.next = 1e8; lose(90); g.now = { kind: 'breath', t: 0, n }; const was = g.left; let most = 0;
+    secs(D.WARN + D.LONG + D.FADE + 4, () => { most = Math.max(most, g.home.length); return false; });
+    assert.equal(g.now, null); assert.equal(g.home.length, 0, 'все долетели'); assert.ok(heard.includes('wound'));
+    assert.ok(most > 1 && g.left - was >= 4 && g.left - was <= 24, `вернулось ${g.left - was}`);
+    assert.equal(g.left, [...g.hp].filter(Boolean).length, 'счёт зеркал верный'); assert.ok(D.done({ disco: g }) < 0.7);
+  }
 });
 
 test('выбило пробки: 12 секунд темноты, потом свет сам возвращается', () => {
@@ -149,71 +161,78 @@ test('выбило пробки: 12 секунд темноты, потом св
   secs(2); assert.ok(g.out < 0.1); assert.equal(g.now, null); assert.equal(heard.filter(h => h === 'lightsOn').length, 1);
 });
 
-test('мало зеркал — скорлупа рушится, и в кольцо попасть можно только через просвет; каждый раз просвет ýже', () => {
-  const { D, g, shoot, lose, secs, heard, scenes } = start();
+test('мало зеркал — скорлупа осыпается; до пружины мяч достаёт только через просвет, выбив зубья большого колеса; просвет зарастает; лопнул виток — просвет ýже, а вальс ниже и медленнее', () => {
+  const { D, g, shoot, lose, secs, heard, scenes, drag } = start();
   g.stage = 'dance'; g.lit = 1; lose(D.N - Math.floor(D.N * 0.42)); g.next = 0; g.t = 0; g.next = 10;
   assert.ok(secs(3, () => g.stage === 'fall')); assert.ok(heard.includes('collapse'));
   assert.ok(secs(D.FALL + 0.5, () => g.stage === 'ring')); assert.equal(D.size(g), D.RING); assert.equal(scenes.at(-1), 'disco4');
   secs(4); const widths = [];
   for (let k = 3; k > 0; k--) {
-    assert.equal(D.left({ disco: g }), k);
-    assert.ok(shoot(g.gap + Math.PI)); assert.equal(g.inside.length, 0, 'в кольцо — отскок'); assert.equal(g.core, k);
+    assert.equal(D.left({ disco: g }), k); assert.equal(g.gapw, 0, 'колесо целое');
+    const a = k; assert.ok(shoot(a)); assert.equal(g.inside.length, 0, 'в целое колесо — отскок'); assert.equal(g.core, k);
+    assert.ok(Math.abs(Math.atan2(Math.sin(g.gap - a), Math.cos(g.gap - a))) < 0.2, 'зубья вылетели там, куда попал'); assert.ok(heard.filter(h => h === 'teeth').length === 4 - k);
     widths.push(g.gapw);
+    assert.ok(shoot(g.gap + Math.PI)); assert.equal(g.inside.length, 0, 'мимо просвета — отскок'); assert.equal(heard.filter(h => h === 'teeth').length, 4 - k, 'пока просвет открыт, новых зубьев не выбить');
+    if (k === 3) { secs(10); assert.equal(g.gapw, 0, 'шкатулка починила себя: просвет зарос'); heard.length = 0; assert.ok(shoot(a)); assert.ok(g.gapw > 1); }
     assert.ok(shoot(g.gap + g.turn * 0.06)); assert.equal(g.inside.length, 1, 'через просвет — внутрь');
-    if (k > 1) { secs(1.2); assert.equal(g.core, k - 1); assert.ok(heard.includes('coreHit')); secs(4); }
+    if (k > 1) {
+      secs(1.2); assert.equal(g.core, k - 1); assert.equal(heard.filter(h => h === 'coil').length, 4 - k); assert.ok(Math.abs(g.whirl) > 2, 'колесо сорвалось');
+      secs(5); assert.equal(g.gapw, 0, 'и снова целое'); assert.ok(Math.abs(g.whirl) < 0.1, 'и успокоилось');
+    }
   }
+  const slow = drag.filter(s => s > 0); assert.ok(slow.length >= 2 && slow.at(-1) > slow[0], 'вальс садится: ' + drag.join());
   assert.ok(widths[0] > widths[1] + 0.1 && widths[1] > widths[2] + 0.1, widths.join());
-  assert.ok(g.gapw * D.RING > 60, 'и в самый узкий мяч проходит с запасом');
+  assert.ok(widths[2] * D.RING > 60, 'и в самый узкий мяч проходит с запасом');
 });
 
 test('у кольца мяч не застревает на вечной орбите: сам собой он возвращается вниз', () => {
   let worst = 0;
   for (const core of [3, 2, 1]) for (let k = 0; k < 14; k++) {
-    const { AK, G, g, b, ring } = start(k + 1); ring(core); g.gapw = 0; // просвета нет — только отскоки
+    const { AK, G, g, b, ring } = start(k + 1); ring(core); g.hold = 0; // просвета нет — только отскоки
     const rnd = AK.U.rng(100 + k), a = rnd.range(-2.6, -0.5);
     Object.assign(b, { stuck: false, x: rnd.range(60, 660), y: 860, vx: 560 * Math.cos(a), vy: 560 * Math.sin(a), w: 0 }); G.state = 'play';
-    let t = 0; for (; t < 40 && !(t > 0.5 && b.y > 850); t += STEP) { g.gapw = 0; G.lives = 3; G.update(STEP); }
+    let t = 0; for (; t < 40 && !(t > 0.5 && b.y > 850); t += STEP) { g.open = g.open ? 0.36 : 0; g.gap = Math.atan2(b.y - 330, b.x - 360) + Math.PI; G.lives = 3; G.update(STEP); }
     worst = Math.max(worst, t);
   }
   assert.ok(worst < 18, 'дольше всего кружил ' + worst.toFixed(1) + ' с');
 });
 
-test('финал: всё чернеет, потом шар снова цел, в ракетку падает жемчужина — и победа со звёздами', () => {
+test('финал: музыка встала и всё погасло, потом шар снова цел, на ракетку ложится ключ — и победа со звёздами', () => {
   const { AK, G, D, g, b, ring, heard, shoot } = start();
   ring(1); g.got = true; g.at = 5; let result = null; AK.UI.gameOver = (...a) => { result = a; };
   assert.ok(shoot(g.gap + g.turn * 0.06));
   let t = 0, dark = 0, whole = 0, held = 0;
-  for (; t < 20 && !result; t += STEP) { if (G.state === 'serve') G.state = 'play'; G.update(STEP); if (g.wake) { if (g.wake.t < D.T.burst) dark = Math.max(dark, D.N - g.left); else whole = g.left; if (g.wake.pearl?.held) held = 1; } }
-  assert.ok(result, 'победа объявлена'); assert.ok(dark > 100 && whole === D.N, 'зеркала вернулись'); assert.ok(held, 'жемчужина в ракетке');
+  for (; t < 20 && !result; t += STEP) { if (G.state === 'serve') G.state = 'play'; G.update(STEP); if (g.wake) { if (g.wake.t < D.T.burst) dark = Math.max(dark, D.N - g.left); else whole = g.left; if (g.wake.key?.held) held = 1; } }
+  assert.ok(result, 'победа объявлена'); assert.ok(dark > 100 && whole === D.N, 'зеркала вернулись'); assert.ok(held, 'ключ на ракетке');
   assert.ok(g.wake.t > D.T.end - 0.2 && t < D.T.end + 3, 'досмотрели: ' + t.toFixed(1));
-  for (const n of ['sink', 'bloom', 'gulp']) assert.ok(heard.includes(n), n);
+  for (const n of ['sink', 'bloom', 'gulp', 'coil']) assert.ok(heard.includes(n), n);
   assert.ok(!heard.includes('clear') && !heard.includes('unstone'), 'у шара своя концовка');
   assert.equal(D.done(G), 1); assert.equal(G.focus.result.stars, 3); assert.ok(b.grip, 'мяч остался внутри');
 });
 
-test('жемчужину не пропустишь: крупная висит перед шаром, названа, опускается на ракетку, и до этого финал не пролистать', () => {
+test('ключ не пропустишь: крупный висит перед шаром, назван, опускается на ракетку, и до этого финал не пролистать', () => {
   const { G, D, g, b, ring, shoot, said } = start(); ring(1); g.at = 5; let done = false; G.lives = 3;
   assert.ok(shoot(g.gap + g.turn * 0.06)); let near = 0, named = 0, land = 0, skip = 0;
   for (let t = 0; t < 16 && !done; t += STEP) {
-    if (G.state === 'serve') G.state = 'play'; G.paddle.x = G.input.x = 250; G.input.fire = true; G.update(STEP); const w = g.wake, q = w?.pearl; done = G.state === 'over';
+    if (G.state === 'serve') G.state = 'play'; G.paddle.x = G.input.x = 250; G.input.fire = true; G.update(STEP); const w = g.wake, q = w?.key; done = G.state === 'over';
     if (!q) continue;
-    if (!named && said.includes('THE BLACK PEARL')) named = w.t;
-    if (q.r > 40 && Math.abs(q.y - D.Y) < 12) near += STEP;
-    if (q.held && !land) { land = w.t; assert.ok(Math.abs(q.x - G.paddle.x) < 1 && Math.abs(q.y + q.r - G.paddle.y + G.paddle.r) < 3, 'лежит на ракетке'); }
-    if (!land) assert.ok(G.clearT > 1, 'пролистал раньше жемчужины');
+    if (!named && said.includes('THE WINDING KEY')) named = w.t;
+    if (q.s > 1.5 && Math.abs(q.y - D.Y) < 12) near += STEP;
+    if (q.held && !land) { land = w.t; assert.ok(Math.abs(q.x - G.paddle.x) < 1 && Math.abs(q.y + D.KEY.foot * q.s - G.paddle.y + G.paddle.r) < 3, 'лежит на ракетке'); }
+    if (!land) assert.ok(G.clearT > 1, 'пролистал раньше ключа');
     else if (!skip && G.clearT <= 0.3) skip = w.t;
   }
-  assert.ok(near > 1.5, 'висит крупной ' + near.toFixed(1) + ' с'); assert.ok(named > D.T.burst && named < D.T.sink); assert.ok(land && skip - land < 0.1, 'потом можно пролистать'); assert.ok(b.grip);
+  assert.ok(near > 1.5, 'висит крупным ' + near.toFixed(1) + ' с'); assert.ok(named > D.T.burst && named < D.T.sink); assert.ok(land && skip - land < 0.1, 'потом можно пролистать'); assert.ok(b.grip);
 });
 
-test('золотое зеркальце: выбил сам — звезда, досталось дыре — звезды нет', () => {
+test('золотое зеркальце: выбил сам — звезда, осталось на шаре, когда он осыпался, — звезды нет', () => {
   const one = start(); one.g.stage = 'dance'; one.g.hp[one.g.gold] = 1;
   const { D, g } = one, p = D.PLATES[g.gold];
   // довернуть шар, чтобы золотое смотрело вправо
   g.phi = Math.PI / 2 - p.lon - 0.01; g.kick = 0; assert.ok(one.shoot(-p.lat)); assert.ok(g.got && !g.lost, 'золото выбито'); assert.equal(D.gem(one.G), true); assert.ok(one.said.includes('★ GOLD MIRROR'));
   const two = start(); two.g.stage = 'dance'; two.lose(two.D.N - Math.floor(two.D.N * 0.42)); two.g.next = 10;
   assert.ok(two.secs(3, () => two.g.stage === 'fall')); assert.ok(two.g.lost); assert.equal(two.D.gem(two.G), false);
-  // вдох золото не крадёт: его должен потерять сам игрок
+  // завод золото не крадёт: его должен потерять сам игрок
   const three = start(); three.g.stage = 'dance'; three.lose(60); three.g.hp[three.g.gold] = 1; three.g.next = 1e8; three.g.now = { kind: 'breath', t: 0, n: 2 };
   three.secs(6); assert.ok(three.g.hp[three.g.gold] && !three.g.lost);
 });

@@ -44,6 +44,7 @@
 
   // ---------- Призраки ----------
   // Где пара через t с: пояс (x, y), размер (ближе — крупнее), поворот. Подпрыгивает на каждую сильную долю
+  L.TURN = DANCE.turn;
   L.pair = (e, t = 0) => {
     const u = e.t + t, a = e.a + e.way * TAU * u / DANCE.lap, n = Math.sin(a), s = 0.96 + 0.13 * n, foot = DANCE.y + DANCE.ry * n;
     return { x: DANCE.x + DANCE.rx * Math.cos(a), y: foot - DANCE.tall * s - 5 * Math.abs(Math.sin(TAU * u / (6 * BEAT))), foot, s, yaw: e.way * u / DANCE.turn };
@@ -138,6 +139,8 @@
     if (front.length > 2) { const p = rnd.pick(front); g.home.push({ i: p.id, t: 0, x: e.x - e.side * 40, y: DJ.y - 20 }); e.pulls++; }
     else { const c = PLATES.filter(p => g.hp[p.id] === 1); if (c.length) { const p = rnd.pick(c); g.hp[p.id] = 2; g.hot[p.id] = 0.6; e.pulls++; } }
   }
+  // Где сейчас зеркало, что возвращается: дугой из воды
+  L.flight = (g, q) => { const [x1, y1, z1] = D.spot(g, PLATES[q.i]), u = smooth(q.t), v = q.t * q.t * (3 - 2 * q.t); return [lerp(q.x, x1, u), lerp(q.y, y1, v) - 60 * Math.sin(Math.PI * q.t), z1 * u, u]; };
   L.lands = q => (1 - q.t) * DJ.home; // через сколько с зеркало будет на месте
   function homing(G, dt) {
     const g = G.disco, { api } = K();

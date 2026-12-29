@@ -1083,7 +1083,7 @@
   // Гость зала: false — его картинка ещё не приехала
   R.discoInvite = kind => { if (disco) disco.invite(kind); };
   R.discoRay = (...a) => { if (!R.discoReady) return; flush(); disco.ray(view, ...a); gl.useProgram(pMain.p); };
-  R.discoPearl = (e, x, y, r, a, k) => { if (!R.discoReady) return false; flush(); disco.pearl(view, canvas.width, e, x, y, r, a, k); gl.useProgram(pMain.p); return true; };
+  R.discoKey = (e, x, y, s, a, tilt, k) => { if (!R.discoReady) return false; flush(); disco.key(view, canvas.width, e, x, y, s, a, tilt, k); gl.useProgram(pMain.p); return true; };
   R.discoGuest = (kind, e, o) => { if (!R.discoReady || !disco.here(kind)) return false; flush(); disco.guest(kind, view, e, o); gl.useProgram(pMain.p); return true; };
 
   R.resize = function (pw, ph) {
