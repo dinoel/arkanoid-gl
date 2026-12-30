@@ -8,6 +8,7 @@
     BELLS: 'КОЛОКОЛА', STARS: 'ЗВЁЗДЫ', LAMPS: 'ЛАМПЫ',
     'COMBO ×': 'КОМБО ×', '{0} m': '{0} м', bridge: 'рубка',
     WIDE: 'ШИРЕ', SLOW: 'МЕДЛЕННО', LASER: 'ЛАЗЕР', FIRE: 'ОГОНЬ', FISH: 'РЫБКА',
+    'Lighting the lamps…': 'Зажигаем лампы…',
     'Drag here': 'Веди пальцем здесь', 'Let go to launch': 'Отпусти — пуск',
     '2nd finger — magnet': 'Второй палец — магнит', 'Aim on the field': 'Прицел — на поле',
     'Move the mouse': 'Двигай мышью', 'Click to launch': 'Щёлкни — пуск',

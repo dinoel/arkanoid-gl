@@ -133,8 +133,7 @@
   }
   vec3 topLight(vec2 p, vec2 n) {
     vec3 s = vec3(0.0);
-    for (int i = 0; i < ${MAX_TOP}; i++) {
-      if (i >= u_ns) break;
+    for (int i = 0; i < u_ns; i++) {
       vec2 d = p - u_sp[i].xy;
       float D = max(length(d), 1e-3);
       bool up = u_su[i].y > 0.0;
@@ -343,8 +342,8 @@
     vec2 n = vec2(textureSize(u_light, 0)), p = uv * n - 0.5, i = floor(p), f = p - i, g = 1.0 - f;
     vec2 a = g * g * g / 6.0, d = f * f * f / 6.0, b = 2.0 / 3.0 - 0.5 * f * f * (2.0 - f), c = 1.0 - a - b - d;
     vec2 s0 = a + b, s1 = c + d, t0 = (i - 0.5 + b / s0) / n, t1 = (i + 1.5 + d / s1) / n;
-    return (texture(u_light, t0).rgb * s0.x + texture(u_light, vec2(t1.x, t0.y)).rgb * s1.x) * s0.y
-      + (texture(u_light, vec2(t0.x, t1.y)).rgb * s0.x + texture(u_light, t1).rgb * s1.x) * s1.y;
+    return (textureLod(u_light, t0, 0.0).rgb * s0.x + textureLod(u_light, vec2(t1.x, t0.y), 0.0).rgb * s1.x) * s0.y
+      + (textureLod(u_light, vec2(t0.x, t1.y), 0.0).rgb * s0.x + textureLod(u_light, t1, 0.0).rgb * s1.x) * s1.y;
   }
   // Одни прожекторы светят ярче, и у самой лампы облака выгорали бы пятном — там свет придерживаем
   vec3 shine(vec3 l, float k) { return l / (1.0 + u_solo * k * max(l.r, max(l.g, l.b))); }
@@ -460,20 +459,26 @@
       alb = mix(vec3(0.025,0.046,0.085), vec3(0.37,0.16,0.06), slat * step(5.0, db) * step(db, 15.0));
       em += lampC * alive * (1.0 - smoothstep(0.5, 2.0, abs(db - 2.5))) * 0.66;
     }
-    vec3 col = u_gi > 0.5 ? shoulder(alb * (u_amb + shine(texture(u_light, uv).rgb, 0.25)) * 1.6) : alb * 0.75;
+    vec3 col = u_gi > 0.5 ? shoulder(alb * (u_amb + shine(textureLod(u_light, uv, 0.0).rgb, 0.25)) * 1.6) : alb * 0.75;
     col = col * (alive > 0.5 ? 1.0 : 0.6) + em;
     float m = smoothstep(ty - 1.0, ty + 1.0, p.y) * (1.0 - smoothstep(bot - 1.0, bot + 1.0, p.y));
     return vec4(col, m);
   }
+  // Тяжёлое — корпус, пол, толща — зовётся в программе по одному разу, а что именно считать, выбирают до вызова: компилятор
+  // Windows (Direct3D) вставляет каждый вызов целиком, и вчетверо больше вызовов — вчетверо дольше ждать, секундами
   vec3 floorAt(vec2 p, vec2 uv) {
+    #ifndef HALL
+    vec4 hc = vec4(0.0);
     if (u_shipA.x > 0.5) {
-      vec4 hc = vec4(0.0);
-      if (p.y > u_shipA.z - 2.0 && p.y < u_shipA.w + 2.0) hc = hullAt(p, uv, u_shipA.z, u_shipA.w, 1.0, u_shipC.y);
-      else if (u_shipB.w > u_shipB.z && p.y > u_shipB.z - 2.0 && p.y < u_shipB.w + 2.0) hc = hullAt(p, uv, u_shipB.z, u_shipB.w, 0.0, u_shipC.y - 1.0);
-      if (hc.a >= 1.0) return hc.rgb;
-      return mix(floorBase(p, uv), hc.rgb, hc.a);
+      bool whole = p.y > u_shipA.z - 2.0 && p.y < u_shipA.w + 2.0;
+      vec4 h = whole ? vec4(u_shipA.zw, 1.0, u_shipC.y) : vec4(u_shipB.zw, 0.0, u_shipC.y - 1.0);
+      if (whole || h.y > h.x && p.y > h.x - 2.0 && p.y < h.y + 2.0) hc = hullAt(p, uv, h.x, h.y, h.z, h.w);
     }
+    if (hc.a < 1.0) hc.rgb = mix(floorBase(p, uv), hc.rgb, hc.a);
+    return hc.rgb;
+    #else
     return floorBase(p, uv);
+    #endif
   }
   float shoreN(int i) { i = clamp(i, 0, 63); return u_shore[i >> 2][i & 3]; }
   // y кромки над x — сплайн Катмулла — Рома по узлам
@@ -493,27 +498,26 @@
     return pow(1.0 - clamp(abs(a) * 0.9, 0.0, 1.0), 5.0);
   }
   // Свет над водой (для пены и толщи): глобальный, а без него — ровный
-  vec3 lightAt(vec2 uv) { return u_gi > 0.5 ? u_amb + texture(u_light, uv).rgb : vec3(0.1) + u_c2 * 0.06; }
-  // Вода в точке поля wf, на d px ниже кромки; p и uv — как у пола
-  vec3 waterAt(vec2 wf, float d, vec2 p, vec2 uv) {
+  vec3 lightAt(vec2 uv) { return u_gi > 0.5 ? u_amb + textureLod(u_light, uv, 0.0).rgb : vec3(0.1) + u_c2 * 0.06; }
+  // Рябь в точке поля wf, на d px ниже кромки: наклон воды, кривизна, пена
+  vec4 waveAt(vec2 wf, float d) {
     float t = u_time;
     vec2 tuv = (wf - u_wg.xy) / u_wg.zw, tx = 1.0 / vec2(textureSize(u_wtex, 0));
-    vec2 c0 = texture(u_wtex, tuv).rg;
-    float hl = texture(u_wtex, tuv - vec2(tx.x, 0.0)).r, hr = texture(u_wtex, tuv + vec2(tx.x, 0.0)).r;
-    float hu = texture(u_wtex, tuv - vec2(0.0, tx.y)).r, hd = texture(u_wtex, tuv + vec2(0.0, tx.y)).r;
+    vec2 c0 = textureLod(u_wtex, tuv, 0.0).rg;
+    float hl = textureLod(u_wtex, tuv - vec2(tx.x, 0.0), 0.0).r, hr = textureLod(u_wtex, tuv + vec2(tx.x, 0.0), 0.0).r;
+    float hu = textureLod(u_wtex, tuv - vec2(0.0, tx.y), 0.0).r, hd = textureLod(u_wtex, tuv + vec2(0.0, tx.y), 0.0).r;
     vec2 grad = vec2(hr - hl, hd - hu) / (2.0 * u_wg.z * tx.x);
     float lap = hl + hr + hu + hd - 4.0 * c0.r;
     // лёгкое медленное колыхание — чтобы вода жила и в покое
     vec2 wind = vec2(sin(wf.y * 0.07 + t * 0.7 + 2.0 * sin(wf.x * 0.019 + t * 0.15)),
                      cos(wf.x * 0.06 - t * 0.6 + 2.0 * sin(wf.y * 0.027 - t * 0.12)));
-    float sh = smoothstep(0.0, 12.0, d); // у самой кромки слой тонкий
-    vec3 n = normalize(vec3(-(grad * 0.7 + wind * 0.012) * sh, 1.0));
-    // пол наклонён: слой толще с глубиной, и дно смещается сильнее
-    float dep = d * 0.35;
-    vec2 off = n.xy * min(dep, 30.0) * 1.2;
-    vec3 fl = floorAt(p + off, uv + vec2(off.x, -off.y) / vec2(720.0, 960.0));
+    return vec4(normalize(vec3(-(grad * 0.7 + wind * 0.012) * smoothstep(0.0, 12.0, d), 1.0)).xy, lap, c0.g); // у самой кромки слой тонкий
+  }
+  // Вода там же: w — её рябь, fl — дно под ней, сдвинутое преломлением на off
+  vec3 waterAt(vec2 wf, float d, vec4 w, vec2 off, vec3 fl, vec2 uv) {
+    float t = u_time, sh = smoothstep(0.0, 12.0, d), dep = d * 0.35;
     // каустика: рябь собирает свет под гребнями, в покое по дну медленно ползут бледные прожилки
-    float caus = (caustic(wf + off, t * 0.45) * 0.22 + clamp(-lap * 0.2, -0.15, 0.35)) * smoothstep(2.0, 30.0, d);
+    float caus = (caustic(wf + off, t * 0.45) * 0.22 + clamp(-w.z * 0.2, -0.15, 0.35)) * smoothstep(2.0, 30.0, d);
     fl *= 1.0 + caus;
     if (u_gi < 0.5) fl += caus * vec3(0.015, 0.04, 0.05);
     // толща: красное гаснет быстрее, и вода становится бирюзовой; свет в ней рассеивается
@@ -523,11 +527,11 @@
     if (u_gi > 0.5) col = shoulder(col);
     // отражение зала: склон ряби, обращённый к условному свету (вверх-влево, как у фасок кирпичей), чуть светлее,
     // отвёрнутый — темнее; так круги и след видны, но без бликов
-    float facing = dot(n.xy, vec2(-0.45, -0.89));
+    float facing = dot(w.xy, vec2(-0.45, -0.89));
     col += vec3(0.06, 0.12, 0.14) * clamp(facing * 2.0, -0.2, 0.5) * sh + vec3(0.0, 0.025, 0.035) * sh;
     // пена — у кромки и там, где были всплески; шум рвёт её на клочья
     float nz = vn(wf * 0.18 + vec2(t * 0.6, -t * 0.4)) * 0.6 + vn(wf * 0.45 - t * 0.9) * 0.4;
-    float fv = smoothstep(0.35, 0.75, (c0.g * 0.9 + exp(-d / 3.5)) * (0.55 + 0.9 * nz));
+    float fv = smoothstep(0.35, 0.75, (w.w * 0.9 + exp(-d / 3.5)) * (0.55 + 0.9 * nz));
     col = mix(col, vec3(0.8, 0.92, 1.0) * (Lw * 1.2 + 0.14 * (1.0 - 0.8 * u_dark)), fv * 0.85);
     return col;
   }
@@ -542,7 +546,7 @@
   vec3 deepAt(vec2 w, vec2 uv) { // затопленный низ зала
     float t = u_time, dn = w.y - 960.0, wet;
     vec2 q = w + vec2(2.6 * sin(w.y * 0.021 + t * 0.9) + 1.4 * sin(w.y * 0.05 - t * 1.4), 1.6 * sin(w.x * 0.03 + t * 0.8));
-    vec3 c = hall(q, 0.0, u_gi > 0.5 ? texture(u_light, vec2(uv.x, 0.012)).rgb * exp(-dn / 130.0) * 0.10 : vec3(0.0), wet);
+    vec3 c = hall(q, 0.0, u_gi > 0.5 ? textureLod(u_light, vec2(uv.x, 0.012), 0.0).rgb * exp(-dn / 130.0) * 0.10 : vec3(0.0), wet);
     c *= vec3(0.34, 0.72, 0.80) * (1.0 + 0.55 * (caustic(vec2(w.x * 1.4, dn * 2.0), t * 0.7) - 0.12));
     float x = w.x + dn * 0.3 + 6.0 * sin(dn * 0.02 + t * 0.5), ray = vn(vec2(x * 0.018 + t * 0.04, t * 0.09)) * 0.65 + vn(vec2(x * 0.05 - t * 0.07, 7.0 + t * 0.15)) * 0.35;
     c += vec3(0.02, 0.11, 0.13) * (0.35 + smoothstep(0.42, 0.9, ray)) * exp(-dn / 260.0) * (0.35 + u_csea * 0.6 + u_cball * 0.7);
@@ -565,28 +569,31 @@
     c += vec3(0.07, 0.25, 0.28) * smoothstep(0.42, 0.9, ray) * exp(-dn / (90.0 + 0.45 * far)) * (0.55 + 0.45 * smoothstep(0.0, 60.0, up)) * open;
     c += textureLod(u_sky, (vec2(0.25 + 0.5 * uv.x, 0.90) - u_skyr.xy) / u_skyr.zw, u_skyl + 5.0).rgb * vec3(0.42, 0.40, 0.44) * exp(-dn / 75.0) * open;
     if (u_gi > 0.5) { // свет игры доходит и сюда
-      vec3 Lc = texture(u_light, vec2(uv.x, 0.012)).rgb * exp(-dn / 95.0);
+      vec3 Lc = textureLod(u_light, vec2(uv.x, 0.012), 0.0).rgb * exp(-dn / 95.0);
       c = c * (1.0 + 0.9 * Lc) + vec3(0.02, 0.07, 0.085) * Lc;
     }
     return shoulder(c * 1.05) + (h21(gl_FragCoord.xy) - 0.5) / 200.0; // крупинка шума прячет ступени градиента
   }
   #endif
   vec3 fieldAt(vec2 sp, vec2 uv) {
-    vec2 p = sp + u_shake * 0.35;                            // пол — с параллаксом
-    if (u_won < 0.5) return floorAt(p, uv);
-    vec2 wf = sp - u_shake;                                  // поле: там же, где ракетка и мяч
-    float d = wf.y - shoreAt(wf.x);
-    // у борта ракетки вода взбирается на него — кромка изгибается к корпусу (мениск)
-    float hd = 1e4;
-    if (u_hull.w > 0.0) {
-      hd = hullDist(wf);
-      float side = clamp((wf.x - u_hull.x) / (u_hull.z + u_hull.w), -1.0, 1.0);
-      d += u_hullm.x * max(1.0 + side * u_hullm.y, 0.2) * exp(-max(hd, 0.0) / 4.5);
+    vec2 p = sp + u_shake * 0.35, wf = sp - u_shake, off = vec2(0.0); // пол — с параллаксом; поле — там же, где ракетка и мяч
+    float d = -1e4, hd = 1e4;                                // на сколько мы ниже кромки воды и далеко ли борт ракетки
+    vec4 w = vec4(0.0);
+    if (u_won > 0.5) {
+      d = wf.y - shoreAt(wf.x);
+      // у борта ракетки вода взбирается на него — кромка изгибается к корпусу (мениск)
+      if (u_hull.w > 0.0) {
+        hd = hullDist(wf);
+        float side = clamp((wf.x - u_hull.x) / (u_hull.z + u_hull.w), -1.0, 1.0);
+        d += u_hullm.x * max(1.0 + side * u_hullm.y, 0.2) * exp(-max(hd, 0.0) / 4.5);
+      }
+      if (d > -1.0) w = waveAt(wf, d);
+      off = w.xy * min(d * 0.35, 30.0) * 1.2;                // пол наклонён: слой толще с глубиной, и дно смещается сильнее
     }
-    vec3 col = d < 1.0 ? floorAt(p, uv) : vec3(0.0);
-    if (d < 1.0 && (d > -16.0 || wf.y > u_wet - 6.0)) col = wetFloor(col, wf, d);
+    vec3 fl = floorAt(p + off, uv + vec2(off.x, -off.y) / vec2(720.0, 960.0)), col = fl; // у кромки вода дно ещё не сдвигает: пол один на двоих
+    if (u_won > 0.5 && d < 1.0 && (d > -16.0 || wf.y > u_wet - 6.0)) col = wetFloor(col, wf, d);
     if (d > -1.0) {
-      vec3 wc = waterAt(wf, d, p, uv);
+      vec3 wc = waterAt(wf, d, w, off, fl, uv);
       // корпус заслоняет свет: в толще под ним мягкая тень (свет сверху-слева), у самого борта вода темнее
       if (u_hull.w > 0.0) {
         float shade = 0.28 * (1.0 - smoothstep(-6.0, 9.0, hullDist(wf - vec2(3.0, 7.0)))) + 0.2 * exp(-max(hd, 0.0) / 5.0);
@@ -599,9 +606,9 @@
   void main() {
     vec2 uv = gl_FragCoord.xy / u_res; uv.y = uv.y * u_vy.x + u_vy.y;
     vec2 sp = vec2(uv.x * 720.0, (1.0 - uv.y) * 960.0); // точка поля, px; выше поля y < 0, ниже — больше 960
-    if (u_deep.y < 0.5) { o = vec4(fieldAt(sp, uv), 1.0); return; }
-    float k = smoothstep(934.0, 1006.0, sp.y + 7.0 * sin(sp.x * 0.021 + u_time * 0.5) + 4.0 * sin(sp.x * 0.05 - u_time * 0.8));
-    vec3 col = k < 1.0 ? fieldAt(sp, uv) : vec3(0.0);
+    float k = u_deep.y < 0.5 ? 0.0 : smoothstep(934.0, 1006.0, sp.y + 7.0 * sin(sp.x * 0.021 + u_time * 0.5) + 4.0 * sin(sp.x * 0.05 - u_time * 0.8));
+    vec3 col = vec3(0.0);
+    if (k < 1.0) col = fieldAt(sp, uv);
     if (k > 0.0) col = mix(col, deepAt(sp - u_shake * 0.5, uv), k);
     o = vec4(col, 1.0);
   }`;
@@ -616,6 +623,7 @@
   precision highp float;
   in vec2 v_uv;
   out vec4 o;
+  uniform int u_five; // всегда 5: петлю с заранее известной длиной видеокарта Windows разворачивает и собирает потом секундами
   const float P = ${STONE_P}.0;
   float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   vec2 hash22(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
@@ -628,8 +636,7 @@
   }
   float fb(vec2 q, float n, int oct) {             // q — px поля, n — клеток на период у первой октавы
     float s = 0.0, a = 0.5, t = 0.0;
-    for (int i = 0; i < 8; i++) {
-      if (i >= oct) break;
+    for (int i = 0; i < oct; i++) {
       s += a * vn(q / P * n + float(i) * 17.3, n); t += a; n *= 2.0; a *= 0.5;
     }
     return s / t;
@@ -685,10 +692,13 @@
   }
   void main() {
     vec2 q = v_uv * P, e = vec2(0.5 * P / ${STONE_N}.0, 0.0);
-    vec2 c = stone(q);
-    float gx = (stone(q + e.xy).x - stone(q - e.xy).x) / (2.0 * e.x);
-    float gy = (stone(q + e.yx).x - stone(q - e.yx).x) / (2.0 * e.x);
-    o = vec4(clamp(0.5 + vec2(gx, gy) * 0.25, 0.0, 1.0), clamp(c.y * 0.5, 0.0, 1.0), clamp(c.x / 14.0 + 0.5, 0.0, 1.0));
+    vec2 c = vec2(0.0), g = vec2(0.0);
+    for (int i = 0; i < u_five; i++) { // сама точка и четыре вокруг
+      vec2 d = i == 0 ? vec2(0.0) : i == 1 ? e.xy : i == 2 ? -e.xy : i == 3 ? e.yx : -e.yx, s = stone(q + d);
+      if (i == 0) c = s; else g += d * s.x;
+    }
+    g /= 2.0 * e.x * e.x;
+    o = vec4(clamp(0.5 + g * 0.25, 0.0, 1.0), clamp(c.y * 0.5, 0.0, 1.0), clamp(c.x / 14.0 + 0.5, 0.0, 1.0));
   }`;
 
   const FS_BRIGHT = `#version 300 es
@@ -732,8 +742,7 @@
     vec2 d = v_uv - 0.5, w = vec2(0.0);
     float ab = 0.0012 + u_ab * 0.006;
     // сжатый воздух преломляет всё, что за ним: снаружи гребня картина сдвинута к центру, внутри — от него
-    for (int i = 0; i < ${MAX_WARP}; i++) {
-      if (i >= u_nw) break;
+    for (int i = 0; i < u_nw; i++) {
       vec2 q = v_uv * vec2(${W}.0, u_vh) - u_w[i].xy;
       float r = length(q), x = (r - u_w[i].z) / (20.0 + 0.18 * u_w[i].z), k = max(0.0, 1.0 - x * x);
       w += q / max(r, 1.0) * 2.0 * x * k * k * u_w[i].w;
@@ -804,14 +813,56 @@
   // Программы сначала все отдаём драйверу и ни о чём не спрашиваем: тогда он собирает их разом на своих потоках.
   // Спросить, что вышло, — значит ждать, пока он закончит, поэтому это делает R.settle или первое обращение к u.
   let making = [], parallel = null; // программы, про которые ещё не спрашивали
-  function program(vs, fs, own) { // own — соберётся и проверится сама (geode-gl.js): игра её не ждёт
-    const p = gl.createProgram(), sh = [compile(gl.VERTEX_SHADER, vs), compile(gl.FRAGMENT_SHADER, fs)];
-    for (const s of sh) gl.attachShader(p, s);
-    gl.linkProgram(p);
-    let u = null;
-    const pr = { p, get u() { return u || (u = made(p, sh)); } };
-    if (!own) making.push(pr);
+  function program(vs, fs, own) { // own — для одного уровня (geode-gl.js, disco-gl.js): драйвер получит её, когда попросят, см. assemble
+    const p = gl.createProgram();
+    let sh = null, u = null;
+    const pr = {
+      p,
+      start() {
+        if (sh) return;
+        sh = [compile(gl.VERTEX_SHADER, vs), compile(gl.FRAGMENT_SHADER, fs)];
+        for (const s of sh) gl.attachShader(p, s);
+        gl.linkProgram(p);
+      },
+      get u() { if (!u) { pr.start(); u = made(p, sh); } return u; },
+    };
+    if (!own) { pr.start(); making.push(pr); }
     return pr;
+  }
+  const busy = pr => !!parallel && gl.getProgramParameter(pr.p, parallel.COMPLETION_STATUS_KHR) === false;
+  // Программы больших уровней собираются между кадрами, не больше двух сразу: начатую сборку не отменить, и если страницу в это время
+  // обновить или закрыть, Chrome стоит, пока драйвер не закончит всё, что ему отдали. now — этот список нужнее остальных.
+  // Ответ — обещание; его share — сколько уже собрано, 0…1
+  const jobs = new WeakMap();
+  let queue = [], pumping = false;
+  function assemble(list, now) {
+    let job = jobs.get(list);
+    if (!job) {
+      job = { wait: list.slice(), left: list.length };
+      job.done = new Promise((ok, no) => { job.ok = ok; job.no = no; });
+      job.done.catch(() => {});                  // ждать её может быть уже некому
+      Object.defineProperty(job.done, 'share', { get: () => 1 - job.left / list.length });
+      jobs.set(list, job); queue.push(job);
+      if (!pumping) pump();
+    }
+    if (now && queue.includes(job)) queue = [job, ...queue.filter(q => q !== job)];
+    return job.done;
+  }
+  async function pump() {
+    const drop = (job, e) => { queue = queue.filter(q => q !== job); if (e) job.no(e); else job.ok(); };
+    let going = [];
+    pumping = true;
+    while (queue.length) {
+      if (gl.isContextLost()) { for (const job of queue) drop(job, new Error('context')); break; }
+      going = going.filter(([pr, job]) => {
+        if (busy(pr)) return true;
+        try { pr.u; if (!--job.left) drop(job); } catch (e) { drop(job, e); }
+        return false;
+      });
+      for (let job; going.length < 2 && (job = queue.find(q => q.wait.length));) { const pr = job.wait.shift(); pr.start(); going.push([pr, job]); }
+      await new Promise(r => { setTimeout(r, 15); });
+    }
+    pumping = false;
   }
   function made(p, sh) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Shader: ' + (sh.map(s => gl.getShaderInfoLog(s) || '').join('') || gl.getProgramInfoLog(p)));
@@ -829,7 +880,7 @@
   R.settle = (wait = true) => {
     if (!making.length) return true;
     if (gl.isContextLost()) return false; // вернётся — build начнёт заново
-    if (!wait && parallel && making.some(pr => gl.getProgramParameter(pr.p, parallel.COMPLETION_STATUS_KHR) === false)) return false;
+    if (!wait && making.some(busy)) return false;
     making = [];
     for (const pr of [pMain, pBg, pBright, pBlur, pComp, pStone]) pr.u;
     uView = pMain.u.u_view;
@@ -1078,57 +1129,64 @@
     gl.useProgram(pMain.p);
   };
 
-  // Глыба с коньком (geode-gl.js): картинки и программы нужны одному уровню, поэтому приезжают, когда он близко.
-  // R.geodeReady — всё у видеокарты; до этого глыба нарисована простыми кусками
-  let geode = null, geodeOn = false;
-  R.geodeReady = false;
-  function initGeode() { geode = null; R.geodeReady = false; if (geodeOn) { geodeOn = false; R.geodeArt(); } }
-  R.geodeArt = (later = false) => { // later — пока только скачать
-    if (geodeOn || !R.ok || location.protocol === 'file:') return;
-    if (later) { AK.GeodeGL.fetch().catch(() => {}); return; }
-    geodeOn = true;
-    const mine = geode = AK.GeodeGL.painter(gl, program, full, VS_FULL, hdr);
-    mine.load().then(() => { if (geode === mine) R.geodeReady = true; }).catch(e => {
-      if (geode !== mine || gl.isContextLost()) return;
-      console.warn('No geode pictures:', e.message); geode = null; geodeOn = false;
-    });
+  // Большие уровни — глыба с коньком (geode-gl.js) и бальный зал (disco-gl.js) — со своими картинками и программами. Приезжают, когда
+  // уровень близко: art(true) — пока его выбирают: скачать картинки и собрать программы; art() — всё, и к видеокарте.
+  // R.geodeReady, R.discoReady — всё на месте. Не вышло — уровень нарисован просто, а через RETRY мс попробуем ещё раз
+  const RETRY = 5000, bigs = {};
+  function big(name, make) {
+    const flag = name + 'Ready', b = bigs[name] = { painter: null, asked: false, going: false, failed: 0 };
+    R[flag] = false;
+    b.art = (later = false) => {
+      if (R[flag] || b.going || !R.ok || location.protocol === 'file:' || (b.failed && performance.now() - b.failed < RETRY)) return;
+      const mine = b.painter = b.painter || make();
+      if (later) { mine.fetch().catch(() => {}); if (!R.software && !matchMedia('(pointer: coarse)').matches) mine.build(); return; } // на телефоне список бы дёргался
+      b.asked = b.going = true;
+      mine.load().then(() => { if (b.painter === mine) { R[flag] = true; b.going = false; b.failed = 0; } }).catch(e => {
+        if (b.painter !== mine || gl.isContextLost()) return;
+        console.warn(`No pictures for ${name}:`, e.message);
+        b.going = false; b.failed = performance.now(); // программы целы: в другой раз — только картинки
+      });
+    };
+    b.init = () => { b.painter = null; R[flag] = b.going = false; b.failed = 0; if (b.asked) b.art(); };
+    return b;
+  }
+  // Сколько уже готово, 0…1, если уровень ждёт своих картинок; null — ждать нечего: всё на месте или не вышло
+  R.coming = name => {
+    const b = bigs[name];
+    b.art();
+    return b.going && !b.failed ? b.painter.share() : null;
   };
-  R.geodeState = () => geode.state;
-  R.geodeData = () => geode.data;
+
+  const geode = big('geode', () => AK.GeodeGL.painter(gl, program, assemble, full, VS_FULL, hdr));
+  const initGeode = geode.init;
+  R.geodeArt = geode.art;
+  R.geodeState = () => geode.painter.state;
+  R.geodeData = () => geode.painter.data;
   // До R.begin: какие куски где, маска и лучи
-  R.geodePrepare = (dirty, src, t) => { geode.prepare(dirty, src, t); };
+  R.geodePrepare = (dirty, src, t) => { geode.painter.prepare(dirty, src, t); };
   // Дальше — среди обычных примитивов: накопленное уходит на экран раньше
   R.geodeFrame = art => {
     flush();
-    geode.frame({ view, w: canvas.width, h: canvas.height, vy: [(V1 - V0) / H, 1 - V1 / H], gi: R.gi ? 1 : 0, top: { n: top.n, p: top.ps, d: top.d, c: top.c } }, art);
+    geode.painter.frame({ view, w: canvas.width, h: canvas.height, vy: [(V1 - V0) / H, 1 - V1 / H], gi: R.gi ? 1 : 0, top: { n: top.n, p: top.ps, d: top.d, c: top.c } }, art);
     gl.useProgram(pMain.p);
   };
-  R.geodeDraw = (mode, n) => { flush(); geode.draw(mode, n); gl.useProgram(pMain.p); };
+  R.geodeDraw = (mode, n) => { flush(); geode.painter.draw(mode, n); gl.useProgram(pMain.p); };
 
-  // Зеркальный шар и его зал (disco-gl.js) — так же: приезжают, когда уровень близко. R.hall — свет зала в этом кадре (disco-draw.js)
-  let disco = null, discoOn = false;
-  R.discoReady = false; R.hall = null;
-  function initDisco() { disco = null; R.discoReady = false; R.hall = null; if (discoOn) { discoOn = false; R.discoArt(); } }
-  R.discoArt = (later = false) => {
-    if (discoOn || !R.ok || location.protocol === 'file:') return;
-    if (later) { AK.DiscoGL.fetch().catch(() => {}); return; }
-    discoOn = true;
-    const Q = AK.DiscoGL, mine = disco = Q.painter(gl, program, full, VS_FULL, hdr, FS_BG.replace('precision highp float;', 'precision highp float;\n#define HALL\n' + Q.LIB + Q.HALL));
-    mine.load().then(() => { if (disco === mine) R.discoReady = true; }).catch(e => {
-      if (disco !== mine || gl.isContextLost()) return;
-      console.warn('No ballroom pictures:', e.message); disco = null; discoOn = false;
-    });
-  };
-  R.discoState = () => disco.state;
-  R.discoData = () => disco.data;
-  R.discoPrepare = e => { disco.prepare(e, canvas.width, canvas.height); }; // до R.begin: пятна на стенах
-  R.discoDraw = (mode, e, n) => { flush(); disco.draw(mode, view, canvas.width, e, n); gl.useProgram(pMain.p); };
+  // R.hall — свет зала в этом кадре (disco-draw.js)
+  R.hall = null;
+  const disco = big('disco', () => { const Q = AK.DiscoGL; return Q.painter(gl, program, assemble, full, VS_FULL, hdr, FS_BG.replace('precision highp float;', 'precision highp float;\n#define HALL\n' + Q.LIB + Q.HALL)); });
+  const initDisco = () => { R.hall = null; disco.init(); };
+  R.discoArt = disco.art;
+  R.discoState = () => disco.painter.state;
+  R.discoData = () => disco.painter.data;
+  R.discoPrepare = e => { disco.painter.prepare(e, canvas.width, canvas.height); }; // до R.begin: пятна на стенах
+  R.discoDraw = (mode, e, n) => { flush(); disco.painter.draw(mode, view, canvas.width, e, n); gl.useProgram(pMain.p); };
 
   // Гость зала: false — его картинка ещё не приехала
-  R.discoInvite = kind => { if (disco) disco.invite(kind); };
-  R.discoRay = (...a) => { if (!R.discoReady) return; flush(); disco.ray(view, ...a); gl.useProgram(pMain.p); };
-  R.discoKey = (e, x, y, s, a, tilt, k) => { if (!R.discoReady) return false; flush(); disco.key(view, canvas.width, e, x, y, s, a, tilt, k); gl.useProgram(pMain.p); return true; };
-  R.discoGuest = (kind, e, o) => { if (!R.discoReady || !disco.here(kind)) return false; flush(); disco.guest(kind, view, e, o); gl.useProgram(pMain.p); return true; };
+  R.discoInvite = kind => { if (disco.painter) disco.painter.invite(kind); };
+  R.discoRay = (...a) => { if (!R.discoReady) return; flush(); disco.painter.ray(view, ...a); gl.useProgram(pMain.p); };
+  R.discoKey = (e, x, y, s, a, tilt, k) => { if (!R.discoReady) return false; flush(); disco.painter.key(view, canvas.width, e, x, y, s, a, tilt, k); gl.useProgram(pMain.p); return true; };
+  R.discoGuest = (kind, e, o) => { if (!R.discoReady || !disco.painter.here(kind)) return false; flush(); disco.painter.guest(kind, view, e, o); gl.useProgram(pMain.p); return true; };
 
   R.resize = function (pw, ph) {
     if (!R.ok) return;
@@ -1184,7 +1242,7 @@
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
     gl.viewport(0, 0, STONE_N, STONE_N);
     gl.disable(gl.BLEND);
-    gl.useProgram(pr.p);
+    gl.useProgram(pr.p); gl.uniform1i(pr.u.u_five, 5);
     full();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(t.fb);
@@ -1358,7 +1416,7 @@
     gl.disable(gl.BLEND);
     const gi = R.gi ? 1 : 0;
     if (gi) bindTex(3, AK.GI.light.tex);
-    const bg = R.hall ? disco.bg : pBg, u = bg.u;
+    const bg = R.hall ? disco.painter.bg : pBg, u = bg.u;
     gl.useProgram(bg.p);
     gl.uniform1f(u.u_time, time);
     gl.uniform3fv(u.u_c1, c1);
@@ -1381,7 +1439,7 @@
     const live = R.skyEvery && liveSky; // остановили — снова сама картина
     gl.uniform4fv(u.u_skyr, live ? SKY_RECT : WHOLE);
     gl.uniform1f(u.u_skyl, live ? 0 : Math.max(0, Math.log2(skyW * 0.5 / canvas.width) - 0.25));
-    if (R.hall) disco.hall(u, R.hall); else bindTex(6, live ? liveSky.tex : skyTex);
+    if (R.hall) disco.painter.hall(u, R.hall); else bindTex(6, live ? liveSky.tex : skyTex);
     waterUniforms(u);
     full();
     const t = msaa || T.scene;

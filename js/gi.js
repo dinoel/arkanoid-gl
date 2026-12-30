@@ -119,8 +119,7 @@
     float t0 = u_r0 * (p4 - 1.0) / 3.0, t1 = u_r0 * (p4 * 4.0 - 1.0) / 3.0;
     float slack = 3.0 * sp + 1.0 + (g - sp) * 0.7072;
     int near = 0;
-    for (int i = 0; i < ${MAXS}; i++) {
-      if (i >= u_ns) break;
+    for (int i = 0; i < u_ns; i++) {
       vec2 v = probe - u_src[i].xy;
       float D = length(v), r = abs(u_src[i].z);
       if (D + r <= t0 - slack || D - r >= t1 + slack) continue;

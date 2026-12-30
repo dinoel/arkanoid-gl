@@ -18,7 +18,10 @@
   M.FS_COGS = `#version 300 es
   precision highp float;
   in vec2 v_uv; out vec4 o;
+  // Всегда 5. Видеокарта Windows разворачивает петли с известной длиной: 9 проб × 5 × 5 колёс подряд она собирала бы 15 секунд
+  uniform int u_five;
   const float PI = 3.14159265, TAU = 6.2831853;
+  vec2 around(int i) { return i == 0 ? vec2(0.0) : i == 1 ? vec2(1.0, 0.0) : i == 2 ? vec2(-1.0, 0.0) : i == 3 ? vec2(0.0, 1.0) : vec2(0.0, -1.0); }
   float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
   // Диск и зубья: к концу уже, кончик скруглён
   float teeth(vec2 p) {
@@ -46,11 +49,12 @@
   }
   float body(vec2 p, int k) { return max(teeth(p), -cutout(p, k)); }
   float dist(vec2 p, int k) { // настоящее расстояние до края
-    float d = body(p, k), h = 0.0015; vec2 g = vec2(body(p + vec2(h, 0.0), k) - body(p - vec2(h, 0.0), k), body(p + vec2(0.0, h), k) - body(p - vec2(0.0, h), k)) / (2.0 * h);
-    return d / max(length(g), 0.6);
+    float d = 0.0, h = 0.0015; vec2 g = vec2(0.0);
+    for (int i = 0; i < u_five; i++) { vec2 e = around(i); float b = body(p + e * h, k); if (i == 0) d = b; g += e * b; }
+    return d / max(length(g) / (2.0 * h), 0.6);
   }
-  float rise(vec2 p, int k) { // высота
-    float r = length(p), d = dist(p, k), h = 1.0 - pow(1.0 - clamp(-d / 0.020, 0.0, 1.0), 2.2);
+  float rise(vec2 p, float d, int k) { // высота; d — расстояние до края
+    float r = length(p), h = 1.0 - pow(1.0 - clamp(-d / 0.020, 0.0, 1.0), 2.2);
     h += 0.55 * smoothstep(0.350, 0.364, r);                                         // обод толще спиц
     h -= 0.70 * exp(-pow((r - 0.400) / 0.0065, 2.0));                                // канавка на нём
     h += 0.9 * (1.0 - smoothstep(0.088, 0.104, r));                                  // ступица
@@ -61,10 +65,12 @@
   void main() {
     vec2 c = v_uv * vec2(4.0, 2.0), id = floor(c); int k = int(id.x + id.y * 4.0);
     vec4 s = vec4(0.0);
-    for (int i = 0; i < 9; i++) { // сглажено
+    for (int i = 0; i < u_five * 2 - 1; i++) { // сглажено
       vec2 p = (fract(c) + (vec2(i % 3, i / 3) - 1.0) / ${f1(3 * CELL)} - 0.5) * 1.2; float e = 0.0022;
-      vec2 g = vec2(rise(p + vec2(e, 0.0), k) - rise(p - vec2(e, 0.0), k), rise(p + vec2(0.0, e), k) - rise(p - vec2(0.0, e), k)) / (2.0 * e);
-      float d = dist(p, k), a = 1.0 - smoothstep(-0.0015, 0.0015, d), r = length(p);
+      float d = 0.0; vec2 g = vec2(0.0);
+      for (int j = 0; j < u_five; j++) { vec2 w = around(j), u = p + w * e; float near = dist(u, k); if (j == 0) d = near; else g += w * rise(u, near, k); }
+      g /= 2.0 * e;
+      float a = 1.0 - smoothstep(-0.0015, 0.0015, d), r = length(p);
       vec3 n = normalize(vec3(-g * 0.0165, 1.0));
       float ao = 0.45 + 0.55 * smoothstep(0.0, 0.030, -d); ao *= 1.0 - 0.45 * exp(-pow((r - 0.112) / 0.012, 2.0)) - 0.35 * exp(-pow((r - 0.350) / 0.010, 2.0)) - 0.5 * exp(-pow((r - 0.400) / 0.007, 2.0));
       s += vec4(n.xy * a, ao * a, a);

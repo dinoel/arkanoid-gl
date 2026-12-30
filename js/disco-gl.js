@@ -56,7 +56,7 @@
   }
   float wetness(float dry) { return 0.25 + 0.75 * dry; } // под водой лучи глохнут
   vec2 huv(vec2 p) { return (p - vec2(${f1(BOX[0])}, ${f1(BOX[1])})) / vec2(${f1(BOX[2])}, ${f1(BOX[3])}); }
-  vec3 spotsAt(vec2 p) { return texture(u_hs, vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y)).rgb; }
+  vec3 spotsAt(vec2 p) { return textureLod(u_hs, vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y), 0.0).rgb; }
   // Цвет сухого зала в точке снимка p (px поля). add — свет игры, который тоже падает на стены; wet — здесь вода
   vec3 hall(vec2 p, float lod, vec3 add, out float wet) {
     vec2 uv = huv(p);
@@ -64,7 +64,7 @@
     wet = 1.0 - l.a;
     vec3 c = a.rgb * a.rgb * (u_csea * l.r * l.r + u_clamp * l.g * l.g + u_cball * l.b * l.b + spotsAt(p) * l.b + add);
     if (a.a < 0.995) c = mix(outside(p) + spotsAt(p) * 0.13, c, a.a); // стёкла пыльные: свет на них виден, но слабо
-    return c + texture(u_hr, vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y)).rgb * wetness(l.a);
+    return c + textureLod(u_hr, vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y), 0.0).rgb * wetness(l.a);
   }`;
   Q.LIB = LIB; Q.HALL = HALL;
 
@@ -86,8 +86,7 @@
     vec3 P = vec3(d.x / ${f1(UNIT)} * s, -d.y / ${f1(UNIT)} * s, EYE - EYE * s);
     float dist = max(length(P), 0.5);
     vec3 w = P / dist, sum = vec3(0.0);
-    for (int i = 0; i < ${LAMPS}; i++) {
-      if (i >= u_n) break;
+    for (int i = 0; i < u_n; i++) {
       vec3 l = u_l[i], h = w + l;
       float hl = length(h);
       if (hl < 0.12) continue; // за шаром, в его тени
@@ -182,8 +181,8 @@
   // Вспышки: зеркало поймало прожектор или мяч
   vec3 glints(vec3 pt, vec3 r, float wide) {
     vec3 s = vec3(0.0);
-    for (int i = 0; i < ${LAMPS}; i++) { if (i >= u_n) break; float d = dot(r, u_l[i]); s += u_c[i] * beamOn(u_bm[i], pt.xy / RB) * (smoothstep(1.0 - 0.012 * wide, 1.0 - 0.002 * wide, d) * 2.6 + 0.10 * pow(max(d, 0.0), 14.0)); }
-    for (int i = 0; i < ${BALLS}; i++) { if (i >= u_nb) break; vec3 q = u_b[i].xyz - pt; float m = dot(q, r); if (m > 0.0) { float d2 = dot(q, q) - m * m; s += u_bc[i] * (exp(-d2 * 60.0) * 2.0 + exp(-d2 * 5.0) * 0.28) * u_b[i].w; } }
+    for (int i = 0; i < u_n; i++) { float d = dot(r, u_l[i]); s += u_c[i] * beamOn(u_bm[i], pt.xy / RB) * (smoothstep(1.0 - 0.012 * wide, 1.0 - 0.002 * wide, d) * 2.6 + 0.10 * pow(max(d, 0.0), 14.0)); }
+    for (int i = 0; i < u_nb; i++) { vec3 q = u_b[i].xyz - pt; float m = dot(q, r); if (m > 0.0) { float d2 = dot(q, q) - m * m; s += u_bc[i] * (exp(-d2 * 60.0) * 2.0 + exp(-d2 * 5.0) * 0.28) * u_b[i].w; } }
     return s;
   }`;
   const FS_BALL = `#version 300 es
@@ -220,7 +219,9 @@
     float cut = smoothstep(0.0, 1.0, st.b);
     // рёбра каркаса остаются и в дырах
     float rib = 1.0 - smoothstep(0.007 - px, 0.007 + px, big);
-    if (st.r > 0.1 || cut < 1.0) {
+    bool glass = st.r > 0.1 || cut < 1.0; vec4 deep = vec4(0.0);
+    if (!glass || cut > 0.0) deep = mech(q, u_px); // шкатулка видна в дыру или сквозь открытую скорлупу
+    if (glass) {
       vec2 sf = fract(f * 2.0), se = min(sf, 1.0 - sf) * wide * 0.5;
       float bf = floor(bc * 2.0), lf = floor(lc * 2.0), id = bf * 57.0 + lf, n2 = cnt * 2.0;
       float ln = (lf + 0.5) / n2 * TAU + u_phi;
@@ -247,9 +248,8 @@
       c *= 0.62 + 0.38 * N.z;
       // лампа шкатулки светит в трещины и по кромкам вокруг дыр
       c += WARM * WARM * u_me.w * crackle * (0.55 + 0.45 * sin(id * 2.0 + u_ms.w * 1.7)) * (0.35 + 0.65 * N.z) * 1.5;
-      if (cut > 0.0) c = mix(c, mech(q, u_px).rgb, cut);
+      if (cut > 0.0) c = mix(c, deep.rgb, cut);
     } else {
-      vec4 deep = mech(q, u_px);
       c = deep.rgb; al = deep.a;
       float th = 0.028, wall = smoothstep(th + px, th * 0.4, e.y) * step(f.y, 0.5) + 0.6 * smoothstep(th + px, th * 0.4, e.x) * step(f.x, 0.5); // толщина стенки
       vec3 glow = WARM * u_me.w * (0.10 + 0.55 * (1.0 - N.z));             // кромку дыры лампа освещает изнутри
@@ -315,7 +315,7 @@
   uniform sampler2D u_a, u_b, u_hs, u_hr; uniform vec4 u_hv, u_fr, u_fs, u_k; uniform vec3 u_put, u_csea, u_clamp, u_cball; // u_fr: углы двух кадров на листе; u_fs: размер кадра, доля второго, 1 — призрак; u_k: видно, светится, сколько света от шара, яркость
   vec4 one(sampler2D t, vec2 u) { vec4 a = texture(t, u_fr.xy + u * u_fs.xy), b = texture(t, u_fr.zw + u * u_fs.xy); a.rgb *= a.a; b.rgb *= b.a; return mix(a, b, u_fs.z); }
   vec3 two(vec2 u) { return mix(texture(u_b, u_fr.xy + u * u_fs.xy), texture(u_b, u_fr.zw + u * u_fs.xy), u_fs.z).rgb; }
-  vec3 spot(vec2 p) { vec2 u = vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y); return texture(u_hs, u).rgb + texture(u_hr, u).rgb * 2.5; } // пятно и дымка вокруг него
+  vec3 spot(vec2 p) { vec2 u = vec2(p.x / 720.0, 1.0 - (p.y - u_hv.x) / u_hv.y); return textureLod(u_hs, u, 0.0).rgb + textureLod(u_hr, u, 0.0).rgb * 2.5; } // пятно и дымка вокруг него
   void main() {
     float t = u_hv.z, over = u_put.y > 0.0 ? u_put.y - v_f.y : 1e3, image = u_put.x;
     vec2 u = v_u;
@@ -376,10 +376,9 @@
   Q.guest = kind => drawn[kind] || (drawn[kind] = Promise.all(GUESTS[kind].files.map(f => fetch(DIR + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.blob(); }))));
   const pause = () => new Promise(r => { setTimeout(r, 20); });
 
-  Q.painter = function (gl, program, full, VS_FULL, hdr, bgSource) {
+  Q.painter = function (gl, program, make, full, VS_FULL, hdr, bgSource) {
     const pSpots = program(VS_FULL, FS_SPOTS, true), pRays = program(VS_FULL, FS_RAYS, true), pBall = program(VS_FULL2, FS_BALL, true), pFly = program(VS_FLY, FS_FLY, true), pBox = program(VS_FULL2, FS_BOX, true);
-    const pCogs = program(VS_FULL, M.FS_COGS, true), pMap = program(VS_FULL, M.FS_MAP, true), pKey = program(VS_FULL2, M.FS_KEY(LIB, HALL, ROOM), true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), pGuest = program(VS_GUEST, FS_GUEST, true), pRay = program(VS_RAY, FS_RAY, true), all = [pSpots, pRays, pBall, pFly, pBox, pCogs, pMap, pKey, pDepth, pBg, pGuest, pRay];
-    const parallel = gl.getExtension('KHR_parallel_shader_compile');
+    const pCogs = program(VS_FULL, M.FS_COGS, true), pMap = program(VS_FULL, M.FS_MAP, true), pKey = program(VS_FULL2, M.FS_KEY(LIB, HALL, ROOM), true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), pGuest = program(VS_GUEST, FS_GUEST, true), pRay = program(VS_RAY, FS_RAY, true), all = [pBall, pBox, pBg, pCogs, pKey, pSpots, pRays, pFly, pMap, pDepth, pGuest, pRay]; // долгие — первыми
     const A = { bg: pBg, state: new Uint8Array(ROUND * BELTS * 4) }, tex = {}, data = A.data = new Float32Array(MAX * FL);
     const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
     function texture(min, mag = min) {
@@ -409,12 +408,16 @@
       img.close();
       return [t, s];
     }
+    // Программы — отдельно и заранее, пока выбирают уровень; now — уже ждут. share — сколько готово из всего, 0…1
+    let sent = 0;
+    A.fetch = Q.fetch;
+    A.build = now => make(all, now);
+    A.share = () => 0.6 * make(all).share + 0.4 * sent;
     A.load = async () => {
-      const f = await Q.fetch();
-      while (parallel && all.some(q => gl.getProgramParameter(q.p, parallel.COMPLETION_STATUS_KHR) === false)) await pause();
-      for (const q of all) q.u;
-      tex.paint = (await picture(f[0], gl.LINEAR, true))[0]; await pause();
-      tex.light = (await picture(f[1], gl.LINEAR, true))[0]; await pause();
+      const programs = A.build(true), f = await Q.fetch();
+      await programs;
+      tex.paint = (await picture(f[0], gl.LINEAR, true))[0]; sent = 0.25; await pause();
+      tex.light = (await picture(f[1], gl.LINEAR, true))[0]; sent = 0.5; await pause();
       const [d, [w, h]] = await picture(f[2], gl.NEAREST);
       tex.z = hdr ? blank(w, h, gl.LINEAR) : d;
       if (hdr) { onto(tex.z, w, h); gl.useProgram(pDepth.p); bind(0, d); gl.uniform1i(pDepth.u.u_d, 0); full(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteTexture(d); }
@@ -425,7 +428,8 @@
         tex.cogs = blank(w, h, gl.LINEAR, true);
         for (let y = 0; y < h; y += step) {
           if (gl.isContextLost()) throw new Error('context');
-          onto(tex.cogs, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y, w, step); gl.useProgram(pCogs.p); full(); gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          onto(tex.cogs, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y, w, step); gl.useProgram(pCogs.p); gl.uniform1i(pCogs.u.u_five, 5); full(); gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          sent = 0.5 + 0.5 * y / h;
           await pause();
         }
         bind(0, tex.cogs); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);

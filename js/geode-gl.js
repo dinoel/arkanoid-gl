@@ -114,16 +114,14 @@
       c *= Gk / (1.0 + 0.9 * lum(c)); // у самого источника камень не выгорает
       s += c * mix(So, side(g / max(m, 1e-6)), k);
     }
-    for (int i = 0; i < ${SPOTS}; i++) {
-      if (i >= u_ns) break;
+    for (int i = 0; i < u_ns; i++) {
       vec2 d = p - u_sp[i].xy; float D = max(length(d), 1e-3);
       float k = u_sd[i].z < -1.0 ? 1.0 : smoothstep(u_sd[i].z, u_sd[i].w, dot(d / D, u_sd[i].xy));
       if (k <= 0.0) continue;
       float R = sqrt(D * D + 3600.0);
       s += u_sc[i] * (k * 0.42 * u_sp[i].z / R * (0.45 + 0.55 * smoothstep(0.0, 110.0, D)) * mix(side(-d / D), So, 3600.0 / (R * R)));
     }
-    for (int i = 0; i < ${LIGHTS}; i++) {
-      if (i >= u_nl) break;
+    for (int i = 0; i < u_nl; i++) {
       vec2 d = u_lp[i].xy - p; float q = dot(d, d), r = u_lp[i].w * u_lp[i].w, h = u_lp[i].z * u_lp[i].z;
       if (q > r * 16.0) continue;
       float k = r / (r + 6.0 * q) * smoothstep(16.0, 6.0, q / r);
@@ -139,8 +137,12 @@
   }`;
 
   // u_mode: 0 — тень, 1 — камень, 2 — статуя, 3 — осколок, 4 — лучи, 5 — корни, 6 — лава
+  // Каждый из двух текстов ниже собирается дважды — с ROCK (SEA) и без: программа вдвое короче собирается втрое быстрее,
+  // а Direct3D в Windows собирает их долго
+  const part = (name, text) => text.replace('#version 300 es', '#version 300 es\n  #define ' + name);
   const FS = LIT + `
   uniform sampler2D u_field, u_glow, u_cb, u_ha, u_mask;
+  #ifdef ROCK
   // ---------- Камень ----------
   float edge(vec2 q) { return textureLod(u_field, (q - ORG) / SIDE, 0.0).r * 24.0; }
   vec2 slope(vec2 q) { const float e = 1.6; return vec2(edge(q + vec2(e, 0.0)) - edge(q - vec2(e, 0.0)), edge(q + vec2(0.0, e)) - edge(q - vec2(0.0, e))) / (2.0 * e); }
@@ -181,16 +183,17 @@
     ivec2 k = cell(q);
     vec4 a = stA(k.x);
     Ro = v_rot.xy; Ti = vec2(0.0);
-    if (k.x < 0 || own(a) != me) return wall(q, me);
-    vec4 b = stB(k.x), na = stA(k.y), nb = stB(k.y), cc = stC(k.x);
+    vec4 cc = stC(k.x);
     vec3 f = textureLod(u_field, uv, 0.0).rgb * vec3(24.0, 48.0, 48.0) - vec3(0.0, 0.0, 8.0);
+    float set = 0.0; bool air = k.x < 0 || own(a) != me; // здесь пролом
+    if (!air && cc.g > 0.0) { // стекло затягивает пролом от краёв к середине
+      set = smoothstep(0.0, 0.1, cc.g * 1.5 - 0.95 * clamp(f.x / 24.0, 0.0, 1.0) - 0.4 * vn(q * 0.12));
+      air = set <= 0.0;
+    }
+    if (air) return wall(q, me); // стенка зовётся в одном месте: каждый вызов Direct3D собирает заново, и долго
+    vec4 b = stB(k.x), na = stA(k.y), nb = stB(k.y);
     bool open = k.y < 0 || own(na) != me;
     float d = k.y < 0 ? min(f.x, f.z) : f.x, cut = open ? smoothstep(0.1, 1.3, d) : 1.0;
-    float set = 0.0;
-    if (cc.g > 0.0) { // стекло затягивает пролом от краёв к середине
-      set = smoothstep(0.0, 0.1, cc.g * 1.5 - 0.95 * clamp(f.x / 24.0, 0.0, 1.0) - 0.4 * vn(q * 0.12));
-      if (set <= 0.0) return wall(q, me);
-    }
     // корка осыпается от краёв пятнами
     float bare = 0.0;
     vec3 paint, p2; vec4 D2; float S2;
@@ -285,6 +288,8 @@
     return vec4(tame(c), 1.0) * cut;
   }
 
+  void main() { o = rock(); }
+  #else
   // ---------- Статуя ----------
   vec4 horse() {
     vec4 x = textureLod(u_a, v_src, u_lod), y = textureLod(u_b, v_src, u_lod);
@@ -360,8 +365,7 @@
   }
 
   void main() {
-    if (u_mode == 1) o = rock();
-    else if (u_mode == 2) o = horse();
+    if (u_mode == 2) o = horse();
     else if (u_mode == 3) o = shard();
     else if (u_mode == 5) o = root();
     else if (u_mode == 6) o = lava();
@@ -370,7 +374,8 @@
       if (u_mode == 0) o = vec4(0.0, 0.004, 0.012, 1.0) * min(1.0, textureLod(u_mask, uv, 0.0).r * 1.5) * v_ex.w;
       else { vec3 c = textureLod(u_mask, uv, 0.0).rgb; o = vec4(max(c + (h21(gl_FragCoord.xy) - 0.5) / 160.0 * step(0.002, c.r), 0.0) * v_ex.w, 0.0); }
     }
-  }`;
+  }
+  #endif`;
 
   const [FX0, FX1, FY0, FY1] = ART.frost;
   // u_mode: FROST — тонкие кристаллы, BEAST — мурена и руда, FRY — малёк, INK — чернила, FALLS — водопад, FOAM — где вода падает в море, SEA — живой свет под
@@ -378,6 +383,7 @@
   const FS_LIFE = LIT + `
   // u_a, u_b — краска и свет, u_ca — порядок роста игл
   // v_src — точка чертежа
+  #ifndef SEA
   vec4 frost() {
     ivec2 k = cell(v_src);
     vec4 a = stA(k.x), c = stC(k.x);
@@ -427,11 +433,18 @@
     float k = smoothstep(v_ex.z, v_ex.z - 150.0, d) * (0.8 + 0.2 * smoothstep(0.35, 0.7, n)) * v_ex.w;
     k *= smoothstep(905.0, 760.0, v_pos.y + 60.0 * (w.x - 0.5));                          // к воде редеет: ракетку видно
     float hole = 0.0;
-    for (int i = 0; i < ${LIGHTS}; i++) { if (i >= u_nl) break; vec2 e = v_pos - u_lp[i].xy; float r = u_lp[i].w * 1.25; hole = max(hole, exp(-dot(e, e) / (r * r)) * min(1.0, lum(u_lc[i]) * 1.3)); }
+    for (int i = 0; i < u_nl; i++) { vec2 e = v_pos - u_lp[i].xy; float r = u_lp[i].w * 1.25; hole = max(hole, exp(-dot(e, e) / (r * r)) * min(1.0, lum(u_lc[i]) * 1.3)); }
     k *= 1.0 - 0.9 * hole * (0.8 + 0.4 * n);
     vec3 c = vec3(0.006, 0.007, 0.018) + vec3(0.03, 0.035, 0.07) * pow(smoothstep(0.42, 0.8, n), 2.0) + vec3(0.08, 0.1, 0.13) * hole * k * w.y;
     return vec4(c * k, k);
   }
+  void main() {
+    if (u_mode == ${Q.FROST}) o = frost();
+    else if (u_mode == ${Q.BEAST}) o = beast();
+    else if (u_mode == ${Q.FRY}) o = fry();
+    else o = ink();
+  }
+  #else
   // v_src: поперёк −1…1 и вдоль, px; v_ex: полуширина, сила, длина
   vec4 falls() {
     float t = u_live.x, x = v_src.x, y = v_src.y, fall = y * 0.0125 - t * 6.5;
@@ -501,15 +514,12 @@
     return vec4(tame(c) * al, al);
   }
   void main() {
-    if (u_mode == ${Q.FROST}) o = frost();
-    else if (u_mode == ${Q.BEAST}) o = beast();
-    else if (u_mode == ${Q.FRY}) o = fry();
-    else if (u_mode == ${Q.INK}) o = ink();
-    else if (u_mode == ${Q.FALLS}) o = falls();
+    if (u_mode == ${Q.FALLS}) o = falls();
     else if (u_mode == ${Q.FOAM}) o = plunge();
     else if (u_mode == ${Q.SEA}) o = sea();
     else o = jet();
-  }`;
+  }
+  #endif`;
 
   // Краску со рассеянным светом — в одну картинку, четыре света — в другую
   const FS_PACK = `#version 300 es
@@ -529,9 +539,8 @@
   Q.fetch = () => files || (files = Promise.all(FILES.map(f => fetch(DIR + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.blob(); }))).catch(e => { files = null; throw e; }));
   const pause = () => new Promise(r => { setTimeout(r, 20); });
 
-  Q.painter = function (gl, program, full, VS_FULL, hdr) {
-    const pr = program(VS, FS, true), pLife = program(VS, FS_LIFE, true), pMask = program(VS_FULL, FS_MASK, true), pRays = program(VS_FULL, FS_RAYS, true), pPack = program(VS_FULL, FS_PACK, true);
-    const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  Q.painter = function (gl, program, make, full, VS_FULL, hdr) {
+    const pRock = program(VS, part('ROCK', FS), true), pr = program(VS, FS, true), pLife = program(VS, FS_LIFE, true), pSea = program(VS, part('SEA', FS_LIFE), true), pMask = program(VS_FULL, FS_MASK, true), pRays = program(VS_FULL, FS_RAYS, true), pPack = program(VS_FULL, FS_PACK, true);
     const P = { ready: false }, tex = {}, state = new Uint8Array(Q.CELLS * 3 * 4);
     const data = P.data = new Float32Array(MAX * FL);
     const vao = gl.createVertexArray(), vbo = gl.createBuffer();
@@ -559,11 +568,16 @@
       img.close();
       return [t, s];
     }
+    // Программы — отдельно и заранее, пока выбирают уровень; now — уже ждут. share — сколько готово из всего, 0…1
+    const all = [pRock, pLife, pr, pSea, pMask, pRays, pPack];
+    let sent = 0;
+    P.fetch = Q.fetch;
+    P.build = now => make(all, now);
+    P.share = () => 0.6 * make(all).share + 0.4 * sent;
     // Картинки приходят по одной, с передышкой: игра в это время идёт
     P.load = async () => {
-      const f = await Q.fetch();
-      while (parallel && [pr, pLife, pMask, pRays, pPack].some(q => gl.getProgramParameter(q.p, parallel.COMPLETION_STATUS_KHR) === false)) await pause();
-      for (const q of [pr, pLife, pMask, pRays, pPack]) q.u;
+      const programs = P.build(true), f = await Q.fetch();
+      await programs;
       for (const [i, name, alpha, lone] of [[0, 's', false], [2, 'c', false], [4, 'h', true], [9, 'r', true], [12, 'b', true], [14, 'f', true], [17, 'y', true, true]]) { // lone — свет уже в краске
         const [p, [w, h]] = await picture(f[i], alpha ? gl.RGBA8 : gl.RGB8, alpha ? gl.RGBA : gl.RGB, gl.LINEAR);
         const l = lone ? null : (await picture(f[i + 1], gl.R8, gl.RED, gl.LINEAR))[0];
@@ -578,6 +592,7 @@
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.deleteTexture(p); if (l) gl.deleteTexture(l);
+        sent += 1 / 8;
         await pause();
       }
       tex.glow = (await picture(f[6], gl.RGB8, gl.RGB, gl.LINEAR))[0];
@@ -587,6 +602,7 @@
       const pf = program(VS_FULL, `#version 300 es
         precision highp float; uniform sampler2D u_l; out vec4 o;
         void main() { ivec2 p = ivec2(gl_FragCoord.xy); o = vec4(texelFetch(u_l, p, 0).r, texelFetch(u_l, p + ivec2(${fw / 3}, 0), 0).r, texelFetch(u_l, p + ivec2(${2 * fw / 3}, 0), 0).r, 1.0); }`, true);
+      await make([pf]);
       onto(tex.field, fw / 3, fh); gl.useProgram(pf.p); bind(1, fl); gl.uniform1i(pf.u.u_l, 1); full();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.deleteTexture(fl); gl.deleteProgram(pf.p); gl.deleteProgram(pPack.p);
@@ -619,14 +635,15 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     };
     const lp = new Float32Array(LIGHTS * 4), lc = new Float32Array(LIGHTS * 3);
-    // Общее для всех слоёв кадра. env — что знает renderer.js (вид, свет, прожекторы), art — что знает geode-draw.js
-    let lifeEnv = null, lifeArt = null;            // вторая программа получает то же самое, но только когда понадобится
-    P.frame = (env, art) => {
-      lifeEnv = env; lifeArt = art;
+    // Общее для всех слоёв кадра. env — что знает renderer.js (вид, свет, прожекторы), art — что знает geode-draw.js. Каждая программа получает
+    // это в первый раз, когда понадобится в этом кадре
+    let env = null, art = null; const told = new Set();
+    P.frame = (e, a) => {
+      env = e; art = a; told.clear();
       P.px = env.w / 720;                          // точек экрана на px поля
-      setup(pr, env, art);
     };
-    function setup(q, env, art) {
+    const use = q => { if (told.has(q)) gl.useProgram(q.p); else { told.add(q); setup(q); } return q.u; };
+    function setup(q) {
       const u = q.u;
       gl.useProgram(q.p);
       gl.uniform4fv(u.u_view, env.view); gl.uniform2f(u.u_res, env.w, env.h); gl.uniform2f(u.u_vy, env.vy[0], env.vy[1]);
@@ -644,8 +661,7 @@
     P.draw = (mode, n) => {
       if (!n) return;
       if (mode >= Q.FROST) { life(mode, n); return; }
-      const u = pr.u, stone = mode === 1 || mode === 3;
-      gl.useProgram(pr.p);
+      const u = use(mode === 1 ? pRock : pr), stone = mode === 1 || mode === 3;
       gl.uniform1i(u.u_mode, mode);
       gl.uniform1f(u.u_lod, Math.max(0, Math.log2((mode === 2 ? 2 : mode === 5 ? 1.8 : 1024 / ART.side) / P.px)));
       bind(9, tex.id); bind(8, tex.state); bind(7, tex.field); bind(10, tex.glow);
@@ -659,8 +675,7 @@
       gl.drawArrays(gl.TRIANGLES, 0, n);
     }
     function life(mode, n) {
-      const u = pLife.u, [a, b, per] = mode === Q.FROST ? [tex.fa, tex.fb, 2] : mode === Q.FRY ? [tex.ya, tex.fb, 2.2] : [tex.ba, tex.bb, ART.beast.k];
-      if (lifeEnv) { setup(pLife, lifeEnv, lifeArt); lifeEnv = null; } else gl.useProgram(pLife.p);
+      const u = use(mode === Q.FROST || mode === Q.BEAST || mode === Q.FRY || mode === Q.INK ? pLife : pSea), [a, b, per] = mode === Q.FROST ? [tex.fa, tex.fb, 2] : mode === Q.FRY ? [tex.ya, tex.fb, 2.2] : [tex.ba, tex.bb, ART.beast.k];
       gl.uniform1i(u.u_mode, mode);
       gl.uniform1f(u.u_lod, Math.max(0, Math.log2(per / P.px)));
       bind(9, tex.id); bind(8, tex.state); bind(0, a); bind(1, b); bind(2, tex.born);

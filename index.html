@@ -34,6 +34,14 @@
   }
   @media (min-aspect-ratio: 5/2) { #sky { object-fit: cover; } }
   #gl { display: block; width: 100%; height: 100%; cursor: none; box-shadow: 0 0 6em 2em #000b1fd9, 0 0 0 1px #57dffe66; }
+  /* Темнота, пока едут картинки большого уровня (main.js, night): в глубине дышит лампа, --k — сколько уже готово */
+  #veil { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 38%, #0a1220, #03060d 62%, #010308); opacity: 0; visibility: hidden; transition: opacity 1s ease-in, visibility 0s 1s; }
+  #veil.on { opacity: 1; visibility: visible; transition: none; }
+  .tall #veil { position: fixed; }
+  #veil i { position: absolute; left: 50%; top: 38%; width: 34em; height: 34em; margin: -17em; border-radius: 50%; background: radial-gradient(closest-side, #ffcf86, #ff9a3c99 9%, #c65a1a4d 26%, #6a2a121f 52%, #0000 100%); scale: calc(.3 + .7 * var(--k, 0)); opacity: calc(.35 + .55 * var(--k, 0)); transition: scale .6s, opacity .6s; animation: breath 3.4s ease-in-out infinite alternate; }
+  #veil p { position: absolute; left: 0; right: 0; top: 82%; margin: 0; text-align: center; color: #d9b98c; letter-spacing: .08em; opacity: 0; }
+  #veil.on p { opacity: 1; transition: opacity 1s 1.5s; }
+  @keyframes breath { from { filter: brightness(.72); } }
   #wrap:has(#overlay:not(.hidden)) > :is(#hud,#powers,#banner,#focusBar,#pad,#err), #wrap:has(#overlay:not(.hidden, [data-screen=over])) > #gl { visibility: hidden; }
   #hud {
     position: absolute; left: 0; right: 0; top: 0; height: 5.833%;
@@ -340,7 +348,7 @@
     #overlay .go { font-size: 1.64em; }
     #overlay .tools { font-size: 1.34em; }
   }
-  @media (prefers-reduced-motion: reduce) { #sky, #live, #overlay .go { transition: none; } #overHead, #overFoot { animation-name: dusk; } }
+  @media (prefers-reduced-motion: reduce) { #sky, #live, #overlay .go, #veil i { transition: none; } #veil i { animation: none; } #overHead, #overFoot { animation-name: dusk; } }
   #settings {
     position: absolute; right: 3%; top: 6%; width: min(94%, 26em); max-height: 88%; overflow: auto; padding: .9em 1.1em 1em; box-sizing: border-box;
     background: #041429fa; border: 1px solid #60d9ee77; scrollbar-color: #34688a #071831;
@@ -632,6 +640,7 @@
 <canvas id="live" aria-hidden="true"></canvas>
 <div id="wrap">
   <canvas id="gl"></canvas>
+  <div id="veil"><i></i><p>Lighting the lamps…</p></div>
   <div id="hud">
     <button id="pickLevel" aria-label="Choose a puzzle" title="Choose a puzzle" hidden>
       <svg viewBox="0 0 20 20"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>
@@ -872,7 +881,7 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=17820cd2"></script>
-<script src="js/i18n.js?v=92bfbe8e"></script>
+<script src="js/i18n.js?v=fcb46cc7"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=5db27f47"></script>
 <script src="js/shards.js?v=813d7b2e"></script>
@@ -880,9 +889,9 @@
 <script src="js/blast.js?v=14151dee"></script>
 <script src="js/charge.js?v=f72f98b6"></script>
 <script src="js/shadows.js?v=63816d3c"></script>
-<script src="js/renderer.js?v=6c75b589"></script>
+<script src="js/renderer.js?v=d8284ba5"></script>
 <script src="js/rays.js?v=584d548e"></script>
-<script src="js/gi.js?v=c540f8bb"></script>
+<script src="js/gi.js?v=8070a0aa"></script>
 <script src="js/music-bank.js?v=c95de38c"></script>
 <script src="js/score.js?v=df74dbec"></script>
 <script src="js/orchestra.js?v=cf17d466"></script>
@@ -898,13 +907,13 @@
 <script src="js/geode.js?v=080e234d"></script>
 <script src="js/geode-sea.js?v=065552a6"></script>
 <script src="js/geode-tricks.js?v=d3dce9bb"></script>
-<script src="js/geode-gl.js?v=d605d195"></script>
+<script src="js/geode-gl.js?v=4e85a83a"></script>
 <script src="js/geode-draw.js?v=e4d4c5c6"></script>
 <script src="js/geode-tricks-draw.js?v=ca6b4e94"></script>
 <script src="js/disco.js?v=ed639694"></script>
 <script src="js/disco-guests.js?v=1aa5bdea"></script>
-<script src="js/disco-mech.js?v=1c4e651a"></script>
-<script src="js/disco-gl.js?v=4dfaf418"></script>
+<script src="js/disco-mech.js?v=9995e378"></script>
+<script src="js/disco-gl.js?v=42089c78"></script>
 <script src="js/disco-draw.js?v=df1d9b2d"></script>
 <script src="js/disco-guests-draw.js?v=14facb96"></script>
 <script src="js/cavalry.js?v=b090a1ed"></script>
@@ -954,7 +963,7 @@
 <script src="js/draw.js?v=b7dceae7"></script>
 <script src="js/badges-ui.js?v=8c1a2449"></script>
 <script src="js/chart.js?v=296935b6"></script>
-<script src="js/main.js?v=c7b5f777"></script>
+<script src="js/main.js?v=1e6f3e79"></script>
 <script src="debug/recorder.js?v=f8a7c443"></script>
 </body>
 </html>

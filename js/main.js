@@ -972,6 +972,7 @@
         }
         if (e.code === 'Enter' || G.focus?.aim) break;
         if (G.paused) { if (!e.repeat) setPaused(false); break; }
+        if (veil.classList.contains('on')) break;
         if (!e.repeat && AK.Focus.begin(G, 'Space')) break;
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
@@ -1069,6 +1070,19 @@
     if (gi !== R.giAvailable) applyQuality(true);
     return true;
   }
+  // «Жеода» и «Последний танец» ждут своих картинок и программ (R.coming) в темноте: поле закрыто, игра стоит, в глубине разгорается
+  // лампа. Потом темнота тает. Дольше WAIT с не ждём — уровень начнётся нарисованным просто
+  const WAIT = 30, veil = $('veil');
+  let waited = 0, rounds = 0;                    // rounds — кадры под занавесом: первый кадр уровня бывает долгим
+  function night(dt) {
+    const name = playing && (G.geode ? 'geode' : G.disco ? 'disco' : ''), share = name ? R.coming(name) : null;
+    waited = share === null ? 0 : waited + dt;
+    const wait = share !== null && waited < WAIT;
+    if (wait) { rounds = 3; G.input.fire = false; veil.style.setProperty('--k', share.toFixed(2)); AK.UI.hud(dt); }
+    else if (rounds) rounds--;
+    veil.classList.toggle('on', wait || rounds > 0);
+    return wait;
+  }
   let lastT = performance.now(), lastTick = lastT, lastRaw = 0;
   function frame(now) {
     requestAnimationFrame(frame); // сразу: ошибка в одном кадре не должна остановить игру насовсем
@@ -1085,7 +1099,7 @@
     if (!busy) backdrop(now, menu);
     const ready = R.ok && settled();
     if (ready && menu && !busy && !R.software) warmUp(now);
-    if (busy || menu || !ready) {
+    if (busy || menu || !ready || night(Math.min(now - lastT, 1000) / 1000)) {
       if (menu && !busy && overlay.dataset.screen === 'menu') AK.Badges.tick(G, Math.min(now - lastT, 1000) / 1000, 'menu');
       lastT = now;
       resumed = true;

@@ -11,9 +11,9 @@ const OUT = path.join(ROOT, 'dist', 'poki'), ZIP = path.join(ROOT, 'dist', 'bric
 const ESBUILD = 'esbuild@0.28.2', TARGET = 'es2020';
 const SCRIPT = /<script src="(js\/[\w-]+\.js)(?:\?v=\w*)?"><\/script>\n?/g;
 
-function minify(code) {
+function minify(code, how = ['--target=' + TARGET]) {
   const windows = process.platform === 'win32';
-  return execFileSync(windows ? 'npx.cmd' : 'npx', ['--yes', ESBUILD, '--minify', '--target=' + TARGET, '--charset=utf8', '--legal-comments=none'],
+  return execFileSync(windows ? 'npx.cmd' : 'npx', ['--yes', ESBUILD, '--minify', ...how, '--charset=utf8', '--legal-comments=none'],
     { input: code, encoding: 'utf8', maxBuffer: 1 << 26, shell: windows, stdio: ['pipe', 'pipe', 'inherit'] });
 }
 function files(dir) {
@@ -35,7 +35,8 @@ function zip(list) {
   const parts = [], central = [];
   let at = 0;
   for (const [name, data] of list) {
-    const packed = zlib.deflateRawSync(data, { level: 9 }), n = Buffer.from(name);
+    // чем чаще архиватор начинает новую таблицу (memLevel), тем лучше одним файлам и хуже другим — берём лучшее
+    const packed = [5, 6, 7, 8, 9].map(memLevel => zlib.deflateRawSync(data, { level: 9, memLevel })).reduce((a, b) => (b.length < a.length ? b : a)), n = Buffer.from(name);
     const head = Buffer.alloc(26);
     head.writeUInt16LE(20, 0); head.writeUInt16LE(0x800, 2); head.writeUInt16LE(8, 4);
     head.writeUInt16LE(0, 6); head.writeUInt16LE(0x5c21, 8); // 1 января 2026
@@ -60,7 +61,7 @@ function build() {
   // Пояснения и отступы внутри шейдеров — для esbuild часть строки, так что их убираем сами
   const code = scripts.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/(^|\s)\/\/ [^\n`]*[А-Яа-яЁё][^\n`]*/g, '$1').replace(/^[ \t]+/gm, '')).map(tight).join('\n;\n');
   const html = page.replace(SCRIPT, '').replace('</body>', '<script src="game.js"></script>\n</body>')
-    .replace(/<style>[\s\S]*?<\/style>/, css => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s+/gm, ''))
+    .replace(/(<style>)([\s\S]*?)(<\/style>)/, (all, open, css, close) => open + minify(css, ['--loader=css']).trim() + close)
     .replace(/^\s+/gm, '');
   const assets = [...new Set([...html.matchAll(/(?:(?:src|href)="|url\()(art\/[^")]+)/g), ...code.matchAll(/'(art\/[\w-]+\.\w+)'/g)].map(m => m[1]))];
   // Нашивки, картинки жеоды и бального зала код собирает из имени папки, поэтому они едут целиком
