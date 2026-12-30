@@ -1,17 +1,20 @@
 'use strict';
-// Липкая ракетка: бонус покрывает её присосками осьминога. Мяч прилипает там, где коснулся, — ракетку можно подвести и
-// пустить его самому, туда, куда показывает пунктир; куда он полетит, решает место, которым его поймали: к краю — положе.
-// Не пустил за HOLD секунд — щупальца устанут и отпустят сами. На каменной ракетке и под коркой лавы присоски не держат.
-// Рыба-прилипала (pals.js) спасённый мяч кладёт на ракетку. Мяч на присосках — b.stuck с полем b.held: сколько ещё удержат.
+// Липкая ракетка: бонус покрывает её присосками осьминога. Мяч прилипает там, где коснулся, и держится, пока бонус не
+// кончится. Куда он полетит, видно лучом, как в головоломках: до первого кирпича, с одним отскоком от стенки (trace).
+// Навести — показать место на поле пальцем, мышью или стрелками (G.input.point, main.js); не показал — решает место, которым
+// мяч поймали: к краю — положе. С присосок мяч летит ровно по лучу (b.sure, game.js): прямо, пока не ударится о кирпич.
+// На каменной ракетке и под коркой лавы присоски не держат. Рыба-прилипала (pals.js) спасённый мяч кладёт на ракетку.
+// Мяч на присосках — b.stuck вместе с b.held; b.left — сколько секунд его ещё удержат.
 (function (AK) {
-  const { U } = AK, { clamp, TAU, lerp } = U;
-  const TIME = 14, HOLD = 2.6;       // с: бонус; сколько держат мяч
+  const { U, P } = AK, { clamp, TAU, lerp } = U;
+  const TIME = 14, KEEP = 1.2;       // с: бонус; столько мяч продержат, даже если бонус вот-вот кончится
   const FAN = 0.95, DRIFT = 0.0006;  // рад: насколько косо уходит мяч с самого края; сколько добавляет ход ракетки
-  const PLUMB = 0.082;               // рад: строго вверх мяч не летает (regulate в game.js) — и пунктир туда не показывает
+  const UP = -Math.PI / 2, SIDE = 1.24, PLUMB = 0.082; // рад: вверх; положе SIDE не целятся; сам, без прицела, мяч уходит не отвесно
+  const FIELD = 720, NEAR = 70;      // px: выше FIELD и хотя бы на NEAR над ракеткой — поле, там целятся; ниже — полоса, там её ведут
   const TIRED = 0.9;                 // с: за столько до броска щупальца начинают соскальзывать
   const HOP = 0.55, ARC = 78;        // с, px: рыба кладёт мяч на ракетку — дугой над ней
   const COL = [0.74, 0.42, 1];
-  const Sticky = AK.Sticky = { TIME, HOLD, COL };
+  const Sticky = AK.Sticky = { TIME, KEEP, COL };
   let api = null, goo = 0, wasT = 0;
   Sticky.init = a => { api = a; };
 
@@ -27,18 +30,22 @@
     return spots[0] ?? at;
   }
   function hold(G, b, off) {
-    b.stuck = true; b.held = HOLD; b.off = off; b.seat = seat(G, b, off);
-    b.vx = b.vy = b.w = 0; b.rise = b.straight = false; b.pierce = b.keen = 0; b.trail.length = 0;
+    b.stuck = b.held = true; b.keep = b.left = KEEP; b.host = null; b.off = off; b.seat = seat(G, b, off);
+    b.vx = b.vy = b.w = 0; b.rise = b.straight = b.sure = false; b.pierce = b.keen = 0; b.trail.length = 0;
   }
   Sticky.grab = (G, b) => {
     const p = G.paddle;
     hold(G, b, b.x - p.x);
     api.sfx('stick', api.pan(b.x));
     api.sparks(b.x, b.y + b.r, 7, COL, 170, 0, -1, 1.3);
-    AK.Pals.tell('stick', () => [AK.T('CAUGHT!'), AK.T('Aim with the paddle and let it go')]);
+    AK.Pals.tell('stick', () => [AK.T('CAUGHT!'), AK.UI.aimTip?.() || '']);
   };
-  // Рыба-прилипала подбросила мяч на ракетку: по дороге его никто не трогает
-  Sticky.toss = (G, b) => { hold(G, b, 0); b.hop = { t: 0, x: b.x, y: b.y }; };
+  // Рыба-прилипала f подбросила мяч на ракетку: по дороге его никто не трогает, а держат его, пока рыбка золотая
+  Sticky.toss = (G, b, f) => { hold(G, b, 0); b.host = f; b.hop = { t: 0, x: b.x, y: b.y }; };
+  // Есть ли на присосках мяч, который можно пустить; можно ли целиться, показывая на высоту y; летит ли ещё какой-нибудь мяч
+  Sticky.held = G => G.state === 'play' && G.balls.some(b => b.stuck && b.held && !b.hop);
+  Sticky.aims = (G, y) => y < Math.min(FIELD, G.paddle.y - NEAR);
+  Sticky.busy = G => G.balls.some(b => !b.stuck);
   // Мяч на ракетке за шаг dt; true — отпустили, пора лететь
   Sticky.ride = (G, b, dt) => {
     const p = G.paddle;
@@ -58,16 +65,81 @@
       return false;
     }
     b.x = p.x + b.off; b.y = y;
-    return G.state === 'play' && (b.held -= dt) <= 0;
+    b.keep = Math.max(0, b.keep - dt);
+    b.left = p.stone > 0 || p.crust > 0 ? 0 : Math.max(G.pw.sticky, b.host?.left || 0, b.keep);
+    return G.state === 'play' && b.left <= 0;
   };
-  // Куда полетит мяч с ракетки: этим же путём идёт пунктир
+  // Куда полетит мяч с ракетки
   Sticky.angle = (G, b) => {
-    const p = G.paddle, drift = clamp(p.vx * DRIFT, -0.45, 0.45), off = clamp(b.off / (p.hw + p.r), -1, 1);
-    if (b.held === undefined) return -Math.PI / 2 + drift + off * 0.35; // обычная подача
+    const p = G.paddle, drift = clamp(p.vx * DRIFT, -0.45, 0.45), off = clamp(b.off / (p.hw + p.r), -1, 1), at = G.input.point;
+    if (!b.held) return UP + drift + off * 0.35; // обычная подача
+    if (at && !G.demo) return clamp(Math.atan2(Math.min(-24, at.y - b.y), at.x - b.x), UP - SIDE, UP + SIDE);
     const a = drift + off * FAN;
-    return -Math.PI / 2 + (Math.abs(a) < PLUMB ? U.sign(a) * PLUMB : a);
+    return UP + (Math.abs(a) < PLUMB ? U.sign(a) * PLUMB : a);
   };
-  Sticky.free = b => { b.held = undefined; b.seat = undefined; b.hop = null; b.pop = 0.16; }; // pop — ещё миг за мячом тянется щупальце
+  Sticky.free = b => { b.held = false; b.host = null; b.hop = null; b.sure = b.straight = true; b.banks = 0; b.pop = 0.16; }; // pop — ещё миг за мячом тянется щупальце
+
+  // Путь мяча с ракетки — теми же шагами, какими он полетит (game.js updateBall): разгон, ветер, стенки. Кончается на
+  // первом, от чего мяч отскочит, или на второй стенке; стекло, а горящим мячом и кирпичи он проходит насквозь.
+  // out: path — прямые участки x0, y0, x1, y1; joints — где отскочил от стенки; far — сколько px до этого отскока; target
+  const AHEAD = 0.4, LONG = 900, BEND = 12; // с: насколько вперёд угадываем, куда сдвинется кирпич (у босса — на секунду); шагов; px: участок в ветре
+  const LOOK = 8;                           // раз в столько шагов смотрим, какие кирпичи рядом: дальше проверяем только их
+  const touch = (k, x, y, r) => (k.circle ? P.circleVsCircle(x, y, r, k.x, k.y, k.circle) : P.circleVsPoly(x, y, r, k.world, k.orient));
+  const probe = { x: 0, y: 0, vx: 0, vy: 0 }, near = [];
+  Sticky.trace = (G, b, out) => {
+    const a = Sticky.angle(G, b), r = b.r, dt = G.STEP, q = probe, ahead = G.boss ? 1 : AHEAD, wind = AK.Fan.rehearse(G);
+    const x0 = G.L + r, x1 = G.R - r, y0 = G.T + r, end = G.paddle.y - G.paddle.r - r;
+    const gone = [], sky = AK.Ufo.about(G), chest = G.event?.kind === 'chest' ? AK.Events.targets(G)[0] : null;
+    const path = out.path ||= [], joints = out.joints ||= [];
+    path.length = joints.length = 0; out.target = null; out.far = Infinity;
+    q.x = b.x; q.y = b.y;
+    let v = G.targetSpeed(), fire = b.burn > 0 ? 99 : b.heat || (G.lit(b) ? 99 : 0), px = q.x, py = q.y, len = 0;
+    q.vx = Math.cos(a) * v; q.vy = Math.sin(a) * v;
+    const cut = () => { const l = Math.hypot(q.x - px, q.y - py); if (l > 0.01) path.push(px, py, q.x, q.y); len += l; px = q.x; py = q.y; };
+    const stop = k => { out.target = k; cut(); wind?.back(); return out; };
+    for (let i = 0; i < LONG; i++) {
+      wind?.ahead(dt);
+      if (i % LOOK === 0) {
+        const pad = Math.max(v, G.targetSpeed() * 1.2) * dt * LOOK + r + 2; near.length = 0;
+        for (const k of G.bricks) {
+          const z = k.rad + pad + (Math.abs(k.vx) + Math.abs(k.vy)) * ahead;
+          if (Math.abs(k.x - q.x) < z && Math.abs(k.y - q.y) < z && k.alive && !k.ghost) near.push(k);
+        }
+      }
+      const n = Math.max(1, Math.ceil(v * dt / (r * 0.45))), h = dt / n, t = Math.min(i * dt, ahead);
+      for (let j = 0; j < n; j++) {
+        const bent = wind && !(b.pierce > 0) && AK.Fan.turn(G, q, h);
+        q.x += q.vx * h; q.y += q.vy * h;
+        if (bent && Math.hypot(q.x - px, q.y - py) > BEND) cut();
+        const side = q.x < x0 || q.x > x1, top = q.y < y0;
+        if (side || top) {
+          q.x = clamp(q.x, x0, x1); q.y = Math.max(q.y, y0);
+          if (side) q.vx = q.x === x0 ? Math.abs(q.vx) : -Math.abs(q.vx);
+          if (top) q.vy = Math.abs(q.vy);
+          if (joints.length) return stop(null);
+          cut(); joints.push(q.x, q.y); out.far = len;
+        }
+        if (q.vy > 0 && q.y > end) return stop(null);
+        for (const k of near) {
+          const x = q.x - k.vx * t, y = q.y - k.vy * t, rr = k.rad + r;
+          if (Math.abs(x - k.x) > rr || Math.abs(y - k.y) > rr || gone.includes(k)) continue;
+          const c = touch(k, x, y, r);
+          if (!c) continue;
+          const glass = k.kind === 'glass', soft = k.kind !== 'bumper' && k.boss !== 'core' && !G.armored(k, c.nx, c.ny);
+          if (!soft || !(glass || (fire > 0 && !k.boss && !k.esc))) return stop(k);
+          gone.push(k); if (!glass) fire--;
+        }
+        if (chest && Math.hypot(q.x - chest.x - chest.vx * t, q.y - chest.y) < chest.rad + r) return stop(chest);
+        const u = sky && AK.Ufo.meets(G, q.x, q.y, r, t);
+        if (u) return stop(u);
+      }
+      // разгон, как в regulate
+      const to = G.targetSpeed() * AK.Flow.up(G, q), was = v;
+      v += (to - v) * (1 - Math.exp(-dt * (v > to ? 5 : 1.8)));
+      q.vx *= v / was; q.vy *= v / was;
+    }
+    return stop(null);
+  };
 
   // ---------- Вид ----------
   const mix = (a, b, k) => a + (b - a) * k;
@@ -99,7 +171,7 @@
     const R = AK.R, p = g.paddle, dt = clamp(t - wasT, 0, 0.1), q = p.r / 11, on = g.pw.sticky > 0;
     wasT = t;
     goo += ((on ? 1 : 0) - goo) * (1 - Math.exp(-dt * 9));
-    const held = g.balls.some(b => b.stuck && b.held !== undefined || b.pop > 0);
+    const held = g.balls.some(b => b.stuck && b.held || b.pop > 0);
     if (goo < 0.02 && !held) return;
     const end = on && g.pw.sticky < 2.5 ? 0.62 + 0.38 * Math.sin(g.pw.sticky * 9) : 1, up = goo * end;
     if (up > 0.02) {
@@ -110,17 +182,17 @@
       for (let i = 0; i < n; i++) {
         const off = ((i + 0.5) / n * 2 - 1) * span, d = Math.max(0, Math.abs(off) - p.hw), tilt = off / span * 0.35;
         let s = (0.86 + 0.14 * Math.sin(i * 2.3)) * up * q, h = 1 + 0.16 * Math.sin(t * 3.1 - i * 0.9);
-        for (const b of g.balls) if (b.stuck && b.held !== undefined && !b.hop) h *= 1 - 0.6 * Math.max(0, 1 - Math.abs(b.off - off) / (b.r * 1.3));
+        for (const b of g.balls) if (b.stuck && b.held && !b.hop) h *= 1 - 0.6 * Math.max(0, 1 - Math.abs(b.off - off) / (b.r * 1.3));
         cup(R, p.x + off, p.y - Math.sqrt(p.r * p.r - d * d) + 1.5 * q, s, h, tilt);
       }
       R.lit(0);
     }
     R.lit(R.gi ? 0.4 : 0);
     for (const b of g.balls) {
-      const caught = b.stuck && b.held !== undefined && !b.hop;
+      const caught = b.stuck && b.held && !b.hop;
       if (!caught && !(b.pop > 0)) continue;
       if (b.pop > 0) b.pop -= dt;
-      const tired = caught ? clamp(1 - b.held / TIRED, 0, 1) : 1, a = caught ? 1 : clamp(b.pop / 0.16, 0, 1), r = b.r;
+      const tired = caught ? clamp(1 - b.left / TIRED, 0, 1) : 1, a = caught ? 1 : clamp(b.pop / 0.16, 0, 1), r = b.r;
       // два щупальца обнимают мяч; устали — дрожат и соскальзывают
       const x0 = caught ? b.x : p.x + (b.seat0 ?? 0), y0 = caught ? b.y + r : p.y - p.r;
       b.seat0 = caught ? b.off : b.seat0;
@@ -136,6 +208,10 @@
       }
     }
     R.lit(0);
+  };
+  // Луч до первого удара — поверх всего, как в головоломках
+  Sticky.sight = (g, t) => {
+    if (!g.demo && Sticky.held(g)) for (const b of g.balls) if (b.stuck && b.held && !b.hop) AK.Focus.ray(Sticky.trace(g, b, b.ray ||= {}), t, b.ray.target && !g.isFixed(b.ray.target));
   };
   // Значок бонуса: мяч, который обняли два щупальца
   Sticky.icon = (R, x, y, q) => {

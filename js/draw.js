@@ -1004,13 +1004,12 @@
         R.color(1, 0.9, 0.55, 1); R.disc(x, y, b.r * 0.3);
       }
       if (b.inW) underWater(b.x, b.y, 90, 1, () => R.disc(b.x, b.y, b.r));
-      if (b.stuck && !b.hop && !g.demo && !g.focus) {
+      if (b.stuck && !b.held && !g.demo && !g.focus) { // с липкой ракетки — луч (sticky.js)
         const a = AK.Sticky.angle(g, b);
-        const far = b.held !== undefined, n = far ? 13 : 7; // с липкой ракетки целятся: пунктир длиннее и ярче
-        for (let i = 1; i <= n; i++) {
+        for (let i = 1; i <= 7; i++) {
           const d = 14 + i * 14;
-          R.color(col[0], col[1], col[2], ((far ? 0.85 : 0.5) * (n + 1 - i)) / n * (0.6 + 0.4 * Math.sin(t * 6 - i)), 1);
-          R.disc(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, far ? 2.8 : 2);
+          R.color(col[0], col[1], col[2], (0.5 * (8 - i)) / 7 * (0.6 + 0.4 * Math.sin(t * 6 - i)), 1);
+          R.disc(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, 2);
         }
       }
     }
@@ -1440,7 +1439,7 @@
       AK.End.draw(g);
       if (g.boss && g.boss.top) g.boss.top(t); // чернила Наутилуса — поверх всего
       if (Wt.on) droplets();
-      if (g.focus) AK.Focus.sight(g, t);
+      if (g.focus) AK.Focus.sight(g, t); else AK.Sticky.sight(g, t);
       if (g.mine) mineWarn(g, t);
       frame(g, t);
       if (!R.deep) AK.Lamps.rim(g);

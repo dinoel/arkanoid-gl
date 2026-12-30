@@ -118,7 +118,7 @@
     gears: [], stones: [], arcs: [], mobs: [], wrecks: [], ufo: null, goal: 0, // машины и камни от лавы (gear.js), монстры и тарелка (ufo.js)
     streak: { n: 0, t: -9 },
     pw: { expand: 0, slow: 0, laser: 0, fire: 0, sticky: 0 },
-    input: { x: W / 2, fire: false, held: false, steer: false }, // steer — прижат только палец, ведущий ракетку: без магнита
+    input: { x: W / 2, fire: false, held: false, steer: false, point: null }, // steer — прижат только палец, ведущий ракетку: без магнита; point — куда показали, целясь с липкой ракетки
   };
 
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -353,7 +353,7 @@
   // летит с обычной скоростью — иначе он долетел бы до ракетки пулей.
   function unlure(b) {
     G.dry = 0;
-    if (b) { b.idle = 0; b.straight = false; }
+    if (b) { b.idle = 0; b.straight = !!b.sure; }
     if (!G.lure) return;
     G.lure = G.lureEach = 0;
     if (!b) return;
@@ -370,7 +370,7 @@
     // разгон после удара выглядит естественно, а долгое торможение в полёте — нет.
     const ns = sp + (tgt - sp) * (1 - Math.exp(-dt * (sp > tgt ? 5 : 1.8)));
     b.vx *= ns / sp; b.vy *= ns / sp;
-    if (b.precise) return;
+    if (b.precise || b.sure) return;
     const minVy = ns * AK.Flow.climb(G, b);
     if (Math.abs(b.vy) < minVy) {
       const s = b.vy < 0 || b.vy === 0 ? -1 : 1;
@@ -390,7 +390,7 @@
   function launch(b) {
     if (G.focus) G.focus.strokes++;
     const p = G.paddle, sp = targetSpeed();
-    const caught = b.held !== undefined, a = AK.Sticky.angle(G, b) + (caught ? 0 : rand(-0.06, 0.06)); // с присосок — ровно по пунктиру
+    const caught = !!b.held, a = AK.Sticky.angle(G, b) + (caught ? 0 : rand(-0.06, 0.06)); // с присосок — ровно по лучу
     b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp;
     b.w = caught ? 0 : -p.vx * 0.02; b.stuck = false;
     if (caught) AK.Sticky.free(b);
@@ -458,7 +458,7 @@
     return best;
   }
   // Удар пришёлся в броню (сталь — вся броня)
-  const armored = (k, nx, ny) => !!FIXED[k.kind] || k.tin === true || (k.armor !== null && k.armor[edgeOf(k, nx, ny)]);
+  const armored = G.armored = (k, nx, ny) => !!FIXED[k.kind] || k.tin === true || (k.armor !== null && k.armor[edgeOf(k, nx, ny)]);
   // Мяч или лазер попал в сталь: звон и искры, кирпич цел. Но броню кирпича сбивает первый же удар — дальше он бьётся
   // с любой стороны (поэтому лишний удар всегда один)
   function armorHit(k, px, py, power, nx, ny, ball) {
@@ -838,6 +838,7 @@
     b.pierce = 0;
     if (j > 0) {
       if (b.precise) b.precise = false;
+      if (b.sure && ++b.banks > 1) b.sure = b.straight = false; // луч липкой ракетки кончается на второй стенке
       sfx('wall', j, pan(px));
       sparks(px, py, 4, [0.6, 0.85, 1], 220, nx, ny, 1.1);
     }
@@ -884,6 +885,7 @@
           nx += off * 0.55;
           const l = Math.hypot(nx, ny); nx /= l; ny /= l;
         }
+        if (b.sure) b.sure = b.straight = false; // луч кончился (sticky.js)
         const grab = hny < -0.2 && AK.Sticky.on(G);
         let j = P.resolve(b, b.r, nx, ny, p.vx, p.vy, 1.0, 0.32, 0.4);
         if (!j) j = P.resolve(b, b.r, hnx, hny, p.vx, p.vy, 1.0, 0.32, 0.4);
@@ -927,6 +929,7 @@
       }
       if (k.kind === 'bumper') { // bumper.js
         b.x += nx * pen; b.y += ny * pen; b.pierce = 0;
+        if (b.sure) b.sure = b.straight = false;
         if (P.resolve(b, b.r, nx, ny, 0, 0, 1, 0.05, 0.4) > 0) { k.flash = 1; AK.Gear.hit(G, k, b); }
         continue;
       }
@@ -946,6 +949,7 @@
         continue;
       }
       b.pierce = 0;
+      if (b.sure) b.sure = b.straight = false; // долетел, куда показывал луч: дальше — как всегда
       b.x += nx * pen; b.y += ny * pen;
       const cvx = k.vx - k.w * (py - k.y), cvy = k.vy + k.w * (px - k.x);
       let j = 0;
@@ -989,7 +993,7 @@
     let c = bs?.core, f = c ? Math.max(bs.help, AK.Flow.chase(G, b), bs.daze > 0 ? DAZED : 0) : 0;
     const last = f < DAZED && AK.Escort.last(G, b); // остатки свиты босса (escort.js)
     if (last) { c = last; f = DAZED; }
-    if (f < 0.02 || !bs.born || bs.dying || !c.alive || c.ghost || b.precise || b.pass) return;
+    if (f < 0.02 || !bs.born || bs.dying || !c.alive || c.ghost || b.precise || b.sure || b.pass) return;
     const sp = Math.hypot(b.vx, b.vy) || 1, t = Math.hypot(c.x - b.x, c.y - b.y) / sp;
     const a = Math.atan2(b.vy, b.vx);
     let d = Math.atan2(c.y + clamp(c.vy * t * 0.6, -90, 90) - b.y, c.x + clamp(c.vx * t * 0.6, -130, 130) - b.x) - a;
@@ -1006,7 +1010,7 @@
   const ga = [0, 0];
   function updateBall(b, dt) {
     const p = G.paddle;
-    if (b.stuck && b.held !== undefined) { if (AK.Sticky.ride(G, b, dt)) launch(b); return; } // прилип (sticky.js)
+    if (b.stuck && b.held) { if (AK.Sticky.ride(G, b, dt)) launch(b); return; } // прилип (sticky.js)
     if (b.stuck) {
       b.x = p.x + b.off; b.y = p.y - p.r - b.r - 0.5; b.vx = p.vx; b.vy = 0;
       b.trail.length = 0;

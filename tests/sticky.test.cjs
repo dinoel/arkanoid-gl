@@ -1,5 +1,5 @@
 'use strict';
-// Липкая ракетка (sticky.js): мяч прилипает, едет с ракеткой, летит ровно по пунктиру; рыба-прилипала кладёт мяч на ракетку
+// Липкая ракетка (sticky.js): мяч прилипает, едет с ракеткой, держится весь бонус, летит ровно по лучу; рыба-прилипала кладёт мяч на ракетку
 const test = require('node:test'), assert = require('node:assert/strict');
 const { game, play, frames, park } = require('./headless.cjs');
 
@@ -19,13 +19,13 @@ test('без бонуса мяч отскакивает, с бонусом — �
   assert.ok(b.stuck && Math.abs(b.x - G.paddle.x - 30) < 6 && b.y < G.paddle.y - G.paddle.r, 'едет с ракеткой');
 });
 
-test('отпустили — летит ровно по пунктиру: с краёв косо, из середины вверх', () => {
+test('без прицела решает место на ракетке: с краёв косо, из середины вверх', () => {
   const { AK, G } = sticky();
   const at = off => {
     const b = caught(G, off); frames(G, 0.4);
     const a = AK.Sticky.angle(G, b); G.input.fire = true; frames(G, 1 / 60);
-    assert.ok(!b.stuck && b.vy < 0); assert.ok(Math.abs(Math.atan2(b.vy, b.vx) - a) < 0.02, 'по пунктиру');
-    assert.equal(b.held, undefined);
+    assert.ok(!b.stuck && b.vy < 0); assert.ok(Math.abs(Math.atan2(b.vy, b.vx) - a) < 0.02, 'по лучу');
+    assert.ok(!b.held);
     return a + Math.PI / 2;
   };
   assert.ok(Math.abs(at(0)) < 0.12);
@@ -33,18 +33,71 @@ test('отпустили — летит ровно по пунктиру: с к�
   assert.ok(right > 0.6 && left < -0.6, `${left} ${right}`);
 });
 
-test('щупальца держат недолго и отпускают сами; время бонуса идёт', () => {
+test('мяч держится, пока идёт бонус, и с концом бонуса летит по лучу сам', () => {
   const { AK, G } = sticky(), b = caught(G, 10);
-  let t = 0; frames(G, 5, () => (t += 1 / 60, !b.stuck));
-  assert.ok(Math.abs(t - AK.Sticky.HOLD) < 0.2, 'держали ' + t); assert.ok(b.vy < 0);
-  assert.ok(G.pw.sticky < 14 - t + 0.7 && G.pw.sticky > 9);
+  let t = 0; frames(G, 12, () => (t += 1 / 60, !b.stuck)); assert.ok(b.stuck, 'через 12 с ещё держит');
+  G.input.point = { x: 200, y: 400 }; let a = 0;
+  assert.ok(frames(G, 3, () => (b.stuck && (a = AK.Sticky.angle(G, b)), !b.stuck)), 'бонус кончился — отпустили');
+  assert.ok(G.pw.sticky <= 0); assert.ok(Math.abs(Math.atan2(b.vy, b.vx) - a) < 0.02);
 });
 
-test('бонус кончился — прилипший мяч держится до броска, следующий отскакивает', () => {
-  const { G } = sticky(), b = caught(G, 0);
-  G.pw.sticky = 0.1; frames(G, 0.5); assert.ok(b.stuck);
-  G.input.fire = true; frames(G, 1 / 60); assert.ok(!b.stuck);
+test('поймали под самый конец бонуса — отпускают не сразу, а следующий мяч отскакивает', () => {
+  const { AK, G } = sticky(); G.pw.sticky = 0.3; const b = caught(G, 0);
+  let t = 0; frames(G, 4, () => (t += 1 / 60, !b.stuck));
+  assert.ok(Math.abs(t - AK.Sticky.KEEP) < 0.35, 'держали ' + t);
   drop(G); assert.ok(!frames(G, 0.6, () => b.stuck));
+});
+
+test('с прицелом мяч летит туда, куда показали, — и отвесно тоже; положе предела не целятся; не ниже ракетки', () => {
+  const { AK, G } = sticky(), fire = (x, y) => {
+    const b = caught(G, 0); frames(G, 0.3); G.input.point = { x, y };
+    const at = Math.atan2(y - b.y, x - b.x); G.input.fire = true; frames(G, 1 / 60); G.input.point = null;
+    assert.ok(!b.stuck); return [Math.atan2(b.vy, b.vx), at, b];
+  };
+  for (const [x, y] of [[180, 300], [520, 420], [G.paddle.x, 200]]) { const [a, at] = fire(x, y); assert.ok(Math.abs(a - at) < 0.02, `${a} ${at}`); }
+  const [low] = fire(700, G.paddle.y + 40); assert.ok(low < -0.3 && low > -0.4, 'предел: ' + low);
+});
+
+// Летит ли мяч туда, где кончился луч: на разных уровнях, под разными углами, с отскоком от стенки и в ветре вентилятора.
+// Кирпич, который в этот миг едет, не считаем; в ветре, задев грань краем, мяч изредка уходит мимо
+test('луч не врёт: мяч ударяется ровно там, где кончился луч', () => {
+  let shots = 0, banks = 0, bent = 0; const calm = [], windy = [];
+  for (const level of [2, 6, 9, 13, 17]) {
+    const { AK, G } = play(level); G.input.x = G.paddle.x;
+    for (const x of [40, 130, 250, 360, 470, 590, 680]) {
+      const clear = () => { G.mobs.length = G.shots.length = G.powerups.length = 0; G.ufo = G.event = null; };
+      clear(); G.pw.sticky = 14; G.balls.length = 1;
+      const b = drop(G); b.heat = b.burn = 0; b.sure = false; if (!frames(G, 0.6, () => b.stuck)) continue;
+      frames(G, 0.3, () => (clear(), false));
+      G.input.point = { x, y: 560 }; const ray = AK.Sticky.trace(G, b, {}), k = ray.target, n = ray.path.length, X = ray.path[n - 2], Y = ray.path[n - 1];
+      G.input.fire = true; frames(G, 1 / 60); G.input.point = null;
+      let best = 1e9; frames(G, 5, () => { clear(); if (b.sure) best = Math.min(best, Math.hypot(b.x - X, b.y - Y)); return !b.sure; });
+      if (!k || Math.hypot(k.vx, k.vy) > 3) continue;
+      const wind = ray.path.length / 4 > ray.joints.length / 2 + 1;
+      shots++; banks += ray.joints.length > 0; bent += wind;
+      if (best > b.r * 1.3 + 3) (wind ? windy : calm).push(`уровень ${level}, x ${x}: мимо на ${best.toFixed(0)}`);
+    }
+  }
+  assert.equal(calm.join('; '), ''); assert.ok(windy.length <= bent * 0.34, windy.join('; '));
+  assert.ok(shots >= 18 && banks >= 5 && bent >= 2, `${shots} ${banks} ${bent}`);
+});
+
+test('мяч, который сбили с луча вбок, не застревает между стенками', () => {
+  const { G } = sticky(), b = caught(G, 0); frames(G, 0.3); G.input.point = { x: 360, y: 300 }; G.input.fire = true; frames(G, 0.2);
+  assert.ok(b.sure); G.bricks.forEach(k => { k.alive = false; }); G.wave = G.more = null; b.y = 500; b.vx = 560; b.vy = 0;
+  frames(G, 3.5); assert.ok(!b.sure && Math.abs(b.y - 500) > 30, 'ушёл с ровной линии: ' + b.y);
+});
+
+test('луч: до первого кирпича, с одним отскоком; стекло и огонь — насквозь', () => {
+  const { AK, G } = sticky(), b = caught(G, 0); frames(G, 0.4);
+  G.mobs.length = 0; G.ufo = null; G.event = null;
+  const wall = G.bricks.slice(), one = (k, x, y, kind) => { G.bricks.length = 0; const q = wall.find(w => !w.circle && !w.motion); Object.assign(q, { x, y, vx: 0, vy: 0, kind, alive: true, ghost: false, armor: null }); AK.P.transform(q.local, x, y, 0, q.world); G.bricks.push(q); return q; };
+  G.input.point = { x: b.x, y: 300 };
+  const k = one(0, b.x, 400, 'brick'); assert.equal(AK.Sticky.trace(G, b, {}).target, k);
+  k.kind = 'glass'; let r = AK.Sticky.trace(G, b, {}); assert.equal(r.target, null, 'стекло насквозь'); assert.equal(r.joints.length, 2);
+  k.kind = 'brick'; b.heat = 1; assert.equal(AK.Sticky.trace(G, b, {}).target, null, 'огонь насквозь'); b.heat = 0;
+  G.bricks.length = 0; G.input.point = { x: 30, y: b.y - 150 }; r = AK.Sticky.trace(G, b, {});
+  assert.equal(r.joints.length, 2, 'один отскок'); assert.equal(r.target, null); assert.ok(r.far > 100 && r.far < Infinity);
 });
 
 test('каменная ракетка и корка лавы не держат', () => {

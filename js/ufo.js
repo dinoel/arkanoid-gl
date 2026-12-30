@@ -194,6 +194,13 @@
     dome(u, dc);
     return P.circleVsPoly(x, y, r, u.world, 1) || P.circleVsCircle(x, y, r, dc[0], dc[1], DOME[2] * u.s);
   }
+  // Обо что в небе ударится мяч в точке (x, y) через t секунд: тарелка, монстр или null (луч липкой ракетки)
+  Ufo.meets = (G, x, y, r, t) => {
+    const u = G.ufo;
+    if (flying(u) && touch(u, x - u.vx * t, y - u.vy * t, r)) return u;
+    for (const m of G.mobs) if (!m.dead && m.born >= 0.5 && Math.hypot(m.x + m.vx * t - x, m.y + m.vy * t - y) < m.r + r) return m;
+    return null;
+  };
   function bump(G, u, b) {
     const h = touch(u, b.x, b.y, b.r);
     if (!h) return;

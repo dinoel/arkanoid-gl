@@ -237,6 +237,8 @@
       banner.style.opacity = 0;
       sync();
     },
+    // Как целиться с липкой ракетки
+    aimTip: () => (coarse.matches ? T('Show it where to fly and let go') : T('Hold the button, aim and let go')),
     hud(dt) {
       const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
       coach(dt, set);
@@ -713,12 +715,29 @@
     set('pad', on, v => $('pad').classList.toggle('hidden', !v));
     if (!on) return;
     set('padDo', T(touch ? 'Drag here' : 'Move the mouse'), v => { $('padDo').textContent = v; });
-    set('padTip', G.cav ? T(touch ? 'Hold to shoot' : 'Hold the button to shoot') : T(touch ? (G.state === 'play' && !G.balls.some(b => b.stuck) ? '2nd finger — magnet' : G.focus ? 'Aim on the field' : 'Let go to launch')
-      : G.focus ? 'Hold, aim, let go' : 'Click to launch'), v => { $('padTip').textContent = v; });
+    set('padTip', G.cav ? T(touch ? 'Hold to shoot' : 'Hold the button to shoot') : T(touch ? (G.state === 'play' && !G.balls.some(b => b.stuck) ? '2nd finger — magnet' : G.focus || AK.Sticky.held(G) ? 'Aim on the field' : 'Let go to launch')
+      : G.focus || AK.Sticky.held(G) ? 'Hold, aim, let go' : 'Click to launch'), v => { $('padTip').textContent = v; });
     if (G.state !== 'play' || (touch && lead === null) || (coachLeft -= dt) > 0) return;
     save('coached', true);
   }
-  function dropFingers() { fingers.clear(); lead = grab = null; hold(); }
+  // Прицел с липкой ракетки (sticky.js), пока на ней лежит мяч: палец, вставший на поле или заехавший туда с полосы, мышь с
+  // зажатой кнопкой или пробел со стрелками показывают место, ракетка стоит, а отпустил — мяч полетел туда. Если есть и
+  // другие мячи, первый палец и на поле ведёт ракетку, а целится второй. sight — чем целятся: id — палец, кнопка мыши
+  // или 'Space', x, y — куда, done — отпустили: мяч уйдёт на ближайшем шаге. mouse — где мышь: луч смотрит на неё и без кнопки.
+  let sight = null, mouse = null;
+  const REACH = 500; // px: на таком расстоянии от мяча точка, которую двигают стрелки
+  const onField = e => AK.Sticky.held(G) && AK.Sticky.aims(G, worldY(e));
+  function aimAt(e) { sight = { id: e.pointerId, x: toWorldX(e.clientX), y: worldY(e) }; }
+  function shoot() { if (G.paused) sight = null; else sight.done = G.input.fire = true; }
+  function keyAim(turn) { // пробел: точка на том же луче, что и был; стрелки ведут её по кругу
+    const b = G.balls.find(b => b.stuck && b.held && !b.hop), a = AK.Sticky.angle(G, b) + turn;
+    sight = { id: 'Space', x: b.x + Math.cos(a) * REACH, y: b.y + Math.sin(a) * REACH };
+  }
+  function sightStep() { // перед каждым кадром игры
+    if (sight && !sight.done && !AK.Sticky.held(G)) sight = null; // улетел сам: бонус кончился
+    G.input.point = sight || mouse;
+  }
+  function dropFingers() { fingers.clear(); lead = grab = sight = null; hold(); }
   function steerTo(e) {
     const x = toWorldX(e.clientX);
     if (grab === null) { G.input.x = x; return; }
@@ -733,15 +752,19 @@
   }
   function touchDown(e) {
     fingers.set(e.pointerId, e.clientX);
-    if (lead === null) takeLead(e); else if (!G.focus?.aim) G.input.fire = true;
+    mouse = null;
+    if (onField(e) && !sight && (lead !== null || !AK.Sticky.busy(G))) { if (lead === null) { lead = e.pointerId; grab = null; } aimAt(e); }
+    else if (lead === null) takeLead(e); else if (!G.focus?.aim) G.input.fire = true;
     hold();
   }
   function touchUp(e) {
-    if (fingers.delete(e.pointerId) && e.pointerId === lead) {
+    const known = fingers.delete(e.pointerId), aimed = sight?.id === e.pointerId;
+    if (aimed) { if (e.type === 'pointerup') shoot(); else sight = null; }
+    if (known && e.pointerId === lead) {
       lead = null;
       // в головоломке подают прицелом; из пушки стреляют так же, как подают
       const pet = petting?.id === e.pointerId && Math.abs(e.clientX - petting.at) < 14 && AK.Pals.pet(G, petting.x, petting.y);
-      if (e.type === 'pointerup' && (G.state === 'serve' || AK.Gear.loaded(G) || G.balls.some(b => b.stuck)) && !G.focus && !G.paused && !pet) G.input.fire = true;
+      if (e.type === 'pointerup' && (G.state === 'serve' || AK.Gear.loaded(G) || (G.balls.some(b => b.stuck) && !sight)) && !G.focus && !G.paused && !pet) G.input.fire = true;
     }
     hold();
   }
@@ -752,8 +775,12 @@
   window.addEventListener('pointermove', e => {
     const aim = G.focus?.aim;
     if (aim) { if (aim.control === e.pointerId) AK.Focus.point(aim, toWorldX(e.clientX), worldY(e)); }
-    else if (e.pointerType !== 'touch' || !fingers.size) G.input.x = toWorldX(e.clientX);
-    else if (e.pointerId === lead) steerTo(e);
+    else if (sight?.id === e.pointerId && !sight.done) { // с поля обратно на полосу — палец снова ведёт ракетку
+      if (e.pointerType !== 'touch' || onField(e)) aimAt(e); else { sight = null; if (e.pointerId === lead) steerTo(e); }
+    } else if (e.pointerType !== 'touch' || !fingers.size) {
+      if (sight?.id !== 'Space') G.input.x = toWorldX(e.clientX);
+      mouse = e.pointerType !== 'touch' && AK.Sticky.aims(G, worldY(e)) ? { x: toWorldX(e.clientX), y: worldY(e) } : null;
+    } else if (e.pointerId === lead) { if (onField(e) && !sight && !AK.Sticky.busy(G)) aimAt(e); else steerTo(e); }
     else if (lead === null && Math.abs(e.clientX - fingers.get(e.pointerId)) > TAKE_OVER) { takeLead(e); hold(); }
   });
   function pressField(e) {
@@ -769,6 +796,7 @@
     }
     if (touch) { petting = { id: e.pointerId, at: e.clientX, x: toWorldX(e.clientX), y: worldY(e) }; touchDown(e); return; }
     if (AK.Pals.pet(G, toWorldX(e.clientX), worldY(e))) return;
+    if (onField(e)) { aimAt(e); canvas.setPointerCapture?.(e.pointerId); return; }
     G.input.x = toWorldX(e.clientX);
     G.input.fire = G.input.held = true;
     G.input.steer = false;
@@ -787,7 +815,7 @@
     if (e.target === wrap && AK.Settings.open) showSettings(false);
   });
   window.addEventListener('pointerup', e => {
-    if (e.pointerType === 'touch') touchUp(e); else G.input.held = false;
+    if (e.pointerType === 'touch') touchUp(e); else { G.input.held = false; if (sight?.id === e.pointerId) shoot(); }
     if (G.focus?.aim?.control === e.pointerId) {
       AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
       AK.Focus.release(G);
@@ -795,7 +823,7 @@
   });
   window.addEventListener('pointercancel', e => {
     if (G.focus?.aim?.control === e.pointerId) cancelAim();
-    if (e.pointerType === 'touch') touchUp(e); else G.input.held = false;
+    if (e.pointerType === 'touch') touchUp(e); else { G.input.held = false; sight = null; }
   });
   window.addEventListener('blur', () => {
     if (G.focus?.aim) setPaused(true);
@@ -976,6 +1004,8 @@
         if (G.paused) { if (!e.repeat) setPaused(false); break; }
         if (veil.classList.contains('on')) break;
         if (!e.repeat && AK.Focus.begin(G, 'Space')) break;
+        if (sight) break;
+        if (!e.repeat && AK.Sticky.held(G)) { keyAim(0); break; }
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
         break;
@@ -994,6 +1024,7 @@
     if (e.code === 'Space') {
       G.input.held = false;
       if (G.focus?.aim?.control === 'Space') AK.Focus.release(G);
+      if (sight?.id === 'Space') shoot();
     }
   });
   document.addEventListener('visibilitychange', () => {
@@ -1118,11 +1149,15 @@
     if (dir && aim) {
       const speed = keys.ShiftLeft || keys.ShiftRight ? 0.36 : 1.65;
       AK.Focus.steer(aim, aim.angle + dir * speed * dt);
-    } else if (dir) {
+    } else if (dir && sight?.id === 'Space') { if (AK.Sticky.held(G)) keyAim(dir * (keys.ShiftLeft || keys.ShiftRight ? 0.36 : 1.65) * dt); }
+    else if (dir) {
+      mouse = null;
       if (Math.abs(G.input.x - G.paddle.x) > 120) G.input.x = G.paddle.x;
       G.input.x = Math.max(0, Math.min(720, G.input.x + dir * 900 * dt));
     }
+    sightStep();
     G.update(dt);
+    if (sight?.done && !G.input.fire) sight = null; // на частом экране шаг игры бывает не в каждом кадре
     AK.Draw.frame(G.time);
     AK.UI.hud(dt);
     if (playing) AK.Badges.tick(G, Math.min(raw, 1000) / 1000, AK.Chart.open ? '' : 'game');

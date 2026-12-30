@@ -51,6 +51,22 @@
     return true;
   };
   Fan.any = G => G.gears.some(live);
+  // Как вентиляторы поведут струёй дальше, пока летит мяч (луч липкой ракетки, sticky.js): ahead(dt) — через шаг, back() —
+  // всё как было. Куда их развернёт порыв, заранее не знаем. null — вентиляторов нет
+  Fan.rehearse = G => {
+    const list = G.gears.filter(g => g.type === 'fan' && !g.k.pz), was = list.map(g => [g.t, g.a, g.power, g.tired, g.gust]);
+    return list.length ? {
+      ahead(dt) {
+        for (const g of list) {
+          g.t += dt; g.tired = Math.max(0, g.tired - dt);
+          const blow = g.gust > 0;
+          if (blow && (g.gust -= dt) <= 0) { g.gust = 0; g.tired = TIRED; }
+          sway(g, g.base + SWAY * Math.sin(g.t * 0.7 + g.seed), blow ? GUST_K : g.tired > 0 ? 0 : 1, dt);
+        }
+      },
+      back() { list.forEach((g, i) => { [g.t, g.a, g.power, g.tired, g.gust] = was[i]; }); },
+    } : null;
+  };
   // Через сколько px (шагами step) прямой путь войдёт в какую-нибудь струю
   Fan.reach = (G, x, y, dx, dy, step) => {
     for (let s = step; s < 1000; s += step) for (const g of G.gears) if (live(g) && gale(g, x + dx * s, y + dy * s)) return s;
@@ -81,6 +97,11 @@
     return best;
   }
 
+  function sway(g, aim, want, dt) {
+    const d = Math.atan2(Math.sin(aim - g.a), Math.cos(aim - g.a));
+    g.a += d * (1 - Math.exp(-dt * (g.gust > 0 ? 9 : 3)));
+    g.power += (want - g.power) * (1 - Math.exp(-dt * (g.gust > 0 ? 8 : 2)));
+  }
   function step(G, g, dt) {
     g.t += dt;
     const pz = g.k.pz;
@@ -103,9 +124,7 @@
         }
         if (g.gust <= 0) { g.gust = 0; g.tired = TIRED; }
       }
-      const d = Math.atan2(Math.sin(aim - g.a), Math.cos(aim - g.a));
-      g.a += d * (1 - Math.exp(-dt * (g.gust > 0 ? 9 : 3)));
-      g.power += (want - g.power) * (1 - Math.exp(-dt * (g.gust > 0 ? 8 : 2)));
+      sway(g, aim, want, dt);
     }
     g.spin += (g.power - g.spin) * (1 - Math.exp(-dt * 4));
     g.rot += dt * (0.6 + 17 * g.spin);

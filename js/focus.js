@@ -387,19 +387,26 @@
       r.color(...ICE, 0.28, 1); r.soft(b.x, b.y, 52);
       r.color(...ICE, 0.9, 1); r.ring(b.x, b.y, 19, 0.07);
     }
+    ray(a, t, a.clear, reach, blind);
+  }
+  // Сам луч: пунктир бежит от мяча к удару, в местах поворота огоньки, в конце перекрестье: голубое — туда и надо.
+  // reach — докуда луч виден в темноте, blind — удар дальше; far — после стольких px луч бледнее (липкая ракетка, sticky.js)
+  function ray(a, t, clear, reach = Infinity, blind = false) {
+    const r = AK.R, { path, joints, holes, far = Infinity } = a, x = path[path.length - 2], y = path[path.length - 1], color = clear ? ICE : GOLD;
+    r.lit(0);
     let s = 23 + t * 54 % 17;
     for (let i = 0, from = 0; i < path.length; i += 4) {
-      const x0 = path[i], y0 = path[i + 1], x1 = path[i + 2], y1 = path[i + 3], len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const x0 = path[i], y0 = path[i + 1], x1 = path[i + 2], y1 = path[i + 3], len = Math.hypot(x1 - x0, y1 - y0) || 1, dim = from >= far - 1e-6 ? 0.55 : 1;
       const end = Math.min(reach, from + len - (i + 4 < path.length ? 0 : 9)), u = Math.min(1, (reach - from) / len);
       if (u <= 0) break;
-      r.color(...ICE, blind ? 0.2 : 0.38, 1); r.line(x0, y0, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 1.4);
+      r.color(...ICE, (blind ? 0.2 : 0.38) * dim, 1); r.line(x0, y0, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 1.4);
       for (; s < end; s += 17) {
-        r.color(0.7, 1, 1, blind ? 0.9 * (1 - s / reach) : 0.9, 1); r.disc(x0 + (s - from) * (x1 - x0) / len, y0 + (s - from) * (y1 - y0) / len, 2.2);
+        r.color(0.7, 1, 1, (blind ? 0.9 * (1 - s / reach) : 0.9) * dim, 1); r.disc(x0 + (s - from) * (x1 - x0) / len, y0 + (s - from) * (y1 - y0) / len, 2.2);
       }
       from += len;
     }
-    for (let i = 0; i < a.joints.length; i += 2) { r.color(0.8, 1, 1, 0.75, 1); r.soft(a.joints[i], a.joints[i + 1], 13); }
-    if (a.holes) for (const k of a.holes) { r.color(1, 0.8, 0.35, 0.8, 1); for (let i = 0, w = k.world; i < k.n; i++) { const j = (i + 1) % k.n; r.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 2.2); } }
+    for (let i = 0; i < joints.length; i += 2) { r.color(0.8, 1, 1, 0.75, 1); r.soft(joints[i], joints[i + 1], 13); }
+    if (holes) for (const k of holes) { r.color(1, 0.8, 0.35, 0.8, 1); for (let i = 0, w = k.world; i < k.n; i++) { const j = (i + 1) % k.n; r.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 2.2); } }
     if (blind) return;
     r.color(0, 0.06, 0.12, 0.84); r.disc(x, y, 10);
     r.color(...color, 1, 1); r.ring(x, y, 9, 0.23); r.disc(x, y, 2.3);
@@ -471,5 +478,5 @@
     }
   }
 
-  AK.Focus = { LEGS, create, objective, progress, gem, charge, enter, checkDoors, leg, begin, steer, point, release, finish, trace, sight, markers };
+  AK.Focus = { LEGS, create, objective, progress, gem, charge, enter, checkDoors, leg, begin, steer, point, release, finish, trace, ray, sight, markers };
 })(window.AK);
