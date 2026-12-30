@@ -1,8 +1,7 @@
 # Проверки из README на каждый push: логика — в Node, картинка, звук и касания — в Chrome
 name: tests
+# Только вручную (Actions → tests → Run workflow): запуск на каждый push съел бесплатные минуты GitHub
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
