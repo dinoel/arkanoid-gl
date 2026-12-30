@@ -319,7 +319,7 @@
     Move: 'Ракетка', 'Launch, laser': 'Пуск, лазер', Magnet: 'Магнит',
     'Mouse, finger or ← →': 'Мышь, палец или ← →', 'Click, let go or Space': 'Щелчок, отпустить палец или пробел',
     'Hold the button or a 2nd finger': 'Держать кнопку или второй палец',
-    'Water cannon': 'Водомёт', 'When the sea reaches the shells on the walls: double tap, double click or ↑': 'Когда море дойдёт до раковин на стенах: двойной тап, двойной щелчок или ↑',
+    'Water cannon': 'Водомёт', 'When the sea fills the portholes on the walls: double tap, double click or ↑': 'Когда море зальёт иллюминаторы на стенах: двойной тап, двойной щелчок или ↑',
     Fish: 'Рыбки', 'Two go with you, each helps in its own way. Beat a boss to free one more': 'Две плывут с тобой, и каждая помогает по-своему. Победи босса — освободишь ещё одну',
     Bricks: 'Кирпичи', 'Each ring is one more hit. The first hit on a steel plate knocks it off': 'Каждый ободок — ещё один удар. Стальную накладку сбивает первый удар в неё',
     Gold: 'Золото', 'Points. A fish that eats four nuggets does its best trick': 'Очки. Рыбка, съевшая четыре самородка, применит сильный приём',

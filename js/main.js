@@ -169,7 +169,7 @@
       clearTimeout(bannerTimer);
       bannerTimer = setTimeout(() => { banner.style.opacity = 0; }, (dur || 2.5) * 1000);
     },
-    // Море дошло до раковин на стенах, а игрок ещё ни разу не стрелял из водомёта
+    // Море дошло до иллюминаторов на стенах, а игрок ещё ни разу не стрелял из водомёта
     cannonTip() { this.banner(T('WATER CANNON READY!'), T(coarse.matches ? 'Double tap — a jet shoots up from the paddle' : 'Double click or ↑ — a jet shoots up from the paddle'), 3.4); },
     // Уровень «Классики» пройден: следующий — после перерыва
     levelDone() {
