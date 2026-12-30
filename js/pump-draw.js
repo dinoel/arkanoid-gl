@@ -1,13 +1,13 @@
 'use strict';
-// Рисунок водомёта (pump.js). На стенах — медные иллюминаторы: море поднимается, и вода в них прибывает; налились доверху —
-// можно бить. Тогда из ракетки поднимается низкая чаша, как у фонтана, и на ней горят огоньки: один, два или три — столько
-// накоплено. По двойному тапу море уходит в чашу водоворотом, и бьёт столб. Сама вода — программа на видеокарте (pump-gl.js).
+// Рисунок водомёта (pump.js). В медных иллюминаторах на стенах прибывает вода. Когда они полны, на ракетке
+// раскрываются два сопла, а три огонька между ними показывают запас. Вода уходит в турбины водоворотом,
+// две струи встречаются над ракеткой и дальше летят одной (pump-gl.js).
 (function (AK) {
   const { U, R, Water: Wt, Pump, PumpGL: GL } = AK, { clamp, lerp, TAU } = U;
   const D = AK.PumpDraw = {};
   const DARK = [0.13, 0.07, 0.04], COPPER = [0.8, 0.45, 0.2], SHINE = [1, 0.82, 0.5], DEEP = [0.02, 0.06, 0.11], SEA = [0.05, 0.42, 0.62], GLOW = [0.25, 0.95, 1];
   const HOOK = Pump.BASE - Pump.MARK; // y иллюминаторов на стенах
-  const N = 28, coin = new Float32Array(N * 2), pool = new Float32Array(64), SIDE = 9, bowl = new Float32Array((SIDE * 2 + 2) * 2);
+  const N = 28, coin = new Float32Array(N * 2), pool = new Float32Array(64);
   const xs = new Float32Array(16), ys = new Float32Array(16), ws = new Float32Array(16), as = new Float32Array(16);
   const ease = k => k * k * (3 - 2 * k);
 
@@ -73,97 +73,181 @@
     }
   };
 
-  // ---------- Чаша на ракетке ----------
-  // Размеры: k — насколько поднялась, шире и чуть выше, когда пьёт и бьёт
-  const cup = { x: 0, y: 0, h: 0, w: 0, low: 0, z: 1 };
-  function shape(g) {
-    const q = g.pump, p = g.paddle, k = q.open;
-    if (k < 0.02) return null;
-    const z = p.r / 11, wide = ease(clamp((k - 0.34) / 0.66, 0, 1)), jig = q.phase === 'jet' ? 0.5 * Math.sin(g.time * 61) : 0;
-    cup.z = z; cup.x = p.x; cup.y = p.y - p.r + 3 * z; cup.h = (12 + 2 * wide) * z * ease(Math.min(1, k / 0.3)) + jig * z;
-    cup.w = Math.min(p.hw * 0.86, (36 + 7 * wide) * z); cup.low = cup.w * 0.66;
-    return cup;
-  }
-  // Дальний край и вода внутри — за столбом
-  function basin(g, t) {
-    const c = shape(g), q = g.pump;
-    if (!c) return;
-    const y = c.y - c.h, k = q.phase === 'drink' ? clamp(q.t / Pump.DRINK, 0, 1) : q.phase === 'jet' ? 1 : q.glow, rim = 3.4 * c.z;
-    R.color(...DARK, 1); R.oval(c.x, y, c.w + 1.6 * c.z, 0, 0, rim + 1.4 * c.z);
-    R.color(...COPPER, 1); R.oval(c.x, y - 0.3 * c.z, c.w, 0, 0, rim);
-    R.color(lerp(DEEP[0], 0.12, k), lerp(DEEP[1], 0.68, k), lerp(DEEP[2], 0.86, k), 1); R.oval(c.x, y + 0.4 * c.z, c.w * 0.93, 0, 0, rim * 0.72);
-    // вода в чаше играет: капли подпрыгивают по всей ширине
-    if (k > 0.05 && q.phase !== 'jet') for (let i = 0, n = 5 + 3 * q.ready; i < n; i++) {
-      const f = (t * (1.1 + 0.13 * (i % 4)) + i * 0.618) % 1, u = (i + 0.5) / n * 2 - 1, hop = (6 + 5 * ((i * 0.618) % 1) + 2 * q.ready) * c.z;
-      R.color(0.7, 0.97, 1, 0.85 * k * Math.min(1, 5 * f, 5 * (1 - f)), 0.6); R.disc(c.x + (u * 0.84 + 0.07 * (f - 0.5) * (i % 2 ? 1 : -1)) * c.w, y - 4 * f * (1 - f) * hop, 1.5 * c.z);
+  // ---------- Парные водомёты ----------
+  // Сопла смотрят в одну точку на настоящей струе. У широкой ракетки она выше, у низкого потолка — ближе.
+  // Обе половины рисунка (за ракеткой и перед ней) пользуются одним положением сопел.
+  const pair = [{ side: -1 }, { side: 1 }];
+  const head = { z: 1, open: 0, power: 0, flow: 0, x: 0, y: 0 };
+  function aim(g) {
+    const p = g.paddle, q = g.pump, z = p.r / 11, jet = q.phase === 'jet', drink = q.phase === 'drink';
+    const open = ease(clamp(q.open / 0.32, 0, 1)), lift = ease(clamp((q.open - 0.34) / 0.66, 0, 1));
+    const arm = p.hw - (g.pw.laser > 0 ? 9 : 1) * z, top = p.y - p.r;
+    head.z = z; head.open = open;
+    head.power = jet || drink ? q.n : q.ready;
+    head.flow = jet ? 1 : drink ? ease(clamp((q.t / Pump.DRINK - 0.67) * 3.2, 0, 1)) : 0;
+    head.y = top - 12 * z - 0.44 * arm;
+    if (jet && q.hit) head.y = Math.min(top - 10 * z, Math.max(head.y, q.top + 10 * z));
+    head.x = jet ? Pump.at(q, head.y) ?? p.x : p.x;
+    for (const a of pair) {
+      const x = p.x + a.side * arm, y = top + (12 - 9 * open - 2 * lift) * z;
+      const dx = head.x - x, dy = head.y - y, len = Math.hypot(dx, dy);
+      a.dx = dx / len; a.dy = dy / len;
+      const reach = Math.min(len * 0.59, (10 + 5 * lift) * open * z);
+      a.x = x + a.dx * reach; a.y = y + a.dy * reach;
     }
   }
-  // Ближняя стенка с огоньками — перед столбом
-  function wall(g, t) {
-    const c = shape(g), q = g.pump;
-    if (!c) return;
-    const edge = grow => { // бока плавно расходятся кверху, как у чаши фонтана
-      for (let i = 0; i <= SIDE; i++) {
-        const f = i / SIDE, w = lerp(c.low, c.w, f ** 1.9) + grow, y = c.y - c.h * f + (1 - f) * grow;
-        bowl[i * 2] = c.x + w; bowl[i * 2 + 1] = y; bowl[bowl.length - 2 - i * 2] = c.x - w; bowl[bowl.length - 1 - i * 2] = y;
-      }
-    };
-    R.lit(R.gi ? 0.35 : 0);
-    edge(1.4 * c.z); R.color(...DARK, 1); R.color2(...DARK, 1); R.polyShade(bowl, c.x, c.y - c.h * 0.5, 0, -1, 0);
-    edge(0); R.color(COPPER[0] * 0.72, COPPER[1] * 0.72, COPPER[2] * 0.72, 1); R.color2(COPPER[0] * 1.05, COPPER[1] * 1.05, COPPER[2] * 1.05, 1); R.polyShade(bowl, c.x, c.y - c.h * 0.6, 0, -1, 0.35);
-    R.lit(0);
-    // губа чаши провисает дугой
-    const lip = (w, dy, col, a) => {
-      for (let i = 0; i < 13; i++) { const f = i / 6 - 1; xs[i] = c.x + f * (c.w + 0.8 * c.z); ys[i] = c.y - c.h + (dy + 3 * Math.sqrt(Math.max(0, 1 - f * f))) * c.z; ws[i] = w * c.z; as[i] = 1; }
-      R.color(...col, a); R.ribbon(xs, ys, ws, as, 13);
-    };
-    lip(2.2, 0.3, DARK, 0.9); lip(1.6, -0.6, SHINE, 1);
-    const n = q.phase === 'drink' || q.phase === 'jet' ? q.n : q.ready, live = q.phase === 'off' ? 0 : q.phase === 'idle' ? q.glow : 1, s = clamp(c.h / (11 * c.z), 0, 1);
-    for (let i = 0; i < 3; i++) lens(c.x + (i - 1) * 15 * c.z, c.y - c.h * 0.4 + 0.6 * c.z, 3.1 * c.z * s, i < n ? live : 0, t + i);
+
+  // У катера оранжевые двигатели раскручиваются навстречу друг другу. На наградных корпусах оставляем их родные торцы.
+  function turbine(x, y, z, angle) {
+    R.color(0.06, 0.09, 0.16); R.disc(x, y, 11 * z);
+    R.color(1.3, 0.31, 0.025); R.disc(x, y, 10 * z);
+    R.color(1.4, 0.83, 0.2); R.ring(x, y, 8.7 * z, 0.15);
+    R.color(0.045, 0.07, 0.16); R.disc(x, y, 7.6 * z);
+    for (let i = 0; i < 6; i++) {
+      const a = angle + i * TAU / 6, u = Math.cos(a) * z, v = Math.sin(a) * z;
+      R.color(0.62, 0.32, 0.22); R.color2(0.15, 0.22, 0.36);
+      R.quadG(x + u * 2, y + v * 2, x + u * 6, y + v * 6,
+        x + u * 5 - v * 4, y + v * 5 + u * 4, x + u + v, y + v - u);
+    }
+    R.color(1.1, 0.4, 0.03); R.sphere(x, y, 3.8 * z);
+    R.color(1, 0.9, 0.4); R.disc(x, y, 1.8 * z);
+    R.color(1, 0.23, 0.04, 0.22, 1); R.soft(x, y, 17 * z);
   }
+
+  // Холодный металл, бронза, перламутр, плавники угря и золото. В каждой паре тень и блик.
+  const METAL = [
+    [[0.12, 0.25, 0.44], [0.87, 0.98, 1]], [[0.43, 0.15, 0.035], [1, 0.82, 0.4]],
+    [[0.47, 0.21, 0.67], [1, 0.8, 1]], [[0.02, 0.34, 0.4], [0.25, 1, 0.84]],
+    [[0.58, 0.22, 0.01], [1.3, 0.93, 0.3]],
+  ];
+  function nozzle(a, t) {
+    const { x, y, dx, dy, side } = a, { z, power, flow } = head;
+    const u = -dy * z, v = dx * z, [shade, shine] = METAL[AK.Badges.worn];
+    // Локальные оси — поперёк дула и от среза к основанию.
+    function band(l, r, h, k) {
+      R.quadG(x + l * u + h * v, y + l * v - h * u, x + l * u + k * v, y + l * v - k * u,
+        x + r * u + k * v, y + r * v - k * u, x + r * u + h * v, y + r * v - h * u);
+    }
+    R.color(...DEEP); R.color2(...DEEP); band(-6.5, 6.5, -12, 0);
+    R.color(...shade); R.color2(...shine); band(-5.4, -1.6, -11, 0);
+    R.color(...shine); R.color2(...shade); band(-1.6, 5.4, -11, 0);
+    R.color(...DEEP); R.color2(...DEEP); band(-6.8, 6.8, -5, -3);
+    R.color(1, 0.29, 0.015); R.color2(1, 0.68, 0.14); band(-6.6, 6.6, -3, 0);
+    R.color(...DEEP); R.oval(x, y, u * 5.8, v * 5.8, -v * 2, u * 2);
+    R.color(0.38, 1, 1.25); R.oval(x, y, u * 4.2, v * 4.2, -v * 1.3, u * 1.3);
+    R.color(0.04, 0.8, 1, 0.15 + 0.14 * flow, 1); R.soft(x, y, (9 + power) * z);
+    // В ожидании залпа из обоих сопел срываются капли.
+    if (flow < 1 && power) for (let i = 0; i < 3; i++) {
+      const f = (t * (1.35 + i * 0.12) + i * 0.34 + side * 0.12 + 1) % 1;
+      const h = Math.sin(Math.PI * f);
+      R.color(0.4, 0.92, 1, h * (1 - flow), 0.45);
+      R.disc(x + dx * (8 + 4 * i) * z * f, y - (6 + power * 2 + i) * z * h, 1.35 * z);
+    }
+  }
+
+  function gauge(g, t) {
+    const p = g.paddle, { z, power, open } = head, x = p.x, y = p.y - p.r + (4 - 6 * open) * z;
+    const gap = Math.min(10 * z, (g.pw.laser > 0 ? 0.24 : 0.31) * p.hw);
+    R.color(...DEEP); R.color2(0.13, 0.26, 0.4);
+    R.quadG(x - gap - 4 * z, y - 4 * z, x + gap + 4 * z, y - 4 * z, x + gap + 8 * z, y + 4 * z, x - gap - 8 * z, y + 4 * z);
+    R.color(0.57, 0.84, 1); R.rect(x - gap - 4 * z, y - 4.5 * z, 2 * gap + 8 * z, z);
+    for (let i = 0; i < 3; i++) lens(x + (i - 1) * gap, y, 2.65 * z, i < power ? 1 : 0, t + i);
+  }
+
   D.back = (g, t) => {
-    const q = g.pump, p = g.paddle;
+    const q = g.pump;
     if (!q || !Pump.on(g) && !q.nodes.length) return;
-    const z = p.r / 11, n = q.phase === 'drink' ? q.n : q.ready, k = q.phase === 'drink' ? 1 - clamp(q.t / 0.25, 0, 1) : n ? q.glow : 0;
-    if (k > 0.03) { R.color(...GLOW, (0.12 + 0.07 * Math.sin(t * 3.4)) * k, 1); R.soft(p.x, p.y - p.r - 6 * z, (58 + 8 * n) * z); }
-    basin(g, t);
+    if (q.open > 0.01 || q.phase !== 'idle') {
+      aim(g);
+      R.fade(head.open);
+      for (const a of pair) nozzle(a, t);
+      R.fade(1);
+    }
     water(g, q, t);
   };
   D.front = (g, t) => {
     const q = g.pump;
     if (!q || !Pump.on(g) && !q.nodes.length) return;
-    wall(g, t);
+    if (q.open > 0.01) {
+      const p = g.paddle;
+      R.fade(head.open);
+      if (!AK.Badges.worn) {
+        const spin = q.phase === 'drink' ? q.t * q.t / (2 * Pump.DRINK) : q.phase === 'jet' ? q.t + Pump.DRINK / 2 : 0;
+        const angle = t * 2 + 30 * spin;
+        for (const a of pair) turbine(p.x + a.side * p.hw, p.y, head.z, angle * a.side);
+      }
+      gauge(g, t);
+      R.fade(1);
+    }
     if (q.ready && !Pump.known) { // как стрелять: под ракеткой дважды подряд расходятся круги, будто по ней стукнули пальцем
       const p = g.paddle, u = (q.lit % 1.5) / 0.34;
       for (const at of [0, 0.72]) { const k = (u - at) / 1.5; if (k > 0 && k < 1) { R.color(0.75, 0.98, 1, 0.8 * (1 - k) ** 1.4, 1); R.ring(p.x, p.y + 6, lerp(12, 66, 1 - (1 - k) ** 2), 0.1); } }
     }
-    if (q.phase === 'jet') { const p = g.paddle; R.color(0.7, 0.95, 1, 0.16, 1); R.soft(p.x, p.y - p.r - 8, 46 + 5 * Math.sin(t * 47)); }
   };
 
   // ---------- Вода ----------
   const put = (x, y, a, b, c, m, e0, e1, e2, e3) => [x, y, a, b, c, m, e0, e1, e2, e3];
   const box = (x, y, w, up, down, m, e0, e1) => { const v = (a, b) => put(x + a, y + b, a, b, 0, m, e0, e1, 0, 0); R.jet(v(-w, -up), v(w, -up), v(-w, down), v(w, down)); };
+  // Две короткие ленты сходятся там, где начинается общий столб. Рисуются в той же пачке, что и он.
+  function feeds() {
+    const { z, x, y, flow, power } = head;
+    for (const a of pair) {
+      const w = (3.4 + 0.4 * power) * z, u = -a.dy * w, v = a.dx * w;
+      const point = (side, f) => put(lerp(a.x, x, f) + u * side, lerp(a.y, y, f) + v * side, side, f, a.side, GL.FEED, flow, 0, 0, 0);
+      R.jet(point(-2, 0), point(2, 0), point(-2, 1), point(2, 1));
+    }
+  }
+
+  // Брызги из точки встречи разлетаются по дугам, пока напор держится.
+  function splash(t) {
+    const { z, x, y, flow, power } = head, k = clamp((flow - 0.84) * 6.25, 0, 1);
+    R.color(0.06, 0.82, 1, 0.27 * k, 1); R.soft(x, y, 29 * z);
+    R.color(0.56, 1, 1, 0.74 * k, 0.25); R.oval(x, y, 8 * z, 0, 0, 5 * z);
+    for (const a of pair) {
+      const reach = 20 + 4 * Math.sin(t * 25 + a.side);
+      for (let j = 0; j < 8; j++) {
+        const f = j / 7;
+        xs[j] = x + a.side * reach * z * f;
+        ys[j] = y - z * f * (23 - 13 * f + 4 * Math.sin(t * 18 + a.side + f * 3));
+        ws[j] = (5 - 4.5 * f) * z; as[j] = k * (1 - 0.36 * f);
+      }
+      R.color(0.34, 0.97, 1, 1, 0.26); R.ribbon(xs, ys, ws, as, 8);
+    }
+    for (let i = 0; i < 10; i++) {
+      const f = (t * (2.6 + i * 0.07) + i * 0.618) % 1, s = i % 2 ? 1 : -1;
+      const d = (18 + 4 * power + (i % 3) * 5) * z, h = (6 + i % 5 * 3) * z;
+      const a = k * (1 - f * f), px = x + s * (5 * z + d * f), py = y - h * f * (3 - 3.4 * f);
+      R.color(0.43, 0.98, 1.18, a, 0.4);
+      R.oval(px, py, s * (3.6 - 2 * f) * z, h * (6.8 * f - 3) * 0.1, 0, 1.25 * z);
+    }
+  }
   function water(g, q, t) {
     const v = q.nodes, p = g.paddle, n = v.length;
     if (q.phase === 'drink' || q.phase === 'jet' && q.t < 0.25) {
       const f = q.phase === 'jet' ? 1 : q.t / Pump.DRINK, k = q.phase === 'jet' ? 1 - q.t / 0.25 : ease(clamp(f * 3.5, 0, 1)), r = lerp(120, 215, ease(f));
       box(p.x, p.y + p.r + 5, r, r * 0.22, r * 0.36, GL.WHIRL, k, r);
     }
+    const feeding = q.phase === 'drink' || q.phase === 'jet';
+    if (feeding && head.flow > 0) feeds();
     if (n > 1) {
-      const top = v[n - 1], hit = q.hit ? 1 : 0, off = q.phase === 'jet' ? 0 : clamp(q.t / 0.55, 0, 1), M = 60, WIDE = 34, thick = 0.92 + 0.08 * q.n;
+      const top = v[n - 1], hit = q.hit ? 1 : 0, off = q.phase === 'jet' ? 0 : clamp(q.t / 0.55, 0, 1), thick = 0.84 + 0.08 * q.n;
+      // После залпа хвост отрывается от сопел, пена продолжает лететь вместе с водой.
+      const start = Math.min(head.y, v[0].y);
       if (q.n === 3 && hit) box(top.x, q.top + 175, 215, 215, 0, GL.BOW, 0.16 * clamp(q.t * 2, 0, 1) * (1 - off), 178);
       let last = null;
       for (let i = 0; i <= n; i++) { // последнее кольцо — чуть выше верха: туда выбрасывает пену
-        const o = v[Math.min(i, n - 1)], a = v[Math.max(0, Math.min(i, n - 1) - 1)], b = v[Math.min(n - 1, i + 1)], up = i === n ? 16 : 0;
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d, y = o.y - up, h = q.y - y;
-        const m = M + WIDE * Math.max(Math.exp(-Math.max(0, y - top.y) / 40), Math.exp(-h / 40)); // у ракетки и наверху столб шире
-        const e = [-m, m].map(w => put(o.x + nx * w, y + ny * w, w, h, o.s - up, GL.JET, y - top.y, hit, off, thick));
+        // Горизонтальные сечения не перекрываются даже при резкой смене направления.
+        const o = v[Math.min(i, n - 1)], up = i === n ? 16 : 0, y = o.y - up, h = start - y;
+        const m = 62 + 46 * hit * Math.exp(-Math.max(0, y - top.y) / 40);
+        const s = !i && !feeding ? v[1].s + y - v[1].y : o.s - up;
+        const e = [-m, m].map(w => put(o.x + w, y, w, h, s, GL.JET, y - top.y, hit, off, thick));
         if (last) R.jet(last[0], last[1], e[0], e[1]);
         last = e;
       }
       if (hit) box(top.x, q.top, 156, 26, 150, GL.CROWN, (0.86 + 0.07 * q.n) * (1 - off), 1.7 * q.n);
     }
     R.jets(t);
+    if (feeding && head.flow > 0.84) splash(t);
     for (const d of q.rain) { // капли вытянуты по полёту
       const s = Math.hypot(d.vx, d.vy) || 1, l = d.r * (1 + s / 300), a = Math.min(1, d.t * 12);
       R.color(0.66, 0.9, 1, 0.55 * a, 0.75); R.oval(d.x, d.y, d.vx / s * l, d.vy / s * l, -d.vy / s * d.r * 0.8, d.vx / s * d.r * 0.8);

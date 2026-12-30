@@ -45,9 +45,31 @@ withBrowser('pump', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
   fresh(); await tap(360, 930); await wait(500); await tap(360, 930); await idle('два тапа с перерывом');
   fresh(); await tap(120, 930); await wait(60); await tap(600, 930); await idle('тапы в разных местах');
   fresh(); await tap(360, 930, 420); await wait(60); await tap(360, 930); await idle('первое касание долгое — ракетку вели');
+  // Снимаем геометрию обеих струй в одном настоящем кадре, когда столб уже поднялся выше сопел.
+  await evaluate(`(() => {
+    const { R, PumpGL, Pump, G } = AK, jet = R.jet;
+    window.feeds = [];
+    R.jet = (a, b, c, d) => {
+      if (a[5] === PumpGL.FEED && G.pump.nodes.length > 8) {
+        const x = (c[0] + d[0]) / 2, y = (c[1] + d[1]) / 2;
+        feeds.push({ side: Math.sign((a[0] + b[0]) / 2 - G.paddle.x), x, y, stream: Pump.at(G.pump, y) });
+        if (feeds.length === 2) R.jet = jet;
+      }
+      jet(a, b, c, d);
+    };
+  })()`);
   fresh(); await tap(360, 930); await wait(80); await tap(368, 936); s = await fired('двойной тап под полем'); assert.equal(s.phase, 'drink'); assert.equal(s.known, true); assert.equal(s.saved, 'true');
-  await evaluate('w = 0'); let seen = 0; for (let i = 0; i < 60 && !seen; i++) { seen = (await evaluate('now()')).nodes > 8; if (!seen) await sleep(50); } assert.ok(seen, 'столб встал');
+  // На программном WebGL три секунды могут пройти ещё во время набора воды. Ждём кадры самого залпа.
+  const feeds = await evaluate(`(async () => {
+    w = 0;
+    for (let i = 0; i < 150 && feeds.length < 2 && AK.G.pump.phase !== 'idle'; i++) await new Promise(requestAnimationFrame);
+    return feeds;
+  })()`);
+  assert.equal(feeds.length, 2, 'столб встал, в него бьют обе струи');
   await tab.send('Page.captureScreenshot', { format: 'png' }).then(r => fs.writeFileSync(path.join(out, 'pump-jet.png'), Buffer.from(r.data, 'base64')));
+  assert.deepEqual(feeds.map(f => f.side).sort(), [-1, 1], 'по струе с каждого края');
+  assert.equal(feeds[0].y, feeds[1].y, 'струи сходятся на одной высоте');
+  for (const f of feeds) assert.ok(f.stream !== null && Math.abs(f.stream - f.x) < 0.01, 'обе струи попадают в ось столба');
   // первый палец ведёт ракетку, двойной тап — вторым (поднять один палец из двух отладчик не умеет — второй шлём сами)
   await sleep(2500); v = await evaluate('put(100)'); fresh(); await touch('touchStart', [300, 930]); await wait(500); await idle('один палец ведёт');
   const second = (...types) => evaluate(`for (const t of ${JSON.stringify(types)}) document.elementFromPoint(${X(520)}, ${Y(700)}).dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 77, clientX: ${X(520)}, clientY: ${Y(700)} }))`);

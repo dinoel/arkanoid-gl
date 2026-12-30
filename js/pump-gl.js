@@ -3,7 +3,7 @@
 // сильного залпа. Всё — ленты и прямоугольники, что складывает pump-draw.js; вид воды считает программа ниже. Пена в столбе
 // приклеена к самой воде (v_src.z — сколько её вытекло до этого места), поэтому летит и гнётся вместе с ней.
 (function (AK) {
-  const G = AK.PumpGL = { JET: 0, CROWN: 1, WHIRL: 2, BOW: 3 };
+  const G = AK.PumpGL = { JET: 0, CROWN: 1, WHIRL: 2, BOW: 3, FEED: 4 };
   const VS = `#version 300 es
   layout(location=0) in vec2 a_pos;
   layout(location=1) in vec4 a_src;
@@ -31,27 +31,47 @@
     vec3 c = textureLod(u_light, clamp(q, 0.02, 0.98), 0.0).rgb;
     return u_amb * 2.2 + 0.1 + c / (1.0 + 0.7 * max(c.r, max(c.g, c.b)));
   }
-  // v_src: поперёк, px; высота над ракеткой; вода; v_ex: сколько до верха, сила удара наверху, как давно выключили, толщина
+  // Две струи от сопел, x поперёк в радиусах, f от среза до слияния.
+  vec4 feed() {
+    float f = v_src.y, t = f * 4.8 - u_t * 13.0, s = v_src.z, k = v_ex.x;
+    float n = vn(vec2(t, 3.0 * s)) - 0.5, m = vn(vec2(t * 1.7, v_src.x * 2.8 + s));
+    float r = abs(v_src.x + 0.76 * n * f) / (0.8 + f * (0.36 + 0.84 * n));
+    float a = (1.0 - smoothstep(0.8, 1.18, r + (m - 0.5) * 0.52)) * smoothstep(f - 0.19, f + 0.02, k + 0.18 * n);
+    float strand = abs(v_src.x - n - 0.18 * s);
+    float shine = smoothstep(0.66, 0.98, r) + 0.85 * (1.0 - smoothstep(0.01, 0.29, strand));
+    vec3 c = mix(vec3(0.0, 0.29, 0.52), vec3(0.62, 1.04, 1.1), min(1.0, shine + m * 0.38));
+    return vec4(c * a, a);
+  }
+  // v_src: поперёк, px; высота над слиянием; сколько воды прошло. v_ex: до верха, удар, затухание, толщина.
   vec4 jet() {
-    float x = v_src.x, y = v_src.y, s = v_src.z, top = v_ex.x, off = v_ex.z, t = u_t;
-    float sway = 5.0 * (vn(vec2(s * 0.011, t * 1.7)) - 0.5) * smoothstep(0.0, 120.0, y);
-    float w = v_ex.w * (25.0 + 15.0 * exp(-y / 24.0) + 0.016 * y + 34.0 * v_ex.y * exp(-max(top, 0.0) / 20.0));
-    float r = abs(x + sway) / w;
-    if (r > 1.76) return vec4(0.0);
-    float slow = y * 0.016 - t * 8.0;
-    float n = fb(vec2(x * 0.085 + 3.0, s * 0.0075)), m = fb(vec2(x * 0.19 - 2.0, slow * 1.7 + 5.0)), e = fb(vec2(x * 0.06 + 9.0, slow));
-    float body = 1.0 - smoothstep(0.6, 1.0, r + 1.0 * (e - 0.42) * (0.25 + r));
-    float cut = smoothstep(-2.0, 12.0, top + (1.0 - v_ex.y) * (34.0 * vn(vec2(x * 0.13, t * 9.0)) - 26.0));   // рваная голова струи, пока она летит
-    float tear = smoothstep(off * 1.3 - 0.3, off * 1.3, 0.55 * n + 0.45 * m + 0.1);                                  // хвост рвётся на клочья
-    float foam = smoothstep(0.42, 0.74, 0.6 * n + 0.42 * m + 0.3 * smoothstep(0.3, 0.95, r) + 0.3 * exp(-max(top, 0.0) / 34.0) + 0.3 * exp(-y / 22.0));
-    float core = exp(-r * r * 2.6), thread = smoothstep(0.6, 0.74, vn(vec2(x * 0.42 + 4.0 * n, s * 0.0052 + 2.0))) * core; // струи внутри
-    vec3 L = mix(light(vec2(-22.0, 0.0)), light(vec2(22.0, 0.0)), smoothstep(-1.0, 1.0, x / w));
-    float round = 0.62 + 0.38 * sqrt(max(0.0, 1.0 - min(r, 1.0) * min(r, 1.0)));
-    vec3 c = mix(vec3(0.03, 0.4, 0.56), vec3(0.86, 0.98, 1.03), foam) * (0.4 + 0.62 * L) * round;
-    c += vec3(0.02, 0.34, 0.42) * core * (1.0 - foam) * 0.6 + vec3(0.6, 0.95, 1.0) * thread * 0.34;
-    float mist = 0.3 * smoothstep(0.52, 0.8, e + 0.25 * m) * smoothstep(1.75, 0.8, r); // водяная пыль по бокам
-    float al = clamp(max(body * (0.74 + 0.26 * foam), mist), 0.0, 1.0) * cut * tear;
-    return vec4(tame(c) * al, al);
+    float x = v_src.x, y = v_src.y, s = v_src.z, top = v_ex.x, off = v_ex.z;
+    if (y < -4.0) return vec4(0.0);
+    float impact = v_ex.y * exp(-max(top, 0.0) / 19.0);
+    float w = v_ex.w * (21.5 + 0.012 * y + 30.0 * impact) * mix(0.36, 1.0, smoothstep(0.0, 62.0, y));
+    float u = x / w;
+    if (abs(u) > 1.6) return vec4(0.0);
+    // Крупные складки медленнее самой воды. Мелкие светлые нити бегут по ним вверх вместе с каплями.
+    float slow = y * 0.031 - u_t * 9.0;
+    float bend = vn(vec2(slow, 3.0)) - 0.5;
+    float r = abs(u + 0.28 * bend);
+    float fold = fb(vec2(u * 2.7 + 4.0 * bend, slow));
+    float n = fb(vec2(u * 4.0 + 3.0 * fold, s * 0.013));
+    float edge = r + (fold - 0.5) * 0.72 + (n - 0.5) * 0.32;
+    float body = 1.0 - smoothstep(0.91, 1.03, edge);
+    float rim = smoothstep(0.79, 0.99, edge);
+    float line = abs(n - 0.48 + (fold - 0.5) * 0.55);
+    float thread = (1.0 - smoothstep(0.0, 0.074, line)) * smoothstep(0.13, 0.84, fold);
+    float head = smoothstep(-2.0, 12.0, top + (1.0 - v_ex.y) * (34.0 * vn(vec2(x * 0.13, u_t * 9.0)) - 26.0));
+    float tear = smoothstep(off * 1.3 - 0.3, off * 1.3, 0.6 * n + 0.4 * fold + 0.1);
+    float foam = smoothstep(0.6, 0.87, 0.62 * n + 0.38 * fold + 0.3 * impact);
+    vec3 L = mix(light(vec2(-22.0, 0.0)), light(vec2(22.0, 0.0)), clamp(0.5 + 0.5 * u, 0.0, 1.0));
+    vec3 c = mix(vec3(0.0, 0.16, 0.29), vec3(0.0, 0.74, 0.9), smoothstep(0.27, 0.79, fold + 0.09 * (1.0 - r)));
+    c *= 0.71 + 0.33 * L;
+    c = mix(c, vec3(0.68, 1.04, 1.13), min(1.0, foam + 0.78 * thread + rim));
+    float mist = 0.58 * smoothstep(0.53, 0.77, n) * (1.0 - smoothstep(1.05, 1.56, r));
+    float tail = smoothstep(-4.0, 3.0 + min(1.0, 20.0 * off) * (26.0 + 43.0 * (n - 0.5)), y);
+    float a = max(mist, body * (0.7 + 0.29 * max(foam, rim))) * head * tear * tail;
+    return vec4(c * a, a);
   }
   // v_src: от точки удара, px (y вниз); v_ex: сила, поворот шума
   vec4 crown() {
@@ -65,7 +85,7 @@
     float al = smoothstep(0.34, 0.68, 0.6 * n + 0.4 * m + 0.46 * den - 0.16) * den;
     float spray = smoothstep(0.66, 0.8, vn(vec2(a * 15.0, e * 0.1 - t * 13.0))) * smoothstep(reach * 1.5, reach * 0.4, e) * smoothstep(-8.0, 4.0, y) * 0.5; // отдельные капли
     al = clamp(al + spray, 0.0, 1.0) * 0.9;
-    vec3 c = mix(vec3(0.2, 0.5, 0.6), vec3(0.8, 0.94, 0.98), smoothstep(0.35, 0.65, m)) * (0.42 + 0.6 * light(vec2(0.0, 10.0)));
+    vec3 c = mix(vec3(0.01, 0.51, 0.72), vec3(0.8, 1.2, 1.36), smoothstep(0.28, 0.65, m)) * (0.66 + 0.56 * light(vec2(0.0, 10.0)));
     return vec4(tame(c) * al, al);
   }
   // Водоворот вокруг ракетки, видимый сбоку-сверху: рукава пены сходятся к ней спиралью. v_src: от ракетки, px; v_ex: сила, радиус
@@ -91,7 +111,7 @@
   }
   void main() {
     int m = int(v_src.w + 0.5);
-    o = m == 0 ? jet() : m == 1 ? crown() : m == 2 ? whirl() : bow();
+    o = m == 0 ? jet() : m == 1 ? crown() : m == 2 ? whirl() : m == 3 ? bow() : feed();
   }`;
 
   const FL = 10, MAX = 3000; // чисел на вершину; вершин на кадр
