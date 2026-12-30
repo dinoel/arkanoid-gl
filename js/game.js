@@ -117,7 +117,7 @@
     shots: [], boss: null, fishes: [], food: [], jets: [], bubs: [], fry: [],
     gears: [], stones: [], arcs: [], mobs: [], wrecks: [], ufo: null, goal: 0, // машины и камни от лавы (gear.js), монстры и тарелка (ufo.js)
     streak: { n: 0, t: -9 },
-    pw: { expand: 0, slow: 0, laser: 0, fire: 0 },
+    pw: { expand: 0, slow: 0, laser: 0, fire: 0, sticky: 0 },
     input: { x: W / 2, fire: false, held: false, steer: false }, // steer — прижат только палец, ведущий ракетку: без магнита
   };
 
@@ -390,10 +390,12 @@
   function launch(b) {
     if (G.focus) G.focus.strokes++;
     const p = G.paddle, sp = targetSpeed();
-    const a = -Math.PI / 2 + clamp(p.vx * 0.0006, -0.45, 0.45) + clamp(b.off / (p.hw + p.r), -1, 1) * 0.35 + rand(-0.06, 0.06);
+    const caught = b.held !== undefined, a = AK.Sticky.angle(G, b) + (caught ? 0 : rand(-0.06, 0.06)); // с присосок — ровно по пунктиру
     b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp;
-    b.w = -p.vx * 0.02; b.stuck = false;
-    sfx('launch', pan(b.x));
+    b.w = caught ? 0 : -p.vx * 0.02; b.stuck = false;
+    if (caught) AK.Sticky.free(b);
+    else if (G.gift && !G.demo && !G.focus) G.powerups.push({ type: G.gift, x: clamp(p.x, G.L + 60, G.R - 60), y: p.y - 330, vx: 0, vy: -40, a: 0, t: 0 }); // ?bonus=… — сразу он
+    sfx(caught ? 'unstick' : 'launch', pan(b.x));
     G.state = 'play';
   }
   G.targetSpeed = targetSpeed;
@@ -616,22 +618,23 @@
   }
 
   // ---------- Бонусы ----------
-  const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['life', 0.6]];
+  const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['sticky', 1.6], ['life', 0.6]];
   // «Классика» с бонусами скупее: вдвое реже, лазер короче, жизнь дают только за босса, «огонь» зажигает один мяч, и не
   // дольше чем на HEAT кирпичей, а «мультимяч» делит один мяч и больше MULTI_SEA не бывает: кирпичи бьёт игрок, а не они
-  const PU_SEA = [['expand', 3], ['multi', 2], ['slow', 2], ['laser', 1], ['fire', 1]];
+  const PU_SEA = [['expand', 3], ['multi', 2], ['slow', 2], ['laser', 1], ['fire', 1], ['sticky', 1.5]];
+  const kinds = list => (G.gift ? [[G.gift, 1]] : G.focus ? list.filter(p => p[0] !== 'sticky') : list); // в головоломках мяч и так останавливают прицелом
   const RARE = 0.38, LASER_SEA = 6;
   const MULTI_MINE = 5, MULTI_SEA = 4, MULTI_FAR = 3, FAR = 24; // в дальних морях, за уровнем FAR, мячей не больше трёх
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],
-    laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85],
+    laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85], sticky: AK.Sticky.COL,
   };
   function maybeDrop(k) {
     const gem = k.kind === 'crystal' || AK.Geode.shell(k); // в жеоде бонусы — под аммонитами
     if (k.pz?.geo != null && !gem) return;
     const chance = gem ? 1 : k.maxHp > 1 ? 0.22 : 0.12;
     if (Math.random() > (gem || !G.sea ? chance : chance * RARE * AK.Flow.ease(G, 0.65, 1.6)) || (G.powerups.length > 5 && !gem)) return;
-    G.powerups.push({ type: AK.Flow.mercy(G) ? 'life' : weighted(G.sea || G.geode ? PU_SEA : PU), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
+    G.powerups.push({ type: AK.Flow.mercy(G) ? 'life' : weighted(kinds(G.sea || G.geode ? PU_SEA : PU)), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
   }
   function weighted(items) {
     let s = 0; for (const it of items) s += it[1];
@@ -654,13 +657,14 @@
       case 'slow': G.pw.slow = 12; break;
       case 'laser': G.pw.laser = 12; break;
       case 'fire': G.pw.fire = 9; break;
+      case 'sticky': G.pw.sticky = AK.Sticky.TIME; break;
       case 'life': G.lives = Math.min(G.lives + 1, 6); break;
       case 'multi': {
         // в шахте мячи не сбрасываются концом уровня и копились бы без конца — там их меньше
         const add = [], cap = G.mine ? MULTI_MINE : G.sea ? (G.level > FAR ? MULTI_FAR : MULTI_SEA) : G.geode ? 2 : 12, one = tight ? lowest() : null;
         for (const b of G.balls) {
-          if (b.stuck) { launch(b); }
-          if (b.grip || (one && b !== one)) continue; // в пушке — один
+          if (b.stuck && !b.hop) { launch(b); }
+          if (b.grip || b.stuck || (one && b !== one)) continue; // в пушке — один
           for (const s of [-0.38, 0.38]) {
             if (G.balls.length + add.length >= cap) break;
             const c = Math.cos(s), sn = Math.sin(s);
@@ -782,7 +786,7 @@
     let fire = inp.fire;
     inp.fire = false;
     if (G.demo) { G.serveT += dt; fire = G.serveT > 0.9; }
-    const stuck = G.balls.filter(b => b.stuck);
+    const stuck = G.balls.filter(b => b.stuck && !b.hop);
     if (fire && (G.geode?.wake?.t > 3 || G.disco?.wake?.key?.held)) G.clearT = Math.min(G.clearT, 0.3); // досмотрел
     if (fire && AK.Gear.fire(G)) G.magLock = true; // выстрел из пушки (gear.js)
     else if (fire && stuck.length && !AK.Tower.busy(G)) { stuck.forEach(launch); G.magLock = true; }
@@ -880,17 +884,18 @@
           nx += off * 0.55;
           const l = Math.hypot(nx, ny); nx /= l; ny /= l;
         }
+        const grab = hny < -0.2 && AK.Sticky.on(G);
         let j = P.resolve(b, b.r, nx, ny, p.vx, p.vy, 1.0, 0.32, 0.4);
         if (!j) j = P.resolve(b, b.r, hnx, hny, p.vx, p.vy, 1.0, 0.32, 0.4);
         if (j > 0) {
-          if (hny < -0.2) {
+          if (hny < -0.2 && !grab) {
             if (G.sea) { AK.Flow.steer(G, b); if (AK.Flow.edge(G, b)) tip(b, hpx, hpy); }
             seek(b, 0);
             const sp = Math.hypot(b.vx, b.vy), minVy = sp * 0.34;
             if (b.vy > -minVy) { b.vy = -minVy; b.vx = U.sign(b.vx) * Math.sqrt(Math.max(sp * sp - minVy * minVy, 0)); }
           }
           G.combo = 0;
-          p.flash = 1;
+          p.flash = grab ? 0.35 : 1;
           if (hny < -0.2) tell('paddle', Math.abs(b.x - p.x) / p.hw);
           if (G.puzzle) { G.puzzle.idle = 0; b.volt = 0; }
           if (G.focus && !G.focus.result && hny < -0.2) {
@@ -902,6 +907,7 @@
           sparks(hpx, hpy, 6, [0.5, 0.9, 1], 260, hnx, hny, 1.0);
           // ракетка на воде мокрая: мяч с неё уходит в брызгах и сам намокает
           if (p.imm > 0) { p.vy += j * PADDLE_KICK; b.wet = 1; Wt.splash(hpx, hpy, 0.3, 8, false); sfx('splash', 0.3, pan(b.x)); }
+          if (grab) { AK.Sticky.grab(G, b); return; }
         }
       }
     }
@@ -1000,6 +1006,7 @@
   const ga = [0, 0];
   function updateBall(b, dt) {
     const p = G.paddle;
+    if (b.stuck && b.held !== undefined) { if (AK.Sticky.ride(G, b, dt)) launch(b); return; } // прилип (sticky.js)
     if (b.stuck) {
       b.x = p.x + b.off; b.y = p.y - p.r - b.r - 0.5; b.vx = p.vx; b.vy = 0;
       b.trail.length = 0;
@@ -1039,6 +1046,7 @@
       if (G.focus?.doors.length) AK.Focus.checkDoors(G, b, y0);
       if (G.puzzle && G.puzzle.portals.length) AK.Puzzle.ball(G, b, pzApi);
       collideBall(b, h);
+      if (b.stuck) return;
       if (G.geode) { if (G.geode.falls.length) AK.Geode.ball(G, b); if (AK.GeodeTricks.ball(G, b) && b.grip) return; }
       if (G.disco && AK.Disco.ball(G, b) && b.grip) return;
     }
@@ -1824,7 +1832,7 @@
     goo(x, y, vx, vy, size, col) { const life = rand(0.4, 0.75); G.particles.push({ x, y, vx, vy, life, max: life, size, col, g: 760, drag: 0.8, type: 3 }); },
     flame(x, y, size) { const life = rand(0.25, 0.42); G.particles.push({ x, y, vx: rand(-30, 30), vy: rand(-60, 0), life, max: life, size, col: [1, 0.48, 0.13], g: -160, drag: 1, type: 1 }); },
     // бонус: type — какой именно, null — любой
-    drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(G.sea ? PU_SEA : PU), x, y, vx, vy: -90, a: 0, t: 0 }); },
+    drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(kinds(G.sea ? PU_SEA : PU)), x, y, vx, vy: -90, a: 0, t: 0 }); },
   };
   AK.Tower.init({ ...gearApi, boss: bossApi, serve, eat: k => mineApi.eatBrick(k), finale: () => finale(LAST_HOLD) });
   // В ракетку «Морской кавалерии» попали: by — копьё или всадник
@@ -1838,7 +1846,7 @@
   } });
   AK.Geode.init({ ...gearApi, debris: spawnDebris });
   AK.Disco.init({ ...gearApi, grab: bossApi.grab, toss: bossApi.toss, banner: bossApi.banner });
-  AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
+  AK.Sticky.init({ sfx, pan, sparks }); AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 
   // why — 'ball', 'crush' или 'win' (ending.js). Проиграл — ещё миг видно только поле, потом надписи; решил — сразу
   function gameOver(why) {

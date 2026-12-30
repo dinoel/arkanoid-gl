@@ -157,7 +157,7 @@ for (const k of KINDS) {
     f.add();
     G.input.fire = true;
     const done = frames(G, 60, () => {
-      dodge(G);
+      dodge(G); G.powerups.length = 0; // капсула с жизнью спутала бы счёт
       return f.left <= 0 && !f.hold;
     });
     const saves = f.saves;

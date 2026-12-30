@@ -33,12 +33,12 @@
   const LEAP_G = 1100, TRICK_CD = 15, COMBO = 12; // px/s²: дуга прыжка; с: перерыв между сальто; серия для сальто
   const FLIP = 0.42, REACH = 30; // с, px: переворот в прыжке; с такого расстояния хвост достаёт до босса
   const POWER_COL = {
-    fire: [1, 0.28, 0.05], laser: [1, 0.3, 0.42], expand: [0.3, 0.6, 1], slow: [0.35, 1, 0.55], multi: [1, 0.85, 0.25],
+    fire: [1, 0.28, 0.05], laser: [1, 0.3, 0.42], expand: [0.3, 0.6, 1], slow: [0.35, 1, 0.55], multi: [1, 0.85, 0.25], sticky: [0.74, 0.42, 1],
   };
   const TITLES = {
     fire: () => [AK.T('FIRE FISH'), AK.T('A ball it saves flies out burning')], laser: () => [AK.T('JET FISH'), AK.T('It shoots water at the bricks')],
     expand: () => [AK.T('PUFFER FISH'), AK.T('It covers more of the bottom')], slow: () => [AK.T('BUBBLE FISH'), AK.T('A ball in a bubble falls slowly')],
-    multi: () => [AK.T('BABY FISH'), AK.T('Each one saves a ball')],
+    multi: () => [AK.T('BABY FISH'), AK.T('Each one saves a ball')], sticky: () => [AK.T('REMORA'), AK.T('It puts a saved ball back on the paddle')],
   };
   const rand = (a, b) => a + Math.random() * (b - a);
   const wrap = a => a - TAU * Math.round(a / TAU);
@@ -283,6 +283,7 @@
       AK.Flow.saved(f.G);
       tell('keeper', () => [AK.T('SAVED!'), AK.T(f.G.level === 1 ? 'The fish has your back' : 'Now the fish needs a rest')]);
     }
+    if (f.power === 'sticky' && !f.G.cav) { AK.Sticky.toss(f.G, b); return; }
     if (f.power !== 'fire') return;
     if (f.G.sea) f.G.ignite(b, f.G.HEAT); else f.G.pw.fire = Math.max(f.G.pw.fire, FIRE_T);
     api.sparks(b.x, b.y, 22, POWER_COL.fire, 380, 0, -1, 1);

@@ -36,7 +36,7 @@ test('a silver fish picks a missed capsule off the bottom and tosses it back to 
 });
 
 test('a golden fish eats the capsule and gets its power; an extra life it brings to the player', () => {
-  for (const type of ['fire', 'laser', 'expand', 'slow', 'multi']) {
+  for (const type of ['fire', 'laser', 'expand', 'slow', 'multi', 'sticky']) {
     const { AK, G } = play(2, 5, 'classic', null, null); clearFood(G); // без ролей, как на кораблях
     const f = side(G); f.add(6);
     const u = pill(G, type, 360, 938);

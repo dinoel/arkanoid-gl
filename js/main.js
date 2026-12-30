@@ -22,7 +22,7 @@
   let bannerTimer = 0;
   let last = {}; // что сейчас написано в HUD: переписываем только то, что изменилось
   const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
-  const POWER_LABELS = { expand: 'WIDE', slow: 'SLOW', laser: 'LASER', fire: 'FIRE' };
+  const POWER_LABELS = { expand: 'WIDE', slow: 'SLOW', laser: 'LASER', fire: 'FIRE', sticky: 'STICKY' };
   const stars = n => '★'.repeat(n) + '☆'.repeat(3 - n);
 
   // ---------- Что сохраняется: звёзды головоломок, рекорд и место, где игрок остановился ----------
@@ -86,7 +86,9 @@
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
-  const duel = jump || event ? { seed: randomSeed(), level: jump || 14, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
+  // ?bonus=sticky — сразу падает этот бонус, и все остальные такие же: expand, slow, laser, fire, multi, sticky
+  G.gift = ['expand', 'slow', 'laser', 'fire', 'multi', 'sticky'].find(k => k === new URLSearchParams(location.search).get('bonus')) || null;
+  const duel = G.gift && !jump ? { seed: randomSeed(), level: 5, score: 0, lives: START_LIVES } : jump || event ? { seed: randomSeed(), level: jump || 14, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   // ?fish=jet,puffer — эти две рыбки (shoal.js ROLES), без карточки перед уровнем
   const crew = (new URLSearchParams(location.search).get('fish') || '').split(',').filter(r => AK.Shoal.ROLES[r]).slice(0, AK.Shoal.PAIR);
   if (crew.length) AK.Shoal.only = crew;
@@ -711,7 +713,7 @@
     set('pad', on, v => $('pad').classList.toggle('hidden', !v));
     if (!on) return;
     set('padDo', T(touch ? 'Drag here' : 'Move the mouse'), v => { $('padDo').textContent = v; });
-    set('padTip', G.cav ? T(touch ? 'Hold to shoot' : 'Hold the button to shoot') : T(touch ? (G.state === 'play' ? '2nd finger — magnet' : G.focus ? 'Aim on the field' : 'Let go to launch')
+    set('padTip', G.cav ? T(touch ? 'Hold to shoot' : 'Hold the button to shoot') : T(touch ? (G.state === 'play' && !G.balls.some(b => b.stuck) ? '2nd finger — magnet' : G.focus ? 'Aim on the field' : 'Let go to launch')
       : G.focus ? 'Hold, aim, let go' : 'Click to launch'), v => { $('padTip').textContent = v; });
     if (G.state !== 'play' || (touch && lead === null) || (coachLeft -= dt) > 0) return;
     save('coached', true);
@@ -739,7 +741,7 @@
       lead = null;
       // в головоломке подают прицелом; из пушки стреляют так же, как подают
       const pet = petting?.id === e.pointerId && Math.abs(e.clientX - petting.at) < 14 && AK.Pals.pet(G, petting.x, petting.y);
-      if (e.type === 'pointerup' && (G.state === 'serve' || AK.Gear.loaded(G)) && !G.focus && !G.paused && !pet) G.input.fire = true;
+      if (e.type === 'pointerup' && (G.state === 'serve' || AK.Gear.loaded(G) || G.balls.some(b => b.stuck)) && !G.focus && !G.paused && !pet) G.input.fire = true;
     }
     hold();
   }

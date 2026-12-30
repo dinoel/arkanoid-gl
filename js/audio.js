@@ -981,6 +981,18 @@
     noise({ f: 600, f2: 3000, q: 1.5, a: 0.05, d: 0.18, vol: 0.18, pan });
     tone({ f: 300, f2: 600, d: 0.12, vol: 0.12, pan, type: 'triangle' });
   };
+  // Присоски: мяч прилип — мокрый шлепок вниз; отпустили — чпок вверх
+  A.stick = pan => {
+    if (!A.ready || !gate('stick', 0.06)) return;
+    noise({ f: 1100, f2: 380, q: 1.2, a: 0.004, d: 0.09, vol: 0.2, pan });
+    tone({ f: 330, f2: 130, d: 0.14, glide: 0.1, vol: 0.2, pan });
+  };
+  A.unstick = pan => {
+    if (!A.ready) return;
+    tone({ f: 170, f2: 720, d: 0.09, glide: 0.07, vol: 0.24, pan });
+    tone({ t: ctx.currentTime + 0.05, f: 520, f2: 1150, d: 0.07, glide: 0.05, vol: 0.1, pan });
+    noise({ f: 700, f2: 2400, q: 1.6, a: 0.004, d: 0.1, vol: 0.12, pan });
+  };
   A.lose = () => {
     if (!A.ready) return;
     tone({ f: 440, f2: 90, d: 1.0, vol: 0.3, type: 'sawtooth', lp: 1800, lp2: 200, glide: 0.95 });

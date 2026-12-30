@@ -811,6 +811,7 @@
     const p = g.paddle;
     AK.Looks.draw(AK.Badges.worn, g, t);
     if (g.pw.laser > 0) guns(p);
+    AK.Sticky.draw(g, t);
     afflict(p, t);
   }
   function guns(p) {
@@ -1003,13 +1004,13 @@
         R.color(1, 0.9, 0.55, 1); R.disc(x, y, b.r * 0.3);
       }
       if (b.inW) underWater(b.x, b.y, 90, 1, () => R.disc(b.x, b.y, b.r));
-      if (b.stuck && !g.demo && !g.focus) {
-        const p = g.paddle;
-        const a = -Math.PI / 2 + clamp(p.vx * 0.0006, -0.45, 0.45) + clamp(b.off / (p.hw + p.r), -1, 1) * 0.35;
-        for (let i = 1; i <= 7; i++) {
+      if (b.stuck && !b.hop && !g.demo && !g.focus) {
+        const a = AK.Sticky.angle(g, b);
+        const far = b.held !== undefined, n = far ? 13 : 7; // с липкой ракетки целятся: пунктир длиннее и ярче
+        for (let i = 1; i <= n; i++) {
           const d = 14 + i * 14;
-          R.color(col[0], col[1], col[2], (0.5 * (8 - i)) / 7 * (0.6 + 0.4 * Math.sin(t * 6 - i)), 1);
-          R.disc(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, 2);
+          R.color(col[0], col[1], col[2], ((far ? 0.85 : 0.5) * (n + 1 - i)) / n * (0.6 + 0.4 * Math.sin(t * 6 - i)), 1);
+          R.disc(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, far ? 2.8 : 2);
         }
       }
     }
@@ -1027,6 +1028,7 @@
       case 'laser': rect(-5, -2, 2, 7); rect(3, -2, 2, 7); tri(-6.5, -2, -1.5, -2, -4, -6.5); tri(1.5, -2, 6.5, -2, 4, -6.5); break;
       case 'fire': R.poly([x, y - 7 * q, x + 4.5 * q, y + 0.5 * q, x, y + 5.5 * q, x - 4.5 * q, y + 0.5 * q]); break;
       case 'life': rect(-5.5, -1.6, 11, 3.2); rect(-1.6, -5.5, 3.2, 11); break;
+      case 'sticky': AK.Sticky.icon(R, x, y, q); break;
     }
   }
   // ---------- Золото (game.js) ----------

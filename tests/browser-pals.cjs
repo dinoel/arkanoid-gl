@@ -46,7 +46,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
     let bubs = 0; // сколько пузырей было сразу: к концу проверки они могут и лопнуть
     for (const o of G.fishes) delete o.update;
     run(30);
-    for (const type of ['fire', 'laser', 'expand', 'slow', 'multi']) {
+    for (const type of ['fire', 'laser', 'expand', 'slow', 'multi', 'sticky']) {
       const top = G.fishes[0], side = G.fishes[1];
       for (const f of G.fishes) { f.left = 20; f.power = type; f.jetCd = f.bubCd = 0; }
       if (type === 'multi') { G.powerups.push({ test: true, type, x: 360, y: 930, vx: 0, vy: 0, a: 0, t: 0 }); side.power = null; }
@@ -64,7 +64,7 @@ withBrowser('pals', '/index.html', async ({ tab, evaluate, ready, sleep, out }) 
   })()`);
   const text = JSON.stringify(seen);
   assert.deepEqual(seen.errors, [], text);
-  assert.deepEqual(seen.names, ['FIRE FISH', 'JET FISH', 'PUFFER FISH', 'BUBBLE FISH', 'FISH'], text);
+  assert.deepEqual(seen.names, ['FIRE FISH', 'JET FISH', 'PUFFER FISH', 'BUBBLE FISH', 'FISH', 'REMORA'], text);
   assert.ok(seen.fry === 3 && seen.bubs > 0 && seen.squirts > 0, text);
 
   // прыжок на босса
