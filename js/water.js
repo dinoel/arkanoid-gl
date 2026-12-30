@@ -26,6 +26,7 @@
     on: true, level: Y0, levelT: Y0, wet: Y0,
     pool: false,                            // вода головоломки (game.js)
     lift: 0,                                // прилив: на сколько море поднялось само (events.js)
+    pull: 0,                                // px/s: так быстро море пьёт водомёт (pump.js)
     cols: COLS, rows: ROWS, x0: L, y0: GY0, cell: CELL,
     shore: new Float32Array(NS),            // y кромки в узлах — для шейдера и физики
     tex: new Float32Array(COLS * ROWS * 2), // рябь и пена для текстуры
@@ -129,6 +130,12 @@
   };
   // След: тело, движущееся в воде, вдавливает (amt < 0) или поднимает (amt > 0) поверхность
   Wt.push = (x, y, amt, rad, fo = 0) => { if (Wt.on) disturb(x, y, amt, rad, fo); };
+  // Море у x проваливается (acc > 0) или вздувается (acc < 0) бугром в half px в каждую сторону
+  Wt.heave = (x, half, acc, dt) => {
+    if (!Wt.on) return;
+    const i0 = Math.max(0, Math.ceil((x - half - L) / SDX)), i1 = Math.min(NS - 1, Math.floor((x + half - L) / SDX));
+    for (let i = i0; i <= i1; i++) { const u = (L + i * SDX - x) / half; sv[i] += acc * (1 - u * u) ** 2 * dt; }
+  };
   // Мокрый мяч, ударившись, стряхивает капли — по нормали удара (nx, ny), k — насколько он мокрый
   Wt.spray = (x, y, nx, ny, k) => {
     if (!Wt.on) return;
@@ -160,7 +167,7 @@
 
   Wt.reset = () => {
     h.fill(0); hp.fill(0); foam.fill(0); s.fill(0); sv.fill(0); hull1 = -1;
-    Wt.lift = 0;
+    Wt.lift = Wt.pull = 0;
     Wt.level = Wt.levelT = Wt.wet = Y0; // уровень начинается полным: ракетка плавает с первого кадра
     Wt.drops = []; Wt.spots = [];
     shoreNodes();
@@ -239,9 +246,9 @@
     time += dt;
     const ebb = g.state === 'clear' && !g.geode && !g.disco; // конёк из жеоды ещё нырнёт
     if (ebb) Wt.levelT = H + 40;
-    const vmax = ebb ? 160 : 40; // при сходе уровня вода уходит быстро
+    const vmax = ebb ? 160 : Math.max(40, Wt.pull); // при сходе уровня вода уходит быстро
     const to = ebb ? Wt.levelT : Math.max(YMAX, Wt.levelT - Wt.lift);
-    Wt.level += clamp((to - Wt.level) * (1 - Math.exp(-dt * 2.5)), -vmax * dt, vmax * dt);
+    Wt.level += clamp((to - Wt.level) * (1 - Math.exp(-dt * (Wt.pull ? 7 : 2.5))), -vmax * dt, vmax * dt);
     Wt.wet = Math.min(Wt.level, Wt.wet + 4 * dt); // полоса, откуда вода ушла, сохнет
     updateShore(dt);
     hull1 = -1;

@@ -185,7 +185,7 @@
       if (R.gloss) { R.lit(1); R.color(r * BOUNCE, gg * BOUNCE, b * BOUNCE, 1, 1); R.poly(wo); R.lit(0); } // чем осветило, тем и светит дальше: стена рядом берёт его цвет
     }
     for (const e of g.explQ) if (e.k) { const q = AK.Charge.light(e.k, t + g.lag, armOf(e)); R.color(q, q * 0.45, q * 0.13, 1); R.poly(e.k.world); } // запущенные
-    AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t); AK.Escort.gi(g, t);
+    AK.Gear.gi(g, t); AK.Ufo.gi(t); AK.Events.gi(g, t); AK.Escort.gi(g, t); AK.PumpDraw.gi(g, t);
     if (g.tower) AK.Tower.gi(g, t);
     if (g.cav) AK.Cavalry.gi(g, t);
     if (g.geode) AK.GeodeDraw.gi2(g, t);
@@ -1366,6 +1366,8 @@
       if (R.gi && R.dark > 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, Math.max(dark, 0.3 * R.solo))); // мяч светит и на верх кирпичей
       if (updateGI) { giScene(g, t, spots); R.endGI(R.dark > 0 ? SKY.map(v => v * (1 - 0.8 * R.dark)) : SKY); }
       if (R.gi && R.gloss && R.dark <= 0.05) for (const b of g.balls) if (!b.grip?.hide) spots.push(torch(g, b, 0.45));
+      const jet = R.gi && AK.PumpDraw.lamp(g);
+      if (jet) spots.push(jet);
       R.topLights(spots);
       if (g.geode) AK.GeodeDraw.prepare(g, t);
       R.hall = g.disco ? AK.DiscoDraw.prepare(g, t) : null; // зал — вместо неба и рифа
@@ -1417,6 +1419,7 @@
       if (g.puzzle?.echo) AK.Echo.over(g, t);
       AK.Escort.top(g, t);
       AK.Ufo.draw(t);
+      AK.PumpDraw.marks(g, t); AK.PumpDraw.back(g, t);
       AK.Shoal.draw(g, t);
       powerups(g, t);
       crumbs(g, t);
@@ -1426,7 +1429,7 @@
       AK.Deep.draw(g, t, true);
       AK.Pals.draw(g, t);
       magnetFx(g, t);
-      if (g.cav) AK.Cavalry.boat(g, t); else paddle(g, t);
+      if (g.cav) AK.Cavalry.boat(g, t); else { paddle(g, t); AK.PumpDraw.front(g, t); }
       if (Wt.on) paddleWater(g);
       if (g.cav) AK.Cavalry.top(g, t);
       if (g.disco) AK.GuestsDraw.top(g, t);

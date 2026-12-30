@@ -512,7 +512,15 @@
       if (!G.puzzle && G.goal === 1 + g.fall.length) api.finale();
     }
   };
-  // Рыбка смыла корку с ракетки
+  // Капли лавы, попавшие в столб водомёта (pump.js), стынут паром
+  Gear.douse = (G, inside) => {
+    for (const g of G.gears) for (const d of g.drops || []) if (!d.dead && inside(d)) {
+      d.dead = true;
+      if (Math.random() < 0.5) api.puff(d.x, d.y, STEAM, rand(16, 30), rand(0.5, 0.9), 2);
+      api.sfx('steam', api.pan(d.x));
+    }
+  };
+  // Рыбка или водомёт смыли корку с ракетки
   Gear.wash = G => {
     const p = G.paddle;
     if (!(p.crust > 0)) return;

@@ -1139,6 +1139,56 @@
     noise({ ft: 'lowpass', f: 420, f2: 1700, q: 0.6, a: 0.05, d: 1.3, vol: 0.34, pan });
     noise({ t: ctx.currentTime + 1.05, ft: 'lowpass', f: 1300, f2: 260, q: 0.6, a: 0.1, d: 0.9, vol: 0.2, pan });
   };
+  // ---- Водомёт (pump.js) ----
+  // Воды хватает на залп: два мягких тона вверх и пузырь; чем больше запас, тем выше
+  A.pumpReady = (pan, n = 1) => {
+    if (!A.ready || !gate('pumpReady', 0.4)) return;
+    const t = ctx.currentTime, k = [1, 1.125, 1.333][n - 1] || 1;
+    for (const [at, f, v] of [[0, 392, 0.12], [0.11, 587, 0.13]]) { tone({ t: t + at, f: f * k, a: 0.012, d: 0.55, vol: v, pan }); tone({ t: t + at, f: f * k * 2, a: 0.012, d: 0.25, vol: v * 0.22, pan }); }
+    tone({ t: t + 0.05, f: 240, f2: 620, glide: 0.09, a: 0.01, d: 0.1, vol: 0.12, pan });
+  };
+  // Пьёт море: сосущий шум ползёт вверх, бульканье всё чаще, под ним — низкий гул
+  A.pumpDrink = (pan, dur) => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    noise({ ft: 'bandpass', f: 190, f2: 760, q: 1.6, a: dur * 0.85, d: dur * 0.3, vol: 0.5, pan });
+    noise({ ft: 'lowpass', f: 160, f2: 420, q: 0.8, a: dur * 0.9, d: dur * 0.25, vol: 0.3, pan });
+    tone({ f: 46, f2: 104, glide: dur, a: dur * 0.8, d: dur * 0.35, vol: 0.32, pan });
+    for (let i = 0; i < 9; i++) {
+      const u = i / 9, f = 150 + 190 * u + Math.random() * 60;
+      tone({ t: t + dur * (1 - (1 - u) ** 1.5), f, f2: f * 1.7, glide: 0.05, a: 0.006, d: 0.07, vol: 0.13 + 0.06 * u, pan });
+    }
+  };
+  // Залп: удар, а за ним рёв, пока столб бьёт. Рёв сложен внахлёст из коротких шумов — ровный и живой
+  A.pumpJet = (pan, dur) => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    tone({ f: 128, f2: 38, glide: 0.2, a: 0.006, d: 0.42, vol: 0.55, pan });
+    noise({ ft: 'lowpass', f: 1500, f2: 420, q: 0.6, a: 0.012, d: 0.4, vol: 0.42, pan });
+    for (let at = 0; at < dur; at += 0.2) {
+      noise({ t: t + at, ft: 'lowpass', f: 720 + 260 * Math.random(), f2: 540, q: 0.5, a: 0.11, d: 0.42, vol: 0.27, pan });
+      if (at > 0.1) noise({ t: t + at + 0.05, ft: 'bandpass', f: 1300 + 300 * Math.random(), q: 0.9, a: 0.1, d: 0.3, vol: 0.07, pan });
+    }
+  };
+  // Столб бьёт в кирпич: мокрый шлепок
+  A.pumpHit = pan => {
+    if (!A.ready || !gate('pumpHit', 0.08)) return;
+    noise({ ft: 'lowpass', f: 1500, f2: 300, q: 0.8, a: 0.004, d: 0.17, vol: 0.34, pan });
+    tone({ f: 150 + 30 * Math.random(), f2: 70, glide: 0.08, d: 0.12, vol: 0.24, pan });
+  };
+  // Вода кончилась: столб опадает дождём
+  A.pumpEnd = pan => {
+    if (!A.ready) return;
+    const t = ctx.currentTime;
+    noise({ t: t + 0.1, ft: 'lowpass', f: 1300, f2: 260, q: 0.6, a: 0.18, d: 1, vol: 0.2, pan });
+    for (let i = 0; i < 7; i++) { const f = 300 + Math.random() * 380; tone({ t: t + 0.35 + Math.random() * 0.8, f, f2: f * 1.9, glide: 0.05, a: 0.005, d: 0.06, vol: 0.05, pan: (pan || 0) + Math.random() * 0.4 - 0.2 }); }
+  };
+  // Воды ещё мало: пустое «буль-буль»
+  A.pumpDry = pan => {
+    if (!A.ready || !gate('pumpDry', 0.4)) return;
+    const t = ctx.currentTime;
+    for (const [at, f] of [[0, 190], [0.1, 160], [0.2, 128]]) tone({ t: t + at, f, f2: f * 1.6, glide: 0.06, a: 0.008, d: 0.08, vol: 0.17, pan });
+  };
   // Магнитная руда гудит: два близких низких тона, между ними биения
   A.hum = pan => {
     if (!A.ready || !gate('hum', 0.4)) return;

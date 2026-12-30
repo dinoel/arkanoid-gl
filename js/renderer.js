@@ -980,6 +980,7 @@
     initSky();
     initReef();
     initBlast();
+    hose = AK.PumpGL.painter(gl, program);
     initSpots();
     initGeode();
     initDisco();
@@ -1126,6 +1127,17 @@
     flush();
     if (R.warming) blast.quad(-9e3, -9e3, 1, 0, 1, 0, null, 0, 0, 1, 1); // взрыва нет — рисуем его за краем
     blast.draw(view, R.gi ? 1 : 0, R.amb);
+    gl.useProgram(pMain.p);
+  };
+
+  // Водомёт (pump-gl.js): R.jet(a, b, c, d) складывает четырёхугольник воды, R.jets рисует накопленное
+  let hose = null;
+  R.jet = (a, b, c, d) => hose.quad(a, b, c, d);
+  R.jets = t => {
+    if (R.warming) { const v = [-9e3, -9e3, 0, 0, 0, 0, 0, 0, 1, 1]; hose.quad(v, v, v, v); }
+    if (!hose.n) return;
+    flush();
+    hose.draw(view, [(V1 - V0) / H, 1 - V1 / H], R.gi ? 1 : 0, R.amb, t);
     gl.useProgram(pMain.p);
   };
 

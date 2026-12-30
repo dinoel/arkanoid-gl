@@ -389,6 +389,8 @@
     if (h) { AK.Badges.on('returned', G); shotDown(G, u, s, h); }
     return !!h;
   };
+  // Столб водомёта (pump.js) бьёт в тарелку снизу, x — где: щит от воды не спасает
+  Ufo.hose = (G, x) => { if (flying(G.ufo)) shotDown(G, G.ufo, { vx: 0 }, { nx: Math.sign(x - G.ufo.x) || 1 }); };
   // Взрыв в точке (x, y) радиуса r, луч лазера: true — попал
   Ufo.blast = (G, x, y, r) => { for (const m of G.mobs) if (m.born > 0.5 && Math.hypot(m.x - x, m.y - y) < r + m.r * 0.6) kill(G, m, (m.x - x) * 3, (m.y - y) * 3); };
   Ufo.laser = (G, z) => {

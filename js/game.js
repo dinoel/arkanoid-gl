@@ -70,11 +70,11 @@
   // ниже кромки), так что она качается на волнах, проседает от ударов мяча (PADDLE_KICK от импульса удара)
   // и поднимается вместе с водой — места до кирпичей становится меньше. Ушла вода — ракетка ложится на дно,
   // на PADDLE_SINK ниже обычного. Мяч с ракетки на воде мокрый.
-  // Осколок, упавший в воду, поднимает её на свой объём — SHARD_VOL px на каждые 100 px² площади; в воде осколки
+  // Осколок, упавший в воду, поднимает её на свой объём — SHARD_VOL (в головоломках POOL_VOL) px на каждые 100 px² площади; в воде осколки
   // и бонусы тонут медленно, их можно догнать. Пойманный осколок забирает WATER_CATCH px, а выловленный из воды —
   // ещё и свой объём. Взрыв выпаривает WATER_BOIL px.
   const PADDLE_DRAFT = 0, PADDLE_SINK = 14, PADDLE_KICK = 0.06, FLOAT_K = 70, FLOAT_C = 4.2;
-  const SHARD_VOL = 0.35, WATER_CATCH = 0.5, WATER_BOIL = 8;
+  const SHARD_VOL = 0.28, POOL_VOL = 0.35, WATER_CATCH = 0.5, WATER_BOIL = 8;
   const SHARD_G_WET = 110, SHARD_DRAG_WET = 6, SHARD_DIVE = 0.4; // SHARD_DIVE — какую долю скорости оставляет удар о воду
   // Боссы (boss.js) стреляют в ракетку. Мяч и лазер снаряд сбивают (SHOT_PTS очков), вода гасит, а попавший
   // в ракетку оглушает её на STUN с: она еле ползёт за курсором (пружина STUN_K вместо обычной), и мяч легко
@@ -264,7 +264,7 @@
     G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = []; G.blasts = [];
     G.shots = []; G.food = [];
     G.boss = lv.boss || null;
-    AK.Ufo.start(G);
+    AK.Ufo.start(G); AK.Pump.start(G);
     if (G.boss) G.boss.bind(G.bricks, bossApi);
     if (G.tower) AK.Tower.ready(G);
     AK.Escort.start(G);
@@ -601,7 +601,7 @@
         hold: 0.05 * Math.min(1, el / (2 * k.rad)), hvx: bvx, hvy: bvy,
         a: k.ang, w: k.w + fx.range(-2.6, 2.6), r: Math.max(3, Math.sqrt(q.area / Math.PI) * 0.95), rad: q.rad,
         color: k.color, kind: k.kind, pts: Math.max(1, Math.round((SHARD_PTS[k.kind] || 10) * share)), share,
-        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * SHARD_VOL) / 100, 4),
+        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * (G.puzzle ? POOL_VOL : SHARD_VOL)) / 100, 4),
       });
     }
     for (let i = 0, n = G.debris.length - SHARD_MAX; i < n; i++) { G.debris[i].loose = true; G.debris[i].still = 0; }
@@ -765,6 +765,7 @@
     if (p.stone > 0) p.vx = 0;
     else p.vx += (k * (target - p.x) - c * p.vx) * dt;
     if (p.crust > 0) { const v = CRUST_V + CRUST_EASE * (1 - AK.Gear.grip(p)); p.vx = clamp(p.vx, -v, v); } // под коркой лавы еле ползёт
+    if (AK.Pump.heavy(G) < Math.abs(p.vx)) p.vx = U.sign(p.vx) * AK.Pump.heavy(G); // держать столб тяжело
     // Плавучесть: кромка под ракеткой — среднее по её длине, так что качается она вместе с волнами, но плавно
     if (Wt.on) {
       const sea = (Wt.shoreAt(p.x - p.hw) + Wt.shoreAt(p.x) + Wt.shoreAt(p.x + p.hw)) / 3 + PADDLE_DRAFT + (p.stone > 0 ? STONE_DRAFT : 0);
@@ -1026,7 +1027,7 @@
     const sp = Math.hypot(b.vx, b.vy);
     const n = Math.max(1, Math.ceil((sp * dt) / (b.r * 0.45)));
     const h = dt / n;
-    const windy = AK.Fan.any(G), bends = G.geode && AK.GeodeTricks.bends(G), pit = G.disco && AK.Disco.bends(G), tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && !b.straight && pulled() ? fallSpeed2(b, tgt) : 0;
+    const windy = AK.Fan.any(G), hose = AK.Pump.live(G.pump), bends = G.geode && AK.GeodeTricks.bends(G), pit = G.disco && AK.Disco.bends(G), tgt = targetSpeed(), fall2 = !b.precise && !b.pierce && !b.straight && pulled() ? fallSpeed2(b, tgt) : 0;
     for (let i = 0; i < n; i++) {
       const spin = b.straight ? 0 : KM * b.w;
       let ax = -spin * b.vy, ay = spin * b.vx;
@@ -1044,6 +1045,7 @@
       if (bends) AK.GeodeTricks.turn(G, b, h);
       if (pit) AK.Disco.turn(G, b, h);
       if (G.magnet > 0.01) magnetTurn(b, h);
+      if (hose) AK.Pump.turn(G, b, h);
       if (G.boss) seek(b, h);
       const y0 = b.y;
       b.x += b.vx * h; b.y += b.vy * h;
@@ -1850,7 +1852,9 @@
   } });
   AK.Geode.init({ ...gearApi, debris: spawnDebris });
   AK.Disco.init({ ...gearApi, grab: bossApi.grab, toss: bossApi.toss, banner: bossApi.banner });
-  AK.Sticky.init({ sfx, pan, sparks }); AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
+  AK.Sticky.init({ sfx, pan, sparks });
+  AK.Pump.init({ ...gearApi, popShot: s => popShot(s, true), launch(fn) { for (const b of G.balls) if (b.stuck && b.held && !b.hop) { launch(b); fn(b); } } });
+  AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 
   // why — 'ball', 'crush' или 'win' (ending.js). Проиграл — ещё миг видно только поле, потом надписи; решил — сразу
   function gameOver(why) {
@@ -1912,7 +1916,7 @@
     G.lives--;
     G.shake = 14; G.aberr = 1.5; G.flash = 0.25;
     sfx('lose');
-    resetPowers();
+    resetPowers(); AK.Pump.stop(G);
     G.powerups = []; G.lasers = []; G.shots = [];
     G.paddle.stone = G.paddle.stare = G.paddle.crust = G.paddle.bit = 0;
     if (G.lives <= 0) { gameOver(why); return; }
@@ -2042,6 +2046,7 @@
     G.lureEach = rem && !G.puzzle ? G.lure / rem : 0;
     Wt.step(dt, G);
     updatePaddle(dt);
+    AK.Pump.step(G, dt);
     if (G.mine) { AK.Mine.check(G, mineApi); if (G.state === 'over') return; }
     G.phiRef = pulled() ? G.potential(W / 2, PADDLE_Y, G.gravity, true) : 0;
     for (const b of G.balls) updateBall(b, dt);

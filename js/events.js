@@ -145,6 +145,21 @@
     e.x = x; e.y = y;
   }
 
+  // По сундуку ударили — мяч или столб водомёта (pump.js)
+  Events.knock = (G, n) => {
+    const e = G.event;
+    e.cd = 0.12; e.jolt = 1; e.hp -= n;
+    api.sfx('steel', 300, api.pan(e.x));
+    if (e.hp > 0) { api.gold(e.x, e.y - 16, 2); G.score += 100; return; }
+    api.gold(e.x, e.y - 10, 9); api.drop(null, e.x, e.y - 20, 0);
+    api.wave(e.x, e.y, 170); api.sparks(e.x, e.y, 34, [1, 0.8, 0.35], 420); api.shake(8);
+    api.sfx('jackpot', api.pan(e.x));
+    G.score += 500;
+    e.over = true;
+  };
+  // …и пузыри, что попали в столб: inside(q) — попал ли
+  Events.hose = (G, inside) => { for (const q of G.event?.list || []) if (q.y && !q.pop && q.r && inside(q)) burst(G, q, q); };
+
   // Во что ещё есть смысл бить, кроме кирпичей: сундук и пузыри без мин (flow.js — туда мяч и довернёт)
   Events.targets = G => {
     const e = G.event;
@@ -211,14 +226,7 @@
         b.x += h.nx * h.pen; b.y += h.ny * h.pen; b.pierce = 0;
         P.resolve(b, b.r, h.nx, h.ny, clamp(e.vx, -200, 200), 0, 1, 0.08, 0.4);
         b.idle = 0; b.straight = false; G.dry = 0;
-        e.cd = 0.12; e.jolt = 1; e.hp -= b.keen > 0 || G.lit(b) ? 2 : 1; b.keen = 0;
-        api.sfx('steel', 300, api.pan(e.x));
-        if (e.hp > 0) { api.gold(e.x, e.y - 16, 2); G.score += 100; break; }
-        api.gold(e.x, e.y - 10, 9); api.drop(null, e.x, e.y - 20, 0);
-        api.wave(e.x, e.y, 170); api.sparks(e.x, e.y, 34, [1, 0.8, 0.35], 420); api.shake(8);
-        api.sfx('jackpot', api.pan(e.x));
-        G.score += 500;
-        e.over = true;
+        Events.knock(G, b.keen > 0 || G.lit(b) ? 2 : 1); b.keen = 0;
         break;
       }
     },

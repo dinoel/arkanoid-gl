@@ -88,7 +88,9 @@
   if (event) AK.Events.only = event;
   // ?bonus=sticky — сразу падает этот бонус, и все остальные такие же: expand, slow, laser, fire, multi, sticky
   G.gift = ['expand', 'slow', 'laser', 'fire', 'multi', 'sticky'].find(k => k === new URLSearchParams(location.search).get('bonus')) || null;
-  const duel = G.gift && !jump ? { seed: randomSeed(), level: 5, score: 0, lives: START_LIVES } : jump || event ? { seed: randomSeed(), level: jump || 14, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
+  // ?bonus=cannon — море сразу стоит у отметки и после залпа поднимается снова (pump.js)
+  AK.Pump.flood = new URLSearchParams(location.search).get('bonus') === 'cannon';
+  const duel = (G.gift || AK.Pump.flood) && !jump ? { seed: randomSeed(), level: 5, score: 0, lives: START_LIVES } : jump || event ? { seed: randomSeed(), level: jump || 14, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   // ?fish=jet,puffer — эти две рыбки (shoal.js ROLES), без карточки перед уровнем
   const crew = (new URLSearchParams(location.search).get('fish') || '').split(',').filter(r => AK.Shoal.ROLES[r]).slice(0, AK.Shoal.PAIR);
   if (crew.length) AK.Shoal.only = crew;
@@ -167,6 +169,8 @@
       clearTimeout(bannerTimer);
       bannerTimer = setTimeout(() => { banner.style.opacity = 0; }, (dur || 2.5) * 1000);
     },
+    // Море дошло до раковин на стенах, а игрок ещё ни разу не стрелял из водомёта
+    cannonTip() { this.banner(T('WATER CANNON READY!'), T(coarse.matches ? 'Double tap — a jet shoots up from the paddle' : 'Double click or ↑ — a jet shoots up from the paddle'), 3.4); },
     // Уровень «Классики» пройден: следующий — после перерыва
     levelDone() {
       if (busy || AK.Chart.open) return; // в кадре несколько шагов игры, а уровень кончается один раз
@@ -737,7 +741,25 @@
     if (sight && !sight.done && !AK.Sticky.held(G)) sight = null; // улетел сам: бонус кончился
     G.input.point = sight || mouse;
   }
-  function dropFingers() { fingers.clear(); lead = grab = sight = null; hold(); }
+  function dropFingers() { fingers.clear(); lead = grab = sight = tap = null; hold(); }
+  // Двойной тап любым пальцем или двойной щелчок — залп водомёта (pump.js): оба касания короткие и в одном месте
+  const TAP = 260, TAP_GAP = 330, TAP_NEAR = 70; // мс; мс; px экрана
+  let tap = null; // прошлое касание: id, t, x, y; up — когда отпустили
+  const far = (e, d) => Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > d;
+  function tapDown(e) {
+    const now = e.timeStamp, twice = tap?.up && now - tap.up < TAP_GAP && !far(e, TAP_NEAR); // когда коснулись, а не когда страница успела это заметить
+    tap = twice ? null : { id: e.pointerId, t: now, x: e.clientX, y: e.clientY, up: 0 };
+    if (twice) cannon();
+  }
+  function tapUp(e) {
+    if (tap?.id !== e.pointerId || tap.up) return;
+    if (e.timeStamp - tap.t < TAP && !far(e, 24)) tap.up = e.timeStamp; else tap = null;
+  }
+  function cannon() {
+    if (G.paused || !AK.Pump.fire(G) || AK.Pump.known) return;
+    AK.Pump.known = true; save('cannon', true); // научился — больше не подсказываем
+  }
+  AK.Pump.known = !!load('cannon');
   function steerTo(e) {
     const x = toWorldX(e.clientX);
     if (grab === null) { G.input.x = x; return; }
@@ -754,11 +776,12 @@
     fingers.set(e.pointerId, e.clientX);
     mouse = null;
     if (onField(e) && !sight && (lead !== null || !AK.Sticky.busy(G))) { if (lead === null) { lead = e.pointerId; grab = null; } aimAt(e); }
-    else if (lead === null) takeLead(e); else if (!G.focus?.aim) G.input.fire = true;
+    else { tapDown(e); if (lead === null) takeLead(e); else if (!G.focus?.aim) G.input.fire = true; }
     hold();
   }
   function touchUp(e) {
     const known = fingers.delete(e.pointerId), aimed = sight?.id === e.pointerId;
+    tapUp(e);
     if (aimed) { if (e.type === 'pointerup') shoot(); else sight = null; }
     if (known && e.pointerId === lead) {
       lead = null;
@@ -797,6 +820,7 @@
     if (touch) { petting = { id: e.pointerId, at: e.clientX, x: toWorldX(e.clientX), y: worldY(e) }; touchDown(e); return; }
     if (AK.Pals.pet(G, toWorldX(e.clientX), worldY(e))) return;
     if (onField(e)) { aimAt(e); canvas.setPointerCapture?.(e.pointerId); return; }
+    tapDown(e);
     G.input.x = toWorldX(e.clientX);
     G.input.fire = G.input.held = true;
     G.input.steer = false;
@@ -815,7 +839,7 @@
     if (e.target === wrap && AK.Settings.open) showSettings(false);
   });
   window.addEventListener('pointerup', e => {
-    if (e.pointerType === 'touch') touchUp(e); else { G.input.held = false; if (sight?.id === e.pointerId) shoot(); }
+    if (e.pointerType === 'touch') touchUp(e); else { tapUp(e); G.input.held = false; if (sight?.id === e.pointerId) shoot(); }
     if (G.focus?.aim?.control === e.pointerId) {
       AK.Focus.point(G.focus.aim, toWorldX(e.clientX), worldY(e));
       AK.Focus.release(G);
@@ -1009,6 +1033,7 @@
         if (!e.repeat) G.input.fire = true;
         G.input.held = true;
         break;
+      case 'ArrowUp': if (playing && !menu) cannon(); break;
       case 'Escape': if (AK.Settings.open) { showSettings(false); break; } // fallthrough
       case 'KeyP': setPaused(!G.paused); break;
       case 'KeyO': showSettings(); break;
