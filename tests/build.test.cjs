@@ -11,12 +11,15 @@ test('сборка для Poki: состав, адреса, имя, размер
   const text = name => list.find(f => f[0] === name)[1].toString('utf8');
   const html = text('index.html'), code = text('game.js');
   assert.equal(names[0], 'index.html');
-  for (const n of names) assert.match(n, /^(index\.html|game\.js|art\/((patch|geode|disco)\/)?[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
+  for (const n of names) assert.match(n, /^(index\.html|(game|tracks)\.js|art\/((patch|geode|disco)\/)?[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
   const outside = [...(html + code).matchAll(/https?:\/\/[^"'`\s)]+/g)].map(m => m[0]).filter(u => !u.startsWith('http://www.w3.org/'));
   assert.deepEqual(outside, ['https://game-cdn.poki.com/scripts/v2/poki-sdk.js'], 'наружу — только SDK');
   assert.doesNotMatch(html + code, /arkanoid/i);
   assert.doesNotMatch(html + code, /recorder|Запись игры/i, 'запись игры — только на нашем сайте');
   assert.doesNotMatch(html, /[А-Яа-яЁё]/, 'страница на английском');
+  // музыка морей: фоновый поток лежит рядом, и в нём есть всё, что он раньше подгружал
+  assert.match(code, /["'`]tracks\.js["'`]/);
+  assert.ok(!/importScripts|\.\.\/trance/.test(code + text('tracks.js')) && /function compose/.test(text('tracks.js')) && /function SYN/.test(text('tracks.js')));
   // всё, на что ссылается страница и чем играет музыка, лежит в сборке
   for (const m of html.matchAll(/(?:(?:src|href)="|url\()([^"#:)]+)[")]/g)) assert.ok(names.includes(m[1]), m[1]);
   assert.ok(names.includes('art/fish.webp') && names.includes('art/reef.webp'), 'картины из стилей и из кода');
@@ -40,8 +43,13 @@ test('сборка для Poki: состав, адреса, имя, размер
   const asked = fs.readFileSync(path.join(__dirname, '..', 'js', 'disco-gl.js'), 'utf8').match(/FILES = \[.*?\]|\bfiles: \[.*?\]/g).flatMap(t => t.match(/[\w-]+\.\w+/g)); // FILES — зал, files — гости
   assert.deepEqual(hall.map(f => f[0].slice(10)).sort(), asked.sort(), 'картинки зала: все, что просит код, и ни одной лишней');
   assert.ok(rooms < 1.55e6, 'картинки зала легче 1,55 МБ, а они ' + rooms);
-  const later = patches + stones + rooms + lamps.reduce((n, f) => n + f[1].length, 0);
-  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы и зала меньше 5 МБ, а он ' + (size - later));
+  // Моря и боссов играет транс (tracks.js), их оркестровые пьесы — запасные: записи, нужные только им, обычно никто не грузит
+  const spare = ['harpsi', 'syn'], window = { AK: {} };
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'score.js'), 'utf8'), { window, AK: window.AK });
+  const score = window.AK.Score; assert.ok(score.sea1 && score.puzzle);
+  for (const name in score) if (!/^(sea|boss)\d/.test(name)) assert.ok(!spare.some(t => new RegExp('["+@]' + t + '\\b').test(JSON.stringify(score[name]))), 'запись из пьесы ' + name + ' уже не запасная');
+  const later = patches + stones + rooms + lamps.reduce((n, f) => n + f[1].length, 0) + list.filter(f => spare.some(t => f[0] === `audio/${t}.mp3`)).reduce((n, f) => n + f[1].length, 0);
+  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы, зала и запасных записей меньше 5 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });
 

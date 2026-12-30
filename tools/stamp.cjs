@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const ROOT = path.resolve(__dirname, '..');
 const PAGES = ['index.html', 'music.html'];
 // Скрипты, которые зовут другие скрипты: порядок — от последнего к первому, метка каждого зависит от следующих
-const CHAIN = ['trance/worker.js', 'trance/trance.js', 'trance/load.js'];
+const CHAIN = ['trance/worker.js', 'trance/trance.js'];
 
 // Концы строк не считаем: git в Windows меняет их сам
 const mark = file => crypto.createHash('sha1')

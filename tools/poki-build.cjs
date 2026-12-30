@@ -9,7 +9,7 @@ const { execFileSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'dist', 'poki'), ZIP = path.join(ROOT, 'dist', 'brick-tide.zip');
 const ESBUILD = 'esbuild@0.28.2', TARGET = 'es2020';
-const SCRIPT = /<script src="(js\/[\w-]+\.js)(?:\?v=\w*)?"><\/script>\n?/g;
+const SCRIPT = /<script src="((?:js|trance)\/[\w-]+\.js)(?:\?v=\w*)?"><\/script>\n?/g;
 
 function minify(code, how = ['--target=' + TARGET]) {
   const windows = process.platform === 'win32';
@@ -55,11 +55,15 @@ function zip(list) {
 }
 
 function build() {
-  // запись игры для разбора тормозов (debug/) и проба новой музыки (trance/) — только на нашем сайте
-  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\r\n/g, '\n').replace(/<script src="(?:debug|trance)\/[^\n]*\n/g, '');
+  // запись игры для разбора тормозов (debug/) — только на нашем сайте
+  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\r\n/g, '\n').replace(/<script src="debug\/[^\n]*\n/g, '');
   const scripts = [...page.matchAll(SCRIPT)].map(m => m[1]);
   // Пояснения и отступы внутри шейдеров — для esbuild часть строки, так что их убираем сами
-  const code = scripts.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/(^|\s)\/\/ [^\n`]*[А-Яа-яЁё][^\n`]*/g, '$1').replace(/^[ \t]+/gm, '')).map(tight).join('\n;\n');
+  const code = scripts.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/(^|\s)\/\/ [^\n`]*[А-Яа-яЁё][^\n`]*/g, '$1').replace(/^[ \t]+/gm, '')).map(tight).join('\n;\n')
+    .replace(/'\.\.\/trance\/worker\.js[^']*'/, "'tracks.js'");
+  // Фоновый поток музыки морей — отдельный файл: в нём сразу и сочинитель, и синтез
+  const crew = fs.readFileSync(path.join(ROOT, 'trance', 'worker.js'), 'utf8'), band = [...crew.matchAll(/'\.\.\/(trance\/\w+\.js)/g)].map(m => fs.readFileSync(path.join(ROOT, m[1]), 'utf8'));
+  const tracks = [...band, crew.replace(/^importScripts.*$/m, '')].join('\n;\n');
   const html = page.replace(SCRIPT, '').replace('</body>', '<script src="game.js"></script>\n</body>')
     .replace(/(<style>)([\s\S]*?)(<\/style>)/, (all, open, css, close) => open + minify(css, ['--loader=css']).trim() + close)
     .replace(/^\s+/gm, '');
@@ -70,6 +74,7 @@ function build() {
   const list = [
     ['index.html', Buffer.from(html)],
     ['game.js', Buffer.from(minify(code))],
+    ['tracks.js', Buffer.from(minify(tracks))],
     ...[...assets, ...patches].map(f => [f, fs.readFileSync(path.join(ROOT, f))]),
     ...sounds.map(f => [f, untag(fs.readFileSync(path.join(ROOT, f)))]),
   ];

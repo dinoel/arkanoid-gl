@@ -1,6 +1,6 @@
 'use strict';
-// node tests/browser-trance.cjs [sound | game] — транс первого моря (trance/, ссылка ?trance=1): как он сведён, что слышно
-// в каждой части уровня, и живая игра с первого уровня до гибели босса.
+// node tests/browser-trance.cjs [sound | seas | game] — музыка морей (trance/): как она сведена, что слышно в каждой части
+// уровня, все десять треков, и живая игра с первого уровня до гибели босса и второго моря.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -36,16 +36,30 @@ const sound = () => withBrowser('trance-sound', '/tests/audio-render.html', asyn
   }
 });
 
+// Все десять треков: вровень по громкости и не острее первого; начало следующего моря готово ещё до конца боя
+const seas = () => withBrowser('trance-seas', '/tests/audio-render.html', async ({ evaluate, ready }) => {
+  await ready('/tests/audio-render.html');
+  const heard = [];
+  for (let n = 1; n <= 10; n++) for (const [part, route] of [['groove', [36, 48]], ['drop', [90, 104]]]) {
+    const r = await evaluate(`renderTrance(${JSON.stringify({ sec: 6, name: 'sea' + n, stage: 2, x: 0.6, rate: 32000, route, from: 1 })})`), name = await evaluate('AK.Music.state().title');
+    assert.ok(r.nonfinite === 0 && r.late === 0 && r.peak < 0.99 && r.treble < -9.5, `${name}, ${part}: ${JSON.stringify([r.nonfinite, r.late, r.peak, r.treble])}`);
+    heard.push({ n, name, part, loud: r.loud, treble: r.treble });
+  }
+  for (const part of ['groove', 'drop']) { const l = heard.filter(h => h.part === part).map(h => h.loud); assert.ok(Math.max(...l) - Math.min(...l) < 1.8, part + ' loudness ' + l.map(x => x.toFixed(1))); }
+  assert.equal(new Set(heard.map(h => h.name)).size, 10, 'ten different tracks');
+  // второй круг: тот же трек на тон выше и живее
+  const key = await evaluate("[AK.Trance.test.plan.key, AK.Trance.test.plan.bpm].join()");
+  await evaluate("renderTrance({ sec: 2, name: 'sea10', up: 2 })");
+  assert.equal(await evaluate("[(AK.Trance.test.plan.key + 10) % 12, AK.Trance.test.plan.bpm - 4].join()"), key, 'the second lap is a tone higher');
+  console.log('Seas:', heard.filter(h => h.part === 'drop').map(h => `${h.name} ${h.loud.toFixed(1)}/${h.treble.toFixed(1)}`).join(', '));
+});
+
 // ---------- Живая игра ----------
 const game = () => withBrowser('trance-game', '/index.html', async ({ base, tab, evaluate, ready, sleep }) => {
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 0.5, mobile: true });
   await ready('/index.html');
   await evaluate("localStorage.setItem('brick-tide.coached', 'true'); localStorage.setItem('brick-tide.settings', JSON.stringify({ graphics: 'low', lang: 'en' }))");
   await tab.send('Page.reload'); await sleep(200); await ready('/index.html');
-  assert.equal(await evaluate("typeof AK.Trance + performance.getEntriesByType('resource').some(r => /trance\\/(?!load)/.test(r.name))"), 'undefinedfalse', 'without the link nothing of it is loaded');
-
-  await tab.send('Page.navigate', { url: base + '/index.html?trance=1' }); await sleep(200); await ready('/index.html');
-  assert.equal(await evaluate('location.search'), '?trance=1&level=1', 'the trial starts at the first level');
   const until = async (what, code, ms = 20000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(50)) { const v = await evaluate(code); if (v) return v; } throw new Error('waited in vain: ' + what + ' ' + await evaluate('JSON.stringify([AK.Music.state(), AK.Trance?.test.stats(), AK.G.state, AK.G.goal, AK.G.level])')); };
   await until('the engine', 'window.AK && AK.Trance && AK.Trance.test.plan && 1');
   await evaluate(`(() => {
@@ -98,7 +112,8 @@ const game = () => withBrowser('trance-game', '/index.html', async ({ base, tab,
   }
   await evaluate('AK.G.boss.api.destroy(AK.G.boss.core, true)');
   await until('the theme after the fight', "AK.Music.state().section === 'break'", 30000);
-  await until('the second sea', "(document.querySelector('#chart .go, #chartGo')?.click(), AK.Music.state()?.piece === 'sea2')", 30000);
+  await until('the second sea', "(document.querySelector('#chart .go, #chartGo')?.click(), AK.Music.state()?.piece === 'sea2' && AK.Music.state().title === 'Последний маяк')", 30000);
+  await until('its music', "AK.Music.state().section === 'intro' && AK.Music.clock(AK.A.now()) && 1", 1500); // готова заранее, без паузы
   const heard = await evaluate('[said, lights, AK.Trance.late, AK.Trance.test.stats().size]');
   for (const n of ['kick', 'snare', 'hat', 'bass', 'pluck', 'lead', 'stab', 'pad', 'chord', 'crash']) assert.ok(heard[1][n] > 0, 'the light show gets ' + n);
   console.log('Game:', heard[0].join(' → '), '| late', heard[2], '| memory', (heard[3] / 1e6).toFixed(0), 'MB | lights', JSON.stringify(heard[1]));
@@ -107,6 +122,11 @@ const game = () => withBrowser('trance-game', '/index.html', async ({ base, tab,
   await until('the first sea again', "AK.Music.state()?.section === 'intro'");
   await evaluate("AK.Music.event('over')"); await until('the game over piece', "AK.Music.state()?.piece === 'over' && !AK.Music.state().waiting");
   await evaluate('AK.G.tune()'); await until('the trance after the second chance', "AK.Music.state()?.section === 'intro' && AK.Music.clock(AK.A.now())");
+  // прыжок в море, трек которого ещё не сочинён: часы и свет молчат, пока он не вступит
+  await evaluate("AK.play('classic', { seed: 7, level: 33, score: 0, lives: 6 })");
+  assert.equal(await evaluate("AK.Music.lights(AK.A.now(), () => {}); String(AK.Music.clock(AK.A.now()))"), 'null');
+  await until('a far sea', "AK.Music.state()?.title === 'Ночное эхо' && AK.Music.clock(AK.A.now()) && 1");
+  await evaluate("AK.play('classic', { seed: 7, level: 1, score: 0, lives: 6 })"); await until('back to the first sea', "AK.Music.state()?.title === 'Северное небо' && AK.Music.clock(AK.A.now()) && 1");
   // музыку выключили и включили; вышли в меню — там своя пьеса оркестра
   await evaluate("document.querySelector('#musicState').closest('button').click()"); await sleep(400);
   assert.equal(await evaluate('AK.A.musicOn ? "on" : AK.Music.clock(AK.A.now())'), null, 'the music switch stops it');
@@ -122,4 +142,4 @@ const game = () => withBrowser('trance-game', '/index.html', async ({ base, tab,
   assert.deepEqual(tab.events, []);
 });
 
-(async () => { if (only !== 'game') await sound(); if (only !== 'sound') await game(); })().then(() => { if (!process.exitCode) console.log('PASS: trance of the first sea'); }, e => { console.error('FAIL:', e); process.exitCode = 1; });
+(async () => { for (const [name, run] of Object.entries({ sound, seas, game })) if (!only || only === name) await run(); })().then(() => { if (!process.exitCode) console.log('PASS: music of the seas' + (only ? ', ' + only : '')); }, e => { console.error('FAIL:', e); process.exitCode = 1; });

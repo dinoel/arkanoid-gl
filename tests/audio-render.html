@@ -60,7 +60,7 @@ window.renderTrance = async function (o = {}) {
   M.still(o.name || 'sea1'); await idle(); Tr.late = 0;
   M.setIntensity(o.x == null ? 0.45 : o.x);
   if (o.route) for (const k in X.ROUTE) Object.assign(X.ROUTE[k], { parts: [o.route], back: 0 }); // only these bars, over and over
-  M.scene(o.name || 'sea1', { stage: o.stage || 1 });
+  M.scene(o.name || 'sea1', { stage: o.stage || 1, up: o.up });
   const plot = (o.plot || []).slice(), log = [];
   let last = '';
   for (let i = 0; now < sec; now = ++i * 0.05) {

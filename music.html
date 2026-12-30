@@ -45,7 +45,7 @@
 <main>
   <header>
     <h1>Музыка Brick Tide</h1>
-    <p>Всё, что звучит в игре. Выберите пьесу, а внизу — что в это время происходит на уровне. <a href="./">К игре</a></p>
+    <p>Всё, что звучит в игре. У каждого моря свой трек, и его части идут за игрой: первые уровни — вступление и грув, третий — брейкдаун, босс — дроп. Выберите пьесу, а внизу — что в это время происходит на уровне. <a href="./">К игре</a></p>
   </header>
   <h2>Моря</h2><div class="list" id="seas"></div>
   <h2>Боссы</h2><div class="list" id="bosses"></div>
@@ -62,23 +62,31 @@
 <script src="js/music-bank.js?v=c95de38c"></script>
 <script src="js/score.js?v=df74dbec"></script>
 <script src="js/orchestra.js?v=cf17d466"></script>
-<script src="js/music.js?v=60b82597"></script>
+<script src="js/music.js?v=647539e2"></script>
 <script src="js/audio.js?v=fd2f85bb"></script>
+<script src="trance/trance.js?v=8480d073"></script>
 <script>
 'use strict';
 (function () {
   const { A } = AK, M = AK.Music, $ = id => document.getElementById(id);
-  const SEAS = [['Тлеющая отмель', 'закат, лёгкая качка'], ['Призрачная гавань', 'туман, старый вальс'], ['Лунная лагуна', 'тихая вода, медузы'], ['Пролив ветров', 'паруса и простор'],
-    ['Лавовый берег', 'жар и восточный лад'], ['Железный риф', 'тяжёлая поступь, металл'], ['Заводная глубина', 'шестерёнки и часы'], ['Пушечный залив', 'погоня, барабаны'],
-    ['Затонувший город', 'хор и орган под водой'], ['Ночной океан', 'главная тема во весь рост']];
+  const SEAS = [['Тлеющая отмель', '«Северное небо»', 'аплифтинг, ля минор'], ['Призрачная гавань', '«Последний маяк»', 'прогрессив, фа минор'], ['Лунная лагуна', '«Тихое сияние»', 'аплифтинг, ми минор'],
+    ['Пролив ветров', '«Далёкий перелёт»', 'аплифтинг, фа-диез минор'], ['Лавовый берег', '«Бесконечное солнце»', 'эйсид, соль минор'], ['Железный риф', '«Стеклянная гроза»', 'эйсид, до минор'],
+    ['Заводная глубина', '«Хрустальная орбита»', 'пси-транс, фа-диез'], ['Пушечный залив', '«Далёкая гроза»', 'прогрессив, ре минор'], ['Затонувший город', '«Ночное эхо»', 'пси-транс, ми'],
+    ['Ночной океан', '«Последний рассвет»', 'аплифтинг, си минор']];
   const BOSSES = ['Огненный змей', 'Корабль-призрак', 'Лунная медуза', 'Штормовой скат', 'Лавовый феникс', 'Железный колосс', 'Заводной наутилус', 'Пушечная горгона', 'Глубинный удильщик', 'Чёрное солнце'];
   const OTHER = [['menu', 'Меню', 'главная тема'], ['puzzle', 'Головоломки', 'спокойно, думается'], ['ships', 'Падающие корабли', 'матросская песня'], ['geode', 'Спящий в камне', 'растёт с каждым уровнем'], ['awake', 'Конёк проснулся', 'играет один раз'], ['disco', 'Последний танец', 'призрачный вальс со старой пластинки, растёт вместе с дырой'], ['dawn', 'Лайнер всплыл', 'играет один раз'], ['win', 'Босс побеждён', 'играет один раз'], ['over', 'Конец игры', 'играет один раз']];
+  const PART = { intro: 'вступление', groove: 'грув', break: 'брейкдаун', build: 'подъём', drop: 'дроп', peak: 'кульминация' };
+  const LAYER = { kick: 'бочка', clap: 'хлопок', hat: 'хэт', ohat: 'открытый хэт', ride: 'райд', perc: 'перкуссия', snare: 'дробь', bass: 'бас', acid: 'кислотная линия', arp: 'арпеджио', pluck: 'щипок', piano: 'рояль',
+    lead: 'главный голос', gate: 'рубленые аккорды', pad: 'пэд', str: 'струнные', choir: 'хор' };
   const WHO = { strings: 'струнные', trem: 'дрожащие струнные', violin: 'скрипка', horn: 'валторна', brass: 'трубы и тромбоны', flute: 'флейта', oboe: 'гобой', clarinet: 'кларнет', harmonica: 'губная гармоника',
     glass: 'стеклянная гармоника', organ: 'орган', bowed: 'смычок по металлу', harp: 'арфа', glock: 'колокольчики', chimes: 'музыка ветра', tubular: 'колокола', pizz: 'щипки струнных', spic: 'острые струнные',
     bass: 'контрабас', timpani: 'литавры', harpsi: 'клавесин', piano: 'рояль', marimba: 'маримба', kalimba: 'калимба', choir: 'хор', pad: 'тёплый фон', low: 'глубокий бас', syn: 'синтезатор',
     frame: 'бубен', conga: 'конги', darb: 'дарбука', taiko: 'тайко', boom: 'большой барабан', kick: 'бочка', rope: 'походный барабан', snare: 'малый барабан', clap: 'хлопки', metal: 'удары по металлу',
     log: 'деревянный барабан', wood: 'коробочка', ratchet: 'трещотка', shk: 'шейкер', tamb: 'тамбурин', tri: 'треугольник' };
   let piece = null, title = '', stage = 1, hot = false, playing = false;
+  // моря и боссов играет транс (trance/): что происходит в игре, он смотрит здесь
+  const seen = { serve: false, goal: 40, act: 1, bare: false, t: 9, dying: false };
+  AK.Trance.look = () => seen;
 
   function add(box, id, name, sub) {
     const b = document.createElement('button');
@@ -87,13 +95,13 @@
     b.addEventListener('click', () => { piece = id; title = name; go(true); });
     $(box).append(b);
   }
-  SEAS.forEach(([n, s], i) => add('seas', 'sea' + (i + 1), `${i + 1}. ${n}`, s));
-  BOSSES.forEach((n, i) => add('bosses', 'boss' + (i + 1), `${i + 1}. ${n}`, 'море «' + SEAS[i][0] + '»'));
+  SEAS.forEach(([n, track, how], i) => add('seas', 'sea' + (i + 1), `${i + 1}. ${n}`, track + '<br>' + how));
+  BOSSES.forEach((n, i) => add('bosses', 'boss' + (i + 1), `${i + 1}. ${n}`, SEAS[i][1]));
   OTHER.forEach(([id, n, s]) => add('other', id, n, s));
 
   function go(restart) {
     A.init();
-    playing = A.playing = true;
+    playing = A.playing = true; seen.act = 1;
     M.scene(piece, { stage, restart });
     $('rage').classList.remove('on'); $('card').classList.remove('on');
     paint();
@@ -106,7 +114,7 @@
     $('hot').classList.toggle('on', hot);
     $('play').textContent = playing ? '❚❚' : '▶'; $('play').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
     $('title').textContent = title || 'Выберите пьесу';
-    M.setIntensity(hot ? 0.95 : 0.35);
+    M.setIntensity(hot ? 0.95 : 0.35); seen.goal = hot ? 3 : 40;
   }
   $('play').addEventListener('click', () => {
     if (!piece) { document.querySelector('[data-piece=menu]').click(); return; }
@@ -114,17 +122,18 @@
   });
   document.querySelectorAll('[data-stage]').forEach(b => b.addEventListener('click', () => { stage = +b.dataset.stage; go(false); }));
   $('hot').addEventListener('click', () => { hot = !hot; paint(); });
-  $('rage').addEventListener('click', () => M.rage($('rage').classList.toggle('on')));
+  $('rage').addEventListener('click', () => { const on = $('rage').classList.toggle('on'); M.rage(on); if (on) seen.act = 3; else if (playing) go(true); }); // последний щит босса
   $('card').addEventListener('click', () => M.calm($('card').classList.toggle('on')));
   $('lose').addEventListener('click', () => M.event('lose'));
-  $('clear').addEventListener('click', () => { if (playing) { M.event('clear'); if (/^sea/.test(piece)) $('card').classList.add('on'); } });
+  $('clear').addEventListener('click', () => { if (playing) { if (/^boss/.test(piece)) { M.event('bossdie'); setTimeout(() => M.event('clear'), 1600); } else M.event('clear'); if (/^sea/.test(piece)) $('card').classList.add('on'); } });
 
   // Что звучит: мелодия — золотом, за ней остальные; полоска — место в куске
   (function frame() {
     requestAnimationFrame(frame);
     const s = playing ? M.state() : null;
     let html = '';
-    if (s && s.waiting) html = 'загружаю инструменты…';
+    if (s && s.waiting) html = 'готовлю инструменты…';
+    else if (s && s.section && !s.lead) html = `<i>${PART[s.section]}</i>, ${s.bpm} ударов в минуту: ` + AK.Trance.layers().map(x => LAYER[x]).join(', ');
     else if (s) {
       const lead = s.lead.map(x => `<i>${WHO[x]}</i>`), rest = s.band.filter(x => !s.lead.includes(x)).map(x => WHO[x]);
       html = [...lead, ...rest].join(', ');

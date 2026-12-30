@@ -348,9 +348,10 @@
     until = t + (section(cur).bars * c.bar / c.spb * 60) / c.p.bpm + 2.5;
   }
   M.event = name => {
-    if (!ctx || !AK.A.musicOn || !cur) return;
+    if (!ctx || !AK.A.musicOn) return;
     const t = ctx.currentTime;
-    if (name === 'over') { finale('over', t + 0.5); return; }
+    if (name === 'over') { finale('over', t + 0.5); return; } // и когда до того играл транс (trance/), а оркестр ещё не вступал
+    if (!cur) return;
     if (name === 'awake') { finale('awake', t + 0.1, { name: 'puzzle', calm: true }); return; }
     if (name === 'dawn') { finale('dawn', t + 0.02, { name: 'puzzle', calm: true }); return; }
     if (name === 'solved' && (cur.name === 'awake' || cur.name === 'dawn') && !cur.leaving && !cur.done) return; // у жеоды и шара свои концовки, они ещё звучат

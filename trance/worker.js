@@ -1,5 +1,6 @@
 'use strict';
 // Фоновый поток транса (trance.js): сочиняет трек по коду (compose.js, theme.js) и считает партии по тактам (synth.js).
+// Треков в памяти до трёх: пока идёт бой с боссом, трек следующего моря уже сочинён.
 // Всё, что в партии не меняется на ходу — громкость, место в стерео, срез низа, — впечатано сразу: звуковому потоку
 // телефона остаётся проиграть готовый кусок. Потоков два, оба сочиняют один и тот же трек, поэтому кусок — просто номер.
 importScripts('../trance/compose.js?v=d4b162de', '../trance/theme.js?v=6808c0e8', '../trance/synth.js?v=a4c18f09');
@@ -11,6 +12,7 @@ const SOFT = { kick: -6, lead: -3, arp: -3, gate: -4, pluck: -4, snare: -8, clap
 const PLACE = { hat: 0.10, ohat: -0.12, ride: 0.16, perc: -0.22, acid: -0.26, lead: 0.06, pluck: 0.22, piano: 0.04, arp: 0.24, gate: -0.16, str: -0.10, choir: 0.06 };
 
 let S = null, T = null, sr = 0, jobs = [];
+const book = new Map(); // номер трека → таблица его кусков
 
 // ---------- Обработка готового куска ----------
 function biquad(x, type, f, q, dB) {
@@ -129,13 +131,18 @@ function plan() {
 self.onmessage = e => {
   const d = e.data;
   if (d.code) {
-    T = compose(d.code); sr = d.sr; S = SYN(sr); jobs = [];
+    if (!S) S = SYN(sr = d.sr);
+    T = compose(d.code); jobs = [];
     const p = plan(); // собирает и таблицу кусков
-    postMessage({ plan: d.first ? p : null });
+    book.set(d.track, jobs);
+    if (book.size > 3) book.delete(book.keys().next().value);
+    postMessage({ track: d.track, plan: d.first ? p : null });
     return;
   }
   // эхо зала — в частоте самого звука: другую Convolver не примет
   if (d.k === 'ir') { const r = SYN(d.sr).run('ir', []); postMessage({ id: d.id, r }, r.map(c => c.buffer)); return; }
-  const j = d.k ? { l: d.k === 'kick' ? 'kick' : 'fx', k: d.k, a: d.k === 'kick' ? [T.key] : d.a } : jobs[d.id], r = season(j.l, S.run(j.k, j.a));
+  const j = d.k ? { l: d.k === 'kick' ? 'kick' : 'fx', k: d.k, a: d.a } : book.get(d.track)?.[d.n];
+  if (!j) { postMessage({ id: d.id, r: null }); return; } // трек уже забыт: бывает, лишь если игрок скачет по ссылкам и меню
+  const r = season(j.l, S.run(j.k, j.a));
   postMessage({ id: d.id, r }, r.map(c => c.buffer));
 };
