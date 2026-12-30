@@ -1,8 +1,8 @@
-# Проверки из README на каждый push: логика — в Node, картинка, звук и касания — в Chrome
+# Проверки из README: логика — в Node, картинка, звук и касания — в Chrome.
+# Только вручную (Actions → tests → Run workflow): один прогон — около 30 минут машин GitHub, а на каждый push
+# за декабрь 2026 набежало больше двух тысяч. Перед отправкой те же проверки идут на своей машине
 name: tests
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
