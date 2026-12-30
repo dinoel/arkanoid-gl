@@ -55,8 +55,8 @@ function zip(list) {
 }
 
 function build() {
-  // запись игры для разбора тормозов (debug/) — только на нашем сайте
-  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\r\n/g, '\n').replace(/<script src="debug\/[^\n]*\n/g, '');
+  // запись игры для разбора тормозов (debug/) и проба новой музыки (trance/) — только на нашем сайте
+  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\r\n/g, '\n').replace(/<script src="(?:debug|trance)\/[^\n]*\n/g, '');
   const scripts = [...page.matchAll(SCRIPT)].map(m => m[1]);
   // Пояснения и отступы внутри шейдеров — для esbuild часть строки, так что их убираем сами
   const code = scripts.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/(^|\s)\/\/ [^\n`]*[А-Яа-яЁё][^\n`]*/g, '$1').replace(/^[ \t]+/gm, '')).map(tight).join('\n;\n');
