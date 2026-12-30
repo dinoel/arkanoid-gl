@@ -88,6 +88,24 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   assert.deepEqual([gloss.boss, gloss.puzzle, gloss.error], [false, false, 0]);
   assert.deepEqual(gloss.up, [1, 0, 0, 0, 0], 'прожекторы приподняты на обычном уровне, но не в темноте, не у босса, не в головоломке и не без ссылки');
 
+  // ---- Луч прожектора ----
+  // Выходит из всего стекла (32 px), а не из точки, и дальше расходится. Мерка — полоска 200 px на том же месте
+  const ray = await evaluate(`(() => {
+    const G = AK.G, { R, Lamps } = AK, gl = document.getElementById('gl').getContext('webgl2'), up = G.update, rays = Lamps.rays, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const look = draw => { Lamps.rays = () => { R.color(0.25, 0.25, 0.25, 1, 1); draw(); }; AK.Draw.frame(5); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+    G.update = () => {}; for (let i = 0; i < 12; i++) AK.Draw.frame(5);
+    const plain = look(() => {}), beam = look(() => R.beam(300, 560, 0, 0.35, 700));
+    const wide = x => { const mark = look(() => R.rect(x - 2, 460, 4, 200)), rows = new Uint32Array(w); let col = 0, n = 0, top = 0;
+      const more = (a, i) => a[i + 1] - plain[i + 1];
+      for (let i = 0; i < w * h; i++) if (more(mark, i * 4) > 24) rows[i % w]++;
+      for (let i = 1; i < w; i++) if (rows[i] > rows[col]) col = i;
+      for (let y = 0; y < h; y++) top = Math.max(top, more(beam, (y * w + col) * 4));
+      for (let y = 0; y < h; y++) if (more(beam, (y * w + col) * 4) > top / 2) n++;
+      return Math.round(n / rows[col] * 200); };
+    const out = [wide(306), wide(330), wide(500)]; Lamps.rays = rays; G.update = up; return out;
+  })()`);
+  assert.ok(ray[0] > 24 && ray[0] < 40 && ray[1] > 24 && ray[2] > ray[1] + 15, 'луч начинается во всю ширину стекла и расходится: ' + ray);
+
   // ---- Потеря WebGL ----
   await evaluate("window.lose = document.getElementById('live').getContext('webgl2').getExtension('WEBGL_lose_context'); lose.loseContext()");
   await until("!document.body.classList.contains('living')", 'вернулась картина');

@@ -13,6 +13,7 @@
   const MAT_STONE = 100, MAT_METAL = 500, MAT_GLASS = 800, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
   const HAZE = 6; // дымка луча лампы (R.beam)
+  const GLASS = 16; // px: радиус стекла прожектора — такой ширины луч из него и выходит
   const SPOT = 7; // прожектор: кадры картинки (R.spot)
   const POOL = 8; // пятно света на стене от приподнятой лампы (R.pool)
   const RISE = 84; // насколько такая лампа поднята над стеной, px
@@ -206,14 +207,14 @@
     glow *= k;
     return vec4(paint * (u_gi > 0.5 ? 1.0 : 0.65), 1.0) * k;
   }
-  // Дымка в луче лампы (R.beam): v_uv.xy — px от источника, ось луча — x; v_edge — тангенс полуугла, длина и сдвиг струй. Считается в
-  // каждой точке, поэтому края тают плавно; внутри медленно ходят струи, как свет в мутной воде.
+  // Дымка в луче лампы (R.beam): v_uv.xy — px от середины стекла, ось луча — x; v_edge — насколько луч расходится, длина и сдвиг струй.
+  // Начинается во всё стекло; у стекла край чёткий, дальше тает. Внутри медленно ходят струи, как свет в мутной воде.
   vec4 haze() {
     vec2 p = v_uv.xy;
-    float d = length(p), a = p.y / max(p.x * v_edge.x, 1e-3), n = d / v_edge.y, u = 1.0 - n;
+    float d = length(p), a = p.y / (p.x * v_edge.x + ${GLASS}.0), n = d / v_edge.y, u = 1.0 - n;
     if (u <= 0.0 || abs(a) >= 1.0) return vec4(0.0);
     float k = 1.0 - a * a, q = a * v_edge.x * 9.0, s = v_edge.z;
-    k *= k * u * u * (1.0 + 0.6 * n) * (0.55 + (u_gloss > 0.0 ? 0.25 : 0.9) * exp(-d / 70.0)) * smoothstep(0.0, 14.0, d);
+    k = mix(1.0 - smoothstep(0.72, 1.0, abs(a)), k * k, smoothstep(0.0, 170.0, p.x)) * u * u * (1.0 + 0.6 * n) * (0.55 + (u_gloss > 0.0 ? 0.25 : 0.9) * exp(-d / 70.0));
     k *= 1.0 + smoothstep(20.0, 120.0, d) * (0.2 * sin(q + s) + 0.14 * sin(q * 2.3 - s * 1.7 + 1.0));
     float row = floor((v_uv.z - ${HAZE}.0) * 32.0 + 0.5); // R.beam: номер полоски теней плюс один
     if (row > 0.5) { // за кирпичом в луче темно; край тени чуть колышется, как всё в воде
@@ -1818,14 +1819,12 @@
   // Дымка луча лампы из (x, y): ось под углом ang, полуугол half (острый), длина len, color — цвет у источника; seed — сдвиг
   // струй. Рисуется треугольником: у четырёхугольника вдвое больше точек, и половина из них пустые
   R.beam = (x, y, ang, half, len, seed = 0, row = -1) => { // row — полоска теней (shadows.js)
-    ensure(3);
-    const c = Math.cos(ang), sn = Math.sin(ang), tg = Math.tan(half), h = tg * len;
+    ensure(4);
+    const c = Math.cos(ang), s = Math.sin(ang), tg = Math.max(0.05, Math.tan(half) - GLASS / 250), h = GLASS + tg * len, m = HAZE + (row + 1) / 32; // в 250 px от лампы луч такой же ширины, как из точки
+    const put = (d, q) => vert(x + d * c - q * s, y + d * s + q * c, cr, cg, cb, ca, d, q, m);
     ce0 = tg; ce1 = len; ce2 = seed;
-    const m = HAZE + (row + 1) / 32;
-    vert(x, y, cr, cg, cb, ca, 0, 0, m);
-    vert(x + len * c + h * sn, y + len * sn - h * c, cr, cg, cb, ca, len, -h, m);
-    vert(x + len * c - h * sn, y + len * sn + h * c, cr, cg, cb, ca, len, h, m);
-    face3();
+    put(0, -GLASS); put(len, -h); put(len, h); put(0, GLASS);
+    face4();
     ce0 = ce1 = ce2 = 0;
   };
 
