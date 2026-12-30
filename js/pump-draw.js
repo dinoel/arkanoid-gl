@@ -185,7 +185,43 @@
     }
   };
 
+  // ---------- Кирпич под напором ----------
+  // Его прижимает вверх и трясёт; от места удара по будущему излому бегут трещины, и в них светится вода
+  D.strain = (g, k, t, brick) => {
+    const a = k.strain, j = 1.5 * a * a, dx = j * Math.sin(t * 171 + k.x), dy = -2.4 * a + j * Math.sin(t * 233 + k.y);
+    R.nudge(dx, dy, () => {
+      brick(g, k, t);
+      if (!k.frac || k.gear || k.boss === 'core' || g.isFixed(k)) return;
+      const c = Math.cos(k.ang), s = Math.sin(k.ang), [hx, hy] = Pump.local(k, k.hitX, k.hitY), far = 2.1 * k.rad * a * (k.hp > 1 ? 0.6 : 1);
+      for (const pts of k.frac.cuts) for (let i = 0; i + 3 < pts.length; i += 2) {
+        const d = Math.hypot((pts[i] + pts[i + 2]) / 2 - hx, (pts[i + 1] + pts[i + 3]) / 2 - hy), m = clamp((far - d) / 9, 0, 1);
+        if (m <= 0) continue;
+        const x0 = k.x + pts[i] * c - pts[i + 1] * s, y0 = k.y + pts[i] * s + pts[i + 1] * c, x1 = k.x + pts[i + 2] * c - pts[i + 3] * s, y1 = k.y + pts[i + 2] * s + pts[i + 3] * c;
+        R.color(0.02, 0.03, 0.06, 0.85 * m); R.line(x0, y0, x1, y1, 1 + 1.4 * m);
+        R.color(0.35, 0.95, 1.1, 0.85 * m * a, 0.7); R.line(x0, y0, x1, y1, 0.4 + 0.9 * m * a);
+      }
+    });
+  };
+  // На мокрых кирпичах — капли: сползают и сохнут
+  const dot = n => { const v = Math.sin(n * 91.7) * 43758.5; return v - Math.floor(v); };
+  D.beads = t => {
+    for (const k of AK.Splash.damp) {
+      if (!k.alive || k.ghost) continue;
+      const w = k.worldIn, n = k.n, id = k.phase * 50;
+      for (let i = 0; i < 6; i++) {
+        const h = id + i * 7.3, a = clamp(k.wet * 3 - 1.6 * dot(h + 3), 0, 1);
+        if (a <= 0) continue;
+        const e = (dot(h) * n) | 0, f = (e + 1) % n; let p = 0.15 + 0.8 * dot(h + 1), q = 0.15 + 0.8 * dot(h + 2); if (p + q > 0.92) { p = 0.95 - p; q = 0.95 - q; }
+        const x = k.x + (w[e * 2] - k.x) * p + (w[f * 2] - k.x) * q, y = k.y + (w[e * 2 + 1] - k.y) * p + (w[f * 2 + 1] - k.y) * q + 1.5 * (1 - k.wet), r = 1.1 + 1.3 * dot(h + 4);
+        R.color(0, 0.02, 0.05, 0.34 * a); R.disc(x + 0.4, y + 0.7, r * 1.15);
+        R.color(0.5, 0.85, 1, 0.3 * a, 1); R.disc(x, y + r * 0.25, r * 0.75);
+        R.color(1, 1, 1, 0.8 * a, 1); R.disc(x - r * 0.3, y - r * 0.35, r * 0.32);
+      }
+    }
+  };
+
   // ---------- Вода ----------
+  let bow = 0, bowY = 0; // радуга над полным залпом
   const put = (x, y, a, b, c, m, e0, e1, e2, e3) => [x, y, a, b, c, m, e0, e1, e2, e3];
   const box = (x, y, w, up, down, m, e0, e1) => { const v = (a, b) => put(x + a, y + b, a, b, 0, m, e0, e1, 0, 0); R.jet(v(-w, -up), v(w, -up), v(-w, down), v(w, down)); };
   // Две короткие ленты сходятся там, где начинается общий столб. Рисуются в той же пачке, что и он.
@@ -233,25 +269,21 @@
       const top = v[n - 1], hit = q.hit ? 1 : 0, off = q.phase === 'jet' ? 0 : clamp(q.t / 0.55, 0, 1), thick = 0.84 + 0.08 * q.n;
       // После залпа хвост отрывается от сопел, пена продолжает лететь вместе с водой.
       const start = Math.min(head.y, v[0].y);
-      if (q.n === 3 && hit) box(top.x, q.top + 175, 215, 215, 0, GL.BOW, 0.16 * clamp(q.t * 2, 0, 1) * (1 - off), 178);
+      bow += ((q.n === 3 && hit ? 1 : 0) - bow) * 0.09; bowY = bow < 0.1 ? q.top : bowY + (q.top - bowY) * 0.12; // разгорается и гаснет плавно
+      if (bow > 0.02) box(top.x, bowY + 175, 215, 215, 0, GL.BOW, 0.16 * bow * (1 - off), 178);
       let last = null;
-      for (let i = 0; i <= n; i++) { // последнее кольцо — чуть выше верха: туда выбрасывает пену
+      const hand = AK.Splash.hand;
+      for (let i = 0; i < n; i++) {
         // Горизонтальные сечения не перекрываются даже при резкой смене направления.
-        const o = v[Math.min(i, n - 1)], up = i === n ? 16 : 0, y = o.y - up, h = start - y;
-        const m = 62 + 46 * hit * Math.exp(-Math.max(0, y - top.y) / 40);
-        const s = !i && !feeding ? v[1].s + y - v[1].y : o.s - up;
-        const e = [-m, m].map(w => put(o.x + w, y, w, h, s, GL.JET, y - top.y, hit, off, thick));
+        const o = v[i], y = o.y, h = start - y, m = 62, s = !i && !feeding ? v[1].s + y - v[1].y : o.s;
+        const e = [-m, m].map(w => put(o.x + w, y, w, h, s, GL.JET, y - hand, off, thick, 0));
         if (last) R.jet(last[0], last[1], e[0], e[1]);
         last = e;
+        if (y < hand - 66) break; // выше — уже частицы
       }
-      if (hit) box(top.x, q.top, 156, 26, 150, GL.CROWN, (0.86 + 0.07 * q.n) * (1 - off), 1.7 * q.n);
     }
     R.jets(t);
     if (feeding && head.flow > 0.84) splash(t);
-    for (const d of q.rain) { // капли вытянуты по полёту
-      const s = Math.hypot(d.vx, d.vy) || 1, l = d.r * (1 + s / 300), a = Math.min(1, d.t * 12);
-      R.color(0.66, 0.9, 1, 0.55 * a, 0.75); R.oval(d.x, d.y, d.vx / s * l, d.vy / s * l, -d.vy / s * d.r * 0.8, d.vx / s * d.r * 0.8);
-    }
   }
 
   // ---------- Свет ----------

@@ -1,9 +1,9 @@
 'use strict';
-// Водомёт (pump.js) на видеокарте: столб воды, зонт брызг там, где он упёрся, водоворот, которым он пьёт море, и радуга в брызгах самого
+// Водомёт (pump.js) на видеокарте: столб воды, водоворот, которым он пьёт море, и радуга в брызгах самого
 // сильного залпа. Всё — ленты и прямоугольники, что складывает pump-draw.js; вид воды считает программа ниже. Пена в столбе
 // приклеена к самой воде (v_src.z — сколько её вытекло до этого места), поэтому летит и гнётся вместе с ней.
 (function (AK) {
-  const G = AK.PumpGL = { JET: 0, CROWN: 1, WHIRL: 2, BOW: 3, FEED: 4 };
+  const G = AK.PumpGL = { JET: 0, WHIRL: 2, BOW: 3, FEED: 4 };
   const VS = `#version 300 es
   layout(location=0) in vec2 a_pos;
   layout(location=1) in vec4 a_src;
@@ -42,12 +42,11 @@
     vec3 c = mix(vec3(0.0, 0.29, 0.52), vec3(0.62, 1.04, 1.1), min(1.0, shine + m * 0.38));
     return vec4(c * a, a);
   }
-  // v_src: поперёк, px; высота над слиянием; сколько воды прошло. v_ex: до верха, удар, затухание, толщина.
+  // v_src: поперёк, px; высота над слиянием; сколько воды прошло. v_ex: до места, где столб переходит в частицы (splash.js), затухание, толщина.
   vec4 jet() {
-    float x = v_src.x, y = v_src.y, s = v_src.z, top = v_ex.x, off = v_ex.z;
-    if (y < -4.0) return vec4(0.0);
-    float impact = v_ex.y * exp(-max(top, 0.0) / 19.0);
-    float w = v_ex.w * (21.5 + 0.012 * y + 30.0 * impact) * mix(0.36, 1.0, smoothstep(0.0, 62.0, y));
+    float x = v_src.x, y = v_src.y, s = v_src.z, top = v_ex.x, off = v_ex.y;
+    if (y < -4.0 || top < -64.0) return vec4(0.0);
+    float w = v_ex.z * (21.5 + 0.012 * y) * mix(0.36, 1.0, smoothstep(0.0, 62.0, y));
     float u = x / w;
     if (abs(u) > 1.6) return vec4(0.0);
     // Крупные складки медленнее самой воды. Мелкие светлые нити бегут по ним вверх вместе с каплями.
@@ -61,9 +60,9 @@
     float rim = smoothstep(0.79, 0.99, edge);
     float line = abs(n - 0.48 + (fold - 0.5) * 0.55);
     float thread = (1.0 - smoothstep(0.0, 0.074, line)) * smoothstep(0.13, 0.84, fold);
-    float head = smoothstep(-2.0, 12.0, top + (1.0 - v_ex.y) * (34.0 * vn(vec2(x * 0.13, u_t * 9.0)) - 26.0));
+    float head = smoothstep(-58.0, -10.0, top + 20.0 * (n - 0.5)); // дальше ту же воду рисует splash-gl.js
     float tear = smoothstep(off * 1.3 - 0.3, off * 1.3, 0.6 * n + 0.4 * fold + 0.1);
-    float foam = smoothstep(0.6, 0.87, 0.62 * n + 0.38 * fold + 0.3 * impact);
+    float foam = smoothstep(0.6, 0.87, 0.62 * n + 0.38 * fold);
     vec3 L = mix(light(vec2(-22.0, 0.0)), light(vec2(22.0, 0.0)), clamp(0.5 + 0.5 * u, 0.0, 1.0));
     vec3 c = mix(vec3(0.0, 0.16, 0.29), vec3(0.0, 0.74, 0.9), smoothstep(0.27, 0.79, fold + 0.09 * (1.0 - r)));
     c *= 0.71 + 0.33 * L;
@@ -72,21 +71,6 @@
     float tail = smoothstep(-4.0, 3.0 + min(1.0, 20.0 * off) * (26.0 + 43.0 * (n - 0.5)), y);
     float a = max(mist, body * (0.7 + 0.29 * max(foam, rim))) * head * tear * tail;
     return vec4(c * a, a);
-  }
-  // v_src: от точки удара, px (y вниз); v_ex: сила, поворот шума
-  vec4 crown() {
-    float x = v_src.x, y = v_src.y, k = v_ex.x, t = u_t;
-    y -= 0.0042 * x * x;                                  // разлетелась в стороны и падает
-    vec2 d = vec2(x * 0.8, y * 1.25 + 5.0); float e = length(d), reach = 104.0 * k;
-    if (y < -11.0 || e > reach * 1.5) return vec4(0.0);
-    float a = atan(d.y, d.x);
-    float n = fb(vec2(a * 2.6 + v_ex.y, e * 0.036 - t * 5.2)), m = fb(vec2(a * 6.5 - 3.0, e * 0.06 - t * 7.4));
-    float den = smoothstep(reach, reach * 0.12, e) * smoothstep(-11.0, 1.0, y);
-    float al = smoothstep(0.34, 0.68, 0.6 * n + 0.4 * m + 0.46 * den - 0.16) * den;
-    float spray = smoothstep(0.66, 0.8, vn(vec2(a * 15.0, e * 0.1 - t * 13.0))) * smoothstep(reach * 1.5, reach * 0.4, e) * smoothstep(-8.0, 4.0, y) * 0.5; // отдельные капли
-    al = clamp(al + spray, 0.0, 1.0) * 0.9;
-    vec3 c = mix(vec3(0.01, 0.51, 0.72), vec3(0.8, 1.2, 1.36), smoothstep(0.28, 0.65, m)) * (0.66 + 0.56 * light(vec2(0.0, 10.0)));
-    return vec4(tame(c) * al, al);
   }
   // Водоворот вокруг ракетки, видимый сбоку-сверху: рукава пены сходятся к ней спиралью. v_src: от ракетки, px; v_ex: сила, радиус
   vec4 whirl() {
@@ -111,7 +95,7 @@
   }
   void main() {
     int m = int(v_src.w + 0.5);
-    o = m == 0 ? jet() : m == 1 ? crown() : m == 2 ? whirl() : m == 3 ? bow() : feed();
+    o = m == 0 ? jet() : m == 2 ? whirl() : m == 3 ? bow() : feed();
   }`;
 
   const FL = 10, MAX = 3000; // чисел на вершину; вершин на кадр

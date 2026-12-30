@@ -1370,6 +1370,7 @@
       if (jet) spots.push(jet);
       R.topLights(spots);
       if (g.geode) AK.GeodeDraw.prepare(g, t);
+      R.splashPrepare();
       R.hall = g.disco ? AK.DiscoDraw.prepare(g, t) : null; // зал — вместо неба и рифа
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
       if (g.mine) {
@@ -1401,7 +1402,8 @@
       if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
       if (g.geode) AK.GeodeDraw.under(g, t); // глыба со всеми кусками и статуей
       else if (g.disco) AK.DiscoDraw.under(g, t);
-      else for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else brick(g, k, t); }
+      else for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else if (k.strain > 0) AK.PumpDraw.strain(g, k, t, brick); else brick(g, k, t); }
+      AK.PumpDraw.beads(t);
       AK.Lamps.rays(g, t, gloom);
       for (const e of g.explQ) if (e.k && !g.geode) armed(g, e, t);
       AK.Lamps.over(g, t);
@@ -1410,6 +1412,7 @@
       if (g.disco) AK.DiscoDraw.over(g, t);
       AK.Events.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);
+      R.splash(t); // вода, разбившаяся о кирпичи: обломки видно поверх неё
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
       debris(g, t);
       AK.Escort.over(g, t);

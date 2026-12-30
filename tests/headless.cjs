@@ -25,7 +25,7 @@ function game(seed = 1, { water = false, R = undefined } = {}) {
   if (R) AK.R = R;
   AK.A = { scene() {}, still() {}, muffle() {}, drag() {}, magnet() {}, playing: false };
   AK.UI = { banner() {}, gameOver() {} };
-  for (const file of ['rays.js', 'looks.js', 'levelgen.js', 'puzzle.js', 'wires.js', 'echo.js', 'geode-art.js', 'geode.js', 'geode-sea.js', 'geode-tricks.js', 'disco.js', 'disco-guests.js', 'cavalry.js', 'cavalry-acts.js', 'cavalry-net.js', 'ropes.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'hunt.js', 'boss-sea.js', 'boss-sky.js', 'mini.js', 'tower.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'shadows.js', 'lamps.js', 'flow.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'sticky.js', 'pump.js', 'pals.js', 'events.js', 'escort.js', 'fish.js', 'fish-top.js', 'ending.js', 'game.js']) load(file);
+  for (const file of ['rays.js', 'looks.js', 'levelgen.js', 'puzzle.js', 'wires.js', 'echo.js', 'geode-art.js', 'geode.js', 'geode-sea.js', 'geode-tricks.js', 'disco.js', 'disco-guests.js', 'cavalry.js', 'cavalry-acts.js', 'cavalry-net.js', 'ropes.js', 'focus.js', 'levels.js', 'mine.js', 'boss.js', 'hunt.js', 'boss-sea.js', 'boss-sky.js', 'mini.js', 'tower.js', 'gear.js', 'fan.js', 'bumper.js', 'seas.js', 'shadows.js', 'lamps.js', 'flow.js', 'ufo.js', 'crew.js', 'water.js', 'seabed.js', 'deep.js', 'shoal.js', 'sticky.js', 'splash.js', 'pump.js', 'pals.js', 'events.js', 'escort.js', 'fish.js', 'fish-top.js', 'ending.js', 'game.js']) load(file);
   AK.Water.on = water; // the water sim is most of the cost; off unless the test needs it
   return AK;
 }

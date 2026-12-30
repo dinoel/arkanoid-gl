@@ -156,5 +156,5 @@ test('подсказка, как стрелять, повторяется, по�
 });
 
 test('столб не рождает чисел-пустышек, где бы ни стояла ракетка', () => {
-  for (const x of [70, 650]) { const s = sea(156, { level: 13, x }); fired(s, () => { for (const o of s.q.nodes) assert.ok(Number.isFinite(o.x + o.y + o.s), 'узел'); for (const d of s.q.rain) assert.ok(Number.isFinite(d.x + d.y)); }); }
+  for (const x of [70, 650]) { const s = sea(156, { level: 13, x }); fired(s, () => { for (const o of s.q.nodes) assert.ok(Number.isFinite(o.x + o.y + o.s), 'узел'); const S = s.AK.Splash; for (let i = 0; i < S.n; i++) assert.ok(Number.isFinite(S.x[i] + S.y[i] + S.vx[i] + S.vy[i]), 'вода'); }); }
 });

@@ -544,7 +544,7 @@
     spawnDebris(k, ivx, ivy, at);
     // вспышка короткая: видно должно быть, как кирпич разваливается
     sparks(k.x, k.y, 5, k.color, 260);
-    AK.Blast.dust(G, k.x, k.y, 26 + k.rad * 1.5, k.color, 0.8);
+    if (!k.soaked) AK.Blast.dust(G, k.x, k.y, 26 + k.rad * 1.5, k.color, 0.8);
     if (k.kind === 'glass') sparks(k.x, k.y, 16, [0.9, 0.97, 1], 340);
     if (k.kind === 'crystal') { sparks(k.x, k.y, 22, U.hsl(G.time * 0.3, 0.9, 0.7), 420); puff(k.x, k.y, [1, 1, 1], k.rad * 3, 0.35); }
     if (!quiet && k.pz?.geo == null) {

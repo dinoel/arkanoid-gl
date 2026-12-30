@@ -14,8 +14,9 @@
   const POWER = [0.75, 1.15, 1.6];           // с: столько бьёт
   const DRINK = 0.62, OFF = 0.7;             // с: пьёт; закрывается
   const V = 1500, HALF = 24, GAP = 20;       // px/s — скорость воды в столбе; полуширина; px между каплями цепочки
-  const BLOW = 0.22, NEAR = 48;              // с между ударами столба; px: сносит треснувшие не дальше от струи
+  const BLOW = 0.19, NEAR = 48;              // с между ударами столба; px: сносит треснувшие не дальше от струи
   const DAMAGE = [1, 1, 2], SWEEP = [1, 2, 3]; // сколько снимает за удар; сколько треснувших рядом сносит
+  const HOLD = 0.09;                         // с: меньше кирпич напора не держит — видно, как он трещит и поддаётся
   const LIFT = 7000, HEAVY = 470;            // px/s² — так столб подхватывает мяч; px/s — быстрее ракетка под ним не едет
   const TIPS = 4;                            // столько раз за вечер напомним, как стрелять
   const Pump = AK.Pump = { MARK: LEVELS[0], LEVELS, POWER, DRINK, OFF, V, HALF, BASE, known: false, tips: 0, told: 0, flood: false }; // known — игрок уже стрелял, flood — проба по ссылке (main.js)
@@ -24,7 +25,8 @@
 
   Pump.on = G => Wt.on && !G.puzzle && !G.cav && !G.demo;
   Pump.start = G => {
-    G.pump = { phase: 'idle', t: 0, n: 0, open: 0, glow: 0, dur: 0, x: 0, y: 0, top: 0, hit: null, wet: 0, blow: 0, nodes: [], rain: [], dry: 0, lit: 0, shots: 0, ready: 0 };
+    G.pump = { phase: 'idle', t: 0, n: 0, open: 0, glow: 0, dur: 0, x: 0, y: 0, top: 0, hit: null, blow: 0, span: BLOW, under: null, worn: [], nodes: [], from: 0, fresh: false, dry: 0, lit: 0, shots: 0, ready: 0 };
+    AK.Splash.start();
   };
   // Сколько моря над началом, px; на сколько залпов хватит: 0 — рано, 1…3 — сила
   const depth = Pump.depth = () => Math.max(0, BASE - Wt.level);
@@ -38,7 +40,7 @@
     if (!q || !Pump.on(G) || G.state !== 'play' || q.phase !== 'idle') return false;
     const n = Pump.charge();
     if (!n || p.stone > 0) { if (!q.dry) { q.dry = 0.5; api.sfx('pumpDry', api.pan(p.x)); } return false; }
-    Object.assign(q, { phase: 'drink', t: 0, n, dur: POWER[n - 1], x: p.x, y: muzzle(p), top: muzzle(p), hit: null, wet: 0, blow: 0 });
+    Object.assign(q, { phase: 'drink', t: 0, n, dur: POWER[n - 1], x: p.x, y: muzzle(p), top: muzzle(p), hit: null, blow: 0, under: null });
     q.nodes.length = 0; q.shots++; q.dry = 0;
     Wt.pull = depth() / (DRINK + 0.3);
     Wt.lift = 0; Wt.levelT = BASE;
@@ -86,36 +88,41 @@
   // Удар столба: по кирпичу, в который упёрся, и по треснувшим рядом
   function strike(G, q) {
     const { what, k, y } = q.hit, x = q.nodes[q.nodes.length - 1].x;
+    AK.Splash.slam(x, y, 0.6 + 0.2 * q.n);
     api.sfx('pumpHit', api.pan(x));
     if (what === 'ufo') { AK.Ufo.hose(G, x); return; }
     if (what === 'chest') { AK.Events.knock(G, 1); return; }
     if (what !== 'k') return;
     G.dry = 0;
     const dmg = DAMAGE[q.n - 1];
-    if (spare(G, k, dmg)) k.flash = 1; else api.hurt(k, dmg, x, y, 0, -420);
+    k.soaked = true; // разобьётся мокрым — без пыли
+    if (spare(G, k, dmg)) k.flash = 0.35; else api.hurt(k, dmg, x, y, 0, -420); // не слепит: столб бьёт в щит много раз подряд
+    k.soaked = !k.alive;
     let left = SWEEP[q.n - 1];
     for (const o of G.bricks) {
       if (!left || !o.alive || o.ghost || o === k || o.boss || o.esc || o.hp >= o.maxHp || o.gear?.k || G.isFixed(o)) continue;
       if (Math.abs(o.x - x) > o.rad + NEAR || Math.abs(o.y - y) > o.rad + NEAR) continue;
-      left--; api.hurt(o, o.hp, clamp(x, o.x - o.rad * 0.5, o.x + o.rad * 0.5), o.y + o.rad * 0.4, (o.x - x) * 5, -300);
+      left--; o.soaked = true; api.hurt(o, o.hp, clamp(x, o.x - o.rad * 0.5, o.x + o.rad * 0.5), o.y + o.rad * 0.4, (o.x - x) * 5, -300);
     }
   }
-  function spray(q, dt) { // у препятствия вода расходится зонтом и сыплется назад дождём
-    const e = q.nodes[q.nodes.length - 1];
-    for (q.wet += dt * 85; q.wet >= 1; q.wet--) {
-      const s = Math.random() < 0.5 ? -1 : 1, a = Math.random();
-      if (q.rain.length < 130) q.rain.push({ x: e.x + s * (8 + 18 * a), y: q.top + 4 + Math.random() * 12, vx: s * (50 + 260 * a * Math.random()), vy: -70 + Math.random() * 130, r: 1.1 + Math.random() * 2, t: 0 });
+  // Напор на кирпич: k.strain, 0…1, — насколько он уже поддался. Дрожит, трескается от места удара, из трещин бьёт вода (рисунок —
+  // pump-draw.js); ушёл столб в сторону — отпускает
+  function strain(G, q, dt) {
+    const k = q.hit?.k?.world ? q.hit.k : null, x = k && q.nodes[q.nodes.length - 1].x;
+    if (k && !q.worn.includes(k)) { k.strain = 0; q.worn.push(k); }
+    for (let i = q.worn.length - 1; i >= 0; i--) {
+      const o = q.worn[i];
+      if (o === k) { o.strain = clamp(1 - q.blow / q.span, 0.05, 1); o.hitX = x; o.hitY = q.hit.y; } else o.strain -= dt * 5;
+      if (!o.alive || o.strain <= 0) { o.strain = 0; q.worn.splice(i, 1); }
     }
+    if (!k || k.strain < 0.35 || spare(G, k, 1) || G.isFixed(k)) return;
+    const { cuts } = AK.Shards.split(k, ...local(k, x, q.hit.y)), c = cuts[(AK.Splash.rnd() * cuts.length) | 0];
+    if (!c || AK.Splash.rnd() > dt * 90 * k.strain) return;
+    const e = AK.Splash.rnd() < 0.5 ? 0 : c.length - 2, s = Math.sin(k.ang), n = Math.cos(k.ang), px = k.x + c[e] * n - c[e + 1] * s, py = k.y + c[e] * s + c[e + 1] * n;
+    const u = px - x, v = py - q.hit.y - 6, l = Math.hypot(u, v) || 1;
+    AK.Splash.leak(px, py, u / l * 380 * k.strain, v / l * 380 * k.strain);
   }
-  function rain(G, q, dt) {
-    for (const d of q.rain) {
-      d.t += dt; d.vy = Math.min(d.vy + 900 * dt, 760); d.vx *= Math.exp(-dt * 1.1);
-      d.x += d.vx * dt; d.y += d.vy * dt;
-      if (d.x < G.L + 2 || d.x > G.R - 2) { d.x = clamp(d.x, G.L + 2, G.R - 2); d.vx *= -0.3; }
-      if (Wt.depth(d.x, d.y) > 0) { d.dead = true; Wt.push(d.x, d.y, -0.55 * d.r, 7, 0.12); }
-    }
-    q.rain = q.rain.filter(d => !d.dead && d.y < G.H);
-  }
+  const local = Pump.local = (k, x, y) => { const c = Math.cos(k.ang), s = Math.sin(k.ang), u = x - k.x, v = y - k.y; return [u * c + v * s, v * c - u * s]; };
 
   // Мяч в столбе летит вверх вместе с водой
   Pump.turn = (G, b, h) => {
@@ -141,7 +148,6 @@
   Pump.step = (G, dt) => {
     const q = G.pump, p = G.paddle;
     if (!q) return;
-    if (q.rain.length) rain(G, q, dt);
     if (!Pump.on(G)) return;
     q.dry = Math.max(0, q.dry - dt);
     if (Pump.flood && q.phase === 'idle' && G.state === 'play') Wt.levelT = Math.min(Wt.levelT, BASE - LEVELS[2] - 3);
@@ -155,7 +161,7 @@
     q.ready = n; q.lit += dt;
     q.glow = ease(q.glow, n ? 1 : 0, n ? 4 : 7);
     q.open = ease(q.open, q.phase === 'drink' || q.phase === 'jet' ? 1 : n ? 0.34 : 0, q.phase === 'off' ? 5 : 11);
-    if (q.phase === 'idle') return;
+    if (q.phase === 'idle') { if (q.worn.length) strain(G, q, dt); AK.Splash.step(G, q, dt); return; }
     if (!play && q.phase !== 'off') Pump.stop(G);
     q.t += dt;
     q.x = p.x; q.y = muzzle(p);
@@ -163,6 +169,8 @@
     else if (q.phase === 'jet') { if (q.t >= q.dur) { q.phase = 'off'; q.t = 0; api.sfx('pumpEnd', api.pan(q.x)); } }
     else if (q.t > OFF && q.nodes.length < 2) { q.phase = 'idle'; q.t = 0; q.hit = null; Wt.pull = 0; }
     if (q.phase === 'jet' || q.nodes.length) fly(G, q, dt);
+    if (q.hit || q.worn.length) strain(G, q, dt);
+    AK.Splash.step(G, q, dt);
   };
   function drink(G, q, dt) {
     const p = G.paddle, f = clamp(q.t / DRINK, 0, 1), w = p.hw + p.r;
@@ -205,8 +213,9 @@
     q.top = v[v.length - 1].y; q.hit = reached ? to : null;
     wash(G, q, dt);
     q.blow = Math.max(0, q.blow - dt);
-    if (!reached) return;
-    spray(q, dt);
-    if (!q.blow) { q.blow = BLOW; strike(G, q); }
+    if (!reached) { q.under = null; return; }
+    const wall = to.what === 'k' ? to.k : to.what;
+    if (q.under !== wall) { q.under = wall; if (q.blow < HOLD) q.blow = HOLD; q.span = q.blow; } // упёрся в новое
+    if (!q.blow) { q.blow = q.span = BLOW; strike(G, q); }
   }
 })(window.AK);

@@ -981,6 +981,7 @@
     initReef();
     initBlast();
     hose = AK.PumpGL.painter(gl, program);
+    wet = AK.SplashGL.painter(gl, program, hdr);
     initSpots();
     initGeode();
     initDisco();
@@ -1138,6 +1139,16 @@
     if (!hose.n) return;
     flush();
     hose.draw(view, [(V1 - V0) / H, 1 - V1 / H], R.gi ? 1 : 0, R.amb, t);
+    gl.useProgram(pMain.p);
+  };
+
+  // Удар воды (splash-gl.js): до R.begin частицы складываются в карту, среди обычных примитивов по ней рисуется вода
+  let wet = null;
+  R.splashPrepare = () => { wet.prepare(R.warming); };
+  R.splash = t => {
+    if (!wet.on) return;
+    flush();
+    wet.draw(view, [(V1 - V0) / H, 1 - V1 / H], R.gi ? 1 : 0, R.amb, t);
     gl.useProgram(pMain.p);
   };
 
@@ -1666,6 +1677,13 @@
     const v0 = nv;
     draw();
     for (let i = v0 * FL, e = nv * FL; i < e; i += FL) { data[i] = x + (data[i] - x) * k; data[i + 1] = y + (data[i + 1] - y) * k; }
+  };
+  // Нарисованное в draw — со сдвигом на dx, dy
+  R.nudge = (dx, dy, draw) => {
+    if (nv > MAXV / 2) flush();
+    const v0 = nv;
+    draw();
+    for (let i = v0 * FL, e = nv * FL; i < e; i += FL) { data[i] += dx; data[i + 1] += dy; }
   };
   let ce0 = 0, ce1 = 0, ce2 = 0; // края кирпича у следующей вершины (R.bevelM, R.faceM)
 
