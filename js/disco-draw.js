@@ -20,7 +20,7 @@
     v0: 0, v1: 960, t: 0, phi: 0, on: 0, black: 0, dawn: 0, n: 0, l: new Float32Array(Q.LAMPS * 3), bm: new Float32Array(Q.LAMPS * 4), c: new Float32Array(Q.LAMPS * 3), nb: 0, b: new Float32Array(Q.BALLS * 4), bc: new Float32Array(Q.BALLS * 3),
     sea: [0, 0, 0], lamp: [0, 0, 0], ball: [0, 0, 0], lens: new Float32Array(4), warp: [0, 0], inside: new Float32Array(4), dx: 0, dy: 0, show: 0, rain: 0,
     // шкатулка: как стоит механизм (disco-works.js), свет зала и прожекторы для металла; лампа внутри — карта и цвет
-    wk: { seen: false, run: 0, phi: 0, face: 0, gap: 0, half: 0, spin: 0, core: 0, snap: 0, twist: 0, pinch: 0, lamp: 0, hall: 0, shell: 1, wheel: true }, mo: [0, 0, 0], mc: new Float32Array(16), lm: new Float32Array(3), lc: [0, 0, 0], bend: 0, haze: 0,
+    wk: { seen: false, run: 0, frame: [1, 0, 0, 0, 1, 0, 0, 0, 1], zoom: 1, has: 0, gears: [], loose: [], core: 0, snap: 0, twist: 0, pinch: 0, lamp: 0, pulse: 0, warm: [1, 0.66, 0.3], hall: 0, shell: 1, wheel: true }, mo: [0, 0, 0], mc: new Float32Array(16), lc: [0, 0, 0], bend: 0, haze: 0,
   };
   const WIDE = 0.98;                             // полуширина луча у шара, в радиусах шара
   const away = q => Math.hypot(X - q.bx, Y - q.by);
@@ -57,11 +57,12 @@
     // три света зала
     let mr = 0, mg = 0, mb = 0;
     for (let i = 0; i < e.n; i++) { mr += e.c[i * 3]; mg += e.c[i * 3 + 1]; mb += e.c[i * 3 + 2]; }
-    const live = 0.045, sea = lerp(0.62, 0.52, on) * (1 - 0.45 * g.out) + 0.9 * e.dawn, up = e.dawn, hot = g.stage === 'ring' && !(w && w.t > D.T.burst) ? (0.55 + 0.5 * g.glow) * (w ? 1 - ease(w.t / D.T.black) : ease(g.at / 1.2)) : 0;
+    warm(G);
+    const live = 0.045, tint = e.wk.warm, sea = lerp(0.62, 0.52, on) * (1 - 0.45 * g.out) + 0.9 * e.dawn, up = e.dawn, hot = g.stage === 'ring' && !(w && w.t > D.T.burst) ? (0.55 + 0.5 * g.glow) * (w ? 1 - ease(w.t / D.T.black) : ease(g.at / 1.2)) : 0;
     const black = w && w.t < D.T.burst ? 1 - 0.93 * ease(w.t / D.T.black) : 1;
     e.sea[0] = lerp(0.10, 1.10, up) * sea * black; e.sea[1] = lerp(0.46, 0.74, up) * sea * black; e.sea[2] = lerp(0.60, 0.50, up) * sea * black;
     const f = on * 0.95; e.lamp[0] = 1.0 * f; e.lamp[1] = 0.50 * f; e.lamp[2] = 0.20 * f;
-    e.ball[0] = (mr * live + 0.95 * hot) * black; e.ball[1] = (mg * live + (0.55 + 0.2 * g.glow) * hot) * black; e.ball[2] = (mb * live + (0.42 + 0.1 * g.glow) * hot) * black;
+    const heat = hot * (0.80 + 0.30 * e.wk.pulse); e.ball[0] = (mr * live + 0.95 * tint[0] * heat) * black; e.ball[1] = (mg * live + 0.95 * (0.05 + 0.86 * tint[1]) * heat) * black; e.ball[2] = (mb * live + 0.95 * (0.06 + 0.80 * tint[2]) * heat) * black;
     box(G, t, on, black);
     const h = holed(g);
     e.show = h; e.lens.set([X, Y, (66 * h) ** 2, 0]); // шкатулка гнёт пространство: стена за ней выворачивается
@@ -76,37 +77,38 @@
     if (g.wake) return g.stage === 'ring' && g.wake.t < D.T.burst ? 1 : 0;
     return g.stage === 'ring' ? 1 : g.stage === 'fall' ? ease(g.at / 0.4) : 0;
   }
-  // Что внутри: как ходит механизм и куда светит его лампа
-  const WARM = [1, 0.62, 0.27];
-  let flat = null; // как большое колесо встаёт в плоскость экрана: откуда и куда, рад
+  // Сердце: чем меньше у шара здоровья, тем оно краснее, — и с ним весь его свет: на стенах, в трещинах, на шестернях
+  const HEAT = [[0, 1, 0.66, 0.28], [0.50, 1, 0.52, 0.18], [0.78, 1, 0.30, 0.09], [1, 1, 0.10, 0.045]];
+  let heat = 0, heated = 0;
+  function warm(G) {
+    const g = G.disco, back = g.wake && g.wake.t > D.T.burst, k = back ? 0 : 1 - D.health(G), w = e.wk.warm;
+    heat += (k - heat) * (g.t < heated || g.wake ? 1 : 1 - Math.exp((heated - g.t) * 2.5)); heated = g.t; // краснеет не рывком
+    const i = heat < HEAT[1][0] ? 0 : heat < HEAT[2][0] ? 1 : 2, a = HEAT[i], b = HEAT[i + 1], u = clamp((heat - a[0]) / (b[0] - a[0]), 0, 1);
+    for (let c = 0; c < 3; c++) w[c] = lerp(a[c + 1], b[c + 1], u);
+    e.wk.pulse = D.pulse(g);
+  }
+  // Что внутри: как ходит механизм и куда светит его сердце
   function box(G, t, on, black) {
-    const g = G.disco, w = g.wake, back = w && w.t > D.T.burst, ring = g.stage === 'ring' && !back, bare = g.stage === 'fall' ? ease((g.at - 0.3) / 1.5) : ring ? 1 : 0, breath = g.breath;
-    const flick = 1 + 0.05 * Math.sin(t * 7.3) + 0.04 * Math.sin(t * 12.7 + 1) - 0.10 * g.shake * Math.sin(t * 43);
-    const jam = g.now?.choke ? 0.35 + 0.65 * ease((g.now.t - D.WARN - D.LONG) / 0.8) : 1, end = w ? (back ? 0 : 1 - ease(w.t / D.T.black)) : 1; // заклинило — лампа моргнула; в финале гаснет
-    const lamp = g.lit * flick * jam * end * (1 + 0.35 * breath + 0.22 * g.glow);
-    const q = g.inside[0], u = q ? clamp(q.t / q.T, 0, 1) : 0;
-    const half = ring && g.gapw > 0.02 ? g.gapw / 2 : -0.2, open = (N - g.left) / N; // зубья на месте — просвета нет
-    // Пространство внутри скручивается от завода, от мяча в сердцевине и от лопнувшего витка: всё сцеплённое вместе
-    const k = e.wk, sway = 0.5 * (1 - g.snap) * Math.sin(g.snap * 14) * (g.snap < 1 ? 1 : 0), dive = q?.core ? Math.sin(Math.PI * u) : 0;
-    Object.assign(k, { seen: open > 0 || bare > 0, run: g.run, phi: e.phi, core: back ? CORE : Math.max(0, g.core), snap: g.snap < 1 ? Math.max(0.001, g.snap) : 0, twist: 0.75 * breath + 0.7 * dive + sway, pinch: 0.22 * breath + 0.30 * dive, lamp, hall: lerp(0.34, 0.8, Math.max(bare, open)), shell: 1 - bare });
-    // Большое колесо крутится с шаром; скорлупа осыпалась — оно поворачивается к нам лицом (иногда — тыльной стороной: тогда всё зеркально)
-    if (g.stage === 'fall' || ring) {
-      if (!flat) { const a = diff(g.phi); flat = { from: a, to: a > 0 ? Math.PI : 0 }; }
-      k.face = lerp(flat.from, flat.to, g.stage === 'fall' ? ease((g.at - 0.2) / 1.7) : 1);
-    } else { flat = null; k.face = e.phi; }
-    const mir = flat && flat.to > 0; k.gap = mir ? Math.PI + g.gap : -g.gap; k.half = half; k.spin = mir ? g.wheel : -g.wheel;
-    const deep = q?.core ? Math.max(0.45, Math.hypot(q.at.x - X, q.at.y - Y) / RING) : 1; // глубже — меньше: он дальше от нас, а пространство сжато
-    e.inside.set(q ? [(q.at.x - X) / RAD, (Y - q.at.y) / RAD, Math.min(1, u * 8, (1 - u) * 8), 0.068 * deep] : [0, 0, 0, 0]);
+    const g = G.disco, w = g.wake, back = w && w.t > D.T.burst, ring = g.stage === 'ring' && !back, bare = g.stage === 'fall' ? ease((g.at - 0.3) / 1.5) : ring ? 1 : 0, breath = g.breath, k = e.wk;
+    const jam = g.now?.choke ? 0.35 + 0.65 * ease((g.now.t - D.WARN - D.LONG) / 0.8) : 1, end = w ? (back ? 0 : 1 - ease(w.t / D.T.black)) : 1; // заклинило — сердце пропустило удар; в финале гаснет
+    const lamp = g.lit * (0.80 + 0.42 * k.pulse) * jam * end * (1 + 0.35 * breath + 0.25 * g.pain); // весь свет шкатулки бьётся вместе с ним
+    const q = g.inside[0], u = q ? clamp(q.t / q.T, 0, 1) : 0, open = (N - g.left) / N;
+    // Пространство внутри скручивается от завода, от мяча у сердца и от лопнувшего витка: всё сцеплённое вместе
+    const dive = q?.core ? (q.back ? 1 - u : Math.sin(Math.PI * 0.5 * u)) : 0, sway = 0.5 * (1 - g.snap) * Math.sin(g.snap * 14) * (g.snap < 1 ? 1 : 0), coils = clamp(g.core - (CORE - 3), 0, 3);
+    let has = 0; for (const o of g.gears) if (o.hp > 0 && !o.move) has |= 1 << o.at;
+    Object.assign(k, { seen: open > 0 || bare > 0, run: g.run, frame: D.frame(g), zoom: D.zoom(g), has: has >>> 0, gears: g.gears, loose: g.loose, core: back ? 3 : coils, snap: g.snap < 1 && g.core >= CORE - 3 ? Math.max(0.001, g.snap) : 0, twist: 0.75 * breath + 0.7 * dive + sway, pinch: 0.22 * breath + 0.26 * dive, lamp, hall: lerp(0.34, 0.8, Math.max(bare, open)), shell: 1 - bare, wheel: back || !(ring || (g.stage === 'fall' && g.at > 0.35)) });
+    const deep = q?.core ? Math.max(0.55, Math.hypot(q.at.x - X, q.at.y - Y) / RING) : 1, show = q ? (q.back ? (1 - u) * 6 : q.core ? u * 8 : Math.min(u * 8, (1 - u) * 8)) : 0; // глубже — меньше: он дальше от нас, а пространство сжато
+    e.inside.set(q ? [(q.at.x - X) / RAD, (Y - q.at.y) / RAD, Math.min(1, show), 0.068 * deep] : [0, 0, 0, 0]);
     const far = bare > 0 ? 1 : 0.35; // сквозь дыры прожекторы достают до механизма слабо
     for (let i = 0; i < 3; i++) e.mo[i] = (0.42 * e.sea[i] + 0.16 * e.lamp[i] + 0.35 * e.ball[i]) * (0.55 + 0.45 * far) + 0.012 * black;
     e.mc.fill(0);
     let n = 0;
     for (const s of G.spots) if (s.duty && s.soft > 0.08 && s.helm < 0.02 && n < 4) { const k = 1.15 * s.soft * on * far, i = n++ * 4; for (let c = 0; c < 3; c++) e.mc[i + c] = k * (0.06 + 0.94 * s.c[c] ** 1.4); e.mc[i + 3] = Math.atan2(Y - s.by, s.bx - X); }
     // свет наружу: чем больше дыр, тем слабее каждая, иначе зал пересвечен. В темноте он главный
-    const out = lamp * (bare > 0 ? 1.1 : (1.7 + 0.35 * g.out) / (1 + 0.9 * open)) * (open > 0 || bare > 0 ? 1 : 0);
-    for (let c = 0; c < 3; c++) e.lc[c] = WARM[c] * out;
-    e.lm.set([1 - bare, -g.gap, half]);
-    e.haze = lerp(0.72 / (1 + 0.8 * open), 0.24, bare);
+    const holes = D.broken(g), out = lamp * lerp((1.7 + 0.35 * g.out) / (1 + 0.9 * open) / (1 + 0.5 * holes), 0.66 / (1 + 0.8 * holes), bare) * (open > 0 || bare > 0 ? 1 : 0) * (1 + 0.35 * heat); // красный глазу темнее золотого
+    const room = out * (0.90 + 0.22 * k.pulse) / (0.80 + 0.42 * k.pulse); // стены дышат мягче, чем само сердце
+    for (let c = 0; c < 3; c++) e.lc[c] = k.warm[c] * room;
+    e.haze = lerp(0.72 / (1 + 0.8 * open), 0.32, bare);
     e.bend = 0.42 + 1.1 * breath + (q?.core ? 0.8 * Math.sin(Math.PI * u) : 0);
   }
 
@@ -136,13 +138,15 @@
   W.lit = G => (G.disco.wake && G.disco.wake.t < D.T.burst ? 1 - e.black : e.on); // горят ли прожекторы (lamps-draw.js)
   W.env = e;
 
-  // Лучи прожекторов до шара: дальше он их перекрывает (тени — shadows.js). Там, где из просвета бьёт сама шкатулка, луч бледнеет: сложившись,
+  // Лучи прожекторов до шара: дальше он их перекрывает (тени — shadows.js). Там, где из дыры бьёт само сердце, луч бледнеет: сложившись,
   // они выжгли бы всё добела
+  // Открыт ли край механизма под углом a (y вниз), 0…1
+  const bare = (g, a) => (D.under(g, a, 0, 8, RING) ? 0 : 1);
   W.beams = (G, t, k) => {
     const g = G.disco;
     for (const q of G.spots) {
       if (q.e < 0.09 || q.helm > 0.02) continue;
-      const half = Math.asin(Math.min(0.62, 0.92 * RAD / away(q))), c = q.c, meet = e.lm[0] < 1 ? 1 - e.lm[0] : 0, near = g.gapw > 0.05 && clamp(1.25 - Math.abs(diff(Math.atan2(q.by - Y, q.bx - X) - g.gap)) / (g.gapw / 2 + 0.3), 0, 1), v = k * q.e * (1 - 0.6 * e.dawn) * (1 - 0.72 * meet * Math.min(1, near * 2)) * (1 - 0.3 * Math.min(1, e.lc[0]));
+      const half = Math.asin(Math.min(0.62, 0.92 * RAD / away(q))), c = q.c, meet = 1 - e.wk.shell, v = k * q.e * (1 - 0.6 * e.dawn) * (1 - 0.6 * meet * bare(g, Math.atan2(q.by - Y, q.bx - X))) * (1 - 0.3 * Math.min(1, e.lc[0]));
       R.color(c[0] * v, c[1] * v, c[2] * v, 1, 1);
       R.beam(q.bx, q.by, q.a, half, 860, t * 0.5 + q.seed, R.shaded ? q.sha : -1);
     }
@@ -179,7 +183,8 @@
       const r = u <= 0 ? far * (1 - Math.exp(-wild * 3.4)) : lerp(far * (1 - Math.exp(-wild * 3.4)), r1, v), a = a1 + (1 - v) * (1.2 + own(p.id, 6)) * (1 + 0.25 * wild);
       tile(X + r * Math.cos(a), Y + r * Math.sin(a) * lerp(0.86, 1, v), z1 / 100 * v, 8.5, a * 2 + 6 * (1 - v), (1 - v) * (4 + 7 * own(p.id, 7) + wild * 2), 0.0, 0, p.id === g.gold ? 1 : 0, clamp(wild * 5, 0, 1));
     }
-    for (const c of g.fly) tile(c.x, c.y, c.z / 100 * 0.5, c.s, c.a, c.wa, 0.05 + 0.9 * c.form, 0, c.gold ? 1 : 0, clamp((c.max - c.t) * 2.5, 0, 1) * (c.wet ? 0.7 : 1));
+    if (g.loose.length) R.discoLoose(e, c => [clamp((c.max - c.t) * 1.2, 0, 1), clamp((c.y - G.surfAt(clamp(c.x, G.L, G.R))) / 90, 0, 1)]);
+    for (const c of g.fly) tile(c.x, c.y, c.z / 100 * 0.5, c.s, c.a, c.wa, 0.05 + 0.9 * c.form, 0, c.gold ? 1 : c.metal ? 0.55 : 0, clamp((c.max - c.t) * 2.5, 0, 1) * (c.wet ? 0.7 : 1));
     AK.GuestsDraw.tiles(G, t, tile);
     if (n) R.discoDraw('fly', e, n);
   }
@@ -214,15 +219,16 @@
     for (const d of [-1, 1]) for (let i = 0; i < 14; i++) { const u = i / 14 * TAU; R.disc(x + (d * 16 * w + 11 * w * Math.cos(u)) * s, y + (-9 + 11 * Math.sin(u)) * s, 3 * s); }
     for (let i = 0; i < 8; i++) R.disc(x, y + (i * 4 - 4) * s, 3.4 * s);
   }
-  // Просвет: свет лампы бьёт через выломанные зубья, внутрь летят искры
+  // Дыра на краю: здесь путь к сердцу открыт — внутрь летят искры, и край светится
   function mark(g, t) {
     R.lit(0);
-    if (g.gapw > 0.05) for (const s of [-1, 1]) { const a = g.gap + s * (g.gapw / 2 + 0.02), k = 0.55 + 0.2 * Math.sin(t * 5); R.color(1, 0.62, 0.25, 0.5 * k, 1); R.soft(X + (RING - 12) * Math.cos(a), Y + (RING - 12) * Math.sin(a), 20); }
-    if (g.gapw > 0.05) for (let i = 0; i < 9; i++) {
-      const u = (t * 0.7 + own(i, 8)) % 1, a = g.gap + (own(i, 9) - 0.5) * g.gapw * 0.75 * (1 - 0.5 * u) + 0.5 * u * u, r = lerp(RING + 34, 56, u * u);
-      R.color(1, 0.8, 0.45, 0.8 * Math.sin(u * Math.PI), 1); R.disc(X + r * Math.cos(a), Y + r * Math.sin(a), 1.9);
+    const c = e.wk.warm;
+    for (let i = 0; i < 20; i++) {
+      const v = t * 0.62 + own(i, 8), u = v % 1, a = TAU * own(i, 9 + Math.floor(v) % 5);
+      if (!bare(g, a)) continue;
+      const r = lerp(RING + 40, 40, u * u), b = a + 0.5 * u * u;
+      R.color(1, 0.35 + 0.6 * c[1], 0.1 + 0.8 * c[2], 0.75 * Math.sin(u * Math.PI), 1); R.disc(X + r * Math.cos(b), Y + r * Math.sin(b), 1.9);
     }
-    if (g.ping > 0) { const k = g.ping, x = X + RING * Math.cos(g.pinga), y = Y + RING * Math.sin(g.pinga); R.color(0.8, 0.9, 1, 0.8 * k, 1); R.soft(x, y, 30); }
   }
   W.over = (G, t) => {
     const g = G.disco, w = g.wake;
@@ -245,7 +251,7 @@
   // ---------- Свет игры ----------
   // Шар заслоняет лучи прожекторов: за ним на стенах темно. Там, где по краю дыра, наружу светит лампа
   W.gi = G => {
-    const g = G.disco, w = g.wake, k = e.wk.lamp;
+    const g = G.disco, w = g.wake, k = e.wk.lamp, WARM = e.wk.warm;
     AK.GuestsDraw.gi(G);
     if (w && w.t < D.T.burst + 1.6) return;
     const ring = g.stage === 'ring' || (g.stage === 'fall' && g.at > 1.2), r = ring ? RING : RAD;
@@ -253,7 +259,7 @@
     if (g.stage === 'hush') return;
     for (let i = 0; i < 24; i++) {
       const a = (i + 0.5) / 24 * TAU, x = Math.cos(a), y = Math.sin(a);
-      if (ring ? Math.abs(diff(a - g.gap)) > g.gapw / 2 : g.hp[D.rim(g, x, y)]) continue;
+      if (ring ? !bare(g, a) : g.hp[D.rim(g, x, y)]) continue;
       const v = (ring ? 0.7 : 0.6) * k; R.color(WARM[0] * v, WARM[1] * v, WARM[2] * v, 1); R.disc(X + (r - 7) * x, Y + (r - 7) * y, ring ? 15 : 13);
     }
   };
@@ -281,9 +287,11 @@
     R.lit(0);
     if (g.stage === 'ring' || g.stage === 'fall') {
       rod(g);
-      R.color(0.10, 0.07, 0.04, 1); R.disc(X, Y, RING - 24); R.color(1, 0.7, 0.35, 0.9, 1); R.soft(X, Y, 40);
-      for (let k = 0; k < g.core; k++) { R.color(0.35, 0.5, 1, 1); R.ring(X, Y, 24 + 10 * k, 0.12); }
-      for (let k = 0; k < 40; k++) { const a = g.gap + g.gapw / 2 + (TAU - g.gapw) * (k + 0.5) / 40; R.color(0.6, 0.65, 0.72, 1); R.disc(X + (RING - 12) * Math.cos(a), Y + (RING - 12) * Math.sin(a), 10); }
+      warm(G);
+      const c = e.wk.warm, p = 26 + 5 * e.wk.pulse, gear = o => { const [x, y, z] = D.place(g, o.at), q = D.LIFE[o.k], k = 0.35 + 0.65 * o.hp / q, r = [58, 34, 18][o.k]; R.color(0.62 * k, 0.44 * k, 0.18 * k, 1); R.disc(x, y, r * (0.45 + 0.55 * Math.abs(z) / RAD)); };
+      for (const o of g.gears) if (o.hp > 0 && D.place(g, o.at)[2] < -30) gear(o);
+      R.color(c[0], c[1], c[2], 0.5, 1); R.soft(X, Y, p * 2.4); R.color(c[0], c[1], c[2], 1); R.disc(X, Y, p);
+      for (const o of g.gears) if (o.hp > 0 && D.place(g, o.at)[2] >= -30 && D.place(g, o.at)[2] < 70) gear(o);
       return;
     }
     rod(g);

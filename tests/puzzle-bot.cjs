@@ -122,11 +122,11 @@ function tide(G, b) {
   let j = 0; for (const q of at) if (q.gem ? G.focus.gem.alive : G.focus.hearts[j++].alive) s.h |= 1 << q.i;
   return next(T.key(s), () => D.first(s, T.key, q => T.moves(floors, q), q => !q.h));
 }
-// Последний танец: золотое зеркальце — первым, в дыру — пока шкатулка заводится, потом выбить зубья колеса и в просвет
+// Последний танец: золотое зеркальце — первым, в дыру — пока шкатулка заводится, потом выбить шестерню и — в дыру, в сердце
 function dance(G, k) {
   const g = G.disco;
   if (k.kind === 'core') return 5;
-  if (k.kind === 'ringside') return g.open < 0.35 ? 3 : 0; // выбить зубья
+  if (k.kind === 'gear') return 1 + 2 / g.gears[k.gear].hp; // выбить шестерню: сперва ту, что едва держится
   if (k.kind === 'hole') return g.now?.kind === 'breath' && !g.now.choke ? 6 : 0.4;
   if (k.kind !== 'mirrorlet') return 0;
   return !g.got && k.i === g.gold ? 5 : g.hp[k.i] === 1 ? 2 : 1;

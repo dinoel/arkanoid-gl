@@ -58,7 +58,7 @@
   precision highp float;
   in vec2 v_uv; out vec4 o;
   uniform sampler2D u_st; uniform float u_phi;
-  uniform vec3 u_lm; // скорлупа на месте 0…1, просвет большого колеса: где (рад, y вверх) и половина
+  uniform float u_shell; uniform mat3 u_ball; // скорлупа на месте 0…1; оси шара → к зрителю
   const float PI = 3.14159265, TAU = 6.2831853;
   const float ROWN[${BELTS}] = float[${BELTS}](${ROWS.map(q => f1(q.n)).join(', ')});
   ${W.SHADE}
@@ -73,13 +73,9 @@
       float y = bc + (float(i / 3) - 1.0) * 0.10; int b = int(floor(y)); float n = b >= 0 && b < ${BELTS} ? ROWN[b] : 1.0;
       open += hole(floor(fract((lon + (float(i % 3) - 1.0) * 0.022 / max(cos(lat), 0.15) - u_phi) / TAU) * n), b) / 9.0;
     }
-    float air = 1.0 - 0.85 * shadeAt(vec3(cos(lat) * sin(lon - u_phi), sin(lat), cos(lat) * cos(lon - u_phi)), 2.0);
+    float air = 1.0 - 0.85 * shadeAt(vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon)) * u_ball, 2.0);
     vec2 v = vec2(open, open * air);
-    if (u_lm.x < 1.0) { // осталось большое колесо: ярче всего там, где выломаны зубья
-      vec3 d = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
-      float beam = 1.0 - smoothstep(u_lm.z * 0.55, u_lm.z + 0.12, abs(mod(atan(d.y, d.x) - u_lm.y + PI, TAU) - PI));
-      v = mix(vec2(0.50 + 0.45 * beam, air * (0.30 + 0.75 * beam)), v, u_lm.x);
-    }
+    v = mix(vec2(0.80, 0.12 + 0.88 * smoothstep(0.35, 1.0, air)), v, u_shell); // скорлупы нет: светит отовсюду, где нет шестерни
     o = vec4(v, 0.0, 2.0) * 0.5;
   }`;
 })(window.AK);

@@ -49,7 +49,7 @@
   // лопнул виток — медленнее. Мячу они не мешают
   L.waltz = (g, dt) => {
     const e = g.now?.kind === 'breath' ? g.now : null;
-    const want = g.wake || g.stage === 'hush' || e?.choke ? 0 : e ? 0.4 : g.rush > 0 ? 1.7 : [0.45, 0.72, 1][clamp(g.core - 1, 0, 2)];
+    const want = g.wake || g.stage === 'hush' || e?.choke ? 0 : e ? 0.4 : g.rush > 0 ? 1.7 : D.PACE[clamp(g.core, 1, D.CORE) - 1];
     g.step += (want - g.step) * (1 - Math.exp(-dt * (want ? 2.5 : 9)));
     g.waltz += g.step * dt / DANCE.turn;
     if (g.stage !== 'hush') g.ball += dt;

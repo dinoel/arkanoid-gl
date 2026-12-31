@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { game } = require('./headless.cjs');
 
-const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'choke', 'windup', 'ratchet', 'wound', 'jam', 'cog', 'coil', 'teeth', 'powerCut', 'collapse', 'gold', 'ghosts', 'waltz', 'bubble', 'surface', 'scratch', 'jingle', 'crystal', 'crash', 'rootSnap'];
+const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'choke', 'windup', 'ratchet', 'wound', 'jam', 'cog', 'coil', 'gearHit', 'gearOut', 'gearSink', 'clasp', 'heartbeat', 'powerCut', 'collapse', 'gold', 'ghosts', 'waltz', 'bubble', 'surface', 'scratch', 'jingle', 'crystal', 'crash', 'rootSnap'];
 function start(seed = 3, from = null) {
   const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, L = D.Guests, heard = [], said = [], drag = [];
   for (const n of SOUNDS) AK.A[n] = () => heard.push(n);
@@ -68,7 +68,7 @@ test('бал: пока играет шкатулка, танцуют все и �
   assert.ok(Math.abs(pace(2) - 1) < 0.02); assert.equal(L.target(g), null, 'целиться не в кого');
   g.now = { kind: 'breath', t: 0, n: 1 }; secs(1.5); assert.ok(pace(1) < 0.6, 'завод: вязнут'); g.now.choke = true; secs(0.4); assert.ok(pace(0.1) < 0.1, 'заклинило: замерли'); g.now = null; g.rush = 0;
   secs(3); const e = call('ghosts'), c = L.dancer(g, e.who), p = L.pair(e); assert.ok(Math.hypot(c.x - p.x, c.foot - p.foot) < 130, 'подходит та, что танцевала рядом');
-  g.now = null; g.next = 1e9; g.stage = 'ring'; const steps = [3, 2, 1].map(n => { g.core = n; secs(3); return pace(1); }); assert.ok(steps[0] > steps[1] + 0.2 && steps[1] > steps[2] + 0.2, 'с каждым витком медленнее: ' + steps.map(x => x.toFixed(2)));
+  g.now = null; g.next = 1e9; g.stage = 'ring'; const steps = [6, 5, 4, 3, 2, 1].map(n => { g.core = n; secs(3); return pace(1); }); assert.ok(steps.every((v, i) => !i || v < steps[i - 1] - 0.04) && steps[5] < 0.5, 'с каждой раной сердца медленнее: ' + steps.map(x => x.toFixed(2)));
 });
 
 test('осьминог: шар дёргается вместе с пластинкой, каждый рывок возвращает зеркало; прицел это знает', () => {

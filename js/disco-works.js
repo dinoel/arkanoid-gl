@@ -4,25 +4,25 @@
 // Двадцать шесть конических шестерён лежат на сфере, оси у всех сходятся в её середине: шесть больших — как грани куба, восемь
 // средних — как его вершины, двенадцать малых — как рёбра. Углы между такими осями — 54,74° и 45°, и зубьев у них 48, 30 и 16: тогда
 // каждая большая держит четыре средних и четыре малых сразу, все зубья попадают во впадины, и крутится всё от любой одной.
-// Под ними — клетка из колец и дуг, в ней гироскоп, пружина и лампа. Снаружи — большое колесо на рельсе.
+// Под ними — клетка из колец и дуг, в ней гироскоп, пружина и сердце. Снаружи — большое колесо на рельсе: оно держит скорлупу и падает
+// вместе с ней. Битая шестерня виляет, из обода у неё выломаны куски, выбитая не рисуется, а летит отдельно, своим телом (loose).
 //
 // Тела строятся один раз при загрузке (build), рисуются в свою картинку с глубиной (render), а шар показывает её через дыры
-// (disco-gl.js). Лампа — ровно в середине, а бока шестерён смотрят на неё ребром, поэтому тень от колеса — это само колесо: где
+// (disco-gl.js). Сердце — ровно в середине, а бока шестерён смотрят на неё ребром, поэтому тень от колеса — это само колесо: где
 // какая, известно по направлению от лампы (shadeAt), и считать лучи не надо.
 (function (AK) {
-  const D = AK.Disco, { R, RING } = D, TAU = Math.PI * 2;
+  const D = AK.Disco, { R } = D, TAU = Math.PI * 2;
   const f1 = v => (Number.isInteger(v) ? v + '.0' : String(+v.toFixed(6)));
   const W = AK.DiscoWorks = {};
-  const TEETH = [48, 30, 16], CORNER = Math.acos(1 / Math.sqrt(3));
-  const MID = Math.atan2(Math.sin(CORNER), TEETH[0] / TEETH[1] + Math.cos(CORNER)), BIG = CORNER - MID, SMALL = Math.PI / 4 - BIG; // полуугол делительного конуса, рад
-  const RHO = 0.62;                                // где сходятся зубья, радиусов шара от середины
+  const { TEETH, RHO } = D, [BIG, MID, SMALL] = D.HALF; // полуугол делительного конуса, рад; RHO — где сходятся зубья, радиусов шара от середины
+  const HEART = 0.19;                             // сердце, радиусов шара
   const CAM = 5.2;                                 // откуда смотрим: ближе настоящего, чтобы объём чувствовался
   const DIST = [BIG, MID, SMALL].map(a => RHO * Math.cos(a));
   const CELL = 256, COLS = 3, LINES = 2, WIDE = [0.80, 0.80, 0.80, 0.46, 0.46, 0.25]; // картинка теней: клетка на вид колеса, полуширина клетки (тангенс угла)
   const FINE = [1.5, 1.2];                         // точек картинки на точку экрана: мелкие блики не рябят. Открытый механизм и сквозь дыры
-  const WHEEL = 40, INR = (RING - 25) / R, ROOT = (RING - 7) / R, OUTR = RING / R;
-  // Из чего: 0 — своё у каждой детали, шлифовано по кругу; 1 — то же, полировано; 2, 3 — сталь; 4 — рубин; 5 — синёная сталь; 6 — золото; 7 — лампа
-  const BRUSHED = 0, SHINY = 1, STEEL = 2, BRIGHT = 3, RUBY = 4, BLUE = 5, GOLD = 6, LAMP = 7;
+  const WHEEL = 40, OUTR = 130 / R, INR = OUTR - 25 / R, ROOT = OUTR - 7 / R;
+  // Из чего: 0 — своё у каждой детали, шлифовано по кругу; 1 — то же, полировано; 2, 3 — сталь; 4 — рубин; 5 — синёная сталь; 6 — золото; 7 — сердце
+  const BRUSHED = 0, SHINY = 1, STEEL = 2, BRIGHT = 3, RUBY = 4, BLUE = 5, GOLD = 6, LIVE = 7;
 
   // ---------- Тела ----------
   function shape() {
@@ -172,7 +172,7 @@
     return o;
   }
   // Клетка: три кольца-экватора (через большие и малые колёса) и дуги к средним; кольца-гнёзда под осями
-  const AXES = [[0, 0, 1], [1, 0, 0], [0, 1, 0]], signs = [1, -1];
+  const { AXES } = D, signs = [1, -1];
   function arc(o, a, b, r0, r1, sec, m, n = 12) {
     const p = [], w = Math.acos(Math.max(-1, Math.min(1, dot(a, b))));
     for (let i = 0; i <= n; i++) { const t = i / n, s0 = Math.sin((1 - t) * w) / Math.sin(w), s1 = Math.sin(t * w) / Math.sin(w), r = r0 + (r1 - r0) * t; p.push([0, 1, 2].map(c => (a[c] * s0 + b[c] * s1) * r)); }
@@ -217,10 +217,11 @@
     sweep(o, p, i => unit(p[i]), box(0.0225, 0.0045, 0.0018), BLUE);
     return o;
   }
-  function lampBody() {
+  // Сердце: раскалённый шар в золотых чашках на оси. Что в нём происходит — рисует шейдер
+  function heart() {
     const o = shape(), p = [];
-    for (let i = 0; i <= 12; i++) { const a = -Math.PI / 2 + i / 12 * Math.PI; p.push([0.066 * Math.cos(a), 0.066 * Math.sin(a) * 1.12]); }
-    turned(o, [0, 1, 0], q => { lathe(q, p, 28, LAMP); for (const s of signs) lathe(q, (s > 0 ? [[0.030, 0.062], [0.034, 0.070, 1], [0.034, 0.082, 1], [0.012, 0.094], [0.008, 0.10], [0.008, 0.44]] : [[0.008, -0.44], [0.008, -0.10], [0.012, -0.094], [0.034, -0.082, 1], [0.034, -0.070, 1], [0.030, -0.062]]), 18, GOLD); });
+    for (let i = 0; i <= 22; i++) { const a = -Math.PI / 2 + i / 22 * Math.PI; p.push([HEART * Math.cos(a), HEART * Math.sin(a)]); }
+    turned(o, [0, 1, 0], q => { lathe(q, p, 44, LIVE); for (const s of signs) lathe(q, (s > 0 ? [[0.058, 0.179], [0.056, 0.192, 1], [0.040, 0.204, 1], [0.015, 0.212], [0.008, 0.226], [0.008, 0.44]] : [[0.008, -0.44], [0.008, -0.226], [0.015, -0.212], [0.040, -0.204, 1], [0.056, -0.192, 1], [0.058, -0.179]]), 24, GOLD); });
     return o;
   }
   // Большое колесо с прорезями (их рисует шейдер), рельс с роликами и вилка, на которой всё висит
@@ -235,18 +236,14 @@
 
   // Какие тела стоят: вид, из чего, ось и что против нуля (место соседа), передача от больших
   const BRASS = [1.0, 0.66, 0.22], ROSE = [1.0, 0.42, 0.22], PALE = [1.0, 0.78, 0.40], SILVER = [0.74, 0.79, 0.88], BRONZE = [0.85, 0.50, 0.22];
-  const PLAN = (() => {
-    const list = [];
-    AXES.forEach((a, i) => { for (const s of signs) { const z = a.map(c => c * s), x = AXES[(i + 1) % 3]; list.push({ body: 'big' + i, z, x, turn: 1, tint: [BRASS, PALE, BRASS][i] }); } });
-    for (const x of signs) for (const y of signs) for (const z of signs) list.push({ body: 'mid' + (x * y * z > 0 ? 0 : 1), z: unit([x, y, z]), x: unit([2 * x, -y, -z]), turn: -TEETH[0] / TEETH[1], tint: x * y * z > 0 ? ROSE : SILVER });
-    AXES.forEach((a, i) => { const b = AXES[(i + 1) % 3]; for (const s of signs) for (const q of signs) list.push({ body: 'pin', z: unit(a.map((c, j) => c * s + b[j] * q)), x: unit(a.map((c, j) => c * s - b[j] * q)), turn: -TEETH[0] / TEETH[2], tint: PALE }); });
-    for (const p of list) p.y = cross(p.z, p.x);
-    return list;
-  })();
+  const PLAN = D.SLOTS.map((q, i) => {
+    const [px, py, pz] = q.z, odd = px * py * pz < 0;
+    return { k: q.k, z: q.z, x: q.x, y: cross(q.z, q.x), body: q.k === 0 ? 'big' + (i >> 1) : q.k === 1 ? (odd ? 'mid1' : 'mid0') : 'pin', turn: [1, -TEETH[0] / TEETH[1], -TEETH[0] / TEETH[2]][q.k], tint: q.k === 0 ? [BRASS, PALE, BRASS][i >> 1] : q.k === 1 ? (odd ? SILVER : ROSE) : PALE };
+  });
   W.CAM = CAM; W.PLAN = PLAN; W.ANGLES = [BIG, MID, SMALL]; W.TEETH = TEETH;
   const BODIES = {
     big0: () => bigGear(0), big1: () => bigGear(1), big2: () => bigGear(2), mid0: () => midGear(0), mid1: () => midGear(1), pin: pinion, cage, gyro0: () => gyro(false), gyro1: () => gyro(true),
-    coil0: () => coil(0), coil1: () => coil(1), coil2: () => coil(2), lamp: lampBody, wheel, rail,
+    coil0: () => coil(0), coil1: () => coil(1), coil2: () => coil(2), heart, wheel, rail,
   };
   W.build = () => Object.fromEntries(Object.entries(BODIES).map(([k, make]) => [k, make()]));
   const SHADOWS = ['big0', 'big1', 'big2', 'mid0', 'mid1', 'pin'];
@@ -254,7 +251,8 @@
   // ---------- Тень от лампы ----------
   // d — куда от середины шара (в осях шара), lod — насколько размыта: 0 — резкая, 1 — вдвое шире и дальше. Ответ: 1 — темно
   W.SHADE = `
-  uniform sampler2D u_cog; uniform float u_run; // картинка колёс сверху; поворот больших
+  uniform sampler2D u_cog; uniform float u_run; uniform highp uint u_has; // картинка колёс сверху; поворот больших; какие места не пусты: бит на место, порядок — D.SLOTS
+  bool has(float i) { return ((u_has >> uint(i)) & 1u) == 1u; }
   float cogAt(vec2 p, float k, float wide, float a, float lod) {
     p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p / wide;
     if (max(abs(p.x), abs(p.y)) > 0.98) return 0.0;
@@ -265,11 +263,12 @@
     // большое колесо — у ближайшей оси, среднее — у ближайшей вершины куба, малое — у ближайшего ребра
     float k = a.z >= a.x && a.z >= a.y ? 0.0 : a.x >= a.y ? 1.0 : 2.0;
     vec3 e = k < 0.5 ? d.xyz : k < 1.5 ? d.yzx : d.zxy; float sg = e.z < 0.0 ? -1.0 : 1.0;
-    float v = cogAt(vec2(e.x, e.y * sg) / abs(e.z), k, ${f1(WIDE[0])}, u_run, lod);
+    float v = 0.0; if (has(2.0 * k + (sg < 0.0 ? 1.0 : 0.0))) v = cogAt(vec2(e.x, e.y * sg) / abs(e.z), k, ${f1(WIDE[0])}, u_run, lod);
     vec3 z = s * ${f1(1 / Math.sqrt(3))}, x = vec3(2.0 * s.x, -s.y, -s.z) * ${f1(1 / Math.sqrt(6))}; float t = dot(d, z);
-    v = max(v, cogAt(vec2(dot(d, x), dot(d, cross(z, x))) / t, s.x * s.y * s.z > 0.0 ? 3.0 : 4.0, ${f1(WIDE[3])}, u_run * ${f1(-TEETH[0] / TEETH[1])}, lod));
+    if (has(6.0 + dot(step(s, vec3(0.0)), vec3(4.0, 2.0, 1.0)))) v = max(v, cogAt(vec2(dot(d, x), dot(d, cross(z, x))) / t, s.x * s.y * s.z > 0.0 ? 3.0 : 4.0, ${f1(WIDE[3])}, u_run * ${f1(-TEETH[0] / TEETH[1])}, lod));
     float low = min(a.x, min(a.y, a.z)); // малое лежит в плоскости двух больших координат
     vec3 p = low == a.x ? vec3(0.0, s.y, 0.0) : low == a.y ? vec3(0.0, 0.0, s.z) : vec3(s.x, 0.0, 0.0), q = low == a.x ? vec3(0.0, 0.0, s.z) : low == a.y ? vec3(s.x, 0.0, 0.0) : vec3(0.0, s.y, 0.0);
+    vec2 pq = low == a.x ? s.yz : low == a.y ? s.zx : s.xy; if (!has((low == a.x ? 22.0 : low == a.y ? 14.0 : 18.0) + (pq.x < 0.0 ? 2.0 : 0.0) + (pq.y < 0.0 ? 1.0 : 0.0))) return v;
     z = (p + q) * 0.70710678; x = (p - q) * 0.70710678; t = dot(d, z);
     v = max(v, cogAt(vec2(dot(d, x), dot(d, cross(z, x))) / t, 5.0, ${f1(WIDE[5])}, u_run * ${f1(-TEETH[0] / TEETH[2])}, lod));
     return v;
@@ -291,36 +290,49 @@
   layout(location=0) in vec4 a_p; layout(location=1) in vec3 a_n;
   uniform mat3 u_m, u_f;    // деталь → механизм, механизм → к зрителю
   uniform vec4 u_grow;      // во сколько раз больше, виток: на сколько раскрутился; закручено всё, стянуто
-  uniform vec2 u_shake;
+  uniform vec4 u_put;       // где середина детали, если она летит сама (доли R от шара), и во сколько раз крупнее рисуем
+  uniform vec2 u_rise;      // насколько приподнята вдоль своей оси; насколько видна даль
   out vec3 v_p, v_n, v_l, v_f; out float v_m;
   void main() {
-    vec3 p = a_p.xyz * u_grow.x; float w = u_grow.y * (0.5 - p.y); p.xz = mat2(cos(w), sin(w), -sin(w), cos(w)) * p.xz;
+    vec3 p = a_p.xyz * u_grow.x; p.z += u_rise.x; float w = u_grow.y * (0.5 - p.y); p.xz = mat2(cos(w), sin(w), -sin(w), cos(w)) * p.xz;
     vec3 f = u_m * p, q = u_f * f, n = u_f * (u_m * a_n);
     // пространство закручено вокруг взгляда: у края сильнее, чем в середине
     float t = u_grow.z * dot(q, q) * 1.6, c = cos(t), s = sin(t); mat2 tw = mat2(c, s, -s, c); q.xy = tw * q.xy; n.xy = tw * n.xy;
     q *= 1.0 - u_grow.w * exp(-dot(q, q) * 2.0);
-    v_p = q; v_n = n; v_l = a_p.xyz / 32000.0; v_f = f; v_m = a_p.w;
-    gl_Position = vec4(q.xy + u_shake, -q.z * 0.7, 1.0 - q.z / ${f1(CAM)});
+    v_p = q + u_put.xyz; v_n = n; v_l = a_p.xyz / 32000.0; v_f = f; v_m = a_p.w;
+    gl_Position = vec4(q.xy * u_put.w, -q.z * u_put.w * 0.7, 1.0 - q.z * u_rise.y / ${f1(CAM)});
   }`;
   W.FS = (lib, hall, room) => `#version 300 es
   precision highp float;
   in vec3 v_p, v_n, v_l, v_f; in float v_m; out vec4 o;
-  uniform vec4 u_tint, u_mr, u_in; // свой металл и цела ли скорлупа; большое колесо: где просвет, половина, 0, это колесо?; мяч внутри: x, y, сила, z
+  uniform vec4 u_tint, u_mr, u_in; // свой металл и цела ли скорлупа; насколько побита, зерно, тангенс полуугла, это большое колесо?; мяч внутри: x, y, сила, z
   uniform vec3 u_ax, u_mo; uniform vec4 u_k; // ось детали; свет зала; лампа, виден ли сквозь скорлупу зал, накал детали, время
-  uniform vec2 u_cs; uniform vec4 u_mc[4];
+  uniform mat3 u_ball; uniform vec3 u_warm; uniform vec4 u_mc[4]; // оси шара → к зрителю; цвет сердца
   ${lib}${hall}${room}
   ${W.SHADE}
-  const vec3 WARM = vec3(1.0, 0.66, 0.30);
   float n1(float x) { float i = floor(x), f = fract(x); return mix(h11(i), h11(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+  float n3(vec3 p) {
+    vec3 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); float n = dot(i, vec3(1.0, 57.0, 113.0));
+    return mix(mix(mix(h11(n), h11(n + 1.0), f.x), mix(h11(n + 57.0), h11(n + 58.0), f.x), f.y), mix(mix(h11(n + 113.0), h11(n + 114.0), f.x), mix(h11(n + 170.0), h11(n + 171.0), f.x), f.y), f.z);
+  }
+  // Сердце: раскалённый шар. Внутри ходят сгустки, между ними жилы; к краю — красное, в глубине — золото. u_k.z — как сильно сжато
+  vec3 live(vec3 s, float nv) {
+    float t = u_k.w, w = n3(s * 2.4 + vec3(0.0, t * 0.22, t * 0.11)), f = 0.62 * n3(s * 3.1 + 2.4 * w + vec3(t * 0.17, 0.0, -t * 0.13)) + 0.38 * n3(s * 7.0 + 3.0 * w - vec3(0.0, t * 0.35, 0.0));
+    float vein = 1.0 - smoothstep(0.0, 0.075, abs(f - 0.47)), lim = pow(nv, 0.8); vec3 gold = mix(u_warm, vec3(1.0, 0.80, 0.42), 0.06 + 0.34 * smoothstep(0.08, 0.5, u_warm.g)), red = mix(vec3(0.85, 0.06, 0.025), u_warm * vec3(0.8, 0.12, 0.1), 0.35);
+    vec3 c = mix(red * 0.50, gold * 1.15, clamp(lim * (1.7 * f - 0.16) + 0.22 * u_k.z * lim, 0.0, 1.0));
+    c += gold * vein * lim * (0.45 + 0.75 * u_k.z) + red * pow(1.0 - nv, 2.2) * (0.8 + 1.1 * u_k.z);
+    return c * (0.30 + 1.05 * min(u_k.x, 1.3));
+  }
   void main() {
+    if (v_m > 6.5) { vec3 c = live(normalize(v_l), max(dot(normalize(v_n), normalize(vec3(0.0, 0.0, ${f1(CAM)}) - v_p)), 0.0)); o = vec4(sqrt(clamp(c, 0.0, 4.0) * 0.25), 1.0); return; }
     vec3 N = normalize(v_n), P = v_p, V = normalize(vec3(0.0, 0.0, ${f1(CAM)}) - P); float r = length(P); bool back = !gl_FrontFacing; if (back) N = -N;
     float m = floor(v_m + 0.5); bool own = m < 1.5; float gloss = mod(m, 2.0) > 0.5 || m > 3.5 ? 1.0 : 0.0;
     vec3 base = own ? u_tint.rgb : m < 3.5 ? vec3(0.70, 0.74, 0.80) * (1.0 + 0.25 * u_mr.w) : m < 4.5 ? vec3(0.9, 0.05, 0.10) : m < 5.5 ? vec3(0.10, 0.24, 0.85) : vec3(1.0, 0.72, 0.30);
+    vec3 lamp = mix(u_warm, vec3(1.0, 0.68, 0.34), 0.5); // металл под красным светом всё же остаётся золотом, медью и серебром
     float ao = 1.0, slot = 0.0, lr = length(v_l.xy) / max(v_l.z, 0.05);
-    if (u_mr.w > 0.5) { // большое колесо: просвет выломан, в ободе прорези
-      float th = atan(v_f.y, v_f.x), part = mod(th - u_mr.x + PI, TAU) - PI, wr = length(v_l.xy), jag = 0.030 * (n1(wr * 60.0 + 9.0 * sign(part)) - 0.5) + 0.02 * (n1(v_l.z * 90.0 + wr * 40.0) - 0.5);
-      if (abs(part) < u_mr.y + jag) discard;
-      if (back) { o = vec4(sqrt(vec3(0.9, 0.42, 0.15) * (0.25 + 0.6 * u_k.x) * (0.6 + 0.6 * n1(wr * 150.0 + v_l.z * 70.0)) * 0.25), 1.0); return; } // излом: рваный металл светится от лампы
+    float torn = 9.0, split = 0.0; // битая: сколько до рваного края, трещина
+    if (u_mr.w > 0.5) { // большое колесо: в ободе прорези
+      float wr = length(v_l.xy);
       if (abs(v_l.z) > 0.044) {
         float wa = atan(v_l.y, v_l.x), lane = (wr - ${f1(INR + 0.017)}) / 0.0245, row = floor(lane), n0 = 96.0, col = floor(wa / TAU * n0);
         vec2 s = vec2((fract(wa / TAU * n0) - 0.5) * TAU / n0 * wr, (fract(lane) - 0.5) * 0.0245); float ho = length(vec2(max(abs(s.x) - 0.006, 0.0), s.y)) - 0.0068;
@@ -331,30 +343,42 @@
     } else if (own && gloss < 0.5) { // канавки на ободе и ступице
       ao *= 1.0 - 0.55 * (exp(-pow((lr - 0.600) / 0.004, 2.0)) + exp(-pow((lr - 0.322) / 0.0035, 2.0)) + 0.7 * exp(-pow((lr - 0.146) / 0.003, 2.0)));
     }
+    if (u_mr.x > 0.0 && u_mr.w < 0.5) { // из обода выломаны куски — чем больше ударов, тем больше, — и от каждого к оси бежит трещина
+      float th = atan(v_l.y, v_l.x), q = lr / u_mr.z;
+      for (int i = 0; i < 4; i++) {
+        float fi = float(i); if (u_mr.x < 0.2 + 0.25 * fi) break;
+        float at = u_mr.y + fi * 2.05 + 0.7 * h11(u_mr.y * 5.0 + fi), da = mod(th - at + PI, TAU) - PI, wd = 0.26 + 0.17 * h11(u_mr.y * 3.0 + fi * 1.7);
+        float edge = 1.10 - (0.36 + 0.10 * h11(fi + u_mr.y)) * (1.0 - da * da / (wd * wd)) + 0.10 * (n1(th * 11.0 + fi * 5.0) - 0.5) + 0.05 * (n1(th * 29.0) - 0.5);
+        if (abs(da) < wd) torn = min(torn, edge - q);
+        split = max(split, (1.0 - smoothstep(0.006, 0.020, abs(da * q + 0.09 * (n1(q * 13.0 + fi * 9.0) - 0.5) + 0.03 * (n1(q * 41.0) - 0.5)))) * step(abs(da), 1.0) * smoothstep(0.16, 0.24, q));
+      }
+      if (torn < 0.0) discard;
+      if (back) { o = vec4(sqrt((vec3(0.10, 0.07, 0.05) + u_warm * (0.10 + 0.35 * u_k.x) * n1(q * 60.0 + v_l.z * 90.0)) * 0.25), 1.0); return; } // излом: рваный металл светится от сердца
+    }
     // шлифовка по кругу: тонкие риски качают блик
     vec3 G = normalize(cross(u_ax, P) + 1e-5); float fine = length(v_l.xy) * 420.0, line = (n1(fine + u_tint.g * 50.0) - 0.5) * (1.0 - smoothstep(0.35, 1.0, fwidth(fine))); vec3 Nb = gloss > 0.5 ? N : normalize(N + 0.07 * line * normalize(cross(G, N)));
     vec3 pt = P * RB, E = reflect(-V, Nb); float nv = max(dot(Nb, V), 0.0), fres = pow(1.0 - nv, 5.0);
     vec3 tone = mix(base, vec3(1.0), fres * 0.8);
-    vec3 d = vec3(P.x * u_cs.x - P.z * u_cs.y, P.y, P.x * u_cs.y + P.z * u_cs.x); // в осях шара
+    vec3 d = P * u_ball; // в осях шара
     // зал отражается в металле; внутрь клетки его свет доходит слабо, и колёса спереди его застят
     float deep = smoothstep(0.30, 0.60, r), seen = u_k.y * (0.22 + 0.78 * deep) * (0.35 + 0.65 * smoothstep(-0.5, 0.3, P.z));
     vec3 sky = u_mo * (0.10 + 1.5 * smoothstep(-0.1, 0.9, E.y) + 0.9 * smoothstep(0.35, 0.75, abs(E.x)) * (1.0 - smoothstep(0.75, 0.95, abs(E.x))));
     vec3 rm = vec3(0.0); if (seen > 0.05) rm = room(pt, E, gloss > 0.5 ? 2.5 : 4.0) * 1.2; float hi = max(rm.r, max(rm.g, rm.b)); rm *= (0.30 + 0.70 * smoothstep(0.05, 0.75, hi)) / (1.0 + 2.0 * hi); // яркое в отражении — не добела, тёмное — темнее: металл контрастен
     vec3 c = tone * (rm * 0.95 + sky * 0.5) * seen * ao;
-    // лампа в середине
+    // сердце в середине
     vec3 L = -P / max(r, 1e-3); float power = u_k.x * (0.04 + 0.27 / (r * r + 0.05));
     float bars = 1.0, shade = 1.0; if (r > 0.47) bars -= 0.75 * barsAt(normalize(d), 0.008); if (r > 0.665) shade -= 0.92 * shadeAt(normalize(d), 1.5);
     float nl = max(dot(Nb, L), 0.0); vec3 H = normalize(L + V); float nh = max(dot(Nb, H), 0.0), th = dot(H, G), silk = gloss > 0.5 ? pow(nh, 60.0) * 2.0 : pow(nh, 9.0) * exp(-th * th * 26.0);
-    c += base * WARM * power * bars * shade * ao * (0.75 * nl + 1.6 * silk * smoothstep(0.0, 0.1, nl));
+    c += base * lamp * power * bars * shade * ao * (0.75 * nl + 1.6 * silk * smoothstep(0.0, 0.1, nl));
     // целая скорлупа изнутри вся в свете лампы, с тенями колёс, — он возвращается на внешние стороны
-    if (u_tint.a > 0.0) { vec3 b = vec3(E.x * u_cs.x - E.z * u_cs.y, E.y, E.x * u_cs.y + E.z * u_cs.x); c += tone * WARM * u_k.x * u_tint.a * ao * (0.025 + (deep > 0.05 ? (gloss > 0.5 ? 0.30 : 0.15) * (1.0 - 0.85 * shadeAt(b, 2.5)) * deep : 0.0)); }
+    if (u_tint.a > 0.0) { vec3 b = E * u_ball; c += tone * lamp * u_k.x * u_tint.a * ao * (0.025 + (deep > 0.05 ? (gloss > 0.5 ? 0.30 : 0.15) * (1.0 - 0.85 * shadeAt(b, 2.5)) * deep : 0.0)); }
     // окна зала: на шлифованном круге блик — «бабочкой», и колесо поворачивается под ним
-    vec3 win = 0.16 * u_mo / (0.10 + max(u_mo.r, max(u_mo.g, u_mo.b)));
+    vec3 win = (0.30 - 0.14 * u_tint.a) * u_mo / (0.10 + max(u_mo.r, max(u_mo.g, u_mo.b)));
     for (int i = 0; i < 2; i++) {
       L = i == 0 ? vec3(-0.62, 0.38, 0.69) : vec3(0.70, 0.10, 0.71); H = normalize(L + V); nh = max(dot(Nb, H), 0.0); th = dot(H, G);
       c += tone * win * seen * ao * (gloss > 0.5 ? 5.0 * pow(nh, 90.0) : 4.0 * pow(nh, 14.0) * exp(-th * th * 110.0));
     }
-    c += base * WARM * u_k.x * ao * 0.30 * pow(1.0 - nv, 3.0) * smoothstep(0.35, 0.55, r); // края против лампы светятся
+    c += base * lamp * u_k.x * ao * 0.30 * pow(1.0 - nv, 3.0) * smoothstep(0.35, 0.55, r); // края против лампы светятся
     // цветные прожекторы
     for (int i = 0; i < 4; i++) {
       vec3 q = u_mc[i].rgb; if (q.r + q.g + q.b <= 0.0) break;
@@ -363,12 +387,12 @@
     }
     // мяч внутри светит сам
     if (u_in.z > 0.0) { vec3 q = vec3(u_in.xy, u_in.w) - P; float l2 = dot(q, q); q *= inversesqrt(l2); H = normalize(q + V); c += base * vec3(1.0, 0.72, 0.42) * u_in.z * ao * (0.030 / (l2 + 0.02)) * (0.6 * max(dot(Nb, q), 0.0) + 1.6 * pow(max(dot(Nb, H), 0.0), 24.0)); }
-    c = mix(c, vec3(1.0, 0.55, 0.20) * (0.12 + 0.8 * u_k.x), slot);
+    c = mix(c, u_warm * (0.12 + 0.8 * u_k.x), slot);
+    if (u_mr.x > 0.0) { c *= 1.0 - 0.72 * smoothstep(0.16, 0.0, torn); c = mix(c, u_warm * (0.10 + 0.95 * u_k.x), max(split, smoothstep(0.030, 0.004, torn) * 0.8)); } // край разлома опалён, в трещину светит сердце
     float top = max(c.r, max(c.g, c.b)); if (top > 0.4) c *= (0.4 + 0.62 * (1.0 - exp((0.4 - top) * 1.3))) / top; // сколько света ни падай, металл не выгорает добела
-    if (u_mr.w > 0.5) c += vec3(1.0, 0.70, 0.36) * u_k.x * ao * smoothstep(0.02, 0.5, dot(N, -P / max(r, 1e-3))) * 0.5; // внутренний край большого колеса — весь в свете лампы
+    if (u_mr.w > 0.5) c += u_warm * u_k.x * ao * smoothstep(0.02, 0.5, dot(N, -P / max(r, 1e-3))) * 0.5; // внутренний край большого колеса — весь в свете лампы
     if (m > 3.5 && m < 4.5) c = vec3(0.50, 0.012, 0.035) * (0.10 * u_k.y + u_k.x * (0.25 + 0.9 * pow(1.0 - nv, 1.5))) + 0.5 * c;
     if (m > 4.5 && m < 5.5) c += vec3(0.05, 0.16, 0.62) * (0.10 * u_k.y + 0.55 * u_k.x * (0.35 + 0.65 * pow(1.0 - nv, 2.0))); // воронёная сталь: синева
-    if (m > 6.5) c = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.86, 0.60), pow(nv, 1.6)) * (0.3 + 1.9 * nv) * u_k.x + 0.02;
     c += vec3(1.0, 0.42, 0.12) * u_k.z;
     o = vec4(sqrt(clamp(c, 0.0, 4.0) * 0.25), 1.0);
   }`;
@@ -376,8 +400,7 @@
   // ---------- В кадре ----------
   // mech(q) — что видно в точке q (доли радиуса шара, y вверх): цвет, умноженный на непрозрачность, и она сама. haze — свет лампы в пыли
   W.LOOK = `
-  uniform sampler2D u_mech; uniform vec4 u_lk, u_in; // механизм; сила лампы, время, скорлупа 0…1, 0; мяч внутри: x, y, сила, радиус
-  const vec3 WARM = vec3(1.0, 0.66, 0.30);
+  uniform sampler2D u_mech; uniform vec4 u_lk, u_in; uniform vec3 u_warm; // механизм; сила сердца, время, скорлупа 0…1, во сколько раз крупнее; мяч внутри: x, y, сила, радиус; цвет сердца
   vec3 tone(vec3 c) { return pow(c, vec3(0.92)) * 1.08; } // в игре свет складывается без поправки на глаз: тени здесь поднимаем сами
   vec4 mech(vec2 q) {
     vec4 t = textureLod(u_mech, q * 0.5 + 0.5, 0.3); vec3 c = t.rgb / max(t.a, 1e-3); c = tone(c * c * 4.0) * t.a;
@@ -387,16 +410,16 @@
     }
     return vec4(c, t.a);
   }
-  vec3 haze(vec2 q) { // лампа светится в пыли, а колёса перед ней её застят: где спереди металл, там дымка тоньше
+  vec3 haze(vec2 q) { // сердце светится в пыли, а колёса перед ней её застят: где спереди металл, там дымка тоньше
     vec4 s = textureLod(u_mech, q * 0.5 + 0.5, 4.0); vec3 g = s.rgb * s.rgb * 4.0; float r = length(q);
-    return max(g - 0.5, 0.0) * 0.16 + WARM * WARM * u_lk.x * (0.42 * exp(-r * 5.0) + 0.008 * u_lk.z);
+    return max(g - 0.5, 0.0) * 0.16 + u_warm * u_warm * u_lk.x * (0.24 * exp(-r * 4.2 / u_lk.w) + 0.008 * u_lk.z);
   }`;
 
   // ---------- Видеокарта ----------
   W.painter = function (gl, program, lib, hall, room) {
     const pWork = program(W.VS, W.FS(lib, hall, room), true), pCog = program(W.VS_COG, W.FS_COG, true);
     const A = { programs: [pWork, pCog], cogs: null, tex: null }, parts = {};
-    let size = 0, soft = null, msaa = null, zbuf = null, fbIn = null, fbOut = null;
+    let size = 0, soft = null, msaa = null, zbuf = null, fbIn = null, fbOut = null, fbApart = null;
     const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
     A.count = 0;
     A.init = async pause => {
@@ -441,50 +464,94 @@
       for (const [k, x] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbOut); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, A.tex, 0);
     }
-    const m = new Float32Array(9), spun = (x, y, z, a) => { const c = Math.cos(a), s = Math.sin(a); for (let i = 0; i < 3; i++) { m[i] = x[i] * c + y[i] * s; m[3 + i] = y[i] * c - x[i] * s; m[6 + i] = z[i]; } return m; };
-    const turnY = a => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 1, 0, s, 0, c]; };
-    const X0 = [1, 0, 0], Y0 = [0, 1, 0], Z0 = [0, 0, 1];
-    // e.wk: run — поворот больших, phi — шара, face — колеса, gap/half/spin — просвет и поворот колеса, core — целых витков, snap — лопается ещё один 0…1,
-    // twist, pinch — пространство, lamp — сила лампы, hall — виден ли зал, bare — без скорлупы
+    // Столбцы 3×3. spun — деталь на своём месте, повёрнутая вокруг оси на a и заваленная на tip: битая виляет
+    const spun = (x, y, z, a, tip = 0) => {
+      const c = Math.cos(a), s = Math.sin(a), ct = Math.cos(tip), st = Math.sin(tip), m = new Array(9);
+      for (let i = 0; i < 3; i++) { const v = y[i] * c - x[i] * s; m[i] = x[i] * c + y[i] * s; m[3 + i] = v * ct + z[i] * st; m[6 + i] = z[i] * ct - v * st; }
+      return m;
+    };
+    const at = (f, v) => [f[0] * v[0] + f[3] * v[1] + f[6] * v[2], f[1] * v[0] + f[4] * v[1] + f[7] * v[2], f[2] * v[0] + f[5] * v[1] + f[8] * v[2]];
+    // На полпути u между положениями A и B: повернуть A вокруг одной оси
+    function between(P, Q, u) {
+      const r = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r.push(Q[j] * P[i] + Q[3 + j] * P[3 + i] + Q[6 + j] * P[6 + i]); // столбцы Q·Pᵀ
+      const cs = Math.max(-1, Math.min(1, (r[0] + r[4] + r[8] - 1) / 2)), a = Math.acos(cs); let ax = [r[5] - r[7], r[6] - r[2], r[1] - r[3]], l = Math.hypot(...ax);
+      if (l < 1e-3) { if (cs > 0) return Q; const k = [r[0], r[4], r[8]], i = k.indexOf(Math.max(...k)); ax = [0, 1, 2].map(j => (r[i * 3 + j] + (i === j ? 1 : 0)) / 2); l = Math.hypot(...ax); } // ровно назад — любая ось поперёк
+      const [x, y, z] = ax.map(v => v / l), c = Math.cos(a * u), n = Math.sin(a * u), o = [];
+      for (let i = 0; i < 9; i += 3) { const p = P[i], q = P[i + 1], w = P[i + 2], d = (x * p + y * q + z * w) * (1 - c); o.push(p * c + (y * w - z * q) * n + x * d, q * c + (z * p - x * w) * n + y * d, w * c + (x * q - y * p) * n + z * d); }
+      return o;
+    }
+    const X0 = [1, 0, 0], Y0 = [0, 1, 0], Z0 = [0, 0, 1], ease = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+    const SEEN = [0.43, 0.30, 0.20], TAN = [BIG, MID, SMALL].map(Math.tan), RUIN = [1, 1, 1]; // полуразмер картинки вылетевшей; тангенс полуугла
+    // e.wk: run — поворот больших, frame — как стоит шар (disco.js: D.frame), zoom — расправился ли, has — какие места не пусты, gears и loose — шестерни на
+    // местах и вылетевшие, core — целых витков, snap — лопается ещё один 0…1, twist, pinch — пространство, lamp — сила сердца, pulse — как
+    // сильно сжато, warm — его цвет, hall — виден ли зал, wheel — на месте ли большое колесо
     A.render = (e, px, setHall) => {
-      const q = e.wk, u = pWork.u;
+      const q = e.wk, u = pWork.u, N = D.LIFE;
       resize(Math.max(64, Math.min(Math.max(640, px), px * (AK.R.aa ? FINE[q.shell > 0.5 ? 1 : 0] : 1))) >> 4 << 4);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbIn); gl.viewport(0, 0, size, size); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1);
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW);
       gl.useProgram(pWork.p); setHall(u);
-      gl.activeTexture(gl.TEXTURE0 + 10); gl.bindTexture(gl.TEXTURE_2D, A.cogs); gl.uniform1i(u.u_cog, 10); gl.uniform1f(u.u_run, q.run);
-      gl.uniform2f(u.u_cs, Math.cos(q.phi), Math.sin(q.phi)); gl.uniform3fv(u.u_mo, e.mo); gl.uniform4fv(u.u_mc, e.mc); gl.uniform4fv(u.u_in, e.inside); gl.uniform2f(u.u_shake, 0, 0);
+      gl.activeTexture(gl.TEXTURE0 + 10); gl.bindTexture(gl.TEXTURE_2D, A.cogs); gl.uniform1i(u.u_cog, 10); gl.uniform1f(u.u_run, q.run); gl.uniform1ui(u.u_has, q.has);
+      gl.uniformMatrix3fv(u.u_ball, false, q.frame); gl.uniform3fv(u.u_warm, q.warm); gl.uniform3fv(u.u_mo, e.mo); gl.uniform4fv(u.u_mc, e.mc); gl.uniform4f(u.u_in, e.inside[0] / q.zoom, e.inside[1] / q.zoom, e.inside[2], e.inside[3]);
       gl.bindVertexArray(A.vao);
-      const ball = turnY(q.phi), face = turnY(q.face);
+      const ball = q.frame;
       const put = (name, mat, frame, tint, axis, hot = 0, grow = 1, wind = 0) => {
+        const a = at(frame, axis);
         gl.uniformMatrix3fv(u.u_m, false, mat); gl.uniformMatrix3fv(u.u_f, false, frame); gl.uniform4f(u.u_tint, tint[0], tint[1], tint[2], q.shell);
-        gl.uniform3f(u.u_ax, frame[0] * axis[0] + frame[3] * axis[1] + frame[6] * axis[2], frame[1] * axis[0] + frame[4] * axis[1] + frame[7] * axis[2], frame[2] * axis[0] + frame[5] * axis[1] + frame[8] * axis[2]);
+        gl.uniform3f(u.u_ax, a[0], a[1], a[2]);
         gl.uniform4f(u.u_grow, grow / 32000, wind, q.twist, q.pinch); gl.uniform4f(u.u_k, q.lamp, q.hall, hot, e.t);
         gl.drawElements(gl.TRIANGLES, parts[name][1], gl.UNSIGNED_INT, parts[name][0] * 4);
       };
-      gl.uniform4f(u.u_mr, 0, 0, 0, 0);
-      // от ближних к дальним: закрытое передними не считается
-      const sn = Math.sin(q.phi), cs = Math.cos(q.phi), near = PLAN.map(p => [cs * p.z[2] - sn * p.z[0], p]).sort((a, b) => b[0] - a[0]), gears = list => { for (const [, p] of list) put(p.body, spun(p.x, p.y, p.z, q.run * p.turn), ball, p.tint, p.z); }, half = near.findIndex(a => a[0] < 0);
-      gears(near.slice(0, half));
+      const torn = (hurt, i, k, wheel = 0) => { if (hurt > 0) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE); gl.uniform4f(u.u_mr, hurt, i * 1.7 + 0.3, TAN[k], wheel); };
+      const clear = () => { gl.viewport(0, 0, size, size); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); };
+      // Вылетевшие — каждая в своей четверти, пока механизм ещё не нарисован: своя картинка им не нужна
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbIn);
+      if (q.loose.length) {
+        const h = (size * 0.36) >> 3 << 3, wide = h * 2; clear(); gl.uniform1ui(u.u_has, 0); // в полёте её никто не застит
+        gl.enable(gl.SCISSOR_TEST);
+        for (const [n, c] of q.loose.slice(-4).entries()) {
+          gl.viewport((n & 1) * h, (n >> 1) * h, h, h); gl.scissor((n & 1) * h, (n >> 1) * h, h, h);
+          gl.uniform4f(u.u_put, (c.x - D.X) / R / c.scale, (D.Y - c.y) / R / c.scale, c.z / R / c.scale, 1 / (c.wheel ? 1.04 : SEEN[c.k]));
+          if (c.wheel) { gl.uniform2f(u.u_rise, 0, 1); torn(0, 0, 0, 1); put('wheel', spun(X0, Y0, Z0, 0), c.f, SILVER, Z0); torn(0, 0, 0); put('rail', spun(X0, Y0, Z0, 0), c.f, BRONZE, Z0); continue; }
+          const p = PLAN[c.i], s = PLAN[c.at]; gl.uniform2f(u.u_rise, -DIST[c.k], 1); torn(RUIN[c.k], c.i, c.k); put(p.body, spun(s.x, s.y, s.z, c.run * p.turn), c.f, p.tint, s.z, c.wet ? 0 : 0.35 * Math.max(0, 1 - c.t * 1.5));
+        }
+        gl.disable(gl.SCISSOR_TEST); gl.uniform1ui(u.u_has, q.has);
+        if (!A.apart || A.wide !== wide) {
+          if (A.apart) gl.deleteTexture(A.apart);
+          A.apart = gl.createTexture(); A.wide = wide; bind(0, A.apart); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, wide, wide);
+          for (const [k, x] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
+          fbApart = fbApart || gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbApart); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, A.apart, 0);
+        }
+        const rows = q.loose.length > 2 ? wide : h; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbIn); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbApart); gl.blitFramebuffer(0, 0, wide, rows, 0, 0, wide, rows, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbIn);
+      }
+      clear();
+      const still = () => { gl.uniform4f(u.u_put, 0, 0, 0, q.zoom); gl.uniform2f(u.u_rise, 0, q.zoom); torn(0, 0, 0); };
+      still();
+      // от ближних к дальним: закрытое передними не считается. Куда смотрит ось, к нам или от нас, — третья строка ball
+      const list = q.gears.filter(g => g.hp > 0).map(g => {
+        const p = PLAN[g.i], s = PLAN[g.at], hurt = 1 - g.hp / N[g.k], a = q.run * s.turn; let mat = spun(s.x, s.y, s.z, a, 0.05 * hurt + 0.05 * g.hot), rise = -0.012 * g.hot;
+        if (g.move) { const o = PLAN[g.move.from], w = Math.max(0, g.move.t / D.MOVE); mat = between(spun(o.x, o.y, o.z, q.run * o.turn), mat, ease(w)); rise = 0.13 * Math.sin(Math.PI * Math.min(1, w)); }
+        return { p, g, hurt, mat, rise, near: ball[2] * mat[6] + ball[5] * mat[7] + ball[8] * mat[8] };
+      }).sort((a, b) => b.near - a.near), half = list.findIndex(o => o.near < 0);
+      const gears = a => { for (const { p, g, hurt, mat, rise } of a) { gl.uniform2f(u.u_rise, rise, q.zoom); torn(hurt, g.i, g.k); put(p.body, mat, ball, p.tint, [mat[6], mat[7], mat[8]], 0.55 * g.hot * g.hot); } still(); };
+      gears(half < 0 ? list : list.slice(0, half));
       put('cage', spun(X0, Y0, Z0, 0), ball, BRONZE, Y0);
       // гироскоп: внешнее кольцо — вокруг оси шара, внутреннее в нём — вокруг своих цапф
       const a = q.run * 1.35 + 0.6, b = q.run * 2.1 + 1.1, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), gx = [ca, 0, -sa], gz = [sa, 0, ca], iy = [gz[0] * sb, cb, gz[2] * sb], iz = [gz[0] * cb, -sb, gz[2] * cb];
       put('gyro0', spun(gx, Y0, gz, 0), ball, ROSE, gz); put('gyro1', spun(gx, iy, iz, 0), ball, PALE, iz);
-      put('lamp', spun(X0, Y0, Z0, 0), ball, BRASS, Y0);
+      put('heart', spun(X0, Y0, Z0, 0), ball, BRASS, Y0, q.pulse, 0.95 + 0.13 * q.pulse);
       const br = 0.03 * Math.sin(b);
-      for (let k = 0; k < 3; k++) if (k < q.core) put('coil' + k, spun(X0, Y0, Z0, 0), ball, SILVER, Y0, 0, 1 + br, br * 3);
+      for (let k = 0; k < q.core; k++) put('coil' + k, spun(X0, Y0, Z0, 0), ball, SILVER, Y0, 0, 1 + br, br * 3);
       if (q.snap > 0 && q.core < 3) { const s = q.snap; put('coil' + q.core, spun(X0, Y0, Z0, 0), ball, SILVER, Y0, 1.4 * (1 - s), 1 + 1.2 * s * s, 9 * s); }
-      gears(near.slice(half));
-      if (q.wheel) {
-        put('rail', spun(X0, Y0, Z0, 0), face, BRONZE, Z0);
-        gl.disable(gl.CULL_FACE); gl.uniform4f(u.u_mr, q.gap, q.half, 0, 1);
-        put('wheel', spun(X0, Y0, Z0, q.spin), face, SILVER, Z0);
-      }
+      if (half >= 0) gears(list.slice(half));
+      if (q.wheel) { put('rail', spun(X0, Y0, Z0, 0), ball, BRONZE, Z0); torn(0, 0, 0, 1); put('wheel', spun(X0, Y0, Z0, 0), ball, SILVER, Z0); }
       gl.bindVertexArray(null); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbIn); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbOut); gl.blitFramebuffer(0, 0, size, size, 0, 0, size, size, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbIn); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); bind(0, A.tex); gl.generateMipmap(gl.TEXTURE_2D); bind(0, null);
     };
+    A.seen = c => (c.wheel ? 1.04 : SEEN[c.k]) * R * c.scale; // полуразмер вылетевшей на экране, px
     return A;
   };
 })(window.AK);

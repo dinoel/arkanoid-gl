@@ -1330,13 +1330,42 @@
     [0.10, 0.17, 0.27, 0.42].forEach((at, i) => clack(t + at, 210 - 30 * i, 0.30 - 0.04 * i, pan));
     belt(pan, t + 0.36);
   };
-  // Из большого колеса вылетели зубья: хруст, сталь звякает, и свет вырывается наружу
-  A.teeth = pan => {
-    if (!A.ready || !gate('teeth', 0.2)) return;
-    const t = ctx.currentTime;
-    noise({ f: 780, f2: 300, q: 1.2, d: 0.22, vol: 0.46, pan }); tone({ f: 150, f2: 44, glide: 0.16, d: 0.36, vol: 0.46, pan });
-    for (let i = 0; i < 6; i++) clack(t + 0.03 + i * 0.045 + Math.random() * 0.02, 260 - 18 * i, 0.24 - 0.025 * i, pan + (Math.random() - 0.5) * 0.4);
-    [6, 9, 4, 8].forEach((s, i) => tine(A.note(s), 0.11 - i * 0.018, pan + (i - 1.5) * 0.15, 0.8, t + 0.06 + i * 0.06));
+  // Мяч бьёт по шестерне: k — 0 большая, 1 средняя, 2 малая. Чем больше, тем ниже гудит, и зубья звякают
+  A.gearHit = (pan, k = 0) => {
+    if (!A.ready || !gate('gearHit', 0.05)) return;
+    const t = ctx.currentTime, f = [104, 156, 233][k];
+    noise({ f: 560, f2: 260, q: 1.3, d: 0.12, vol: 0.34, pan }); clack(t, f * 1.7, 0.42, pan);
+    for (const [r, v, d] of [[1, 0.24, 0.9], [2.32, 0.09, 0.55], [1.02, 0.14, 0.7]]) tone({ t, f: f * r, f2: f * r * 0.985, glide: 0.4, a: 0.002, d, vol: v, type: r > 2 ? 'sine' : 'triangle', lp: 1100, pan });
+    for (let i = 0; i < 3; i++) clack(t + 0.05 + i * 0.05, 250 - 20 * i, 0.14 - 0.03 * i, pan);
+  };
+  // Шестерня вылетела: хруст зубьев, стон металла, и гудит, удаляясь
+  A.gearOut = (pan, k = 0) => {
+    if (!A.ready || !gate('gearOut', 0.08)) return;
+    const t = ctx.currentTime, f = [82, 123, 185][k], v = [1, 0.8, 0.62][k];
+    noise({ f: 780, f2: 260, q: 1.1, d: 0.26, vol: 0.5 * v, pan }); tone({ f: 150, f2: 40, glide: 0.18, d: 0.45, vol: 0.5 * v, pan });
+    for (let i = 0; i < 6; i++) clack(t + 0.02 + i * 0.042 + Math.random() * 0.02, 280 - 18 * i, (0.26 - 0.03 * i) * v, pan + (Math.random() - 0.5) * 0.4);
+    for (const r of [1, 1.503, 2.26]) for (let i = 0; i < 4; i++) tone({ t: t + 0.05 + i * 0.13, f: f * r * (1 - 0.05 * i), a: 0.004, d: 0.34, vol: 0.11 * v / r * (1 - 0.18 * i), type: 'triangle', lp: 1200, pan }); // кувыркается: гудит волнами
+  };
+  // …и ушла в воду
+  A.gearSink = (pan, k = 0) => {
+    if (!A.ready || !gate('gearSink', 0.1)) return;
+    const t = ctx.currentTime, v = [1, 0.7, 0.45][k];
+    noise({ ft: 'lowpass', f: 1500, f2: 160, q: 0.7, a: 0.008, d: 0.7, vol: 0.42 * v, pan }); tone({ f: 92, f2: 34, glide: 0.3, d: 0.6, vol: 0.4 * v, pan });
+    for (let i = 0; i < 7; i++) { const f = 110 + Math.random() * 130; tone({ t: t + 0.25 + i * 0.09 + Math.random() * 0.05, f, f2: f * 1.8, glide: 0.07, a: 0.012, d: 0.08, vol: 0.11 * v, pan }); }
+  };
+  // Сердце притянуло шестерню на дыру: лязгнула и встала в зацепление
+  A.clasp = (pan, k = 0) => {
+    if (!A.ready || !gate('clasp', 0.1)) return;
+    const t = ctx.currentTime, f = [98, 147, 220][k];
+    tone({ f: 120, f2: 52, glide: 0.08, d: 0.3, vol: 0.5, pan }); noise({ ft: 'lowpass', f: 1200, f2: 240, d: 0.14, vol: 0.34, pan });
+    for (let i = 0; i < 4; i++) clack(t + 0.07 + i * 0.07, 190 + 24 * i, 0.26 - 0.04 * i, pan);
+    for (const r of [1, 2.01]) tone({ t: t + 0.01, f: f * r, a: 0.003, d: 0.8, vol: 0.14 / r, type: 'triangle', lp: 900, pan });
+  };
+  // Сердце бьётся: два мягких толчка, k — насколько ему плохо: чаще, ближе и громче
+  A.heartbeat = (pan, k = 0) => {
+    if (!A.ready) return;
+    const t = ctx.currentTime, v = 0.12 + 0.16 * k, gap = 0.24 / (0.62 + 1.25 * k);
+    [[0, 1], [Math.min(0.32, gap), 0.62]].forEach(([at, q]) => { tone({ t: t + at, f: 86, f2: 44, glide: 0.09, a: 0.008, d: 0.19, vol: v * q, pan }); tone({ t: t + at, f: 164, f2: 92, glide: 0.07, a: 0.004, d: 0.09, vol: 0.22 * v * q, type: 'triangle', lp: 600, pan }); });
   };
   // Лопнул виток пружины: удар стали, гудит, ноты гребня осыпаются — с каждым витком ниже
   A.coil = (pan, n) => {

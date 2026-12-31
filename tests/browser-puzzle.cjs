@@ -189,7 +189,7 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     return { ready: AK.R.geodeReady, errors, spill: spill > 0, gem: starGem.textContent.slice(2), end: [overTitle.textContent, againText.textContent, overScore.textContent.length] };
   })()`);
   assert.deepEqual(stone, { ready: true, errors: [], spill: true, gem: 'Pearl', end: ['THE SEAHORSE SWIMS FREE', 'NEXT PUZZLE', 3] });
-  // ---- «Последний танец»: и с картинками зала, и без них рисуется всё — тишина, танец, дыры, завод, темнота, обвал, колесо, выбитые зубья и финал; следующей головоломки нет ----
+  // ---- «Последний танец»: и с картинками зала, и без них рисуется всё — тишина, танец, дыры, завод, темнота, обвал, голый механизм, треснувшая шестерня, вылетевшая, рана сердца и финал; следующей головоломки нет ----
   await evaluate('AK.playPuzzle(22); AK.R.discoArt()');
   for (let i = 0; i < 150 && !await evaluate('AK.R.discoReady && /mirror/.test(starGem.textContent)'); i++) await sleep(100);
   for (const art of [false, true]) assert.deepEqual(await evaluate(`(() => {
@@ -201,10 +201,14 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     const now = name => { Draw.frame(1); out.push([name, g.stage, gl.getError()]); };
     run(0.5); now('тишина'); shoot(0); run(0.6); now('танец'); g.next = 1e9; lose(130); run(0.5); now('дыры');
     g.now = { kind: 'breath', t: 0, n: 2 }; run(2.4); now('завод'); g.now = { kind: 'dark', t: 0 }; run(1.5); now('темнота');
-    g.now = null; lose(80); g.next = g.t + 5; run(1.5); now('обвал'); run(2.5); now('колесо');
-    g.core = 1; g.got = true; run(1); shoot(1); now('зубья'); shoot(D.gapAt(g, 0.1)); run(3); now('финал'); run(12);
+    g.now = null; lose(80); g.next = g.t + 5; run(1.5); now('обвал'); run(2.5); now('механизм');
+    const way = gear => { for (let a = 0; a < 6.28; a += 0.05) if ([0, 0.05, 0.1].every(t => !!D.under(g, a, t, 8, D.RING) === gear)) return a; }, worn = () => g.gears.reduce((n, q) => n + q.hp, 0), hits = [];
+    for (const q of g.gears) q.hp = Math.min(q.hp, 2); let was2 = worn(); shoot(way(true)); hits.push(was2 - worn()); now('трещина');
+    for (const q of g.gears) q.hp = Math.min(q.hp, 1); was2 = g.loose.length; shoot(way(true)); run(0.4); hits.push(g.loose.length > was2); now('вылетела');
+    g.core = 3; for (const q of g.gears) if (q.k < 2 && q.i % 2) q.hp = 0; run(0.1); shoot(way(false)); run(1.5); hits.push(g.core, g.gears.some(q => q.hp > 0 && q.move)); now('рана');
+    g.core = 1; g.got = true; for (const q of g.gears) q.hp = 0; run(1); shoot(1); run(3); now('финал'); out.push(hits); run(12);
     AK.R.discoReady = was; return [out, was, overTitle.textContent, againText.textContent, overScore.textContent];
-  })()`), [[['тишина', 'hush', 0], ['танец', 'dance', 0], ['дыры', 'dance', 0], ['завод', 'dance', 0], ['темнота', 'dance', 0], ['обвал', 'fall', 0], ['колесо', 'ring', 0], ['зубья', 'ring', 0], ['финал', 'ring', 0]], true, 'THE LINER IS AFLOAT', 'TRY AGAIN', '★★★'], 'картинки: ' + art);
+  })()`), [[['тишина', 'hush', 0], ['танец', 'dance', 0], ['дыры', 'dance', 0], ['завод', 'dance', 0], ['темнота', 'dance', 0], ['обвал', 'fall', 0], ['механизм', 'ring', 0], ['трещина', 'ring', 0], ['вылетела', 'ring', 0], ['рана', 'ring', 0], ['финал', 'ring', 0], [1, true, 2, true]], true, 'THE LINER IS AFLOAT', 'TRY AGAIN', '★★★'], 'картинки: ' + art);
   await sleep(800);
   await click('overMenu');
   assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\d?\/69$/);

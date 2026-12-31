@@ -11,25 +11,30 @@
 //   дыру — шестерни заклинит, и сорвёт целый пояс;
 //   темнота — прожекторы гаснут, светят только шкатулка и мяч, и зайчики по стенам бегут от него;
 //   гости — двое за игру, добрый и вредный (disco-guests.js).
-// Мало зеркал — скорлупа осыпается, и остаётся механизм за большим колесом. Кусок колеса выломан: через этот просвет трижды попасть в
-// пружину. В ней три витка, каждый раз один лопается: музыка садится, колесо крутится иначе, а просвет ýже. Потом — тишина и рассвет,
-// и на ракетку падает ключ.
+//
+// В середине — живое сердце шкатулки, раскалённый шар. Его берегут двадцать шесть шестерён (SLOTS), и у каждой своё место на сфере.
+// Мяч ломает и их: катится внутри — калечит те, по которым прокатился, а когда мало зеркал и скорлупа осыпалась, бьёт прямо по ним. Нет
+// шестерни там, куда он летит, — путь к сердцу открыт. От раны лопается виток пружины, вальс садится, сердце бьётся чаще и краснеет и
+// перетягивает на дыру уцелевшую шестерню — пока есть что тянуть. Последний удар — тишина и рассвет, и на ракетку падает ключ.
 (function (AK) {
   const { U, P } = AK, { clamp, TAU, smooth, lerp } = U;
   const X = 360, Y = 330, R = 150;                 // шар, px поля
   const BELTS = 13, ROUND = 26;                    // поясов и зеркал в самом широком
-  const SETTLE = 0.9, HOLD = [5, 6, 7], SHUT = 2.6, TEETH = 40; // лопнул виток — колесо срывается и крутится, пока не успокоится; сколько просвет открыт и сколько зарастает, с; зубьев в колесе
+  const SETTLE = 0.9;                              // от раны механизм срывается с места и крутится, пока не успокоится, с
   const KEEP = 0.46;                               // осталось меньше — скорлупа рушится
   const SPIN = 0.2256;                             // рад/с: зеркало на своё место — за две доли вальса
+  const TILT = 0.045;                               // без скорлупы шар вокруг своей оси почти не идёт: механизм кувыркается сам, и дыры, что смотрят на нас, приходят на край не сразу
   const KICK = 0.16, KICK_MAX = 0.75, CALM = 3.2;  // насколько удар подкручивает и за сколько это проходит
   const GAP = 25, FIRST = 22;                      // тишина между событиями; от первой дыры до первого завода
   const WARN = 1.7, LONG = 3.2, FADE = 0.8;        // завод: ключ затрещал, тянет и собирает зеркала, отпустило
   const SPUN = 3.4, BACK = [0.60, 0.48];           // на сколько рад завод провернёт шар; каждые сколько с возвращается зеркало — в первый раз и потом
   const DARK = 12;                                 // темнота, с
   const FALL = 3;                                  // скорлупа осыпается
-  const RING = 130, CORE = 3, GAPS = [0.60, 0.82, 1.09], TURN = [0.95, -0.72, 0.5], SLOW = [0, 1.6, 3.8]; // большое колесо: радиус; витков в пружине; просвет от удара (рад) и ход колеса — сколько витков осталось
+  const CORE = 6, DEEP = 4, TURN = [-0.66, 0.60, -0.54, 0.48, -0.44, 0.40], PACE = [0.40, 0.48, 0.58, 0.70, 0.84, 1], SLOW = [0, 0.8, 1.6, 2.5, 3.5, 4.6]; // ран до конца; как кувыркается механизм, рад/с, и ход шестерён — сколько ещё осталось; насколько села музыка. Пока цела скорлупа, глубже DEEP сердце не ранить
+  const RHO = 0.62, ZOOM = 1.32, RING = 121;       // шестерни сходятся зубьями на этом радиусе (доли R); скорлупы нет — механизм расправляется, и мяч бьётся о круг RING, px
+  const LIFE = [4, 2, 1], PAY = [600, 300, 150], MOVE = 1.0, GATHER = 8; // сколько ударов держит большая, средняя, малая; очки; за сколько сердце перетягивает шестерню, с, и сколько их за раз
   const FAR = 455;                                 // дальше от середины не тянет: у ракетки мяч летит прямо
-  const THROUGH = 0.8, DRINK = 0.85;               // сколько мяч внутри: катясь по зубьям, падая в пружину
+  const THROUGH = 0.8, DRINK = 0.85, SPIT = 0.24;  // сколько мяч внутри: катясь по зубьям, падая к сердцу, вылетая от него
 
   const ROWS = [], PLATES = [];
   for (let b = 0; b < BELTS; b++) {
@@ -45,16 +50,30 @@
     for (const b of [p.b - 1, p.b + 1]) if (ROWS[b]) p.near.push(cell(b, p.lon));
   }
 
+  // Места шестерён: шесть больших — на гранях куба, восемь средних — на вершинах, двенадцать малых — на рёбрах. k — какая, z — ось,
+  // x — что у неё против нуля (место соседа), half — половина угла, под которым её видно из середины. Почему так — disco-works.js
+  const TEETH = [48, 30, 16], CORNER = Math.acos(1 / Math.sqrt(3)), MID = Math.atan2(Math.sin(CORNER), TEETH[0] / TEETH[1] + Math.cos(CORNER)), HALF = [CORNER - MID, MID, Math.PI / 4 - CORNER + MID];
+  const AXES = [[0, 0, 1], [1, 0, 0], [0, 1, 0]], SLOTS = [];
+  {
+    const unit = a => { const l = Math.hypot(...a); return a.map(c => c / l); }, two = [1, -1], add = (k, z, x) => SLOTS.push({ k, z: unit(z), x: unit(x), half: HALF[k] });
+    AXES.forEach((a, i) => { for (const s of two) add(0, a.map(c => c * s), AXES[(i + 1) % 3]); });
+    for (const x of two) for (const y of two) for (const z of two) add(1, [x, y, z], [2 * x, -y, -z]);
+    AXES.forEach((a, i) => { const b = AXES[(i + 1) % 3]; for (const s of two) for (const q of two) add(2, a.map((c, j) => c * s + b[j] * q), a.map((c, j) => c * s - b[j] * q)); });
+  }
+  // at — на каком месте, hp — сколько ещё держит; hot — только что ударили; move — сердце тянет её с места from
+  const fresh = () => SLOTS.map((s, i) => ({ i, k: s.k, at: i, hp: LIFE[s.k], hot: 0, move: null }));
+
   let api = null, seed = 1;
   const guest = () => D.Guests;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   rnd.range = (a, b) => a + (b - a) * rnd();
   rnd.pick = a => a[Math.floor(rnd() * a.length)];
 
-  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, FALL, WARN, LONG, FADE, DARK, THROUGH, DRINK, GAP, cell, from: null };
+  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, DEEP, ZOOM, RHO, SLOTS, HALF, AXES, LIFE, MOVE, TEETH, FALL, WARN, LONG, FADE, DARK, THROUGH, DRINK, SPIT, GAP, cell, fresh, from: null };
   D.init = a => { api = a; D.kit = { api, rnd, tell, crack, out }; };                 // kit — для гостей (disco-guests.js)
 
   D.start = G => {
+    if (!RIMS.length) rims(); // заранее: посреди боя это был бы пропущенный кадр
     seed = ((G.seed || 1) * 7919 + 17) % 2147483646 + 1;
     for (let i = 0; i < 5; i++) rnd();
     const g = G.disco = {
@@ -66,9 +85,11 @@
       stage: 'hush', at: 0,                        // hush — темно и тихо, dance, fall, ring; at — сколько длится
       lit: 0, out: 0, pull: 0, breath: 0, shake: 0, // горят ли прожекторы; темнота; тяга у шара, px/с²; завод 0…1
       now: null, next: 1e9, plan: [], told: {}, queue: [], home: [],
-      inside: [], fly: [], core: CORE, snap: 1, gap: Math.PI / 2, gapw: 0, turn: TURN[CORE - 1], whirl: 0, wheel: 0, rush: 0, glow: 0,
+      inside: [], fly: [], core: CORE, snap: 1, rush: 0, glow: 0,
+      gears: fresh(), loose: [],                   // шестерни; те, что вылетели и падают
+      roll: 0, turn: 0, whirl: 0,                  // механизм без скорлупы кувыркается: поворот вокруг взгляда, его ход и рывок от раны, рад/с
+      beat: 0, pain: 0,                            // сердце: где оно в своём ударе, 0…1; только что ранено
       waltz: 0, step: 0, ball: 0,                  // бал: сколько оборотов сделала пара, её ход (1 — обычный), сколько секунд танцуют
-      open: 0, hold: 0, shut: 0,                   // выбиты ли зубья большого колеса, 0…1; сколько с просвет ещё не зарастает; как быстро потом ping: 0, pinga: 0,
       run: rnd() * 6, pace: 0, key: 0,             // поворот шестерён и их ход, рад/с; поворот ключа
       wake: null, again: false, saved: 0,
     };
@@ -79,10 +100,16 @@
 
   // ---------- Где что ----------
   // Куда повернётся шар через t с
-  D.phi = (g, t = 0) => g.phi + (g.stage === 'hush' ? 0 : SPIN * t + g.kick * CALM * (1 - Math.exp(-t / CALM)) + guest().twist(g, t) + wound(g, t));
+  D.PACE = PACE;
+  const bare = g => g.stage === 'ring' && !(g.wake && g.wake.t > T.burst);         // скорлупы нет
+  const yaw = g => (bare(g) ? 0.25 : 1);
+  D.spin = g => (bare(g) ? TILT : g.stage === 'fall' ? lerp(SPIN, TILT, smooth(clamp(g.at / FALL, 0, 1))) : SPIN);
+  D.phi = (g, t = 0) => g.phi + (g.stage === 'hush' ? 0 : D.spin(g) * t + yaw(g) * g.kick * CALM * (1 - Math.exp(-t / CALM)) + guest().twist(g, t) + wound(g, t) + veer(g, t));
   // Завод проворачивает и сам шар: на сколько — за следующие t с
   const spun = t => SPUN * smooth(clamp((t - WARN * 0.7) / (LONG + FADE), 0, 1));
   const wound = (g, t) => { const e = g.now; return e?.kind === 'breath' && !e.choke ? spun(e.t + t) - spun(e.t) : 0; };
+  // Раненое сердце доворачивает механизм к краю целой стороной: на сколько — за следующие t с
+  const veer = (g, t) => { const e = g.veer, u = v => smooth(clamp(v / MOVE, 0, 1)); return e ? e.a * (u(e.t + t) - u(e.t)) : 0; };
   // Какое зеркало окажется на краю шара там, куда из середины смотрит (nx, ny), через t с
   D.rim = (g, nx, ny, t = 0) => {
     const lat = Math.asin(clamp(-ny, -1, 1)), b = clamp(Math.floor((Math.PI / 2 - lat) / Math.PI * BELTS), 0, BELTS - 1);
@@ -90,23 +117,48 @@
   };
   // Точка шара над зеркалом p: x, y — px поля, z — к зрителю
   D.spot = (g, p, r = R) => { const a = p.lon + g.phi, c = Math.cos(p.lat); return [X + r * c * Math.sin(a), Y - r * Math.sin(p.lat), r * c * Math.cos(a)]; };
-  // Радиус того, обо что бьётся мяч: шар, осыпающаяся скорлупа, большое колесо
+  // Радиус того, обо что бьётся мяч: шар, осыпающаяся скорлупа, шестерни
   D.size = g => (g.stage === 'ring' ? RING : g.stage === 'fall' ? U.lerp(R, RING, U.smooth(clamp(g.at / (FALL * 0.6), 0, 1))) : R);
-  D.gapAt = (g, t) => g.gap + g.turn * t + g.whirl * SETTLE * (1 - Math.exp(-t / SETTLE));
-  // Ширина просвета через t с: шкатулка чинит сама себя
-  const wide = (g, t) => GAPS[clamp(g.core - 1, 0, 2)] * clamp(g.open - Math.max(0, t - g.hold) * g.shut, 0, 1);
-  const inGap = (g, a, t, r) => Math.abs(diff(a - D.gapAt(g, t))) < wide(g, t) / 2 - 0.6 * r / RING;
+  // Как стоит механизм через t с: поворот вокруг взгляда и всё вместе — столбцы матрицы «оси шара → к зрителю» (x вправо, y вверх, z к нам)
+  D.roll = (g, t = 0) => g.roll + (bare(g) ? g.turn * t + g.whirl * SETTLE * (1 - Math.exp(-t / SETTLE)) : 0);
+  D.frame = (g, t = 0) => { const a = D.phi(g, t), b = D.roll(g, t), c = Math.cos(a), s = Math.sin(a), C = Math.cos(b), S = Math.sin(b); return [C * c, S * c, -s, -S, C, 0, C * s, S * s, c]; };
+  // Куда смотрит край экрана под углом a (y вниз) — в осях шара
+  D.toward = (g, a, t = 0) => { const f = D.frame(g, t), x = Math.cos(a), y = -Math.sin(a); return [f[0] * x + f[1] * y, f[3] * x + f[4] * y, f[6] * x + f[7] * y]; };
+  // Какая шестерня окажется через t с на краю механизма в направлении a (на экране, y вниз): мяч радиуса r летит туда по кругу size.
+  // null — ни одной, и мяч пройдёт к сердцу. Ту, что сердце ещё тянет по воздуху, он пролетает
+  D.under = (g, a, t, r, size) => {
+    const [dx, dy, dz] = D.toward(g, a, t);
+    let best = null, near = 0.9 * r / size;
+    for (const q of g.gears) {
+      if (q.hp <= 0 || (q.move && q.move.t + t < MOVE)) continue;
+      const s = SLOTS[q.at], z = s.z, m = Math.acos(clamp(dx * z[0] + dy * z[1] + dz * z[2], -1, 1)) - s.half;
+      if (m < near) { near = m; best = q; }
+    }
+    return best;
+  };
+  // Где середина места i: x, y — px поля, z — к зрителю; из чего видно, куда вылетать
+  D.place = (g, i) => { const f = D.frame(g), z = SLOTS[i].z, r = R * RHO * Math.cos(SLOTS[i].half) * D.zoom(g), at = c => f[c] * z[0] + f[3 + c] * z[1] + f[6 + c] * z[2]; return [X + r * at(0), Y - r * at(1), r * at(2)]; };
+  // Скорлупы нет — механизм расправляется
+  D.zoom = g => (bare(g) ? ZOOM : g.stage === 'fall' ? lerp(1, ZOOM, smooth(clamp((g.at - 0.5) / (FALL - 0.9), 0, 1))) : 1);
+  const layer = g => (g.stage === 'ring' ? RING : R * RHO); // круг, на котором мяч встречает шестерни
+  // Сердце: как сильно оно сейчас сжато, 0…1 — два толчка подряд, сильный и слабее. Чем хуже ему, тем чаще
+  const thump = (u, at, w) => { const q = (u - at) / w; return q < 0 ? Math.exp(-q * q * 4) : Math.exp(-q * q); };
+  D.pulse = g => Math.min(1, thump(g.beat, 0.12, 0.085) + 0.62 * thump(g.beat, 0.36, 0.10) + g.pain * (0.5 + 0.5 * Math.sin(g.t * 38)));
+  D.health = G => 1 - D.done(G);
 
-  D.left = G => { const g = G.disco; return g.wake || g.core <= 0 ? 0 : g.stage === 'ring' || g.stage === 'fall' ? g.core : Math.max(1, g.left - Math.floor(N * KEEP)) + CORE; };
+  D.left = G => { const g = G.disco; return g.wake || g.core <= 0 ? 0 : g.stage === 'ring' || g.stage === 'fall' ? g.core : Math.max(1, g.left - Math.floor(N * KEEP)) + g.core; };
   // Сколько сделано, 0…1
   D.done = G => {
     const g = G.disco;
     if (g.wake || g.core <= 0) return 1;
-    if (g.stage === 'ring' || g.stage === 'fall') return 0.7 + 0.1 * (CORE - g.core);
+    if (g.stage === 'ring' || g.stage === 'fall') return 0.6 + 0.05 * (CORE - g.core) + 0.07 * D.broken(g);
     let n = 0;
     for (let i = 0; i < N; i++) n += g.hp[i];
-    return Math.min(0.69, 0.7 * (2 * N - n) / (2 * N - 2 * N * KEEP * 0.75));
+    return Math.min(0.6, 0.52 * (2 * N - n) / (2 * N - 2 * N * KEEP * 0.75) + 0.07 * D.broken(g) + 0.02 * (CORE - g.core));
   };
+  // Какая доля механизма разбита, 0…1
+  const WHOLE = SLOTS.reduce((n, s) => n + LIFE[s.k], 0);
+  D.broken = g => { let n = 0; for (const q of g.gears) n += Math.max(0, q.hp); return 1 - n / WHOLE; };
   D.gem = G => G.disco.got;
   // Музыка полнеет, чем меньше зеркал
   const stage = g => (g.stage === 'ring' || g.stage === 'fall' ? 4 : g.left > N * 0.82 ? 1 : g.left > N * 0.6 ? 2 : 3);
@@ -153,9 +205,10 @@
     if (from + d >= max) return null;
     const px = x + d * dx - X, py = y + d * dy - Y, l = Math.hypot(px, py), t = (from + d) / v;
     D.met = from + d;
-    if (g.stage === 'ring') return inGap(g, Math.atan2(py, px), t, r) ? { kind: 'core' } : { kind: 'ringside' };
-    const i = D.rim(g, px / l, py / l, t);
-    return { kind: g.hp[i] || g.home.some(q => q.i === i && guest().lands(q) < t) ? 'mirrorlet' : 'hole', i };
+    const i = D.rim(g, px / l, py / l, t), whole = g.stage !== 'ring' && (g.hp[i] || g.home.some(q => q.i === i && guest().lands(q) < t));
+    if (whole || g.stage === 'fall') return { kind: whole ? 'mirrorlet' : 'hole', i };
+    const q = D.under(g, Math.atan2(py, px), t, r, layer(g));
+    return q ? { kind: g.stage === 'ring' ? 'gear' : 'hole', i, gear: q.i } : { kind: 'core', i };
   };
 
   // ---------- Удары ----------
@@ -226,31 +279,85 @@
     const nx = dx / r, ny = dy / r;
     if (b.vx * nx + b.vy * ny >= 0) { b.x = X + nx * q; b.y = Y + ny * q; return false; } // и так улетает
     if (g.stage === 'ring') {
-      if (inGap(g, Math.atan2(dy, dx), 0, b.r)) { swallow(G, b, true); return true; }
+      const a = Math.atan2(dy, dx), w = D.under(g, a, 0, b.r, RING);
+      if (!w) { swallow(G, b, true, a); return true; }
       bounce(G, b, nx, ny, q);
-      g.ping = 1; g.pinga = Math.atan2(dy, dx); g.shake = Math.min(1, g.shake + 0.3);
-      if (g.open < 0.35) smash(G, g.pinga, b);
-      else { api.sparks(b.x - nx * b.r, b.y - ny * b.r, 14, [1, 0.75, 0.45], 380); api.sfx('mirror', api.pan(b.x), 0); }
+      const n = b.nova > 0 ? 2 : 1; b.nova = 0;
+      g.shake = Math.min(1, g.shake + 0.35);
+      hurt(G, w, n, b.x - nx * b.r, b.y - ny * b.r, b);
       return true;
     }
     const i = D.rim(g, nx, ny);
-    if (g.stage === 'dance' && !g.hp[i]) { swallow(G, b, false); return true; }
+    if (g.stage === 'dance' && !g.hp[i]) { const a = Math.atan2(dy, dx); swallow(G, b, !D.under(g, a, 0, b.r, R * RHO), a); return true; }
     bounce(G, b, nx, ny, q);
     if (g.stage !== 'fall') strike(G, i, b);
     return true;
   };
-  // Зубья большого колеса вылетели: здесь теперь просвет, и свет лампы рвётся наружу
-  function smash(G, a, b) {
+  // ---------- Шестерни ----------
+  // Удар по шестерне: гнётся, трескается, теряет зубья — и вылетает
+  function hurt(G, q, n, x, y, b, quiet) {
     const g = G.disco;
-    g.gap = a; g.open = 1; g.hold = HOLD[g.core - 1]; g.shut = 1 / SHUT; g.gapw = wide(g, 0); g.shake = 1;
-    G.score += 200; api.popup(b.x, 200, 1, [1, 0.8, 0.5], b.y);
-    for (let k = 0; k < 11; k++) {
-      const q = a + (k / 10 - 0.5) * g.gapw, c = Math.cos(q), s = Math.sin(q), v = rnd.range(120, 300);
-      g.fly.push({ x: X + RING * c, y: Y + RING * s, z: 30, vx: c * v + rnd.range(-50, 50), vy: s * v - 120, w: rnd.range(-8, 8), wa: rnd() * TAU, a: rnd() * TAU, s: rnd.range(8, 12), form: 0.35 + 0.3 * rnd(), t: 0, max: 4.5, wet: false, gold: false });
-      api.sparks(X + (RING - 10) * c, Y + (RING - 10) * s, 5, [1, 0.72, 0.35], 460);
+    q.hp -= n; q.hot = 1;
+    if (q.hp <= 0) { knock(G, q, b, quiet); return; }
+    G.score += 100; api.popup(x, 100, 1, [1, 0.8, 0.5], y);
+    api.sparks(x, y, 16, [1, 0.74, 0.36], 420); api.shake(2.5);
+    const [gx, gy] = D.place(g, q.at), a = Math.atan2(y - Y, x - X);
+    for (let k = 0; k < 2 + q.k; k++) chip(g, x, y, a, 7 - q.k); // отлетели зубья
+    api.wave((x + gx) / 2, (y + gy) / 2, 90, false);
+    api.sfx('gearHit', api.pan(x), q.k);
+  }
+  const chip = (g, x, y, a, s) => { if (g.fly.length < 90) g.fly.push({ x, y, z: 20, vx: Math.cos(a) * rnd.range(60, 200) + rnd.range(-70, 70), vy: Math.sin(a) * rnd.range(60, 200) - 130, w: rnd.range(-9, 9), wa: rnd() * TAU, a: rnd() * TAU, s: rnd.range(0.7, 1.2) * s, form: 0.35 + 0.3 * rnd(), t: 0, max: 4.5, wet: false, gold: false, metal: true }); };
+  // Шестерня вылетает целиком, кувыркаясь, и тонет. Скорлупа ещё цела — вышибает и зеркала над собой
+  const LOOSE = 4;
+  function knock(G, q, b, quiet) {
+    const g = G.disco, s = SLOTS[q.at], [x, y, z] = D.place(g, q.at), l = Math.hypot(x - X, y - Y) || 1, nx = (x - X) / l, ny = (y - Y) / l, f = D.frame(g), side = nx < 0 ? -1 : 1;
+    q.hp = 0; q.hot = 0; q.move = null;
+    if (g.loose.length >= LOOSE) g.loose.shift();
+    const v = [150, 190, 240][s.k];
+    g.loose.push({ i: q.i, k: s.k, at: q.at, x, y, z, vx: nx * v * 0.8 + (b?.vx || 0) * 0.18 + side * 50, vy: ny * v * 0.55 + (b?.vy || 0) * 0.12 - 150, vz: 60, f, turn: [rnd.range(-1, 1), rnd.range(-1, 1), rnd.range(-0.5, 0.5)], w: [3.6, 4.8, 7][s.k], run: g.run, a: 0, t: 0, max: 7, wet: false, scale: D.zoom(g) });
+    G.score += PAY[s.k]; api.popup(x, PAY[s.k], 1, [1, 0.78, 0.4], y);
+    for (let k = 0; k < 6 - q.k; k++) chip(g, x + rnd.range(-20, 20), y + rnd.range(-20, 20), Math.atan2(ny, nx), 9 - 2 * q.k);
+    api.sparks(x, y, 26 - 6 * s.k, [1, 0.7, 0.32], 520); api.wave(x, y, [230, 170, 110][s.k], true); api.shake([8, 5, 3][s.k]); g.shake = 1;
+    api.sfx('gearOut', api.pan(x), s.k);
+    if (g.stage === 'dance') { // наружу — через ближний край скорлупы
+      const i = D.rim(g, nx, ny); if (g.hp[i]) out(G, i, 'hit', b);
+      for (const j of PLATES[i].near) if (s.k < 2 && g.hp[j] === 1) out(G, j, 'belt'); else crack(G, j);
     }
-    api.sfx('teeth', api.pan(b.x)); api.shake(6); api.wave(b.x, b.y, 170, true);
-    tell(G, 'teeth', AK.T('THE TEETH ARE OUT'), AK.T('Be quick: the box mends itself, and the gap closes'));
+    if (!quiet) tell(G, 'gear', AK.T('A GEAR IS OUT'), AK.T('Where there is no gear, the way to the heart is open'));
+  }
+  // Чей край: если шар повёрнут на phi, какие места видны по кругу и какую долю его каждое закрывает. Считается один раз
+  const TURNS = 96, RIMS = [];
+  function rims() {
+    for (let n = 0; n < TURNS; n++) {
+      const c = Math.cos(n / TURNS * TAU), s = Math.sin(n / TURNS * TAU), own = new Map();
+      for (let i = 0; i < 60; i++) {
+        const u = i / 60 * TAU, x = Math.cos(u) * c, y = Math.sin(u), z = Math.cos(u) * s; let best = -1, near = 9;
+        SLOTS.forEach((q, k) => { const m = Math.acos(clamp(x * q.z[0] + y * q.z[1] + z * q.z[2], -1, 1)) - q.half; if (m < near) { near = m; best = k; } });
+        own.set(best, (own.get(best) || 0) + 1 / 60);
+      }
+      RIMS.push(own);
+    }
+  }
+  // Что нужно закрыть, если довернуть на a: сразу и чуть погодя — механизм ведь идёт дальше
+  const brink = (g, a) => { const at = b => RIMS[((Math.round((D.phi(g, MOVE) + a + b) / TAU * TURNS) % TURNS) + TURNS) % TURNS], o = new Map(at(0)); for (const [k, v] of at(TILT * 6)) o.set(k, Math.max(v, o.get(k) || 0)); return o; };
+  // Сердце закрывается: доворачивает механизм туда, где целых шестерён хватит на весь край, и стягивает их на дыры. Первой — на ту, через
+  // которую его ударили (d — куда она смотрит, в осях шара), потом на самые широкие. Берёт того же размера, сперва крепкие. moved — сколько перетянуло, open — какая доля края осталась открытой
+  function guard(G, d) {
+    const g = G.disco, live = g.gears.filter(q => q.hp > 0), busy = new Set(live.map(q => q.at));
+    // чего не хватит: дыры по размерам, начиная с широких, и кем их закрыть
+    const plan = a => {
+      const need = brink(g, a), put = []; let open = 0;
+      for (const k of [0, 1, 2]) {
+        const holes = [...need].filter(([i]) => SLOTS[i].k === k && !busy.has(i)).sort((p, q) => q[1] - p[1]), free = live.filter(q => q.k === k && !q.move && !need.has(q.at)).sort((p, q) => q.hp - p.hp);
+        holes.forEach(([to, v], n) => { if (free[n]) put.push({ q: free[n], to, v }); else open += v; });
+      }
+      return { put, open, a };
+    };
+    let best = plan(0);
+    if (bare(g)) { for (let n = -18; n <= 18; n++) { const o = plan(n / TURNS * TAU); if (o.open + 0.02 * Math.abs(o.a) < best.open + 0.02 * Math.abs(best.a) - 1e-6) best = o; } if (best.a) g.veer = { a: best.a, t: 0 }; }
+    const off = i => { const z = SLOTS[i].z; return d ? Math.acos(clamp(d[0] * z[0] + d[1] * z[1] + d[2] * z[2], -1, 1)) - SLOTS[i].half : 0; };
+    best.put.sort((p, q) => (off(q.to) < 0.06) - (off(p.to) < 0.06) || q.v - p.v).slice(0, GATHER).forEach(({ q, to }, n) => { q.move = { from: q.at, t: -0.12 * n }; q.at = to; });
+    return { moved: Math.min(GATHER, best.put.length), open: best.open };
   }
   function bounce(G, b, nx, ny, q) {
     b.x = X + nx * q; b.y = Y + ny * q;
@@ -258,19 +365,19 @@
     b.precise = false;
   }
   // Мяч влетел внутрь
-  function swallow(G, b, core) {
-    const g = G.disco, a0 = Math.atan2(b.y - Y, b.x - X), v = Math.atan2(b.vy, b.vx), s = Math.sign(Math.sin(v - a0 - Math.PI)) || 1; // с какой стороны огибает
+  function swallow(G, b, core, a0) {
+    const g = G.disco, v = Math.atan2(b.vy, b.vx), s = Math.sign(Math.sin(v - a0 - Math.PI)) || 1; // с какой стороны огибает
     const at = { x: b.x, y: b.y, hide: true };
     b.precise = false; b.nova = 0;
     api.grab(b, at);
-    const q = { b, at, core, t: 0, T: core ? DRINK : THROUGH, a0, s, a1: a0 + (core ? s * TAU * 1.1 : Math.PI + s * 0.42), r0: D.size(g), cog: 0 };
+    const q = { b, at, core, t: 0, T: core ? DRINK : THROUGH, a0, s, a1: a0 + (core ? s * TAU * 1.1 : Math.PI + s * 0.42), r0: D.size(g), cog: 0, way: D.toward(g, a0) };
     g.inside.push(q);
-    if (core) { api.sfx('gulp', 0); if (g.core === 1) api.finale(); return; }
+    if (core) { api.sfx('gulp', 0); if (g.core === 1 && g.stage === 'ring') api.finale(); return; }
     api.sfx('cog', api.pan(b.x), 0);
-    if (g.now?.kind === 'breath' && !g.now.choke && g.now.t > WARN + 0.3 && g.now.t < WARN + LONG) choke(G, a0);
+    if (g.now?.kind === 'breath' && !g.now.choke && g.now.t > WARN + 0.3 && g.now.t < WARN + LONG) choke(G, a0, b);
   }
   // Шестерни заклинило: с шара срывает целый пояс, а зеркала, что летели обратно, падают
-  function choke(G, a) {
+  function choke(G, a, b0) {
     const g = G.disco, lat = Math.asin(clamp(-Math.sin(a), -1, 1));
     let b = clamp(Math.floor((Math.PI / 2 - lat) / Math.PI * BELTS), 1, BELTS - 2);
     // пояс, где ещё есть что терять
@@ -285,25 +392,33 @@
     api.sfx('jam', 0); api.shake(9); api.wave(X, Y, 300, true); g.shake = 1;
     for (let k = 0; k < 22; k++) { const w = k / 22 * TAU; api.sparks(X + 60 * Math.cos(w), Y + 60 * Math.sin(w), 1, [1, 0.72, 0.3], 420); }
     if (!G.demo) api.banner(AK.T('THE GEARS JAMMED!'), AK.T('A whole belt of mirrors is torn off'));
+    const w = D.under(g, a, 0, b0.r, R * RHO); if (w) hurt(G, w, 2, X + R * RHO * Math.cos(a), Y + R * RHO * Math.sin(a), b0, true); // и сама шестерня еле держится
   }
   const COGS = 9;
   function travel(G, dt) {
     const g = G.disco;
     for (const q of g.inside) {
       q.t += dt;
-      const u = Math.min(1, q.t / q.T), a = q.a0 + (q.a1 - q.a0) * (q.core ? u ** 1.6 : u), n = Math.floor(u * COGS);
+      const u = Math.min(1, q.t / q.T), at = (r, a) => { q.at.x = q.b.x = X + r * Math.cos(a); q.at.y = q.b.y = Y + r * Math.sin(a); };
+      if (q.back) { // сердце отбросило мяч в ту же дыру
+        at(lerp(q.r1, q.r0 + q.b.r, u), q.a2 + diff(q.a3 - q.a2) * smooth(u));
+        if (u >= 1) { q.over = true; leave(G, q, q.a3, q.s * 0.12); flinch(G, q); }
+        continue;
+      }
+      const a = q.a0 + (q.a1 - q.a0) * (q.core ? u ** 1.6 : u), n = Math.floor(u * COGS);
       // катится по зубьям: на каждом подпрыгивает и звенит
-      const r = q.core ? q.r0 * (0.2 + 0.8 * (1 - u) ** 0.8) : q.r0 * (0.60 + 0.40 * (2 * u - 1) ** 6) + 5 * Math.abs(Math.sin(Math.PI * u * COGS)) * Math.sin(Math.PI * u);
-      q.at.x = q.b.x = X + r * Math.cos(a); q.at.y = q.b.y = Y + r * Math.sin(a);
-      if (!q.core && n > q.cog && n < COGS) { q.cog = n; g.pace += 1.1 * q.s; api.sfx('cog', api.pan(q.b.x), n); }
+      at(q.core ? q.r0 * (0.2 + 0.8 * (1 - u) ** 0.8) : q.r0 * (0.60 + 0.40 * (2 * u - 1) ** 6) + 5 * Math.abs(Math.sin(Math.PI * u * COGS)) * Math.sin(Math.PI * u), a);
+      if (!q.core && n > q.cog && n < COGS) {
+        q.cog = n; g.pace += 1.1 * q.s; api.sfx('cog', api.pan(q.b.x), n);
+        if (n === 1) { const w = D.under(g, a, 0, q.b.r, R * RHO); if (w) hurt(G, w, 1, q.b.x, q.b.y, null); } // на какую упал, та и пострадала
+      }
       if (u < 1) continue;
-      q.over = true;
-      if (q.core) hitCore(G, q); else exit(G, q);
+      if (q.core) hitCore(G, q); else { q.over = true; exit(G, q); }
     }
     if (g.inside.some(q => q.over)) g.inside = g.inside.filter(q => !q.over);
   }
   function leave(G, q, a, tilt) {
-    const v = api.speed(), r = D.size(G.disco) + q.b.r + 1, d = a + tilt;
+    const v = api.speed(), r = q.r0 + q.b.r + 1, d = a + tilt;
     q.b.x = q.at.x = X + r * Math.cos(a); q.b.y = q.at.y = Y + r * Math.sin(a);
     api.toss(q.b, v * Math.cos(d), v * Math.sin(d));
   }
@@ -316,18 +431,28 @@
     api.sparks(q.b.x, q.b.y, 22, [1, 0.85, 0.6], 460);
     api.sfx('sling', api.pan(q.b.x));
   }
-  // Мяч долетел до пружины: лопается виток, и музыка садится
+  // Мяч ударил в сердце: лопается виток, музыка садится, и мяч отбрасывает в ту же дыру
   function hitCore(G, q) {
     const g = G.disco;
-    g.core--; g.snap = 0; g.shake = 1;
-    G.score += 2000; api.popup(X, 2000, CORE - g.core, [1, 0.8, 0.5], Y);
-    api.wave(X, Y, 420, true); api.shake(12);
+    q.wound = g.stage !== 'dance' || g.core > DEEP; if (q.wound) g.core--;
+    g.snap = 0; g.shake = 1; g.pain = 1; g.beat = 0.1;
+    G.score += 2000; api.popup(X, 2000, CORE - g.core, [1, 0.6, 0.4], Y);
+    api.wave(X, Y, 420, true); api.shake(12); api.sparks(X, Y, 34, [1, 0.42, 0.2], 560);
     api.sfx('coil', 0, CORE - g.core);
     if (g.core <= 0) { q.over = true; q.b.grip = q.at; q.at.x = X; q.at.y = Y; return; }
     if (!G.demo) AK.A.drag(SLOW[CORE - g.core], 0.9);
-    g.whirl = 11 * Math.sign(TURN[g.core - 1]); g.hold = 0; g.shut = 1 / 0.7; // колесо сорвалось, просвет затянуло
-    leave(G, q, Math.PI / 2 + rnd.range(-0.5, 0.5), 0);
-    if (!G.demo) api.banner(AK.T('COIL {0} OF {1} SNAPPED', CORE - g.core, CORE), AK.T('The waltz slows down. Break the wheel again'));
+    const f = D.frame(g, SPIT), d = q.way, vx = f[0] * d[0] + f[3] * d[1] + f[6] * d[2], vy = f[1] * d[0] + f[4] * d[1] + f[7] * d[2]; // дыра за это время чуть ушла
+    Object.assign(q, { back: true, t: 0, T: SPIT, r1: q.r0 * 0.2, a2: q.a1, a3: Math.hypot(vx, vy) > 0.3 ? Math.atan2(-vy, vx) : q.a0 });
+  }
+  // …и сразу за ним сердце закрывается, а механизм срывается с места
+  function flinch(G, q) {
+    const g = G.disco, shell = g.stage === 'dance', { moved, open } = guard(G, q.way), n = AK.T('Hits left: {0}', g.core);
+    if (shell) { api.sfx('mirror', 0, 1); for (let i = 0; i < N; i++) if (rnd() < 0.3) crack(G, i, true); } // волна прошла по скорлупе: зеркала треснули
+    else { g.turn = TURN[g.core - 1]; g.whirl = 8 * Math.sign(g.turn); }
+    if (G.demo) return;
+    if (!q.wound) api.banner(AK.T('THE SHELL SHIELDS THE HEART'), AK.T('Break the mirrors first'));
+    else if (moved && !g.told.guard) tell(G, 'guard', AK.T('THE HEART IS STRUCK'), AK.T('It gathers its gears around itself. Knock them out too'));
+    else api.banner(AK.T('THE HEART IS STRUCK'), open < 0.25 ? n : AK.T('It has nothing left to hide behind') + '. ' + n);
   }
 
   // ---------- События ----------
@@ -369,7 +494,7 @@
     if (!g.got) g.lost = true;
     api.sfx('collapse', 0); api.shake(8);
     D.tune(G);
-    tell(G, 'fall', AK.T('THE SHELL IS GONE'), AK.T('Knock the teeth out of the big wheel and hit the spring through the gap'));
+    tell(G, 'fall', AK.T('THE SHELL IS GONE'), AK.T('The gears guard the heart. Knock them out and strike it'));
   }
 
   // ---------- Шаг ----------
@@ -377,11 +502,12 @@
     const g = G.disco;
     g.t += dt; g.at += dt;
     if (g.again && G.focus) { G.focus.clean = false; g.again = false; }
-    if (g.stage !== 'hush') { g.kick *= Math.exp(-dt / CALM); g.phi += (SPIN + g.kick) * dt; }
+    if (g.veer) { g.phi += veer(g, dt); if ((g.veer.t += dt) >= MOVE) g.veer = null; }
+    if (g.stage !== 'hush') { g.kick *= Math.exp(-dt / CALM); g.phi += (D.spin(g) + yaw(g) * g.kick) * dt; }
     g.lit += ((g.stage === 'hush' ? 0 : 1) - g.lit) * (1 - Math.exp(-dt * 3.5));
     g.flash = Math.max(0, (g.flash || 0) - dt * 1.4);
     g.shake = Math.max(0, g.shake - dt * 1.8);
-    g.ping = Math.max(0, g.ping - dt * 2.4);
+    machine(G, dt);
     g.snap = Math.min(1, g.snap + dt / 0.8);
     if (g.rush > 0 && (g.rush -= dt) <= 0) AK.A.drag(0, 2.5);
     works(g, dt); guest().waltz(g, dt);
@@ -393,15 +519,8 @@
     if (g.queue.length) g.queue = g.queue.filter(q => !q.over);
     if (g.wake) waking(G, dt); else { travel(G, dt); events(G, dt); guest().after(G, dt); }
     if (g.stage === 'fall') shed(G, dt);
-    if (g.stage === 'ring') {
-      const n = Math.ceil(g.gapw * TEETH / TAU);
-      g.gap = wrap(g.gap + (g.turn + g.whirl) * dt); g.wheel += (g.turn + g.whirl) * dt; g.whirl *= Math.exp(-dt / SETTLE);
-      if (g.hold > 0) g.hold -= dt; else g.open = Math.max(0, g.open - g.shut * dt);
-      g.gapw = wide(g, 0);
-      if (!g.wake && Math.ceil(g.gapw * TEETH / TAU) < n) api.sfx('ratchet', 0, 12 + n); // зуб встал на место
-    }
-    const k = (CORE - g.core) / CORE, way = TURN[clamp(g.core - 1, 0, 2)], f = 1 - Math.exp(-dt * 1.6);
-    g.turn += (way - g.turn) * f; g.glow += (k - g.glow) * f;
+    if (bare(g)) { const k = Math.exp(-dt / SETTLE); g.roll = diff(g.roll + g.turn * dt + g.whirl * SETTLE * (1 - k)); g.whirl *= k; }
+    g.glow += ((CORE - g.core) / CORE - g.glow) * (1 - Math.exp(-dt * 1.6));
     g.out += ((g.now?.kind === 'dark' && g.now.t < DARK ? 1 : 0) - g.out) * (1 - Math.exp(-dt * 5));
     g.breath = g.now?.kind === 'breath' ? (g.now.choke ? g.breath * Math.exp(-dt * 6) : surge(g.now.t)) : g.breath * Math.exp(-dt * 6);
     g.pull = pull(g, 0);
@@ -414,19 +533,56 @@
   // Ход механизма: играет — крутится, заводится — бежит назад, заклинило — стоит, лопнул виток — медленнее
   function works(g, dt) {
     const w = g.wake, e = g.now?.kind === 'breath' ? g.now : null, stop = w && w.t < T.burst;
-    const want = w ? (stop ? 0 : 0.25) : e?.choke ? 0 : e ? -2.6 * g.breath - 0.2 : 0.55 * [0.45, 0.72, 1][clamp(g.core - 1, 0, 2)];
+    const want = w ? (stop ? 0 : 0.25) : e?.choke ? 0 : e ? -2.6 * g.breath - 0.2 : 0.55 * PACE[clamp(g.core - 1, 0, CORE - 1)];
     g.pace += (want - g.pace) * (1 - Math.exp(-dt * (stop ? 2.2 : 4)));
     g.run += g.pace * dt;
     // ключ: пока играет — раскручивается, заводится — щёлкает назад
     if (e && !e.choke) { const u = clamp((e.t - 0.1) / (WARN + LONG), 0, 1) * 26, n = Math.floor(u); g.key += (n + smooth(clamp((u - n) * 2.5, 0, 1)) - (e.turned || 0)) * 0.62; if (n > (e.clicks ?? 0)) { e.clicks = n; api.sfx('ratchet', 0, n); } e.turned = n + smooth(clamp((u - n) * 2.5, 0, 1)); }
-    else g.key -= (stop ? 0.5 * Math.exp(-w.t * 2) : e ? 0 : 0.5 * [0.45, 0.72, 1][clamp(g.core - 1, 0, 2)]) * dt;
+    else g.key -= (stop ? 0.5 * Math.exp(-w.t * 2) : e ? 0 : 0.5 * PACE[clamp(g.core - 1, 0, CORE - 1)]) * dt;
+  }
+  // Сердце бьётся, перетянутые шестерни садятся на место, вылетевшие падают
+  const spinBy = (f, [x, y, z], a) => { // повернуть тело вокруг оси
+    const l = Math.hypot(x, y, z) || 1, c = Math.cos(a), s = Math.sin(a), o = []; x /= l; y /= l; z /= l;
+    for (let i = 0; i < 9; i += 3) { const p = f[i], q = f[i + 1], r = f[i + 2], d = (x * p + y * q + z * r) * (1 - c); o.push(p * c + (y * r - z * q) * s + x * d, q * c + (z * p - x * r) * s + y * d, r * c + (x * q - y * p) * s + z * d); }
+    return o;
+  };
+  function machine(G, dt) {
+    const g = G.disco, w = g.wake, hurtBy = D.done(G), was = g.beat;
+    g.pain = Math.max(0, g.pain - dt / 1.3);
+    // от одного удара в три доли вальса до удара в каждую
+    if (g.stage !== 'hush') g.beat += dt * lerp(0.62, 1.87, hurtBy ** 1.3) * (w ? Math.max(0, 1 - w.t / T.black) : 1);
+    if (was < 0.12 && g.beat >= 0.12 && !G.demo && (g.stage === 'ring' || g.out > 0.5 || w)) api.sfx('heartbeat', 0, hurtBy);
+    if (g.beat >= 1) g.beat -= 1;
+    for (const q of g.gears) {
+      if (q.hot > 0) q.hot = Math.max(0, q.hot - dt * 2.4);
+      if (!q.move || (q.move.t += dt) < MOVE) continue;
+      q.move = null;
+      const [x, y] = D.place(g, q.at); q.hot = 0.8; g.shake = Math.max(g.shake, 0.6);
+      api.sfx('clasp', api.pan(x), q.k); api.sparks(x, y, 14, [1, 0.78, 0.45], 300); api.wave(x, y, 110, false); api.shake(4);
+    }
+    for (const c of g.loose) {
+      c.t += dt; c.a += c.w * dt; c.f = spinBy(c.f, c.turn, c.w * dt);
+      c.vy += (c.wet ? 90 : 620) * dt;
+      if (c.wet) { const k = Math.exp(-dt * 2.4); c.vx *= k; c.vy *= k; c.w *= Math.exp(-dt * 0.9); }
+      else if (c.y > G.surfAt(clamp(c.x, G.L, G.R)) - 10) {
+        c.wet = true; c.vy *= 0.45; c.max = c.t + 3.2;
+        if (AK.Water.on) { const n = [1, 0.7, 0.45][c.k]; AK.Water.splash(c.x, c.y, 0.95 * n, 30 * n); AK.Water.splash(c.x - 26 * n, c.y, 0.5 * n, 10 * n); AK.Water.splash(c.x + 26 * n, c.y, 0.5 * n, 10 * n); }
+        api.sfx('gearSink', api.pan(c.x), c.k);
+      }
+      c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
+      if (c.x < G.L + 20 || c.x > G.R - 20) { c.x = clamp(c.x, G.L + 20, G.R - 20); c.vx *= -0.5; }
+      if (c.y > G.H + AK.Deep.depth + 60) c.t = c.max;
+    }
+    if (g.loose.some(c => c.t >= c.max)) g.loose = g.loose.filter(c => c.t < c.max);
   }
   // Зеркала сыплются в воду
   function shed(G, dt) {
     const g = G.disco;
+    if (g.at > 0.35 && g.at - dt <= 0.35) { g.loose.push({ wheel: true, i: -1, k: 0, at: 0, x: X, y: Y, z: 0, vx: 26 * rnd.pick([-1, 1]), vy: -60, vz: 40, f: D.frame(g), turn: [1, 0.25, 0.1], w: 1.5, run: g.run, a: 0, t: 0, max: 9, wet: false, scale: 1 }); api.shake(6); } // большое колесо держало скорлупу — и падает вместе с ней
     if (g.at > 0.9 && g.at < 2.4 && rnd() < dt * 16 && AK.Water.on) { const x = X + rnd.range(-150, 150); AK.Water.splash(x, G.surfAt(x), 0.3, 7); }
     if (g.at < FALL) return;
-    g.stage = 'ring'; g.at = 0;
+    g.stage = 'ring'; g.at = 0; g.turn = TURN[g.core - 1]; g.whirl = -g.turn; // трогается плавно
+    guard(G, null);
     if (!g.got && !G.demo) api.banner(AK.T('THE GOLD MIRROR IS GONE'), AK.T('One star is lost: it sank with the shell'));
   }
   function flying(G, dt) {
@@ -452,7 +608,7 @@
   const T = D.T = { black: 1.5, burst: 2.6, name: 3.4, sink: 5.3, land: 7.3, bow: 5.6, free: 8.4, end: 10.6 }, KEY = D.KEY = { big: 1.85, small: 0.86, up: 32, foot: 27 };
   D.wake = G => {
     const g = G.disco;
-    g.now = null; g.queue.length = 0; g.inside.length = 0; g.home.length = 0;
+    g.now = null; g.beat = 0.05; g.queue.length = 0; g.inside.length = 0; g.home.length = 0;
     if (!g.ruin) g.ruin = g.hp.slice();
     g.wake = { t: 0 };
     for (const b of G.balls) { b.grip = { x: X, y: Y, hide: true }; b.nova = 0; }
@@ -464,7 +620,7 @@
     w.t += dt;
     if (past(T.burst)) {
       api.sfx('bloom', 0); api.wave(X, Y, 560, true); api.shake(10); g.flash = 1;
-      g.hp.fill(2); g.gone.fill(0); g.left = N; g.kick = KICK_MAX;
+      g.hp.fill(2); g.gone.fill(0); g.left = N; g.kick = KICK_MAX; g.gears = fresh(); g.loose.length = 0; g.roll = 0;
       w.key = { x: X, y: Y - R - KEY.up, s: 1, a: g.key, tilt: 0, held: 0 };
     }
     if (past(T.name)) { api.sfx('gold', 0, 5); if (!G.demo) api.banner(AK.T('THE WINDING KEY'), AK.T('Nobody will wind the box again. The dancers are free')); }
@@ -484,9 +640,20 @@
   D.save = G => {
     const g = G.disco;
     if (g.wake || g.stage === 'hush') return null;
-    return { hp: [...g.hp].join(''), gold: g.gold, got: g.got ? 1 : 0, lost: g.lost ? 1 : 0, core: g.stage === 'ring' || g.stage === 'fall' ? g.core : 0, plan: [...(guest().is(g.now?.kind) && !g.now.hit ? [g.now.kind] : []), ...g.plan].join(' '), breaths: g.breaths || 0, score: G.score, done: +D.done(G).toFixed(3) };
+    return { hp: [...g.hp].join(''), gold: g.gold, got: g.got ? 1 : 0, lost: g.lost ? 1 : 0, core: g.stage === 'ring' || g.stage === 'fall' ? g.core : 0, cuts: CORE - g.core, plan: [...(guest().is(g.now?.kind) && !g.now.hit ? [g.now.kind] : []), ...g.plan].join(' '), breaths: g.breaths || 0, gears: g.gears.map(q => q.at.toString(36) + Math.max(0, q.hp)).join(''), score: G.score, done: +D.done(G).toFixed(3) };
   };
-  D.valid = o => !!o && typeof o.hp === 'string' && o.hp.length === N && /^[012]+$/.test(o.hp) && PLATES[o.gold] !== undefined && o.done > 0 && o.done < 1 && o.core >= 0 && o.core <= CORE;
+  D.valid = o => !!o && typeof o.hp === 'string' && o.hp.length === N && /^[012]+$/.test(o.hp) && PLATES[o.gold] !== undefined && o.done > 0 && o.done < 1 && o.core >= 0 && o.core <= CORE && (o.gears === undefined || !!gearsOf(o.gears)) && (o.cuts === undefined || (Number.isInteger(o.cuts) && o.cuts >= 0 && o.cuts < CORE));
+  // Запись шестерён — по две буквы: место и сколько ещё держит
+  function gearsOf(t) {
+    if (typeof t !== 'string' || !/^([0-9a-p][0-4]){26}$/.test(t)) return null;
+    const list = fresh(), busy = new Set();
+    for (const [i, q] of list.entries()) {
+      q.at = parseInt(t[i * 2], 36); q.hp = Number(t[i * 2 + 1]);
+      if (SLOTS[q.at].k !== q.k || q.hp > LIFE[q.k] || (q.hp && busy.has(q.at))) return null;
+      if (q.hp) busy.add(q.at);
+    }
+    return list;
+  }
   function resume(G, o) {
     const g = G.disco;
     for (let i = 0; i < N; i++) { g.hp[i] = Number(o.hp[i]); if (!g.hp[i]) { g.gone[i] = 1; g.left--; } }
@@ -495,8 +662,10 @@
     g.plan = typeof o.plan === 'string' ? o.plan.split(' ').filter(k => k === 'breath' || k === 'dark' || guest().is(k)) : g.plan.slice(g.plan.length - clamp(Number(o.plan) || 0, 0, g.plan.length));
     if (g.left < N) g.next = GAP * 0.6;
     Object.assign(g.told, { wake: 1, hole: 1 });
+    if (o.gears) g.gears = gearsOf(o.gears);
+    if (D.broken(g) > 0) g.told.gear = 1;
     if (o.core) { g.stage = 'ring'; g.core = o.core; g.ruin = g.hp.slice(); g.glow = (CORE - g.core) / CORE; g.turn = TURN[g.core - 1]; g.told.fall = 1; }
-    else g.stage = 'dance';
+    else { g.stage = 'dance'; g.core = Math.max(DEEP, CORE - (o.cuts || 0)); g.glow = (CORE - g.core) / CORE; } // раны, что сердце получило ещё под скорлупой
     g.lit = 1; g.again = true; g.saved = o.done;
     G.score = Math.max(0, Number(o.score) || 0);
   }
