@@ -88,7 +88,7 @@
       inside: [], fly: [], core: CORE, snap: 1, rush: 0, glow: 0,
       gears: fresh(), loose: [],                   // шестерни; те, что вылетели и падают
       roll: 0, turn: 0, whirl: 0,                  // механизм без скорлупы кувыркается: поворот вокруг взгляда, его ход и рывок от раны, рад/с
-      beat: 0, pain: 0,                            // сердце: где оно в своём ударе, 0…1; только что ранено
+      beat: 0, knock: false, pain: 0,              // сердце: где оно в своём ударе, 0…1; только что ранено
       waltz: 0, step: 0, ball: 0,                  // бал: сколько оборотов сделала пара, её ход (1 — обычный), сколько секунд танцуют
       run: rnd() * 6, pace: 0, key: 0,             // поворот шестерён и их ход, рад/с; поворот ключа
       wake: null, again: false, saved: 0,
@@ -143,8 +143,12 @@
   const layer = g => (g.stage === 'ring' ? RING : R * RHO); // круг, на котором мяч встречает шестерни
   // Сердце: как сильно оно сейчас сжато, 0…1 — два толчка подряд, сильный и слабее. Чем хуже ему, тем чаще
   const thump = (u, at, w) => { const q = (u - at) / w; return q < 0 ? Math.exp(-q * q * 4) : Math.exp(-q * q); };
-  D.pulse = g => Math.min(1, thump(g.beat, 0.12, 0.085) + 0.62 * thump(g.beat, 0.36, 0.10) + g.pain * (0.5 + 0.5 * Math.sin(g.t * 38)));
+  const LUB = 0.12, DUB = 0.36;
+  D.pulse = g => Math.min(1, thump(g.beat, LUB, 0.085) + 0.62 * thump(g.beat, DUB, 0.10) + g.pain * (0.5 + 0.5 * Math.sin(g.t * 38)));
   D.health = G => 1 - D.done(G);
+  // Бьётся оно в доли вальса: пока шар цел — раз в такт, дальше всё чаще. done — сколько сделано, от него — на сколько долей один удар
+  const STRIDE = [[0.80, 0.75], [0.70, 1], [0.35, 1.5], [0.15, 2], [0, 3]], BPM = 112;
+  D.stride = done => STRIDE.find(q => done >= q[0])[1];
 
   D.left = G => { const g = G.disco; return g.wake || g.core <= 0 ? 0 : g.stage === 'ring' || g.stage === 'fall' ? g.core : Math.max(1, g.left - Math.floor(N * KEEP)) + g.core; };
   // Сколько сделано, 0…1
@@ -546,13 +550,26 @@
     for (let i = 0; i < 9; i += 3) { const p = f[i], q = f[i + 1], r = f[i + 2], d = (x * p + y * q + z * r) * (1 - c); o.push(p * c + (y * r - z * q) * s + x * d, q * c + (z * p - x * r) * s + y * d, r * c + (x * q - y * p) * s + z * d); }
     return o;
   };
+  // Удар сердца: свет и звук. Музыку слышно — идёт за ней: сбилось (рана, пауза, замедление) — нагоняет, чуть спеша или медля
+  function heart(G, dt, hurtBy) {
+    const g = G.disco, w = g.wake, A = AK.A, span = D.stride(hurtBy), pace = G.pace || 1, now = !w && pace > 0.9 && A.ready && A.playing && A.musicOn ? AK.Music.clock(A.now()) : null, song = now?.piece === 'disco' ? now : null;
+    let rate = (song ? song.bpm : BPM * 2 ** (-SLOW[clamp(CORE - g.core, 0, CORE - 1)] / 12)) / 60 / span * (w ? Math.max(0, 1 - w.t / T.black) : 1);
+    if (song) { const e = (song.bar * 3 + song.pos) / span + LUB - g.beat; rate *= clamp(1 + 3 * (e - Math.round(e)), 0.55, 1.7); }
+    g.beat = (g.beat + dt * rate) % 1;
+    if (rate < 0.1 || G.demo) return;
+    // звук выходит из динамика с задержкой: заказан раньше ровно на неё, чтобы толчок попал во вспышку
+    const left = (LUB - g.beat + 1) % 1, late = A.ready ? Math.min(0.25, A.lag()) : 0;
+    if (left > 0.5) g.knock = false;
+    else if (!g.knock && left / rate / pace <= late + 0.03) {
+      g.knock = true;
+      const seen = g.stage === 'dance' ? Math.min(1, (1 - g.left / N) / (1 - KEEP)) : 1;
+      api.sfx('heartbeat', 0, hurtBy, Math.max(seen, g.out), left / rate / pace, (DUB - LUB) / rate / pace);
+    }
+  }
   function machine(G, dt) {
-    const g = G.disco, w = g.wake, hurtBy = D.done(G), was = g.beat;
+    const g = G.disco, w = g.wake, hurtBy = D.done(G);
     g.pain = Math.max(0, g.pain - dt / 1.3);
-    // от одного удара в три доли вальса до удара в каждую
-    if (g.stage !== 'hush') g.beat += dt * lerp(0.62, 1.87, hurtBy ** 1.3) * (w ? Math.max(0, 1 - w.t / T.black) : 1);
-    if (was < 0.12 && g.beat >= 0.12 && !G.demo && (g.stage === 'ring' || g.out > 0.5 || w)) api.sfx('heartbeat', 0, hurtBy);
-    if (g.beat >= 1) g.beat -= 1;
+    if (g.stage !== 'hush') heart(G, dt, hurtBy);
     for (const q of g.gears) {
       if (q.hot > 0) q.hot = Math.max(0, q.hot - dt * 2.4);
       if (!q.move || (q.move.t += dt) < MOVE) continue;

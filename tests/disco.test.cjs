@@ -231,6 +231,31 @@ test('чем хуже шару, тем меньше у сердца здоров
   const slow = drag.filter(q => q > 0); assert.ok(slow.length >= 5 && slow.every((q, i) => !i || q >= slow[i - 1]), 'вальс садится: ' + drag.join());
 });
 
+test('стук слышно в каждый удар сердца: за скорлупой глухой, с дырами ближе; пока темно и после финала — тихо', () => {
+  const { AK, G, D, g, ring, shoot, lose, secs } = start(), beats = [];
+  AK.A.heartbeat = (pan, k, open, left, gap) => beats.push({ k, open, left, gap, t: g.t, beat: g.beat });
+  secs(3); assert.equal(beats.length, 0, 'до первого удара по шару тихо');
+  const heard = t => { beats.length = 0; const p = []; secs(t, () => { p.push(D.pulse(g)); }); return p.filter((v, i) => i && v > 0.75 && v >= p[i - 1] && v > p[i + 1]).length; };
+  g.stage = 'dance'; g.lit = 1; g.next = 1e8;
+  let n = heard(10); assert.ok(n >= 5 && Math.abs(beats.length - n) <= 1, `вспышек ${n}, ударов ${beats.length}`); assert.equal(beats[0].open, 0); const deaf = beats[0];
+  lose(60); n = heard(8); assert.ok(Math.abs(beats.length - n) <= 1, `дыры: вспышек ${n}, ударов ${beats.length}`); assert.ok(beats[0].open > 0.3 && beats[0].open < 1); assert.ok(beats[0].k > deaf.k);
+  ring(4); n = heard(8); assert.ok(Math.abs(beats.length - n) <= 1, `без скорлупы: вспышек ${n}, ударов ${beats.length}`); assert.equal(beats[0].open, 1);
+  for (const b of beats) { const rate = (0.36 - 0.12) / b.gap; assert.ok(b.left >= 0 && b.left < 0.06 && Math.abs(b.beat + b.left * rate - 0.12) < 0.03, 'звук заказан ровно ко вспышке: ' + JSON.stringify(b)); }
+  ring(1); for (const q of g.gears) q.hp = 0; assert.ok(shoot(1)); beats.length = 0; assert.ok(secs(6, () => g.wake), 'последняя рана'); secs(4); const last = beats.length; assert.ok(last <= 5, 'стукнуло ещё пару раз: ' + last); secs(4); assert.equal(beats.length, last, 'и смолкло');
+});
+
+test('сердце бьётся в доли вальса, а сбилось — нагоняет', () => {
+  const { AK, D, g, ring, lose, secs } = start(), A = AK.A, hits = []; let song = 'disco', bpm = 112, beat = 100.4;
+  Object.assign(A, { ready: true, playing: true, musicOn: true, now: () => 0, lag: () => 0.12 });
+  AK.Music = Object.assign(AK.Music || {}, { clock: () => ({ piece: song, bpm, bar: Math.floor(beat / 3) % 16, pos: beat % 3 }) });
+  A.heartbeat = (pan, k, open, left) => hits.push(((Math.floor(beat / 3) % 16) * 3 + beat % 3 + left * bpm / 60) / D.stride(D.done(e.G)));
+  const e = { G: AK.G }, run = t => secs(t, () => { beat += bpm / 60 / 60; }), off = () => Math.max(...hits.map(h => Math.abs(h - Math.round(h)))) * D.stride(D.done(e.G)) * 60 / bpm;
+  const locked = name => { run(5); hits.length = 0; run(5); assert.ok(hits.length >= 2, name); assert.ok(off() < 0.04, `${name}: мимо доли на ${off().toFixed(3)} с`); };
+  g.stage = 'dance'; g.lit = 1; g.next = 1e8; locked('цел'); lose(60); locked('дыры'); ring(6); locked('без скорлупы');
+  g.beat = 0.1; bpm = 97; ring(3); locked('после раны вальс медленнее'); bpm = 86; ring(1); locked('последняя');
+  song = 'puzzle'; hits.length = 0; run(4); assert.ok(hits.length >= 4, 'нет вальса — бьётся само');
+});
+
 test('пока скорлупа цела, сердце можно ранить только дважды: дальше она его бережёт, и сначала надо выбить зеркала', () => {
   const { D, g, shoot, secs, said } = start();
   g.stage = 'dance'; g.lit = 1; g.next = 1e8; for (const q of g.gears) q.hp = 0; for (let i = 0; i < D.N; i++) if (i !== g.gold && i % 7) g.hp[i] = 0; g.left = 200; // дыры кругом, шестерён нет

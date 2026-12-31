@@ -5,7 +5,7 @@
   const { clamp } = AK.U;
   // playing — идёт игра; menuMusic — открыто меню, и ему тоже нужна музыка
   const A = { ready: false, musicOn: true, playing: false, menuMusic: false };
-  let ctx, master, sfx, reverb, noiseBuf, musicOut;
+  let ctx, master, sfx, reverb, noiseBuf, musicOut, dip;
   const vol = { music: 1, sfx: 1 }; // громкость из настроек, 0…1
   const SFX_GAIN = 0.85;
   const last = {};
@@ -56,10 +56,12 @@
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
-    musicOut = ctx.createGain(); musicOut.gain.value = vol.music ** 2; musicOut.connect(out);
+    musicOut = ctx.createGain(); musicOut.gain.value = vol.music ** 2; dip = ctx.createGain(); musicOut.connect(dip); dip.connect(out);
     A.ready = true;
     AK.Music.init(ctx, musicOut);
   };
+  // В момент t музыка приседает на долю k и за четверть секунды встаёт: звук слышно поверх неё, хотя он и не громкий
+  const press = (t, k) => { dip.gain.setTargetAtTime(1 - k, t, 0.012); dip.gain.setTargetAtTime(1, t + 0.08, 0.09); };
   // Громкость музыки и звуков игры, 0…1; квадрат — чтобы ползунок шёл ровно на слух
   A.setVolume = function (music, sfxVol) {
     vol.music = music; vol.sfx = sfxVol;
@@ -1361,11 +1363,37 @@
     for (let i = 0; i < 4; i++) clack(t + 0.07 + i * 0.07, 190 + 24 * i, 0.26 - 0.04 * i, pan);
     for (const r of [1, 2.01]) tone({ t: t + 0.01, f: f * r, a: 0.003, d: 0.8, vol: 0.14 / r, type: 'triangle', lp: 900, pan });
   };
-  // Сердце бьётся: два мягких толчка, k — насколько ему плохо: чаще, ближе и громче
-  A.heartbeat = (pan, k = 0) => {
+  // Удар сердца посчитан заранее: два толчка, второй короче и выше. Самый низ телефон не воспроизводит, поэтому в толчке есть и глухой
+  // шлепок около mid, 200–600 Гц: он и слышен из любого динамика. Это шум, а не нота: сердце — плоть, а не барабан. Выше — почти ничего
+  let beats = null;
+  function flesh(sec, f, mid, fall) {
+    const rate = ctx.sampleRate, n = Math.ceil(sec * rate), b = ctx.createBuffer(1, n, rate), d = b.getChannelData(0), slap = new Float32Array(n), w = 2 * Math.sin(Math.PI * mid / rate), soft = 1 - Math.exp(-2 * Math.PI * 650 / rate), rnd = AK.U.rng(29);
+    let p = 0, lo = 0, band = 0, l1 = 0, l2 = 0, top = 0, hard = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / rate, end = Math.min(1, (n - i) / (0.03 * rate)), rise = Math.min(1, t / 0.008) ** 2 * end;
+      p += 2 * Math.PI * f * (0.52 + 0.48 * Math.exp(-t / 0.03)) / rate;
+      d[i] = Math.tanh(2 * Math.sin(p) * Math.exp(-t / fall)) * rise;
+      lo += w * band; band += w * (rnd() * 2 - 1 - lo - 0.8 * band);
+      l1 += (band - l1) * soft; l2 += (l1 - l2) * soft;
+      slap[i] = l2 * rise * Math.exp(-t / (fall * 0.75)); top = Math.max(top, Math.abs(d[i])); hard = Math.max(hard, Math.abs(slap[i]));
+    }
+    for (let i = 0; i < n; i++) d[i] = 0.4 * d[i] / top + slap[i] / hard;
+    return b;
+  }
+  // Сердце шара бьётся. k — насколько ему плохо: ближе и громче; open — насколько его видно, 0…1: за скорлупой оно глухое;
+  // left — через сколько секунд толчок будет виден, gap — через сколько за ним второй. Музыка под толчком чуть приседает
+  A.heartbeat = (pan, k = 0, open = 1, left = 0, gap = 0.24) => {
     if (!A.ready) return;
-    const t = ctx.currentTime, v = 0.12 + 0.16 * k, gap = 0.24 / (0.62 + 1.25 * k);
-    [[0, 1], [Math.min(0.32, gap), 0.62]].forEach(([at, q]) => { tone({ t: t + at, f: 86, f2: 44, glide: 0.09, a: 0.008, d: 0.19, vol: v * q, pan }); tone({ t: t + at, f: 164, f2: 92, glide: 0.07, a: 0.004, d: 0.09, vol: 0.22 * v * q, type: 'triangle', lp: 600, pan }); });
+    if (!beats) beats = [flesh(0.28, 104, 300, 0.052), flesh(0.2, 132, 380, 0.038)];
+    const at = Math.max(ctx.currentTime, A.now() + left), v = 0.95 * (0.3 + 0.7 * k) * (0.5 + 0.5 * open);
+    beats.forEach((b, i) => {
+      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = out(pan), t = at + i * gap;
+      src.buffer = b; src.playbackRate.value = 0.97 + 0.06 * Math.random();
+      f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = 260 * 5 ** open;
+      g.gain.value = v * (i ? 0.66 : 1);
+      src.connect(f); f.connect(g); src.start(t); free(src, [src, f, g, g.p]);
+      press(t, 0.34 * v * (i ? 0.6 : 1));
+    });
   };
   // Лопнул виток пружины: удар стали, гудит, ноты гребня осыпаются — с каждым витком ниже
   A.coil = (pan, n) => {
@@ -1467,6 +1495,8 @@
 
   // Что слышно прямо сейчас: часы звука за вычетом задержки вывода (по ним цветомузыка попадает в такт)
   A.now = () => (ctx ? ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) : 0);
+
+  A.lag = () => (ctx ? ctx.currentTime - A.now() : 0);
 
   // Сменилась сцена игры: меню, море, босс, головоломка… (music.js)
   A.scene = (name, o) => AK.Music.scene(name, o);
