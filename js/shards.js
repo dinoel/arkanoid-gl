@@ -176,15 +176,22 @@
       q.area = Math.abs(P.signedArea(flat(q.v)));
       q.rad = Math.max(...q.v.map(p => Math.hypot(p.x - q.x, p.y - q.y)));
     }
+    for (const q of f.pieces) { q.tw = rng.range(-1, 1); q.view = null; } // tw — как кусок сидит в расколотом кирпиче (hurt-draw.js)
+    f.gone = 0; // какие куски уже вылетели, по биту на кусок
     return (k.frac = f);
   };
 
+  // Точка удара, чуть отодвинутая от края внутрь
+  function at(k, hx, hy) {
+    const e = planes(k.local), q = nearest(e, hx, hy), d = q.d - 2.5;
+    return d < 0 ? { x: hx + e[q.i].nx * d, y: hy + e[q.i].ny * d } : { x: hx, y: hy };
+  }
   // Удар в (hx, hy), от которого кирпич не развалился: открываются ближние к нему линии раскола — сперва у самого
-  // удара, дальше по цепочке. К последнему удару видно около 60% линий.
-  S.crack = function (k, hx, hy) {
-    const left = S.split(k, hx, hy).cuts.filter(c => !k.cracks.includes(c));
+  // удара, дальше по цепочке. К последнему удару видны почти все линии, у босса — около 60%.
+  S.crack = function (k, hx, hy, few) {
+    const left = S.split(k, hx, hy, few).cuts.filter(c => !k.cracks.includes(c));
     const ends = [[hx, hy]];
-    for (let n = Math.ceil(0.6 * k.frac.cuts.length / Math.max(1, k.maxHp - 1)); n > 0 && left.length; n--) {
+    for (let n = Math.ceil((k.boss || k.pz?.geo != null ? 0.6 : 0.9) * k.frac.cuts.length / Math.max(1, k.maxHp - 1)); n > 0 && left.length; n--) {
       let bi = 0, bd = Infinity;
       left.forEach((c, i) => {
         const e = c.length;
@@ -195,9 +202,28 @@
         }
       });
       const [c] = left.splice(bi, 1);
+      if (!c.hit) c.hit = ends.length === 1 ? at(k, hx, hy) : 1; // с первой трещиной — и вмятина от удара
       k.cracks.push(c);
       ends.push([c[0], c[1]], [c[c.length - 2], c[c.length - 1]]);
     }
+  };
+
+  // Расколот: остался один удар. У боссов, машин и глыбы — свои картинки
+  S.broken = k => k.hp === 1 && k.maxHp > 1 && k.cracks.length > 0 && !!k.frac && !k.boss && !k.gear?.k && k.pz?.geo == null;
+  // Остался один удар: из кирпича вылетает кусок — с края, ближний к удару, не больше OUT от всей площади. Из-под брони не
+  // вылетает. Возвращает кусок или null, если подходящего нет
+  const OUT = 0.3;
+  S.knock = function (k, hx, hy) {
+    const f = S.split(k, hx, hy), all = f.pieces.reduce((s, q) => s + q.area, 0);
+    let at = -1, bd = Infinity;
+    f.pieces.forEach((q, i) => {
+      if (f.gone & (1 << i) || q.area > OUT * all || !q.v.some(p => p.t >= 0) || (k.armor && q.v.some(p => p.t >= 0 && k.armor[p.t]))) return;
+      const d = q.v.reduce((m, p) => Math.min(m, Math.hypot(p.x - hx, p.y - hy)), Infinity) + 0.1 * Math.hypot(q.x - hx, q.y - hy);
+      if (d < bd) { bd = d; at = i; }
+    });
+    if (at < 0) return null;
+    f.gone |= 1 << at;
+    return f.pieces[at];
   };
 
   // ---------- Сетка осколка ----------

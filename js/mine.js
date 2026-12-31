@@ -20,7 +20,7 @@
   const { U } = AK;
   const { clamp } = U;
   const MPX = 30;                  // px спуска на метр глубины
-  const V0 = 6, ACC = 0.03, VMAX = 30; // скорость спуска, px/s: в начале, прибавка за секунду игры, предел
+  const V0 = 5.2, ACC = 0.026, VMAX = 27; // скорость спуска, px/s: в начале, прибавка за секунду игры, предел
   const CATCH = 50;                // px/s сверх неё, когда нижний кирпич выше EMPTY_Y (поле пустеет)
   const EMPTY_Y = 420, EMPTY_W = 250; // откуда подтягиваем и за сколько px выше — в полную силу
   const SLOW = 0.6;                // бонус «медленно» замедляет и спуск
@@ -78,7 +78,7 @@
       if (++n >= FIT_TRY) { m.full = true; return; }
     }
     const fresh = [];
-    for (const s of c.bricks) {
+    for (const s of AK.LevelGen.harden(c.bricks)) {
       s.y += dy;
       if (s.motion) {
         const mo = s.motion = Object.assign({}, s.motion);

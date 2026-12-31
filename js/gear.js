@@ -239,7 +239,7 @@
   function scorch(k, d, dt) {
     k.melt = Math.min((k.melt || 0) + dt, MELT);
     if (k.kind === 'explosive') api.destroy(k, 0, 60, 300, true, { x: d.x, y: d.y });
-    else if (k.melt >= MELT && (k.hp <= 1 || k.kind === 'heart') && !k.armor && !AK.G.isFixed(k) && !k.gear?.k) api.destroy(k, 0, 90, 260, false, { x: d.x, y: d.y });
+    else if (k.melt >= MELT && (k.hp - k.plus <= 1 || k.kind === 'heart') && !k.armor && !AK.G.isFixed(k) && !k.gear?.k) api.destroy(k, 0, 90, 260, false, { x: d.x, y: d.y });
   }
   function crust(G, d) {
     const p = G.paddle, was = p.crust;

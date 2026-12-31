@@ -67,7 +67,7 @@ test('крепкий кирпич трескается, а треснувшие 
   for (const k of G.bricks) if (k !== a && k !== b) k.alive = false;
   const put = (k, x, y) => { const dx = x - k.x, dy = y - k.y; for (let i = 0; i < k.world.length; i += 2) { k.world[i] += dx; k.world[i + 1] += dy; } k.x = x; k.y = y; k.vx = k.vy = 0; };
   G.goal = 9; const hold = () => { put(a, G.paddle.x, 400); put(b, G.paddle.x + 72, 384); }; // на море кирпичи плавают — держим на месте
-  Object.assign(a, { hp: 9, maxHp: 9 }); Object.assign(b, { hp: 3, maxHp: 4 });
+  Object.assign(a, { hp: 9, maxHp: 9, plus: 0 }); Object.assign(b, { hp: 3, maxHp: 4 });
   assert.ok(s.AK.Pump.fire(G)); s.run(1.2, () => (hold(), a.hp < 9));
   assert.equal(a.hp, 8, 'одна трещина за удар'); assert.equal(b.alive, false, 'треснувший рядом снесло');
   const hp = a.hp; s.run(1, () => { put(a, G.paddle.x, 400); }); assert.ok(a.hp < hp && a.alive, 'бьёт дальше: ' + a.hp);

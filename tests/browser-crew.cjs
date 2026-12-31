@@ -31,7 +31,7 @@ withBrowser('crew', '/index.html', async page => {
       run(3, () => { away(); return u.phase === 'wait'; }); u.wait = 1e9;
       for (const k of G.bricks) k.food = false;
       const j = hire('jelly'); G.powerups = [{ type: 'laser', x: 380, y: 330, vx: 0, vy: -90, a: 0, t: 0 }]; out.cap = run(4, () => { away(); return j.cap === 'laser'; }); run(0.6, away);
-      for (const k of G.bricks) if (k.alive && k.maxHp === 1) { k.maxHp = 3; k.hp = 1; k.cracks = [[-9, -3, 0, 4, 9, -2]]; }
+      for (const k of G.bricks) if (k.alive && k.maxHp - k.plus === 1) { k.maxHp = 3; k.plus = 0; k.hp = 1; k.cracks = [[-9, -3, 0, 4, 9, -2]]; }
       const t = hire('trilo'); run(12, () => { away(); return t.job && t.job.s === 'on'; }); const k = t.job.k; out.fixed = run(6, () => { away(); return k.fixed === 2; });
       t.cd = 0; G.lasers.push({ x: k.x, y: k.y + k.rad + 40 }); run(0.3, away); out.cover = t.hp === 1 && k.hp === 3;
       hire('urchin'); out.bomb = run(12, () => { away(); return G.shots.some(s => s.kind === 'bomb'); }); run(0.4, away);

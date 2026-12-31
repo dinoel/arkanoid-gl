@@ -98,7 +98,7 @@ test('дары действуют', () => {
   const glue = on('sticky').G; launch(glue); assert.ok(glue.pw.sticky > 9);
   const boom = G => G.bricks.filter(k => k.kind === 'explosive').length, sum = f => [5, 6, 7, 9, 13].reduce((n, lv) => n + f(lv), 0);
   assert.ok(sum(lv => boom(go([['depths', 'saucer']], lv).G)) > sum(lv => boom(go([], lv).G)) + 4, 'взрывных больше');
-  const tough = G => G.bricks.filter(k => k.maxHp > 1).length;
+  const tough = G => G.bricks.filter(k => k.maxHp - k.plus > 1).length;
   assert.ok(sum(lv => tough(go([['gold', 'hard']], lv).G)) > sum(lv => tough(go([], lv).G)) + 15, 'крепких больше');
   const gold = G => G.bricks.filter(k => k.food).length;
   assert.equal(gold(on('gold').G) > gold(base), true);

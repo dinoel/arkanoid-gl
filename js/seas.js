@@ -243,9 +243,10 @@
       : G.bricks.map((k, i) => ({ k, s: lv.bricks[i] })).filter(({ k }) => !G.isFixed(k) && !k.gear);
     const hits = G.bricks.reduce((s, k) => s + (k.kind === 'steel' ? 2 : G.isFixed(k) ? 0 : k.hp), 0);
     const far = clamp((G.level - FAR) / 12, 0, 1); // чем дальше море, тем мяч быстрее и тем больше ему нужно кирпичей
-    const n = Math.min(Math.round(own.length * (G.sea?.back || 0)), PLENTY + 18 * far - own.length, TOUGH + 40 * far - hits) | 0;
+    const spare = (TOUGH + 65 * far - hits) / 2; // на столько кирпичей ещё хватит: каждый держит два удара
+    const n = Math.min(Math.round(own.length * (G.sea?.back || 0)), PLENTY + 18 * far - own.length, spare) | 0;
     let rest = AK.Flow.skill >= TWICE ? Math.round(n * 0.7) : 0;
-    if (G.level > FAR) rest = Math.max(rest, Math.min(2 * n, ENOUGH + 30 * far - own.length - n - (later ? G.bricks.length : 0), TOUGH + 40 * far - hits - n) | 0);
+    if (G.level > FAR) rest = Math.max(rest, Math.min(2 * n, ENOUGH + 30 * far - own.length - n - (later ? G.bricks.length : 0), spare - n) | 0);
     if (rest % n < 5) rest -= rest % n; // ради пары кирпичей море не шумит
     G.more = own.length > 11 && n > 7 ? { own: later ? null : own, n, rest, need: Math.floor(own.length * BACK), fly: null } : null;
     G.shade = lv.shade ? { kind: lv.shade, t: 0, on: false } : null;
@@ -302,7 +303,7 @@
   // кирпичей и так много или они крепкие, море добавит меньше или ничего, а то уровень затянется
   // Хорошему игроку (flow.js skill от TWICE) — ещё раз, поменьше: иначе он проходит уровень слишком быстро
   // А в дальних морях, за уровнем FAR, — всем и до трёх раз, пока кирпичей за уровень не наберётся ENOUGH
-  const BACK = 0.38, PLENTY = 112, TOUGH = 130, TWICE = 0.45, FAR = 24, ENOUGH = 84, FLY = 1.5, EACH = 0.07;
+  const BACK = 0.38, PLENTY = 112, TOUGH = 210, TWICE = 0.45, FAR = 24, ENOUGH = 84, FLY = 1.5, EACH = 0.07;
   const box = k => { const b = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < k.world.length; i += 2) { b[0] = Math.min(b[0], k.world[i]); b[1] = Math.max(b[1], k.world[i]); b[2] = Math.min(b[2], k.world[i + 1]); b[3] = Math.max(b[3], k.world[i + 1]); } return b; };
   const meet = (a, b) => a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2];
   function more(G, m, dt, api) {
@@ -312,7 +313,7 @@
       const busy = G.bricks.filter(k => k.alive).map(box), odd = s => ((s.key?.[0] || 0) + (s.key?.[1] || 0)) % 2;
       const list = m.own.filter(({ k }) => !k.alive && !busy.some(b => meet(b, box(k)))).sort((a, b) => odd(a.s) - odd(b.s) || a.s.y - b.s.y).slice(0, m.n);
       m.fly = list.map(({ s }, i) => {
-        const tough = s.kind === 'strong', k = api.makeBrick(Object.assign({}, s, { kind: tough ? 'strong' : 'normal', hp: tough ? 2 : 1, armor: null, food: i % 3 === 1 }));
+        const tough = s.kind === 'strong', k = api.makeBrick(AK.LevelGen.harden([Object.assign({}, s, { kind: tough ? 'strong' : 'normal', hp: tough ? 2 : 1, plus: 0, armor: null, food: i % 3 === 1 })])[0]);
         k.ghost = true; k.raft = -EACH * i; k.deep = 940 - k.by; k.oy = k.deep; k.ov = 0; k.dirty = true;
         return k;
       });

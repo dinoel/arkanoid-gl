@@ -95,7 +95,7 @@
     if (what === 'chest') { AK.Events.knock(G, 1); return; }
     if (what !== 'k') return;
     G.dry = 0;
-    const dmg = DAMAGE[q.n - 1];
+    const dmg = DAMAGE[q.n - 1] + (k.plus || 0); // воде камень не помеха
     k.soaked = true; // разобьётся мокрым — без пыли
     if (spare(G, k, dmg)) k.flash = 0.35; else api.hurt(k, dmg, x, y, 0, -420); // не слепит: столб бьёт в щит много раз подряд
     k.soaked = !k.alive;

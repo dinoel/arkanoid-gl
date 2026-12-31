@@ -198,15 +198,19 @@
     noise({ f: 3200, q: 2, d: 0.035, vol: 0.28 * v, pan, ft: 'bandpass' });
     tone({ f: 980, f2: 700, d: 0.04, vol: 0.08 * v, pan, type: 'triangle' });
   };
-  A.brick = (note, p, pan) => {
+  // left — сколько ударов ещё выдержит: камень хрустит, перед последним — дольше и ниже
+  A.brick = (note, p, pan, left = 2) => {
     if (!A.ready || !gate('brick', 0.02)) return;
-    const v = clamp(p / 800, 0.25, 1);
+    const v = clamp(p / 800, 0.25, 1), t = ctx.currentTime;
     //bell(A.note(note), 0.22 * v, pan, 0.45, 3.5, 1.6);
     //noise({ f: 2500, q: 3, d: 0.025, vol: 0.12 * v, pan });
     // глухой стук, как у ракетки, но чуть выше, короче и суше — «деревянный»
     tone({ f: 185, f2: 82, d: 0.11, vol: 0.5 * v, pan, glide: 0.08 });
     tone({ f: 520, f2: 330, d: 0.045, vol: 0.14 * v, pan, type: 'triangle' });
     noise({ f: 1400, q: 1.4, d: 0.025, vol: 0.22 * v, pan });
+    // хруст: трещина бежит рывками — несколько коротких сухих щелчков, каждый ниже прошлого
+    for (let i = 0, n = left > 1 ? 2 : 4, at = 0.02; i < n; i++, at += 0.018 + Math.random() * 0.022)
+      noise({ t: t + at, f: (left > 1 ? 950 : 780) * (1 - 0.13 * i) * (0.85 + 0.3 * Math.random()), q: 2.2, d: 0.018 + 0.012 * Math.random(), vol: 0.34 * v * (1 - 0.15 * i), pan });
   };
   A.brickBreak = (note, p, pan, big) => {
     if (!A.ready || !gate('break', 0.015)) return;
@@ -334,8 +338,9 @@
   A.steel = (p, pan) => {
     if (!A.ready || !gate('steel', 0.04)) return;
     const v = clamp(p / 800, 0.2, 1);
-    metal(560 + Math.random() * 40, 0.16 * v, pan, 0.6);
-    noise({ f: 5000, q: 2, d: 0.02, vol: 0.2 * v, pan });
+    // гудит низко и долго, как рельс, — с хрустом камня не спутать; без верхов, чтобы не резало уши
+    metal(300 + Math.random() * 20, 0.17 * v, pan, 1.1);
+    noise({ f: 2100, q: 2.5, d: 0.016, vol: 0.14 * v, pan });
   };
   // Запущенный заряд: щелчок замка, вой, забирающийся вверх, и тиканье всё чаще; d — секунд до взрыва
   A.arm = (d, pan) => {

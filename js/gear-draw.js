@@ -428,7 +428,7 @@
   Gear.over = (G, t) => {
     // раскалённые лавой: тот, что плавится, светлеет до оранжевого, прочный — только тлеет по краям
     for (const k of G.bricks) if (k.alive && k.melt > 0.06 && !k.ghost && k.pz?.geo == null) {
-      const m = k.melt / Gear.MELT, soft = k.hp <= 1 && !k.armor && !G.isFixed(k), w = k.world;
+      const m = k.melt / Gear.MELT, soft = k.hp - k.plus <= 1 && !k.armor && !G.isFixed(k), w = k.world;
       R.color(0.9, 0.2 + 0.16 * m, 0.03, (soft ? 0.5 : 0.16) * m * (0.85 + 0.15 * Math.sin(t * 11 + k.phase))); R.poly(w);
       R.color(1, 0.34, 0.06, 0.55 * m);
       for (let i = 0, n = k.n; i < n; i++) { const j = (i + 1) % n; R.line(w[i * 2], w[i * 2 + 1], w[j * 2], w[j * 2 + 1], 2); }

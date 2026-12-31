@@ -133,7 +133,7 @@
       circle: s.circle || 0, n: local.length / 2, rad: Math.max(P.radius(local), s.circle || 0),
       world: new Float32Array(local.length), worldIn: new Float32Array(local.length),
       bx: s.x, by: s.y, bang: s.ang || 0, x: s.x, y: s.y, ang: s.ang || 0, vx: 0, vy: 0, w: 0,
-      motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, color: s.color, note: s.note,
+      motion: s.motion || null, kind: s.kind, hp: s.hp, maxHp: s.hp, plus: s.plus || 0, color: s.color, note: s.note,
       flash: 0, cracks: [], alive: true, dirty: true, phase: Math.random() * TAU, boss: s.boss || null,
       armor: s.armor || null, took: 0, fixed: 0, guard: null, heal: 0, sap: s.hp > 2 ? 1 : 2, vis: 1, phOff: s.phOff || 0,
       food: !!s.food, vital: !!s.vital, mat: s.mat || null, // важный для босса (золота в нём не бывает); материал кирпича босса
@@ -143,7 +143,7 @@
       esc: null, // кирпич из свиты босса (escort.js)
     };
     const area = s.circle ? Math.PI * s.circle * s.circle : Math.abs(P.signedArea(local));
-    b.mass = b.mass0 = area * (s.density || (TOUGH[s.kind] ? 0.8 + 0.5 * s.hp : DENSITY[s.kind]));
+    b.mass = b.mass0 = area * (s.density || (TOUGH[s.kind] ? 0.8 + 0.5 * (s.hp - b.plus) : DENSITY[s.kind]));
     b.gm = GCONST * b.mass;
     b.soft2 = (0.5 * b.rad) ** 2;
     pose(b, 0);
@@ -251,6 +251,7 @@
     if (lv.floors) lv = AK.Tower.enter(G, lv); // «Часовая башня»: этаж за этажом (tower.js)
     G.lv = lv; G.prevGen = lv.gen;
     AK.Voyage.mix(G, lv);
+    if (G.plain && !lv.boss) { AK.LevelGen.harden(lv.bricks); AK.LevelGen.harden(lv.wave || []); }
     G.bricks = lv.bricks.map(makeBrick);
     G.puzzle = G.geode = G.disco = null;
     if (lv.puzzle) AK.Puzzle.start(G, lv);
@@ -441,7 +442,26 @@
     return [dx * c + dy * s, dy * c - dx * s];
   }
   // Кирпич трескается по тем линиям, по которым потом развалится (shards.js)
-  const addCrack = (k, px, py) => AK.Shards.crack(k, ...toBrick(k, px, py));
+  // От удара в (px, py) из трещин сыплется каменная крошка, а если остался один удар — вылетает кусок
+  function addCrack(k, px, py) {
+    const [hx, hy] = toBrick(k, px, py), had = k.cracks.length, stone = k.kind !== 'crystal' && !k.boss && !k.gear?.k && k.pz?.geo == null;
+    AK.Shards.crack(k, hx, hy, G.debris.length > SHARD_CROWD);
+    if (k.kind === 'explosive') return;
+    if (stone) { crumbs(k, k.cracks.slice(had), 2, (k.x - px) * 2, 0); puff(px, py, AK.Shards.raw(k.color), 13, 0.4, 2); }
+    if (k.hp !== 1 || !AK.Shards.broken(k)) return;
+    const q = AK.Shards.knock(k, hx, hy);
+    if (q) spawnDebris(k, (px - k.x) * 3, (py - k.y) * 4, { x: px, y: py }, q);
+  }
+  // Крошка из линий излома, по n крупинок из каждой
+  function crumbs(k, lines, n, ivx, ivy) {
+    const col = AK.Shards.raw(k.color), c = Math.cos(k.ang), s = Math.sin(k.ang);
+    for (const l of lines) for (let j = 0; j < n; j++) {
+      const i = 2 * ((fx() * (l.length / 2)) | 0), rx = l[i] * c - l[i + 1] * s, ry = l[i] * s + l[i + 1] * c;
+      const life = fx.range(0.35, 0.75), v = fx.range(0.7, 1);
+      G.particles.push({ x: k.x + rx, y: k.y + ry, vx: k.vx + rx * 5 + fx.range(-60, 60) + ivx * 0.15, vy: k.vy + ry * 5 + fx.range(-90, 30) + ivy * 0.15,
+        life, max: life, size: fx.range(0.8, 1.9), col: col.map(x => x * v), g: 900, drag: 1.5, type: 3 });
+    }
+  }
 
   const STEEL = [0.72, 0.77, 0.86];
   const SCORE = { normal: 50, strong: 60, explosive: 100, steel: 0, glass: 30, armor: 70, regen: 60, crystal: 150, phase: 80,
@@ -527,8 +547,8 @@
     else {
       addCrack(k, px, py);
       G.score += 10;
-      if (k.pz?.geo != null) AK.Geode.hurt(G, k); else sfx('brick', note, power, pan(px));
-      sparks(px, py, 6, k.color, 300, nx, ny, 1.0);
+      if (k.pz?.geo != null) AK.Geode.hurt(G, k); else sfx('brick', note, power, pan(px), k.hp);
+      sparks(px, py, k.kind === 'crystal' || k.boss ? 6 : 2, k.color, 300, nx, ny, 1.0); // у камня вместо искр — крошка и пыль (addCrack)
       if (k.gear?.k) AK.Gear.hurt(G, k);
     }
   }
@@ -541,7 +561,7 @@
     tell('brick', blasting);
     if (k.esc) AK.Escort.fell(G, k);
     unlure();
-    const base = k.reborn && !k.again ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp : 1); // за вернувшийся заряд очков уже не дают
+    const base = k.reborn && !k.again ? 0 : SCORE[k.kind] * (TOUGH[k.kind] ? k.maxHp - k.plus : 1); // за вернувшийся заряд очков уже не дают
     G.score += Math.round((base * (1 + G.combo * 0.15)) / 10) * 10;
     if (k.kind === 'explosive') { arm(k, at); if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi); return; } // рассыплется, когда рванёт
     if (k.armor) strip(k, 0, 0); // разбит с открытой стороны — пластины разлетаются вместе с осколками
@@ -553,7 +573,7 @@
     if (k.kind === 'crystal') { sparks(k.x, k.y, 22, U.hsl(G.time * 0.3, 0.9, 0.7), 420); puff(k.x, k.y, [1, 1, 1], k.rad * 3, 0.35); }
     if (!quiet && k.pz?.geo == null) {
       if (k.kind === 'glass') sfx('glass', power, pan(k.x));
-      else sfx('brickBreak', note != null ? note : k.note, power, pan(k.x), k.maxHp > 1);
+      else sfx('brickBreak', note != null ? note : k.note, power, pan(k.x), k.maxHp - k.plus > 1);
       if (k.kind === 'crystal') sfx('chime', pan(k.x));
     }
     if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi);
@@ -561,7 +581,7 @@
     if (!k.reborn && !k.mini && k.gear?.type !== 'print') maybeDrop(k); // из напечатанных бонусов нет: их можно печатать без конца
     if (k.food) dropFood(k);
   }
-  G.destroyBrick = destroyBrick; G.damageBrick = damageBrick; G.explode = explode; // для тестов
+  G.destroyBrick = destroyBrick; G.damageBrick = damageBrick; G.explode = explode; G.addCrack = addCrack; // для тестов
   G.isFixed = k => !!FIXED[k.kind]; // неразбиваемый: сталь или механизм головоломки
 
   // Живой кирпич зарастает трещиной
@@ -569,6 +589,7 @@
     k.heal = 0; k.hp++; k.sap--;
     k.cracks.splice(0, 2);
     if (k.hp >= k.maxHp) k.cracks.length = 0;
+    if (k.frac) k.frac.gone = 0; // и выбитый кусок на месте
     sparks(k.x, k.y, 8, col, 150);
     puff(k.x, k.y, col, k.rad * 2, 0.4);
     sfx('heal', pan(k.x));
@@ -586,20 +607,22 @@
   // Кирпич разваливается на куски (shards.js), из которых он сложен: в первый миг они стоят на своих местах,
   // трещина добегает от удара до дальних — и те отрываются чуть позже. Дальше они расходятся от середины, как
   // раздвинутая мозаика, и поворачиваются не спеша: пока летят, видно, что это был за кирпич.
-  function spawnDebris(k, ivx, ivy, at) {
+  // only — вылетает лишь этот кусок, остальные держатся (addCrack)
+  function spawnDebris(k, ivx, ivy, at, only) {
     const iv = Math.hypot(ivx, ivy);
     const [hx, hy] = at ? toBrick(k, at.x, at.y) : iv > 1 ? toBrick(k, k.x - (ivx / iv) * k.rad, k.y - (ivy / iv) * k.rad) : [0, 0];
-    const { pieces, cuts } = AK.Shards.split(k, hx, hy, G.debris.length > SHARD_CROWD);
+    const { pieces, cuts, gone } = AK.Shards.split(k, hx, hy, G.debris.length > SHARD_CROWD);
     // Очки и вода — за кирпич, а не за число кусков: на share делится то, что даёт каждый (см. SHARD_SHARE)
     const share = Math.min(k.n, SHARD_SHARE) / pieces.length;
     const c = Math.cos(k.ang), s = Math.sin(k.ang), spread = fx.range(3.2, 4.4);
-    for (const q of pieces) {
+    for (const [i, q] of pieces.entries()) {
+      if (only ? q !== only : gone & (1 << i)) continue; // этот вылетел раньше
       const rx = q.x * c - q.y * s, ry = q.x * s + q.y * c;
       const ex = q.x - hx, ey = q.y - hy, el = Math.hypot(ex, ey) || 1, kick = 70 * Math.exp(-el / 22) / el;
       const bvx = k.vx - k.w * ry, bvy = k.vy + k.w * rx;
       const local = AK.Shards.outline(q);
       G.debris.push({
-        k, piece: q, mesh: null, local, world: new Float32Array(local.length), x: k.x + rx, y: k.y + ry,
+        k, piece: q, mesh: q.view?.mesh || null, local, world: new Float32Array(local.length), x: k.x + rx, y: k.y + ry,
         vx: bvx + rx * spread + (ex * c - ey * s) * kick + ivx * 0.2 + fx.range(-14, 14),
         vy: bvy + ry * spread + (ex * s + ey * c) * kick + ivy * 0.2 - 50 + fx.range(-14, 14),
         hold: 0.05 * Math.min(1, el / (2 * k.rad)), hvx: bvx, hvy: bvy,
@@ -611,14 +634,7 @@
     for (let i = 0, n = G.debris.length - SHARD_MAX; i < n; i++) { G.debris[i].loose = true; G.debris[i].still = 0; }
     if (G.debris.length > SHARD_HARD) G.debris.splice(0, G.debris.length - SHARD_HARD);
     // крошка из трещин; у стекла и кристалла вместо неё — искры (destroyBrick)
-    if (k.kind === 'glass' || k.kind === 'crystal') return;
-    const col = AK.Shards.raw(k.color);
-    for (const l of cuts) {
-      const i = 2 * ((fx() * (l.length / 2)) | 0), rx = l[i] * c - l[i + 1] * s, ry = l[i] * s + l[i + 1] * c;
-      const life = fx.range(0.35, 0.75), v = fx.range(0.7, 1);
-      G.particles.push({ x: k.x + rx, y: k.y + ry, vx: k.vx + rx * 5 + fx.range(-60, 60) + ivx * 0.15, vy: k.vy + ry * 5 + fx.range(-90, 30) + ivy * 0.15,
-        life, max: life, size: fx.range(0.8, 1.9), col: col.map(x => x * v), g: 900, drag: 1.5, type: 3 });
-    }
+    if (!only && k.kind !== 'glass' && k.kind !== 'crystal') crumbs(k, cuts, 1, ivx, ivy);
   }
 
   // ---------- Бонусы ----------
@@ -636,7 +652,7 @@
   function maybeDrop(k) {
     const gem = k.kind === 'crystal' || AK.Geode.shell(k); // в жеоде бонусы — под аммонитами
     if (k.pz?.geo != null && !gem) return;
-    const chance = gem ? 1 : k.maxHp > 1 ? 0.22 : 0.12;
+    const chance = gem ? 1 : k.maxHp - k.plus > 1 ? 0.22 : 0.12;
     if (Math.random() > (gem || !G.sea ? chance : chance * RARE * AK.Voyage.luck(G) * AK.Flow.ease(G, 0.65, 1.6)) || (G.powerups.length > 5 && !gem)) return;
     G.powerups.push({ type: AK.Flow.mercy(G) ? 'life' : weighted(kinds(G.sea || G.geode ? PU_SEA : PU)), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
   }

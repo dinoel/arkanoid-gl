@@ -289,8 +289,7 @@
     let [r, gg, b] = k.kind === 'crystal' ? gemColor(k, t) : k.kind === 'explosive' ? AK.Charge.CASE : k.color;
     // Синие камни на фоне моря должны читаться и в тени прожекторов.
     if (b > r && b > gg) gg += 0.19 * (b - Math.max(r, gg));
-    const f = TOUGH[k.kind] ? 0.7 + 0.3 * (Math.max(0, k.hp) / k.maxHp)
-      : k.kind === 'steel' ? 0.62 + 0.38 * (k.mass / k.mass0) : 1; // сталь тускнеет, теряя массу
+    const f = k.maxHp > 1 && k.kind !== 'crystal' ? 0.72 + 0.28 * (Math.max(0, k.hp) / k.maxHp) : 1; // битый темнее; сталь не меняется никогда
     let far = k.deep ? 1 + 0.42 * clamp(k.deep / 100, -1, 0.2) : 1; // босс в развороте: дальний бок темнее
     if (k.boss && AK.G.boss?.lurk > 0) far *= 1 - 0.55 * AK.G.boss.lurk; // спрятался в темноте: виден силуэт
     if (k.boss && R.solo > 0) far *= 1 + 1.3 * R.solo * clamp(1 - Math.max(r, gg, b) / 0.62, 0, 1); // под одними прожекторами тёмный камень сливался бы с залом
@@ -351,7 +350,7 @@
   const RIM = [0.76, 0.44];
   function rims(k, wi, s, r, gg, b) {
     const n = k.n;
-    for (let m = Math.min(k.hp - 1, RIM.length) - 1; m >= 0; m--) {
+    for (let m = Math.min(k.hp - 1 - k.plus, RIM.length) - 1; m >= 0; m--) {
       const f = RIM[m], X = i => U.lerp(k.x, wi[i * 2], f), Y = i => U.lerp(k.y, wi[i * 2 + 1], f);
       if (k.circle) { // круглый — одним кольцом
         const q = Math.hypot(wi[0] - k.x, wi[1] - k.y) * f;
@@ -392,8 +391,11 @@
     // мягкое свечение вокруг (при глобальном освещении его даёт собственный свет кирпича)
     if (!gi) { R.color(r, gg, b, steel ? 0.028 : 0.076, 1); R.soft(k.x, k.y, k.rad * 1.45 * s); }
 
+    // расколотый — из кусков, которые уже разошлись (hurt-draw.js)
+    const broken = AK.Shards.broken(k);
+    if (broken) { AK.HurtDraw.pieces(k, s, t, shard, k.color); R.fade(fade); }
     // фаска: каждое ребро освещено по своей нормали; бронированные рёбра — стальные
-    for (let i = 0; i < n; i++) {
+    if (!broken) for (let i = 0; i < n; i++) {
       const j = i + 1 < n ? i + 1 : 0;
       const ax = wo[i * 2], ay = wo[i * 2 + 1], bx = wo[j * 2], by = wo[j * 2 + 1];
       const ex = bx - ax, ey = by - ay, l = Math.hypot(ex, ey) || 1;
@@ -423,7 +425,7 @@
     }
     // грань (у стекла — ещё прозрачнее фаски)
     if (glass) R.fade(0.32);
-    if (gi) {
+    if (broken) R.lit(gi ? lit : 0, 0, 0, 1); else if (gi) {
       R.lit(lit, 0, 0, 1);
       R.color(r * 0.8, gg * 0.8, b * 0.8, 1);
       R.color2(r * 0.95, gg * 0.95, b * 0.95, 1);
@@ -440,8 +442,9 @@
 
     // прочность видна сразу: сколько ударов кирпич ещё выдержит сверх последнего, столько на нём врезанных ободков;
     // каждый удар гасит один
-    if (k.hp > 1 && TOUGH[k.kind] && !k.boss) rims(k, wi, s, r, gg, b);
+    if (k.hp - k.plus > 1 && TOUGH[k.kind] && !k.boss) rims(k, wi, s, r, gg, b);
     // заклёпки у стальных
+    else if (steel && !k.boss) AK.HurtDraw.steel(k, wi, s, t, gi ? 0.86 : FLAT);
     else if (hardy && n <= 8 && (!TOUGH[k.kind] || k.boss)) {
       for (let i = 0; i < n; i++) {
         const x = U.lerp(k.x, wi[i * 2], 0.7), y = U.lerp(k.y, wi[i * 2 + 1], 0.7);
@@ -489,19 +492,14 @@
     // золотой (game.js): в кирпич вросли самородки
     if (k.food || k.took) nuggets(k, s, t, gi);
     // трещины
-    if (k.cracks.length) {
+    if (k.cracks.length && !k.arm) { if (!broken) AK.HurtDraw.fissures(k, s); } else if (k.cracks.length) {
       const c = Math.cos(k.ang), sn = Math.sin(k.ang);
       for (const pts of k.cracks) {
         for (let i = 0; i + 3 < pts.length; i += 2) {
           const x0 = k.x + (pts[i] * c - pts[i + 1] * sn) * s, y0 = k.y + (pts[i] * sn + pts[i + 1] * c) * s;
           const x1 = k.x + (pts[i + 2] * c - pts[i + 3] * sn) * s, y1 = k.y + (pts[i + 2] * sn + pts[i + 3] * c) * s;
-          if (k.arm) { // запущенный заряд: из трещин бьёт свет
-            R.lit(0);
-            R.color(1, 0.35 + 0.45 * k.arm, 0.08 + 0.4 * k.arm * k.arm, 0.25 + 0.55 * k.arm, 1); R.line(x0, y0, x1, y1, 0.9 + 1.1 * k.arm);
-            continue;
-          }
-          R.color(1, 1, 1, 0.18); R.line(x0 + 0.8, y0 + 0.8, x1 + 0.8, y1 + 0.8, 1.2);
-          R.color(0.03, 0.03, 0.06, 0.85); R.line(x0, y0, x1, y1, 1.5);
+          R.lit(0); // запущенный заряд: из трещин бьёт свет
+          R.color(1, 0.35 + 0.45 * k.arm, 0.08 + 0.4 * k.arm * k.arm, 0.25 + 0.55 * k.arm, 1); R.line(x0, y0, x1, y1, 0.9 + 1.1 * k.arm);
         }
       }
     }

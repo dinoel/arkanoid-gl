@@ -115,7 +115,7 @@
   Voyage.gold = G => (Voyage.has(G, 'gold') ? 2 : 1);
   Voyage.blast = G => (Voyage.has(G, 'depths') ? 1.3 : 1);
   Voyage.tide = G => (Voyage.has(G, 'tank') ? 2 : 1);
-  Voyage.heavy = (G, k) => (k.maxHp > 1 && !k.boss && Voyage.has(G, 'core') ? 1 : 0);
+  Voyage.heavy = (G, k) => (k.maxHp - k.plus > 1 && !k.boss && Voyage.has(G, 'core') ? 1 : 0);
   Voyage.edge = (G, tip, keen) => (Voyage.has(G, 'edge') ? { tip: tip - 0.18, keen: keen * 2 } : { tip, keen });
   // Моря с ценой: темнота на третьем уровне каждого, тарелка, больше кирпичей со дна
   function bend(o) {

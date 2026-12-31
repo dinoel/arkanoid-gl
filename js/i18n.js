@@ -343,7 +343,7 @@
     'Hold the button or a 2nd finger': 'Держать кнопку или второй палец',
     'Water cannon': 'Водомёт', 'When the sea fills the portholes on the walls: double tap, double click or ↑': 'Когда море зальёт иллюминаторы на стенах: двойной тап, двойной щелчок или ↑',
     Fish: 'Рыбки', 'Two go with you, each helps in its own way. Beat a boss to free one more': 'Две плывут с тобой, и каждая помогает по-своему. Победи босса — освободишь ещё одну',
-    Bricks: 'Кирпичи', 'Each ring is one more hit. The first hit on a steel plate knocks it off': 'Каждый ободок — ещё один удар. Стальную накладку сбивает первый удар в неё',
+    Bricks: 'Кирпичи', 'Split into pieces — one hit left. Each ring is one more hit. The first hit on a steel plate knocks it off. Mirror steel never breaks': 'Раскололся — остался один удар. Каждый ободок — ещё один. Стальную накладку сбивает первый удар в неё. Зеркальную сталь не разбить',
     Gold: 'Золото', 'Points. A fish that eats four nuggets does its best trick': 'Очки. Рыбка, съевшая четыре самородка, применит сильный приём',
     Shards: 'Осколки', 'Catch them for points, or let them fall: they raise the sea': 'Лови — это очки, или пусть падают: от них поднимается море',
     'Every fourth level. Hit the eye': 'Каждый четвёртый уровень. Бей в глаз',
