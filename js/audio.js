@@ -1411,6 +1411,39 @@
     for (let i = 0; i < 18; i++) goblet(A.note(13 - i * 0.65 | 0), 0.07, (Math.random() - 0.5) * 1.2, 0.8, t + 0.05 + i * 0.1 + Math.random() * 0.05);
     for (let i = 0; i < 9; i++) noise({ t: t + 0.9 + i * 0.17 + Math.random() * 0.08, ft: 'lowpass', f: 900 + Math.random() * 500, f2: 240, q: 0.8, a: 0.01, d: 0.22, vol: 0.12, pan: (Math.random() - 0.5) * 0.9 });
   };
+  // Цепь не держит: металл стонет, всё выше и чаще
+  A.creak = pan => {
+    if (!A.ready || !gate('creak', 0.8)) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 9; i++) {
+      const at = t + 1.0 * (1 - (1 - i / 9) ** 1.5), f = 92 * 1.075 ** i;
+      tone({ t: at, f, f2: f * 1.16, glide: 0.08, a: 0.012, d: 0.13, vol: 0.10 + 0.012 * i, type: 'sawtooth', lp: 620, lp2: 300, pan }); clack(at + 0.02, 150 + 14 * i, 0.10 + 0.02 * i, pan);
+    }
+  };
+  // …лопнула: звенья сыплются, механизм ухает вниз
+  A.snap = pan => {
+    if (!A.ready || !gate('snap', 0.8)) return;
+    const t = ctx.currentTime;
+    noise({ f: 900, f2: 300, q: 1, d: 0.14, vol: 0.55, pan }); clack(t, 320, 0.5, pan); tone({ f: 190, f2: 46, glide: 0.12, d: 0.3, vol: 0.5, pan });
+    for (let i = 0; i < 12; i++) clack(t + 0.06 + i * 0.05 + Math.random() * 0.03, 230 + Math.random() * 90, 0.20 - 0.013 * i, pan + (Math.random() - 0.5) * 0.5);
+    tone({ t: t + 0.05, f: 260, f2: 82, glide: 0.4, a: 0.05, d: 0.42, vol: 0.13, type: 'triangle', lp: 800, pan });
+  };
+  // Сердце поймало: глухой толчок, шестерни брякнули, и гул держит механизм в воздухе
+  A.caught = pan => {
+    if (!A.ready || !gate('caught', 0.8)) return;
+    const t = ctx.currentTime;
+    tone({ f: 128, f2: 40, glide: 0.22, d: 1.0, vol: 0.62, pan }); noise({ ft: 'lowpass', f: 260, f2: 900, q: 0.6, a: 0.05, d: 0.8, vol: 0.3, pan });
+    for (let i = 0; i < 7; i++) clack(t + 0.03 + i * 0.045, 240 - 16 * i, 0.30 - 0.035 * i, pan + (Math.random() - 0.5) * 0.4);
+    [110, 164.8, 220.6].forEach((f, i) => tone({ t: t + 0.08, f: f * 0.94, f2: f, glide: 0.7, a: 0.35, d: 2.1, vol: 0.10 - 0.02 * i, type: 'triangle', lp: 700, pan: pan + (i - 1) * 0.3 }));
+  };
+  // Мяч крутнул ключ: собачка протрещала, пружина звякнула
+  A.keyHit = pan => {
+    if (!A.ready || !gate('keyHit', 0.12)) return;
+    const t = ctx.currentTime;
+    noise({ f: 620, f2: 300, q: 1.2, d: 0.09, vol: 0.32, pan }); tone({ f: 165, f2: 92, glide: 0.08, d: 0.2, vol: 0.34, type: 'triangle', lp: 900, pan });
+    for (let i = 0; i < 9; i++) clack(t + 0.02 + 0.5 * (1 - (1 - i / 9) ** 0.6), 250 - 9 * i, 0.30 - 0.025 * i, pan);
+    tine(A.note(3), 0.15, pan, 1.0, t + 0.01); tine(A.note(5), 0.11, pan, 1.1, t + 0.12);
+  };
   // Финал: музыка садится, как пластинка, которую остановили, — и тишина
   A.sink = pan => {
     if (!A.ready || !gate('sink', 1)) return;

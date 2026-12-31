@@ -52,9 +52,15 @@ withBrowser('events', '/index.html', async page => {
     })()`);
   };
   const [fx] = await evaluate('[AK.G.event.x0]'), calm = await contrast(360, 520), spout = await contrast(fx + 6, 620);
-  const [bx, by] = await evaluate("(() => { const k = AK.G.bricks.filter(k => k.alive).sort((a, b) => b.y - a.y)[0]; k.flash = 0.95; return [k.x, k.y + 26]; })()"), hit = await contrast(bx, by);
-  assert.ok(calm > 35 && spout > 30 && hit > 30, `мяч видно: в чистом поле ${calm.toFixed()}, в фонтане ${spout.toFixed()}, у вспышки ${hit.toFixed()}`);
-  console.log(`ball contrast: open ${calm.toFixed()}, whale spout ${spout.toFixed()}, brick flash ${hit.toFixed()}`);
+  // вспышка — под пятью разными кирпичами, что открыты снизу: один случайный бывает и сам светлый, и тёмный
+  const hits = []; for (let j = 0; j < 5; j++) {
+    const [bx, by] = await evaluate(`(() => { const all = AK.G.bricks.filter(k => k.alive).sort((a, b) => b.y - a.y), open = all.filter(k => !all.some(q => q !== k && Math.abs(q.x - k.x) < 50 && q.y > k.y && q.y < k.y + 60)), k = open[${j} % open.length];
+      for (const q of all) q.flash = 0; k.flash = 0.95; return [k.x, k.y + 26]; })()`);
+    hits.push(await contrast(bx, by));
+  }
+  hits.sort((a, b) => a - b);
+  assert.ok(calm > 35 && spout > 30 && hits[2] > 35 && hits[0] > 20, `мяч видно: в чистом поле ${calm.toFixed()}, в фонтане ${spout.toFixed()}, у вспышек ${hits.map(h => h.toFixed())}`);
+  console.log(`ball contrast: open ${calm.toFixed()}, whale spout ${spout.toFixed()}, brick flash ${hits[2].toFixed()}`);
   await evaluate("localStorage.clear()");
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events).slice(0, 900));
   console.log('PASS: sea events, bricks from the sea and the edge shot drawn and heard on low and high');

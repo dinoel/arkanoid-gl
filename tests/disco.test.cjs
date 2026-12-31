@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { game } = require('./headless.cjs');
 
-const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'cog', 'windup', 'ratchet', 'wound', 'jam', 'powerCut', 'collapse', 'coil', 'gearHit', 'gearOut', 'gearSink', 'clasp', 'heartbeat', 'sink', 'bloom', 'gold', 'clear', 'unstone'];
+const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'cog', 'windup', 'ratchet', 'wound', 'jam', 'powerCut', 'collapse', 'coil', 'gearHit', 'gearOut', 'gearSink', 'clasp', 'heartbeat', 'creak', 'snap', 'caught', 'keyHit', 'sink', 'bloom', 'gold', 'clear', 'unstone'];
 function start(seed = 3, from = null) {
   const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, heard = [], scenes = [], said = [], drag = [];
   for (const n of SOUNDS) AK.A[n] = () => heard.push(n);
@@ -23,17 +23,25 @@ function start(seed = 3, from = null) {
   const secs = (t, watch) => { for (let i = 0; i < t * 60; i++) { rest(); G.lives = 3; G.update(STEP); if (watch?.()) return true; } return false; };
   // пустить мяч в край шара под углом a и дождаться удара; true — ударил
   const shoot = (a, v = 500) => {
-    const r = D.size(g) + b.r + 30;
-    Object.assign(b, { stuck: false, grip: null, x: D.X + r * Math.cos(a), y: D.Y + r * Math.sin(a), vx: -v * Math.cos(a), vy: -v * Math.sin(a), w: 0, nova: 0 }); G.state = 'play';
+    const r = D.size(g) + b.r + 30, [cx, cy] = D.mid(g, 0.06);
+    Object.assign(b, { stuck: false, grip: null, x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), vx: -v * Math.cos(a), vy: -v * Math.sin(a), w: 0, nova: 0 }); G.state = 'play';
     for (let i = 0; i < 30; i++) { G.lives = 3; G.update(STEP); if (b.grip || b.vx * Math.cos(a) + b.vy * Math.sin(a) > 0) return true; }
     return false;
   };
   // выбить n зеркал, кроме золотого
   const lose = n => { for (let i = 0; n > 0 && i < D.N; i++) { const k = i * 37 % D.N; if (k !== g.gold && g.hp[k]) { g.hp[k] = 0; g.gone[k] = 1; g.left--; n--; } } };
-  const ring = core => { lose(130); g.stage = 'ring'; g.at = 5; g.core = core; g.ruin = g.hp.slice(); g.now = null; g.turn = 0.3; };
+  const ring = core => { lose(130); g.stage = 'ring'; g.at = 5; g.core = core; g.ruin = g.hp.slice(); g.now = null; D.adrift(g); g.fl.a = 0.3; };
   // под каким углом на краю стоит шестерня (any — какая годится) или, без any, открыт путь к сердцу; ahead — сколько мяч будет лететь
-  const look = (any, ahead = 0.06) => { for (let i = 0; i < 360; i++) { const a = i * 2.399963, q = D.under(g, a, ahead, b.r, D.RING); if (any ? q && any(q) : !q && !D.under(g, a, 0, b.r, D.RING) && !D.under(g, a, 0.12, b.r, D.RING)) return a; } return null; };
-  return { AK, look, G, D, g, b, secs, shoot, lose, ring, heard, scenes, said, drag };
+  // ключ торчит рядом — туда не целимся
+  const free = a => [0, 0.06, 0.12].every(t => { const [x, y, z] = D.grip(g, t), [cx, cy] = D.mid(g, t); return Math.abs(z) > 24 || Math.abs(Math.atan2(Math.sin(Math.atan2(y - cy, x - cx) - a), Math.cos(Math.atan2(y - cy, x - cx) - a))) > 0.32; });
+  const look = (any, ahead = 0.06) => {
+    for (let i = 0; i < 360; i++) {
+      const a = i * 2.399963, q = D.under(g, a, ahead, b.r, D.RING); if (!free(a) || (any ? !q || !any(q) : q)) continue;
+      if ([0, ahead / 2, ahead * 1.5, ahead * 2].every(t => D.under(g, a, t, b.r, D.RING) === q)) return a;
+    }
+    return null;
+  };
+  return { AK, look, free, G, D, g, b, secs, shoot, lose, ring, heard, scenes, said, drag };
 }
 
 test('шар — поясá зеркал, у каждого есть соседи, и крутится он ровно в долю музыки', () => {
@@ -64,21 +72,22 @@ test('сначала темно и тихо; первый удар включа�
 
 test('прицел не врёт: какое зеркало показал, в то мяч и попал — и на полном ходу шара, и когда путь гнётся', () => {
   let n = 0, near = 0; const kinds = new Set();
-  for (const mode of ['few', 'many', 'breath', 'ring', 'bare']) {
+  for (const mode of ['few', 'many', 'breath', 'ring', 'bare', 'key']) {
     const { AK, G, D, g, b, lose } = start(5), rnd = AK.U.rng(11), hit = [];
     const strike = D.ball;
-    D.ball = (GG, q) => { const r = Math.hypot(q.x - D.X, q.y - D.Y), i = D.rim(g, (q.x - D.X) / r, (q.y - D.Y) / r), was = g.hp[i], c = g.inside.length, gear = D.under(g, Math.atan2(q.y - D.Y, q.x - D.X), 0, q.r, D.RING)?.i, ok = strike(GG, q); if (ok) hit.push({ kind: g.stage === 'ring' ? (g.inside.length > c ? 'core' : 'gear') : was ? 'mirrorlet' : 'hole', i, gear, x: q.x, y: q.y }); return ok; };
+    D.ball = (GG, q) => { const [cx, cy] = D.mid(g), r = Math.hypot(q.x - cx, q.y - cy), i = D.rim(g, (q.x - cx) / r, (q.y - cy) / r), was = g.hp[i], c = g.inside.length, tap = g.tap, gear = D.under(g, Math.atan2(q.y - cy, q.x - cx), 0, q.r, D.RING)?.i, ok = strike(GG, q); if (ok) hit.push({ kind: g.stage === 'ring' ? (g.tap !== tap ? 'key' : g.inside.length > c ? 'core' : 'gear') : was ? 'mirrorlet' : 'hole', i, gear, x: q.x, y: q.y }); return ok; };
     for (let k = 0; k < 24; k++) {
-      g.hp.fill(2); g.gone.fill(0); g.left = D.N; g.inside.length = g.queue.length = g.fly.length = 0; g.stage = 'dance'; g.lit = 1; g.next = 1e8; g.now = null; b.grip = null; g.kick = rnd.range(0, 0.7);
+      g.hp.fill(2); g.gone.fill(0); g.left = D.N; g.inside.length = g.queue.length = g.fly.length = 0; g.stage = 'dance'; g.lit = 1; g.next = 1e8; g.now = g.fl = null; g.tap = -1; b.grip = null; g.kick = rnd.range(0, 0.7);
       lose(mode === 'few' ? 10 : 100);
       if (mode === 'breath') g.now = { kind: 'breath', t: rnd.range(0, 4), n: 1 };
       g.gears = D.fresh(); g.loose.length = 0;
-      if (mode === 'ring' || mode === 'bare') { // часть шестерён выбита, одну сердце как раз перетягивает, механизм кувыркается
-        g.stage = 'ring'; g.at = 5; g.roll = rnd.range(0, 6); g.turn = rnd.range(-0.7, 0.7); g.whirl = k % 3 ? 0 : rnd.range(-8, 8);
+      if (['ring', 'bare', 'key'].includes(mode)) { // часть шестерён выбита, одну сердце как раз перетягивает, механизм парит: покачивается, а то и летит волчком после удара
+        g.stage = 'ring'; g.at = rnd.range(1, 10); D.adrift(g, k % 3 ? [0, 0, 0] : [0, 1, 2].map(() => rnd.range(-4, 4)), k % 3 ? 0 : rnd.range(-30, 60), k % 3 ? 0 : rnd.range(-100, 100)); g.fl.a = rnd.range(-0.7, 0.7);
         for (const q of g.gears) { q.hp = 4; if (rnd() < (mode === 'bare' ? 0.7 : 0.25)) q.hp = 0; }
         const q = g.gears.find(o => o.hp), to = g.gears.find(o => !o.hp && o.k === q.k); if (to) { q.move = { from: q.at, t: rnd.range(-0.2, 0.9) }; q.at = to.at; }
       }
       let x, y; do { x = rnd.range(30, 690); y = rnd.range(90, 880); } while (Math.hypot(x - D.X, y - D.Y) < 175);
+      if (mode === 'key') g.fl.f = D.keyFrame(rnd.range(0, 6), Math.atan2(D.X - x, D.Y - y) + rnd.range(-0.9, 0.9)); // ключом к мячу
       const a = Math.atan2(D.Y - y, D.X - x) + rnd.range(-0.4, 0.4);
       Object.assign(b, { stuck: false, x, y, vx: Math.cos(a), vy: Math.sin(a), w: 0, nova: 0, dead: false }); G.state = 'play'; G.lives = 3; G.focus.ready = true; G.focus.aim = null;
       if (!AK.Focus.begin(G, 1)) continue;
@@ -86,16 +95,16 @@ test('прицел не врёт: какое зеркало показал, в �
       const seen = {}; AK.Focus.trace(G, b, a, seen); AK.Focus.release(G);
       hit.length = 0;
       for (let i = 0; i < 300 && b.precise && !hit.length; i++) G.update(STEP);
-      if (!['mirrorlet', 'hole', 'core', 'gear'].includes(seen.target?.kind)) { assert.equal(hit.length, 0, mode + ': прицел обещал пролёт мимо'); continue; }
+      if (!['mirrorlet', 'hole', 'core', 'gear', 'key'].includes(seen.target?.kind)) { assert.equal(hit.length, 0, mode + ': прицел обещал пролёт мимо'); continue; }
       n++; assert.ok(hit.length, `${mode}: обещал ${seen.target.kind}, а мяч не попал`);
       kinds.add(mode + ':' + seen.target.kind);
       const [ex, ey] = seen.path.slice(-2), same = hit[0].kind === seen.target.kind && (hit[0].kind !== 'mirrorlet' || hit[0].i === seen.target.i) && (hit[0].kind !== 'gear' || hit[0].gear === seen.target.gear);
       if (!same) near++;   // на самом шве между зеркалами или шестернями кадр может решить иначе
-      if (hit[0].kind === 'gear' && same) assert.ok(Math.hypot(hit[0].x - ex, hit[0].y - ey) < 5, mode);
+      if ('gear key'.includes(hit[0].kind) && same) assert.ok(Math.hypot(hit[0].x - ex, hit[0].y - ey) < 5, mode);
     }
   }
   assert.ok(n > 50 && near <= n * 0.05, `мимо зеркала ${near} из ${n}`);
-  for (const k of ['few:mirrorlet', 'many:hole', 'breath:mirrorlet', 'ring:gear', 'bare:gear', 'bare:core']) assert.ok(kinds.has(k), k);
+  for (const k of ['few:mirrorlet', 'many:hole', 'breath:mirrorlet', 'ring:gear', 'bare:gear', 'bare:core', 'key:key']) assert.ok(kinds.has(k), k);
 });
 
 test('в дыру мяч влетает, катится по шестерням — каждый зуб звенит — и вылетает с другой стороны горячим, с той же скоростью', () => {
@@ -111,7 +120,7 @@ test('в дыру мяч влетает, катится по шестерням 
     const v = Math.hypot(b.vx, b.vy); assert.ok(v > 300 && v < 1200, 'скорость ' + v);
   }
   assert.equal(heard.filter(h => h === 'sling').length, 5); assert.ok(heard.filter(h => h === 'cog').length >= 5 * 8, 'звенят зубья'); assert.ok(g.pace, 'и шестерни подхватило');
-  assert.equal(heard.filter(h => h === 'gearHit' || h === 'gearOut').length, 5, 'каждый пролёт портит одну шестерню — ту, на которую упал'); assert.ok(D.broken(g) > 0 && g.gears.some(q => q.hp < D.LIFE[q.k]));
+  assert.ok(!heard.some(h => h === 'gearHit' || h === 'gearOut') && D.broken(g) === 0, 'а самим шестерням под скорлупой ничего не делается');
 });
 
 test('чем больше дыр, тем сильнее тянет, но у ракетки мяч летит прямо, и скорость тяга не меняет', () => {
@@ -145,7 +154,7 @@ test('завод: сначала трещит ключ, потом тянет в
   g.hp[D.rim(g, Math.cos(a), Math.sin(a))] = 0; for (const j of D.PLATES[D.rim(g, Math.cos(a), Math.sin(a))].near) g.hp[j] = 0;
   g.left = [...g.hp].filter(Boolean).length; const n = g.left;
   assert.ok(shoot(a)); assert.ok(g.now?.choke, 'заклинило'); assert.ok(heard.includes('jam') && said.includes('THE GEARS JAMMED!')); assert.equal(g.home.length, 0, 'зеркала, что летели обратно, упали');
-  secs(2); assert.ok(n - g.left >= 4, 'пояс сорван: ' + (n - g.left)); assert.ok(D.broken(g) > 0, 'и шестерня, что заклинила, еле держится'); assert.equal(g.now, null); assert.ok(g.next - g.t > 20, 'и снова тишина');
+  secs(2); assert.ok(n - g.left >= 4, 'пояс сорван: ' + (n - g.left)); assert.equal(D.broken(g), 0, 'а шестерни целы'); assert.equal(g.now, null); assert.ok(g.next - g.t > 20, 'и снова тишина');
   // сама по себе она доигрывает завод
   g.now = { kind: 'breath', t: 0, n: 1 }; drag.length = 0; secs(D.WARN + D.LONG + D.FADE + 0.1); assert.equal(g.now, null); assert.ok(heard.includes('wound')); secs(3); assert.deepEqual(drag, [3, -2, 0], 'вальс вязнет, бежит и выравнивается'); assert.ok(D.pullAt(g, 0) < 400);
 });
@@ -169,46 +178,113 @@ test('выбило пробки: 12 секунд темноты, потом св
   secs(2); assert.ok(g.out < 0.1); assert.equal(g.now, null); assert.equal(heard.filter(h => h === 'lightsOn').length, 1);
 });
 
-test('скорлупа осыпается, большое колесо падает с ней; дальше сердце закрыто шестернями: бьёшь — трескаются и вылетают, и только в дыру мяч долетает до него', () => {
-  const { D, g, shoot, lose, look, secs, heard, scenes, said } = start();
+test('скорлупа осыпается пояс за поясом снизу вверх, а механизм показывает себя весь: целый оборот, все колёса на месте, мяч кружит вокруг и ничего не ломает', () => {
+  const { G, D, g, b, lose, secs, heard, scenes, said } = start();
   g.stage = 'dance'; g.lit = 1; lose(D.N - Math.floor(D.N * 0.42)); g.t = 0; g.next = 10;
-  assert.ok(secs(3, () => g.stage === 'fall')); assert.ok(heard.includes('collapse'));
-  assert.ok(secs(1, () => g.loose.some(c => c.wheel)), 'большое колесо сорвалось'); assert.ok(secs(4, () => g.loose.some(c => c.wheel && c.wet)), 'и упало в воду');
-  assert.ok(secs(D.FALL + 0.5, () => g.stage === 'ring')); assert.equal(D.size(g), D.RING); assert.equal(scenes.at(-1), 'disco4');
-  secs(3); assert.equal(D.left({ disco: g }), D.CORE); assert.equal(g.gears.filter(q => q.hp > 0).length, 26);
-  for (const k of [0, 1, 2]) { // большая, средняя, малая: держат 4, 2 и 1 удар
-    const a = look(q => q.k === k), q = D.under(g, a, 0.06, 13, D.RING); heard.length = 0;
+  Object.assign(b, { stuck: false, grip: null, x: 500, y: 700, vx: 300, vy: 400 }); G.state = 'play';
+  for (let i = 0; i < 120 && g.stage !== 'fall'; i++) { Object.assign(b, { x: 500, y: 700, vx: 300, vy: 400 }); G.lives = 3; G.update(STEP); }
+  assert.equal(g.stage, 'fall'); assert.ok(heard.includes('collapse')); assert.equal(g.orbit.length, 1, 'мяч подхвачен');
+  const belts = D.ROWS.map(q => Math.min(...D.PLATES.slice(q.at, q.at + q.n).map(D.peel))); assert.ok(belts.every((v, i) => !i || v < belts[i - 1]), 'нижний пояс — первым'); assert.ok(D.SHOW.peel[1] + 0.4 < D.SHOW.turn[1] - 1, 'без зеркал его видно ещё не меньше секунды оборота');
+  const phi = g.phi; let far = 0, last = [b.x, b.y], wheel = 0;
+  for (let i = 0; g.stage === 'fall' && i < 600; i++) {
+    G.lives = 3; G.update(STEP);
+    assert.ok(b.x > 12 && b.x < 708 && b.y > 60 && b.y < 860, 'мяч в поле: ' + b.x.toFixed() + ' ' + b.y.toFixed()); far = Math.max(far, Math.hypot(b.x - last[0], b.y - last[1])); last = [b.x, b.y];
+    if (g.at > 2.8) assert.ok(Math.hypot(b.x - D.mid(g)[0], b.y - D.mid(g)[1]) > D.RING + 40, 'и не задевает механизм');
+    if (g.loose.some(c => c.wheel) && !wheel) wheel = g.at;
+  }
+  assert.ok(far < 14, 'и не дёргается: ' + far.toFixed(1)); assert.ok(g.phi - phi > 6.2, 'повернулся кругом'); assert.equal(wheel, 0, 'большое колесо до самого рывка на месте');
+  assert.equal(g.stage, 'ring'); assert.equal(g.gears.filter(q => q.hp === D.LIFE[q.k]).length, 26, 'все шестерни целы'); assert.equal(g.core, D.CORE); assert.equal(scenes.at(-1), 'disco4');
+  assert.ok(heard.indexOf('creak') > 0 && heard.indexOf('snap') > heard.indexOf('creak') && heard.indexOf('caught') > heard.indexOf('snap'), 'трещит, лопается, ловит'); assert.ok(said.includes('THE SHELL IS GONE') && said.includes('THE CHAIN SNAPPED'));
+  // падает, сердце его ловит, и он возвращается на место
+  let low = 0, wet = false; const back = [];
+  for (let i = 0; i < 420; i++) { G.lives = 3; if (b.grip) G.update(STEP); else { if (!back.length) back.push(b.x, b.y, b.vx, b.vy); Object.assign(b, { x: 40, y: 800, vx: 0, vy: -1 }); G.state = 'play'; G.update(STEP); } low = Math.max(low, D.mid(g)[1] - D.Y); wet = wet || g.loose.some(c => c.wheel && c.wet); }
+  assert.equal(D.size(g), D.RING, 'расправился');
+  assert.ok(low > 90 && low < 190, 'упал на ' + low.toFixed(0)); assert.ok(Math.hypot(D.mid(g)[0] - D.X, D.mid(g)[1] - D.Y) < 16);
+  assert.ok(back[3] > 300 && back[1] < 620, 'мяч отпущен вниз, к ракетке, издалека'); const x = back[0] + back[2] * (880 - back[1]) / back[3]; assert.ok(x > 120 && x < 600, 'и поймать его можно: ' + x.toFixed(0));
+  assert.ok(wet, 'а большое колесо утонуло');
+});
+
+test('без подвеса механизм парит и крутится во все стороны: прицел знает наперёд, где он будет и как повернётся', () => {
+  const { AK, D, g, ring, secs } = start(), rnd = AK.U.rng(4); ring(6);
+  const top = new Set(); let ups = [1, -1], sideways = [1, -1];
+  for (let k = 0; k < 12; k++) {
+    D.adrift(g, [0, 1, 2].map(() => rnd.range(-3.5, 3.5)), rnd.range(-40, 80), rnd.range(-200, 200)); g.at = rnd.range(0, 6);
+    const T = 90 / 60, f = D.frame(g, T), m = D.mid(g, T), n = D.grip(g, T); secs(1.5);
+    const off = Math.max(...D.frame(g).map((v, i) => Math.abs(v - f[i]))); assert.ok(off < 1e-6, 'поворот: ' + off); assert.ok(Math.hypot(D.mid(g)[0] - m[0], D.mid(g)[1] - m[1]) < 1e-6, 'место'); assert.ok(Math.hypot(...D.grip(g).map((v, i) => v - n[i])) < 1e-4, 'и ключ');
+  }
+  // сам по себе — неспешно, но макушка за минуту смотрит и вверх, и вниз, и вбок
+  D.adrift(g); secs(60, () => { const f = D.frame(g); ups = [Math.min(ups[0], f[4]), Math.max(ups[1], f[4])]; sideways = [Math.min(sideways[0], f[5]), Math.max(sideways[1], f[5])]; });
+  assert.ok(ups[0] < -0.6 && ups[1] > 0.6, 'вверх и вниз: ' + ups); assert.ok(sideways[1] - sideways[0] > 0.5, 'к нам и от нас: ' + sideways);
+  const f = D.frame(g); for (const [a, b] of [[0, 3], [0, 6], [3, 6]]) assert.ok(Math.abs(f[a] * f[b] + f[a + 1] * f[b + 1] + f[a + 2] * f[b + 2]) < 1e-9, 'оси прямые и через минуту');
+});
+
+test('мяч закручивает механизм: перед колёс идёт туда, куда летел мяч, край — туда, куда задел; потом успокаивается', () => {
+  const { G, D, g, b, ring, secs, look } = start(); ring(6); g.fl.a = 0;
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], hit = (a, vx, vy) => { // как повернулось то, что смотрело на нас и что было справа, за полсекунды
+    for (const q of g.gears) q.hp = 4; Object.assign(g.fl, { w: [0, 0, 0], a: 0, o: [0, 0], v: [0, 0], f: D.keyFrame(0, a + 2.6) });
+    const [cx, cy] = D.mid(g), r = D.RING + b.r + 2, f0 = D.frame(g); Object.assign(b, { stuck: false, grip: null, x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), vx, vy, w: 0, nova: 0 }); G.state = 'play'; const n = g.shake; G.lives = 3; G.update(STEP);
+    assert.ok(Math.hypot(...g.fl.w) > 0.3, 'закрутился'); secs(0.7); const f = D.frame(g), at = v => { const o = [0, 3, 6].map(i => f0[i] * v[0] + f0[i + 1] * v[1] + f0[i + 2] * v[2]); return [0, 1, 2].map(i => f[i] * o[0] + f[3 + i] * o[1] + f[6 + i] * o[2]); };
+    return { front: at([0, 0, 1]), right: at([1, 0, 0]) };
+  };
+  const up = hit(Math.PI / 2, 0, -500); assert.ok(up.front[1] > 0.3 && Math.abs(up.front[0]) < 0.15, 'снизу — перед ушёл вверх: ' + up.front);
+  const left = hit(0, -500, 0); assert.ok(left.front[0] < -0.3, 'справа — перед ушёл влево: ' + left.front);
+  const edge = hit(0, -260, -430); assert.ok(edge.right[1] > 0.3, 'задел правый край снизу вверх — он и пошёл вверх: ' + edge.right);
+  assert.ok(Math.hypot(...g.fl.v) + Math.hypot(...g.fl.o) > 1, 'и чуть отлетел'); secs(5); assert.ok(Math.hypot(...g.fl.w) < 0.05 && Math.hypot(...g.fl.o) < 0.5, 'успокоился');
+  // выбитая шестерня уносит толчок с собой: дыра остаётся на краю, и в неё успеваешь прицелиться
+  let least = 9;
+  for (let k = 0; k < 8; k++) {
+    const e = start(40 + k); e.ring(6); e.secs(0.2 + k * 0.3); const a = e.look(q => q.k === 0); if (a === null) continue; const q = e.D.under(e.g, a, 0.06, e.b.r, e.D.RING); q.hp = 1; assert.ok(e.shoot(a)); assert.equal(q.hp, 0);
+    let t = 0; e.secs(20, () => { t += STEP; return e.look(null) === null; }); least = Math.min(least, t);
+  }
+  assert.ok(least > 4, 'дыра на краю всего ' + least.toFixed(1) + ' с');
+});
+
+test('ключ торчит из механизма и крутится вместе с ним: ударил по нему — механизм пошёл волчком', () => {
+  const { G, D, g, b, ring, secs, heard } = start(); ring(6); g.at = 0; Object.assign(g.fl, { a: 0, f: D.keyFrame(0, -Math.PI / 2) }); // макушкой вправо
+  const [kx, ky, kz] = D.grip(g); assert.ok(kx > D.X + D.RING + 30 && Math.abs(ky - D.Y) < 1 && Math.abs(kz) < 1);
+  Object.assign(b, { stuck: false, grip: null, x: kx, y: ky + 80, vx: 0, vy: -500, w: 0, nova: 0 }); G.state = 'play'; const s = G.score;
+  for (let i = 0; i < 20 && b.vy < 0; i++) { G.lives = 3; G.update(STEP); }
+  assert.ok(b.vy > 0, 'отскочил'); assert.ok(heard.includes('keyHit') && G.score > s); assert.equal(D.broken(g), 0, 'шестерни целы'); assert.ok(g.fl.w[2] > 1.8, 'пошёл против часовой: ' + g.fl.w);
+  secs(0.6); assert.ok(D.grip(g)[1] < ky - 60, 'и ключ ушёл вверх'); secs(5); assert.ok(Math.hypot(...g.fl.w) < 0.05);
+  // ключ смотрит на нас — мяч летит под ним
+  g.fl.f = D.keyFrame(0, 0, Math.PI / 2); assert.ok(Math.abs(D.grip(g)[2]) > 100); heard.length = 0; assert.ok(D.meet(G, D.X, D.Y + 400, b.r, 0, -1, 0, 900, 500).kind === 'gear');
+});
+
+test('сердце закрыто шестернями: бьёшь — трескаются и вылетают, и только в дыру мяч долетает до него', () => {
+  const { D, g, ring, shoot, look, secs, heard, said } = start(); ring(6);
+  secs(1); assert.equal(D.left({ disco: g }), D.CORE); assert.equal(g.gears.filter(q => q.hp > 0).length, 26);
+  for (const k of [0, 1, 2]) { // большая, средняя, малая: держат 4, 3 и 2 удара
+    let a = null; assert.ok(secs(40, () => (a = look(q => q.k === k)) !== null)); const q = D.under(g, a, 0.06, 13, D.RING); heard.length = 0;
     for (let n = D.LIFE[k]; n > 0; n--) {
       assert.equal(q.hp, n);
-      const at = look(o => o === q); assert.ok(at !== null, 'она ещё на краю'); assert.ok(shoot(at)); assert.equal(g.inside.length, 0, 'в шестерню — отскок');
+      let at = null; assert.ok(secs(40, () => (at = look(o => o === q)) !== null), 'механизм повернулся — она снова на краю'); assert.ok(shoot(at)); assert.equal(g.inside.length, 0, 'в шестерню — отскок');
       assert.equal(q.hp, n - 1, `размер ${k}: удар виден`); assert.equal(heard.filter(h => h === (n > 1 ? 'gearHit' : 'gearOut')).length, n > 1 ? D.LIFE[k] - n + 1 : 1);
     }
     assert.ok(g.loose.some(c => c.i === q.i), 'вылетела целиком'); assert.equal(g.core, D.CORE, 'сердце пока цело');
     assert.ok(secs(5, () => heard.includes('gearSink')), 'и утонула'); secs(4); assert.ok(!g.loose.some(c => c.i === q.i));
   }
   assert.ok(said.includes('A GEAR IS OUT'));
-  const a = look(null); assert.ok(a !== null, 'там, где шестерни нет, путь открыт'); assert.ok(shoot(a)); assert.equal(g.inside.length, 1);
+  let a = null; assert.ok(secs(40, () => (a = look(null)) !== null), 'там, где шестерни нет, путь открыт'); assert.ok(shoot(a)); assert.equal(g.inside.length, 1);
   secs(1.2); assert.equal(g.core, D.CORE - 1); assert.ok(heard.includes('coil'));
 });
 
 test('после раны сердце собирает уцелевшие шестерни вокруг себя: первой закрывает ту дыру, куда его ударили; летящую шестерню мяч проходит; нечем закрыться — открыто', () => {
-  const { D, g, b, ring, shoot, look, secs, heard } = start(); ring(6);
+  const { D, g, b, ring, shoot, look, secs, heard } = start(); ring(6); g.fl.f = D.keyFrame(0.3, 0);
   g.gears[2].hp = 0; // большая сбоку выбита, передняя и задняя целы: им и закрывать
   secs(0.3); const a = look(null); assert.ok(a !== null); assert.ok(shoot(a)); assert.equal(g.inside.length, 1); const way = g.inside[0].way;
-  assert.ok(secs(2, () => g.gears.some(q => q.move)), 'шестерни пошли'); assert.ok(Math.abs(g.whirl) > 2, 'механизм сорвался с места');
+  assert.ok(secs(2, () => g.gears.some(q => q.move)), 'шестерни пошли'); assert.ok(Math.hypot(...g.fl.w) > 3, 'механизм сорвался с места');
   const first = g.gears.find(q => q.move && q.move.t >= -1e-6 && q.move.t < 0.05), z = D.SLOTS[first.at].z, off = Math.acos(way[0] * z[0] + way[1] * z[1] + way[2] * z[2]);
   assert.ok(off < D.SLOTS[first.at].half + 0.15, 'в ту самую дыру: ' + off.toFixed(2));
   const at = Math.atan2(-(D.frame(g)[1] * z[0] + D.frame(g)[4] * z[1] + D.frame(g)[7] * z[2]), D.frame(g)[0] * z[0] + D.frame(g)[3] * z[1] + D.frame(g)[6] * z[2]);
   assert.notEqual(D.under(g, at, 0, b.r, D.RING), first, 'пока летит — не закрывает');
   secs(D.MOVE + 0.4); assert.ok(!g.gears.some(q => q.move)); assert.ok(heard.includes('clasp')); assert.equal(new Set(g.gears.filter(q => q.hp > 0).map(q => q.at)).size, g.gears.filter(q => q.hp > 0).length, 'по одной на место');
   assert.equal(look(null), null, 'щелей не осталось: чтобы ранить снова, выбей ещё');
-  secs(5); assert.ok(Math.abs(g.whirl) < 0.1, 'и успокоился');
+  secs(5); assert.ok(Math.hypot(...g.fl.w) < 0.1, 'и успокоился');
   // сколько ни выбей, пока хватает — закроется весь край: перетянет или довернёт механизм целой стороной
   for (let k = 0; k < 6; k++) {
     const e = start(20 + k); e.ring(4); const rnd = e.AK.U.rng(k + 1), out = rnd.pick([2, 3, 4]); for (let n = 0; n < out;) { const q = rnd.pick(e.g.gears); if (q.hp) { q.hp = 0; n++; } }
     e.secs(0.2); let at = e.look(null); if (at === null) { const q = e.D.under(e.g, 0.4, 0.06, e.b.r, e.D.RING); q.hp = 0; at = e.look(null); }
-    assert.ok(e.shoot(at)); assert.equal(e.g.inside.length, 1); e.secs(1.2); const then = e.D.phi(e.g, 0.5);
-    e.secs(0.5); assert.ok(Math.abs(e.D.phi(e.g) - then) < 0.02, 'прицел знает, как механизм довернётся'); e.secs(1.2);
+    assert.ok(e.shoot(at)); assert.equal(e.g.inside.length, 1); e.secs(D.MOVE + 1.9);
     let open = 0; for (let i = 0; i < 180; i++) if (!e.D.under(e.g, i / 90 * Math.PI, 0, e.b.r, e.D.RING)) open++;
     assert.ok(open <= 14, `игра ${k}: открыто ${open} из 180`);
   }
@@ -219,12 +295,12 @@ test('после раны сердце собирает уцелевшие ше�
 test('чем хуже шару, тем меньше у сердца здоровья и тем чаще оно бьётся; вальс садится с каждой раной', () => {
   const { G, D, g, ring, shoot, lose, secs, drag } = start(); const seen = [D.health(G)], rate = [];
   const beats = t => { let n = 0, was = g.beat; secs(t, () => { if (g.beat < was) n++; was = g.beat; }); return n / t; };
-  g.stage = 'dance'; g.lit = 1; g.next = 1e8; rate.push(beats(6));
-  lose(40); seen.push(D.health(G)); g.gears[3].hp = 0; seen.push(D.health(G)); lose(40); seen.push(D.health(G)); rate.push(beats(6));
-  ring(6); seen.push(D.health(G)); for (const q of g.gears) q.hp = 0; seen.push(D.health(G)); rate.push(beats(6));
+  g.stage = 'dance'; g.lit = 1; g.next = 1e8; rate.push(beats(12));
+  lose(40); seen.push(D.health(G)); lose(40); seen.push(D.health(G)); rate.push(beats(12));
+  ring(6); seen.push(D.health(G)); for (const q of g.gears) q.hp = 0; seen.push(D.health(G)); rate.push(beats(12));
   drag.length = 0;
   for (let k = 5; k > 0; k--) { assert.ok(shoot(k)); secs(1.4); assert.equal(g.core, k); seen.push(D.health(G)); }
-  rate.push(beats(6));
+  rate.push(beats(12));
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i] <= seen[i - 1] && seen[i] > 0, seen.map(v => v.toFixed(2)).join()); assert.equal(seen[0], 1); assert.ok(seen.at(-1) < 0.12);
   for (let i = 1; i < rate.length; i++) assert.ok(rate[i] >= rate[i - 1], 'ударов в секунду: ' + rate.map(v => v.toFixed(2)).join()); assert.ok(rate[0] > 0.4 && rate.at(-1) < 2.2 && rate.at(-1) > rate[0] * 2);
   let low = 1, high = 0; secs(2, () => { const p = D.pulse(g); low = Math.min(low, p); high = Math.max(high, p); }); assert.ok(low < 0.1 && high > 0.9, 'сжимается и отпускает');
@@ -256,17 +332,17 @@ test('сердце бьётся в доли вальса, а сбилось — 
   song = 'puzzle'; hits.length = 0; run(4); assert.ok(hits.length >= 4, 'нет вальса — бьётся само');
 });
 
-test('пока скорлупа цела, сердце можно ранить только дважды: дальше она его бережёт, и сначала надо выбить зеркала', () => {
-  const { D, g, shoot, secs, said } = start();
-  g.stage = 'dance'; g.lit = 1; g.next = 1e8; for (const q of g.gears) q.hp = 0; for (let i = 0; i < D.N; i++) if (i !== g.gold && i % 7) g.hp[i] = 0; g.left = 200; // дыры кругом, шестерён нет
-  for (let k = 0; k < 5; k++) { for (let i = 0; i < D.N; i++) if (i !== g.gold) g.hp[i] = 0; assert.ok(shoot(0.4 + k)); assert.equal(g.inside.length, 1); secs(1.6); }
-  assert.equal(g.stage, 'dance'); assert.equal(g.core, D.DEEP); assert.ok(said.includes('THE SHELL SHIELDS THE HEART'));
+test('пока есть зеркала, ни шестерням, ни сердцу ничего не делается: сколько ни влетай в дыры и ни клинь завод', () => {
+  const { D, g, shoot, secs, heard } = start();
+  g.stage = 'dance'; g.lit = 1; g.next = 1e8; g.left = 200;
+  for (let k = 0; k < 8; k++) { for (let i = 0; i < D.N; i++) if (i !== g.gold) g.hp[i] = 0; g.now = k % 2 ? { kind: 'breath', t: D.WARN + 1, n: 1 } : null; assert.ok(shoot(0.4 + k)); assert.equal(g.inside.length, 1); secs(1.6); }
+  assert.equal(g.stage, 'dance'); assert.equal(g.core, D.CORE); assert.equal(D.broken(g), 0); assert.equal(g.loose.length, 0); assert.ok(heard.includes('jam') && !heard.includes('coil') && !heard.includes('gearHit'));
 });
 
 test('у шестерён мяч не застревает на вечной орбите: сам собой он возвращается вниз', () => {
   let worst = 0;
   for (const core of [6, 3, 1]) for (let k = 0; k < 14; k++) {
-    const { AK, G, D, g, b, ring } = start(k + 1); ring(core); D.under = () => g.gears[0]; // дыр нет — только отскоки
+    const { AK, G, D, g, b, ring } = start(k + 1); ring(core); g.fl.f = D.keyFrame(0, 0, k * 0.4); D.under = () => g.gears[0]; // дыр нет — только отскоки
     const rnd = AK.U.rng(100 + k), a = rnd.range(-2.6, -0.5);
     Object.assign(b, { stuck: false, x: rnd.range(60, 660), y: 860, vx: 560 * Math.cos(a), vy: 560 * Math.sin(a), w: 0 }); G.state = 'play';
     let t = 0; for (; t < 40 && !(t > 0.5 && b.y > 850); t += STEP) { g.gears[0].hp = 4; G.lives = 3; G.update(STEP); }
@@ -321,9 +397,9 @@ test('проиграл — продолжаешь с тем же шаром; и�
   const b = start(9, o); assert.deepEqual([...b.g.hp], [...a.g.hp]); assert.equal(b.g.left, a.g.left); assert.equal(b.g.gold, a.g.gold); assert.equal(b.G.score, 4321); assert.equal(b.g.stage, 'dance');
   assert.equal(b.G.focus.clean, false, 'звезды «Без промахов» уже не будет');
   assert.ok(b.g.next - b.g.t > 10, 'и сначала тишина');
-  a.g.core = 5; const h = start(9, JSON.parse(JSON.stringify(a.D.save(a.G)))); assert.equal(h.g.stage, 'dance'); assert.equal(h.g.core, 5, 'рана под скорлупой не заживает'); assert.equal(a.D.valid({ ...o, cuts: 7 }), false);
+  a.g.core = 5; a.g.gears[1].hp = 0; const h = start(9, JSON.parse(JSON.stringify(a.D.save(a.G)))); assert.equal(h.g.stage, 'dance'); assert.equal(h.g.core, 5, 'в старых записях сердце бывало ранено и под скорлупой'); assert.equal(h.g.gears.filter(q => q.hp === h.D.LIFE[q.k]).length, 26, 'а шестерни под ней теперь целы'); a.g.gears[1].hp = 4; assert.equal(a.D.valid({ ...o, cuts: 7 }), false);
   a.ring(2); a.g.gears[0].hp = 0; a.g.gears[9].hp = 1; a.g.gears[3].at = 0; a.g.gears[3].hp = 2;
-  const r = JSON.parse(JSON.stringify(a.D.save(a.G))), c = start(9, r); assert.equal(c.g.stage, 'ring'); assert.equal(c.g.core, 2); const how = e => e.g.gears.map(q => [q.i, q.at, q.hp]).join(' '); assert.equal(how(c), how(a), 'шестерни там же и так же побиты');
+  const r = JSON.parse(JSON.stringify(a.D.save(a.G))), c = start(9, r); assert.equal(c.g.stage, 'ring'); assert.equal(c.g.core, 2); assert.ok(c.g.fl, 'и сразу парит'); const how = e => e.g.gears.map(q => [q.i, q.at, q.hp]).join(' '); assert.equal(how(c), how(a), 'шестерни там же и так же побиты');
   const { gears, ...old } = r; assert.ok(gears && a.D.valid(old), 'запись, сделанная до шестерён, годится'); assert.equal(start(9, old).g.gears.filter(q => q.hp > 0).length, 26);
   for (const bad of ['', gears.slice(2), gears.replace(/^../, 'z9')]) assert.equal(a.D.valid({ ...r, gears: bad }), false, 'шестерни: ' + bad.slice(0, 8));
   assert.equal(start().D.save(start().G), null, 'нетронутый шар не пишем');

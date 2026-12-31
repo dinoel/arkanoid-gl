@@ -87,7 +87,7 @@
     const bar = clk && clk.piece === 'disco' ? Math.floor(clk.beat / 6) : -1;
     W.t += dt; W.since = up ? W.since + dt : 0;
     if (bar >= 0 ? bar !== W.bar : W.t > TURN) { if (W.since > 3 && (bar < 0 || W.t > TURN * 0.6)) W.n++; W.bar = bar; W.t = 0; }
-    const many = wake ? 6 : d.stage === 'ring' || d.stage === 'fall' ? 5 : d.left < AK.Disco.N * 0.7 ? 4 : 3;
+    const many = wake ? 6 : d.stage === 'fall' ? 6 : d.stage === 'ring' ? 5 : d.left < AK.Disco.N * 0.7 ? 4 : 3;
     for (const q of S.spots) {
       const j = (((W.n - ORDER.indexOf(q.ri % 10)) % 10) + 10) % 10, want = up && j < many && W.since > (many - 1 - j) * (wake ? 0.1 : LATE) ? 1 : 0;
       q.duty = clamp((q.duty || 0) + clamp(want - (q.duty || 0), -dt / (up ? SWING : 0.25), dt / SWING), 0, 1);
@@ -149,7 +149,7 @@
         q.far += (clamp(p ? Math.min(Math.hypot(p[0] - q.x, p[1] - q.y), far + 40) : far, 110, 320) * (1 - 1.6 * nod) - q.far) * (1 - f(clk ? 0.6 * follow : 3));
         if (star && q.row < 1) q.a += wrap(aim(q, [star.x, star.y]) - q.a) * LEAD[q.row + 1] * g.solo;
         if (g.disco) { // зажёгся — и повёл луч к шару; очередь прошла — отвёл
-          const to = aim(q, [AK.Disco.X + 16 * Math.sin(t * 0.7 + q.ri * 2.1), AK.Disco.Y + 16 * Math.cos(t * 0.53 + q.ri)]), off = wrap(to - q.norm), u = clamp((q.duty - 0.2) / 0.8, 0, 1);
+          const mid = AK.Disco.mid(g.disco), to = aim(q, [mid[0] + 16 * Math.sin(t * 0.7 + q.ri * 2.1), mid[1] + 16 * Math.cos(t * 0.53 + q.ri)]), off = wrap(to - q.norm), u = clamp((q.duty - 0.2) / 0.8, 0, 1);
           q.a = to - (off > 0 ? 1 : -1) * 1.05 * (1 - u * u * (3 - 2 * u)) + 0.4 * q.sw;
         }
         if (S.tap && g.state !== 'over') q.sv += 0.5 * S.kick * (q.ri % 2 ? 1 : -1); // прожекторы качает барабан

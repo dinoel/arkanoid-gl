@@ -74,16 +74,16 @@
   in vec2 v_uv; out vec4 o;
   uniform sampler2D u_z, u_st; uniform vec4 u_v; uniform float u_phi, u_rain; // u_v: верх холста, высота (px поля), стянуто к шару, закручено; u_rain — радуга от люстры
   uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}]; uniform vec4 u_bm[${LAMPS}];
-  uniform sampler2D u_lm; uniform vec3 u_lc; uniform float u_bend; uniform mat3 u_ball; // карта света изнутри, его цвет и на сколько рад лучи загибает у шкатулки
+  uniform sampler2D u_lm; uniform vec3 u_lc; uniform float u_bend; uniform mat3 u_ball; uniform vec2 u_mid; // карта света изнутри, его цвет и на сколько рад лучи загибает у шкатулки
   ${LIB}
   ${W.SHADE}
   float patchAt(vec2 q, float s) { vec2 d = max(abs(q) - s * 0.62, 0.0); return 1.0 - smoothstep(0.0, s * 0.5, length(d)); }
   void main() {
-    vec2 p = vec2(v_uv.x * 720.0, u_v.x + (1.0 - v_uv.y) * u_v.y), d = p - C;
+    vec2 p = vec2(v_uv.x * 720.0, u_v.x + (1.0 - v_uv.y) * u_v.y), d = p - u_mid; // u_mid — где сейчас середина шара
     float r = length(d), k = exp(-r / 300.0), a = u_v.w * k;
     d = mat2(cos(a), sin(a), -sin(a), cos(a)) * d * (1.0 + u_v.z * k);
-    float s = texture(u_z, (C + d - vec2(${f1(BOX[0])}, ${f1(BOX[1])})) / vec2(${f1(BOX[2])}, ${f1(BOX[3])})).r;
-    vec3 P = vec3(d.x / ${f1(UNIT)} * s, -d.y / ${f1(UNIT)} * s, EYE - EYE * s);
+    float s = texture(u_z, (u_mid + d - vec2(${f1(BOX[0])}, ${f1(BOX[1])})) / vec2(${f1(BOX[2])}, ${f1(BOX[3])})).r;
+    vec2 q0 = ((u_mid - C + d) * s - (u_mid - C)) / ${f1(UNIT)}; vec3 P = vec3(q0.x, -q0.y, EYE - EYE * s);
     float dist = max(length(P), 0.5);
     vec3 w = P / dist, sum = vec3(0.0);
     for (int i = 0; i < u_n; i++) {
@@ -127,9 +127,8 @@
   const FS_RAYS = `#version 300 es
   precision highp float;
   in vec2 v_uv; out vec4 o;
-  uniform sampler2D u_s, u_lm; uniform vec4 u_v; uniform vec2 u_k; uniform vec3 u_lc; uniform float u_t, u_bend, u_haze;
+  uniform sampler2D u_s, u_lm; uniform vec4 u_v; uniform vec2 u_k; uniform vec3 u_lc; uniform vec2 u_mid; uniform float u_t, u_bend, u_haze;
   const float PI = 3.14159265, TAU = 6.2831853;
-  const vec2 C = vec2(${f1(X)}, ${f1(Y)});
   float hh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float hn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y); }
   // Свет лампы в сыром воздухе. Вдоль взгляда он складывается ровно по углам: каждое направление от середины шара весит одинаково,
@@ -146,7 +145,7 @@
     return u_lc * s / (1.0 + 1.3 * s); // у самого шара — ярко, но не добела
   }
   void main() {
-    vec2 p = vec2(v_uv.x * 720.0, u_v.x + (1.0 - v_uv.y) * u_v.y), d = p - C;
+    vec2 p = vec2(v_uv.x * 720.0, u_v.x + (1.0 - v_uv.y) * u_v.y), d = p - u_mid;
     float r = length(d);
     vec2 n = d / max(r, 1.0);
     vec3 s = vec3(0.0);
@@ -205,7 +204,7 @@
   vec4 behind(vec2 q) {
     vec3 d = vec3(q, -${f1(W.CAM)}); float a = dot(d, d), h = ${f1(W.CAM * W.CAM)}, t = (h + sqrt(max(h * h - a * (h - 1.0), 0.0))) / a; vec3 P = vec3(q * t, ${f1(W.CAM)} * (1.0 - t));
     float bc, lc, cnt; int b; belts(P, bc, lc, b, cnt);
-    vec4 s = texelFetch(u_st, ivec2(int(lc), b), 0); vec2 f = fract(vec2(lc, bc)), e = min(f, 1.0 - f) * vec2(TAU / cnt * max(length(P.xz), 0.08), PI / ${f1(BELTS)}); float rib = 1.0 - smoothstep(0.010, 0.020, min(e.x, e.y));
+    vec4 s = texelFetch(u_st, ivec2(int(lc), b), 0); vec2 f = fract(vec2(lc, bc)), e = min(f, 1.0 - f) * vec2(TAU / cnt * max(length(P.xz), 0.08), PI / ${f1(BELTS)}); float rib = (1.0 - smoothstep(0.010, 0.020, min(e.x, e.y))) * (s.r < 0.1 ? 1.0 - s.g : 1.0);
     if (s.r < 0.1 && s.b > 0.5 && rib <= 0.0) return vec4(0.0);
     P = vec3(P.x * cos(u_phi) - P.z * sin(u_phi), P.y, P.x * sin(u_phi) + P.z * cos(u_phi));
     float lit = 1.0 - 0.94 * shadeAt(P, 0.7);
@@ -264,8 +263,8 @@
       c += u_warm * u_warm * u_lk.x * crackle * (0.55 + 0.45 * sin(id * 2.0 + u_lk.y * 1.7)) * (0.35 + 0.65 * N.z) * 1.5;
       if (cut > 0.0) { c = mix(c, deep.rgb, cut); al = mix(1.0, deep.a, cut); }
     } else {
-      c = deep.rgb; al = deep.a;
-      float th = 0.028, wall = smoothstep(th + px, th * 0.4, e.y) * step(f.y, 0.5) + 0.6 * smoothstep(th + px, th * 0.4, e.x) * step(f.x, 0.5); // толщина стенки
+      c = deep.rgb; al = deep.a; rib *= 1.0 - st.g; // скорлупа осыпается: рёбра уходят вслед за зеркалами
+      float th = 0.028, wall = smoothstep(th + px, th * 0.4, e.y) * step(f.y, 0.5) + 0.6 * smoothstep(th + px, th * 0.4, e.x) * step(f.x, 0.5); wall *= 1.0 - st.g; // толщина стенки
       vec3 glow = u_warm * u_lk.x * (0.10 + 0.55 * (1.0 - N.z));             // кромку дыры лампа освещает изнутри
       c = mix(c, vec3(0.05, 0.055, 0.065) + 0.05 * u_csea + glow, clamp(wall, 0.0, 1.0) * 0.85);
       c = mix(c, vec3(0.055, 0.045, 0.032) * (0.4 + 0.6 * N.z) + 0.05 * u_c[0] * float(u_n > 0) + 0.35 * glow, rib * 0.95);
@@ -487,11 +486,11 @@
       gl.useProgram(pSpots.p);
       bind(9, tex.z);
       gl.uniform1i(u.u_z, 9); gl.uniform1i(u.u_cog, 11); gl.uniform1f(u.u_run, e.wk.run); gl.uniform1ui(u.u_has, e.wk.has); gl.uniformMatrix3fv(u.u_ball, false, e.wk.frame); gl.uniform1i(u.u_st, 8); gl.uniform1i(u.u_lm, 10); gl.uniform3fv(u.u_lc, e.lc); gl.uniform1f(u.u_bend, e.bend);
-      gl.uniform4f(u.u_v, e.v0, e.v1 - e.v0, e.warp[0], e.warp[1]); gl.uniform1f(u.u_phi, e.phi); gl.uniform1f(u.u_rain, e.rain);
+      gl.uniform4f(u.u_v, e.v0, e.v1 - e.v0, e.warp[0], e.warp[1]); gl.uniform1f(u.u_phi, e.phi); gl.uniform1f(u.u_rain, e.rain); gl.uniform2fv(u.u_mid, e.mid);
       lampsOf(u, e);
       full();
       const v = pRays.u;
-      gl.useProgram(pRays.p); gl.uniform1i(v.u_s, 9); gl.uniform4f(v.u_v, e.v0, e.v1 - e.v0, 0, 0); gl.uniform1i(v.u_lm, 10); gl.uniform3fv(v.u_lc, e.lc); gl.uniform1f(v.u_t, e.t); gl.uniform1f(v.u_bend, e.bend); gl.uniform1f(v.u_haze, e.haze);
+      gl.useProgram(pRays.p); gl.uniform1i(v.u_s, 9); gl.uniform4f(v.u_v, e.v0, e.v1 - e.v0, 0, 0); gl.uniform1i(v.u_lm, 10); gl.uniform3fv(v.u_lc, e.lc); gl.uniform1f(v.u_t, e.t); gl.uniform1f(v.u_bend, e.bend); gl.uniform1f(v.u_haze, e.haze); gl.uniform2fv(v.u_mid, e.mid);
       for (const [i, from, to] of [[0, tex.spots, tex.rays], [1, tex.rays, tex.ray2], [2, tex.ray2, tex.rays]]) { bind(9, from); onto(to, rw, rh); gl.uniform2f(v.u_k, 5.5 * 4 ** i, i === 2 ? 1 : 0); full(); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       if (e.wk.seen || e.wk.loose.length) { hang(); works.render(e, 2 * R * sw * 3 / 720, q => { hallOf(q, e); lampsOf(q, e); }); }
@@ -545,12 +544,11 @@
       gl.useProgram(pRay.p); gl.uniform4fv(u.u_view, view); gl.uniform4f(u.u_seg, x0, y0, x1, y1); gl.uniform4f(u.u_wid, w0, w1, k0, k1); gl.uniform4f(u.u_c, c[0], c[1], c[2], t);
       gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);
     };
-    // Ключ: x, y — середина, s — px поля в мерке, a — поворот вокруг своей оси, tilt — наклон, k — видимость
-    A.key = (view, w, e, x, y, s, a, tilt, k) => {
+    // Ключ: x, y — середина, s — px поля в мерке, m — как стоит: столбцы «оси ключа → к зрителю», k — видимость
+    A.key = (view, w, e, x, y, s, m, k) => {
       const u = pKey.u, { W, H } = M.KEY;
       hang(); gl.useProgram(pKey.p); gl.uniform4fv(u.u_view, view); hallOf(u, e); lampsOf(u, e); ballsOf(u, e);
-      const c = Math.abs(Math.cos(tilt)), n = Math.abs(Math.sin(tilt));
-      gl.uniform4f(u.u_at, x, y, (W * c + H * n) * s, (H * c + W * n) * s); gl.uniform4f(u.u_k, a, tilt, s, k); gl.uniform1f(u.u_px, 720 / (w * s));
+      gl.uniform4f(u.u_at, x, y, (W + H * Math.abs(m[3])) * s, (W + H * Math.abs(m[4])) * s); gl.uniform2f(u.u_k, s, k); gl.uniform1f(u.u_px, 720 / (w * s)); gl.uniformMatrix3fv(u.u_m, true, m);
       gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);
     };
     return A;

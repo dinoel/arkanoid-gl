@@ -196,19 +196,19 @@ withBrowser('puzzle', '/index.html', async ({ base, tab, evaluate, ready, sleep,
     AK.playPuzzle(22); const { G, Draw, Disco: D } = AK, g = G.disco, gl = document.getElementById('gl').getContext('webgl2'), was = AK.R.discoReady, out = [], shown = () => !overlay.classList.contains('hidden');
     AK.R.discoReady = ${art}; while (gl.getError()) {}
     const run = secs => { for (let i = 0; i < secs * 60 && !shown(); i++) { G.lives = 3; for (const b of G.balls) if (!b.grip) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1 }); if (G.state === 'serve') G.state = 'play'; G.update(1 / 60); if (i % 24 === 0) Draw.frame(i / 60); } };
-    const shoot = a => { const b = G.balls[0], r = D.size(g) + b.r + 20; Object.assign(b, { stuck: false, x: D.X + r * Math.cos(a), y: D.Y + r * Math.sin(a), vx: -500 * Math.cos(a), vy: -500 * Math.sin(a) }); G.state = 'play'; for (let i = 0; i < 12 && !b.grip; i++) G.update(1 / 60); };
+    const shoot = a => { const b = G.balls[0], r = D.size(g) + b.r + 20, [cx, cy] = D.mid(g, 0.04); Object.assign(b, { stuck: false, x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), vx: -500 * Math.cos(a), vy: -500 * Math.sin(a) }); G.state = 'play'; for (let i = 0; i < 12 && !b.grip; i++) G.update(1 / 60); };
     const lose = left => { for (let i = 0; g.left > left; i++) { const k = i * 37 % D.N; if (k !== g.gold && g.hp[k]) { g.hp[k] = 0; g.left--; } } };
     const now = name => { Draw.frame(1); out.push([name, g.stage, gl.getError()]); };
     run(0.5); now('тишина'); shoot(0); run(0.6); now('танец'); g.next = 1e9; lose(130); run(0.5); now('дыры');
     g.now = { kind: 'breath', t: 0, n: 2 }; run(2.4); now('завод'); g.now = { kind: 'dark', t: 0 }; run(1.5); now('темнота');
-    g.now = null; lose(80); g.next = g.t + 5; run(1.5); now('обвал'); run(2.5); now('механизм');
-    const way = gear => { for (let a = 0; a < 6.28; a += 0.05) if ([0, 0.05, 0.1].every(t => !!D.under(g, a, t, 8, D.RING) === gear)) return a; }, worn = () => g.gears.reduce((n, q) => n + q.hp, 0), hits = [];
+    g.now = null; lose(80); g.next = g.t + 5; run(1.5); now('обвал'); while (g.at < 4) run(0.1); now('показ'); while (g.at < 6.5) run(0.1); now('сорвался'); run(3); now('механизм');
+    const free = a => { const [x, y, z] = D.grip(g), [cx, cy] = D.mid(g); return Math.abs(z) > 30 || Math.cos(Math.atan2(y - cy, x - cx) - a) < 0.93; }, way = gear => { for (let a = 0; a < 6.28; a += 0.05) if (free(a) && [0, 0.05, 0.1].every(t => !!D.under(g, a, t, 8, D.RING) === gear)) return a; }, worn = () => g.gears.reduce((n, q) => n + q.hp, 0), hits = [];
     for (const q of g.gears) q.hp = Math.min(q.hp, 2); let was2 = worn(); shoot(way(true)); hits.push(was2 - worn()); now('трещина');
     for (const q of g.gears) q.hp = Math.min(q.hp, 1); was2 = g.loose.length; shoot(way(true)); run(0.4); hits.push(g.loose.length > was2); now('вылетела');
     g.core = 3; for (const q of g.gears) if (q.k < 2 && q.i % 2) q.hp = 0; run(0.1); shoot(way(false)); run(1.5); hits.push(g.core, g.gears.some(q => q.hp > 0 && q.move)); now('рана');
     g.core = 1; g.got = true; for (const q of g.gears) q.hp = 0; run(1); shoot(1); run(3); now('финал'); out.push(hits); run(12);
     AK.R.discoReady = was; return [out, was, overTitle.textContent, againText.textContent, overScore.textContent];
-  })()`), [[['тишина', 'hush', 0], ['танец', 'dance', 0], ['дыры', 'dance', 0], ['завод', 'dance', 0], ['темнота', 'dance', 0], ['обвал', 'fall', 0], ['механизм', 'ring', 0], ['трещина', 'ring', 0], ['вылетела', 'ring', 0], ['рана', 'ring', 0], ['финал', 'ring', 0], [1, true, 2, true]], true, 'THE LINER IS AFLOAT', 'TRY AGAIN', '★★★'], 'картинки: ' + art);
+  })()`), [[['тишина', 'hush', 0], ['танец', 'dance', 0], ['дыры', 'dance', 0], ['завод', 'dance', 0], ['темнота', 'dance', 0], ['обвал', 'fall', 0], ['показ', 'fall', 0], ['сорвался', 'fall', 0], ['механизм', 'ring', 0], ['трещина', 'ring', 0], ['вылетела', 'ring', 0], ['рана', 'ring', 0], ['финал', 'ring', 0], [1, true, 2, true]], true, 'THE LINER IS AFLOAT', 'TRY AGAIN', '★★★'], 'картинки: ' + art);
   await sleep(800);
   await click('overMenu');
   assert.match(await evaluate("document.getElementById('bestStars').textContent"), /^★ [1-9]\d?\/69$/);

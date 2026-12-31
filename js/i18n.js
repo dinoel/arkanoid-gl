@@ -282,11 +282,11 @@
     'IT WINDS ITSELF UP': 'ШКАТУЛКА ЗАВОДИТСЯ', 'The mirrors fly back. Send the ball into a hole — it will jam the gears': 'Зеркала летят обратно. Мяч в дыру — и шестерни заклинит',
     'THE GEARS JAMMED!': 'ШЕСТЕРНИ ЗАКЛИНИЛО!', 'A whole belt of mirrors is torn off': 'Целый пояс зеркал сорван',
     'THE LIGHTS ARE OUT': 'ВЫБИЛО ПРОБКИ', 'Only the music box and the ball still shine': 'Светят только шкатулка и мяч',
-    'THE SHELL IS GONE': 'СКОРЛУПА ОСЫПАЛАСЬ', 'The gears guard the heart. Knock them out and strike it': 'Сердце шкатулки прячется за шестернями. Выбивай их и бей в него',
+    'THE SHELL IS GONE': 'СКОРЛУПА ОСЫПАЛАСЬ', 'This is what was playing inside. The gears guard the heart': 'Вот что играло внутри. Сердце прячется за шестернями',
+    'THE CHAIN SNAPPED': 'ЦЕПЬ ЛОПНУЛА', 'The heart holds the box in the air. Hit it from the side and it turns': 'Сердце держит шкатулку в воздухе. Ударь сбоку — и она повернётся',
     'A GEAR IS OUT': 'ШЕСТЕРНЯ ВЫБИТА', 'Where there is no gear, the way to the heart is open': 'Где нет шестерни, путь к сердцу открыт',
     'THE HEART IS STRUCK': 'ПОПАЛ В СЕРДЦЕ', 'It gathers its gears around itself. Knock them out too': 'Оно закрылось. Выбей ещё шестерню',
     'It has nothing left to hide behind': 'Закрыться ему больше нечем', 'Hits left: {0}': 'Осталось попаданий: {0}',
-    'THE SHELL SHIELDS THE HEART': 'СКОРЛУПА БЕРЕЖЁТ СЕРДЦЕ', 'Break the mirrors first': 'Сначала разбей зеркала',
     '★ GOLD MIRROR': '★ ЗОЛОТОЕ ЗЕРКАЛЬЦЕ', 'THE GOLD MIRROR IS GONE': 'ЗОЛОТОЕ ЗЕРКАЛЬЦЕ ПРОПАЛО', 'One star is lost: it sank with the shell': 'Одной звезды не будет: оно утонуло со скорлупой',
     // Эхо (echo.js)
     Echo: 'Эхо', 'See with your ears': 'Смотри ушами', 'The whale wakes up': 'Кит проснулся',
