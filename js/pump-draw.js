@@ -79,14 +79,14 @@
   const pair = [{ side: -1 }, { side: 1 }];
   const head = { z: 1, open: 0, power: 0, flow: 0, x: 0, y: 0 };
   function aim(g) {
-    const p = g.paddle, q = g.pump, z = p.r / 11, jet = q.phase === 'jet', drink = q.phase === 'drink';
+    const p = g.paddle, q = g.pump, z = p.r / 11, jet = q.v > 0, drink = q.phase === 'drink';
     const open = ease(clamp(q.open / 0.32, 0, 1)), lift = ease(clamp((q.open - 0.34) / 0.66, 0, 1));
     const arm = p.hw - (g.pw.laser > 0 ? 9 : 1) * z, top = p.y - p.r;
     head.z = z; head.open = open;
     head.power = jet || drink ? q.n : q.ready;
-    head.flow = jet ? 1 : drink ? ease(clamp((q.t / Pump.DRINK - 0.67) * 3.2, 0, 1)) : 0;
+    head.flow = jet ? clamp((q.v / Pump.LAST - 1.6) * 1.2, 0, 1) : drink ? ease(clamp((q.t / Pump.DRINK - 0.67) * 3.2, 0, 1)) : 0;
     head.y = top - 12 * z - 0.44 * arm;
-    if (jet && q.hit) head.y = Math.min(top - 10 * z, Math.max(head.y, q.top + 10 * z));
+    if (jet && q.nodes.length > 1) head.y = Math.min(top - 10 * z, Math.max(head.y, q.top + 10 * z));
     head.x = jet ? Pump.at(q, head.y) ?? p.x : p.x;
     for (const a of pair) {
       const x = p.x + a.side * arm, y = top + (12 - 9 * open - 2 * lift) * z;
@@ -172,8 +172,7 @@
       const p = g.paddle;
       R.fade(head.open);
       if (!AK.Badges.worn) {
-        const spin = q.phase === 'drink' ? q.t * q.t / (2 * Pump.DRINK) : q.phase === 'jet' ? q.t + Pump.DRINK / 2 : 0;
-        const angle = t * 2 + 30 * spin;
+        const angle = t * 2 + 30 * q.spin;
         for (const a of pair) turbine(p.x + a.side * p.hw, p.y, head.z, angle * a.side);
       }
       gauge(g, t);
@@ -263,20 +262,20 @@
       const f = q.phase === 'jet' ? 1 : q.t / Pump.DRINK, k = q.phase === 'jet' ? 1 - q.t / 0.25 : ease(clamp(f * 3.5, 0, 1)), r = lerp(120, 215, ease(f));
       box(p.x, p.y + p.r + 5, r, r * 0.22, r * 0.36, GL.WHIRL, k, r);
     }
-    const feeding = q.phase === 'drink' || q.phase === 'jet';
+    const feeding = q.phase === 'drink' || q.v > 0;
     if (feeding && head.flow > 0) feeds();
     if (n > 1) {
-      const top = v[n - 1], hit = q.hit ? 1 : 0, off = q.phase === 'jet' ? 0 : clamp(q.t / 0.55, 0, 1), thick = 0.84 + 0.08 * q.n;
+      const top = v[n - 1], thick = 0.84 + 0.08 * q.n;
       // После залпа хвост отрывается от сопел, пена продолжает лететь вместе с водой.
       const start = Math.min(head.y, v[0].y);
-      bow += ((q.n === 3 && hit ? 1 : 0) - bow) * 0.09; bowY = bow < 0.1 ? q.top : bowY + (q.top - bowY) * 0.12; // разгорается и гаснет плавно
-      if (bow > 0.02) box(top.x, bowY + 175, 215, 215, 0, GL.BOW, 0.16 * bow * (1 - off), 178);
+      bow += ((q.n === 3 && (q.hit || q.v > 700 && q.v < Pump.V) ? 1 : 0) - bow) * 0.09; bowY = bow < 0.1 ? q.top : bowY + (q.top - bowY) * 0.12; // разгорается и гаснет плавно
+      if (bow > 0.02) box(top.x, bowY + 175, 215, 215, 0, GL.BOW, 0.16 * bow, 178);
       let last = null;
       const hand = AK.Splash.hand;
       for (let i = 0; i < n; i++) {
         // Горизонтальные сечения не перекрываются даже при резкой смене направления.
         const o = v[i], y = o.y, h = start - y, m = 62, s = !i && !feeding ? v[1].s + y - v[1].y : o.s;
-        const e = [-m, m].map(w => put(o.x + w, y, w, h, s, GL.JET, y - hand, off, thick, 0));
+        const e = [-m, m].map(w => put(o.x + w, y, w, h, s, GL.JET, y - hand, 0.35 * (1 - o.v0 / Pump.V), thick * o.wide, feeding ? 0 : 1));
         if (last) R.jet(last[0], last[1], e[0], e[1]);
         last = e;
         if (y < hand - 66) break; // выше — уже частицы
@@ -298,7 +297,7 @@
       for (const x of [g.L + 10, g.R - 10]) R.disc(x, HOOK, 5);
     }
     if (n > 1) {
-      const off = q.phase === 'jet' ? 1 : 1 - clamp(q.t / 0.5, 0, 1);
+      const off = 0.4 + 0.6 * q.v / Pump.V;
       for (let i = 1; i < n; i++) { const a = q.nodes[i - 1], b = q.nodes[i]; R.color(0.07 * off, 0.3 * off, 0.36 * off, 0.6 * off); R.quad(a.x - 11, a.y, a.x + 11, a.y, b.x + 11, b.y, b.x - 11, b.y); }
     }
   };

@@ -73,11 +73,23 @@ test('кирпич держит напор, трещит — и вода рвё�
 
 test('после залпа вся вода падает в море, кирпичи отпускает и сушит', () => {
   const s = sea(2), { S, G, q } = s; let wet = 0;
-  shoot(s, 3, () => { wet = Math.max(wet, S.damp.length); });
+  shoot(s, 4.5, () => { wet = Math.max(wet, S.damp.length); });
   assert.ok(wet > 1, 'мокрые: ' + wet);
-  frames(G, 6, () => park(G));
+  frames(G, 9, () => park(G));
   assert.equal(S.n, 0); assert.equal(S.m, 0); assert.equal(S.damp.length, 0); assert.equal(q.worn.length, 0);
   for (const k of G.bricks) assert.ok(!(k.strain > 0) && !(k.wet > 0));
+});
+
+test('оседающая струя тоньше пальца — числа всё равно конечны, а вода на исходе не разлетается', () => {
+  for (const level of [2, 7, 14]) {
+    const s = sea(level, 200), { S, G, q } = s; s.G.maybeDrop = () => {}; let fast = 0, seen = 0;
+    shoot(s, 6.6, () => {
+      if (q.phase !== 'off') return;
+      seen = Math.max(seen, S.n);
+      for (let i = 0; i < S.n; i++) { assert.ok(Number.isFinite(S.x[i] + S.y[i] + S.vx[i] + S.vy[i])); if (q.t > 1) fast = Math.max(fast, Math.hypot(S.vx[i], S.vy[i])); }
+    });
+    assert.ok(seen > 300, 'воды ' + seen); assert.ok(fast < 1700, 'скорость ' + fast);
+  }
 });
 
 test('вода не меняет ход игры: случайные числа у неё свои', () => {

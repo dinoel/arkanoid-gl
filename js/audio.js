@@ -1159,16 +1159,19 @@
       tone({ t: t + dur * (1 - (1 - u) ** 1.5), f, f2: f * 1.7, glide: 0.05, a: 0.006, d: 0.07, vol: 0.13 + 0.06 * u, pan });
     }
   };
-  // Залп: удар, а за ним рёв, пока столб бьёт. Рёв сложен внахлёст из коротких шумов — ровный и живой
-  A.pumpJet = (pan, dur) => {
+  // Залп: удар
+  A.pumpJet = pan => {
     if (!A.ready) return;
-    const t = ctx.currentTime;
     tone({ f: 128, f2: 38, glide: 0.2, a: 0.006, d: 0.42, vol: 0.55, pan });
     noise({ ft: 'lowpass', f: 1500, f2: 420, q: 0.6, a: 0.012, d: 0.4, vol: 0.42, pan });
-    for (let at = 0; at < dur; at += 0.2) {
-      noise({ t: t + at, ft: 'lowpass', f: 720 + 260 * Math.random(), f2: 540, q: 0.5, a: 0.11, d: 0.42, vol: 0.27, pan });
-      if (at > 0.1) noise({ t: t + at + 0.05, ft: 'bandpass', f: 1300 + 300 * Math.random(), q: 0.9, a: 0.1, d: 0.3, vol: 0.07, pan });
-    }
+  };
+  // За ним — рёв, пока столб бьёт: по короткому шуму каждые 0,2 с, внахлёст — ровный и живой. k — напор, 0…1: слабеет — рёв садится до
+  // плеска; t — сколько уже бьёт: к долгому рёву ухо привыкает, и он отступает под музыку
+  A.pumpRoar = (pan, k, t) => {
+    if (!A.ready) return;
+    const now = ctx.currentTime, v = k * (0.62 + 0.38 * Math.exp(-t * 1.6)), f = 0.45 + 0.55 * k;
+    noise({ ft: 'lowpass', f: (720 + 260 * Math.random()) * f, f2: 540 * f, q: 0.5, a: 0.11, d: 0.42, vol: 0.27 * v, pan });
+    if (t > 0.1) noise({ t: now + 0.05, ft: 'bandpass', f: (1300 + 300 * Math.random()) * f, q: 0.9, a: 0.1, d: 0.3, vol: 0.07 * v, pan });
   };
   // Столб бьёт в кирпич: мокрый шлепок
   A.pumpHit = pan => {
@@ -1176,12 +1179,12 @@
     noise({ ft: 'lowpass', f: 1500, f2: 300, q: 0.8, a: 0.004, d: 0.17, vol: 0.34, pan });
     tone({ f: 150 + 30 * Math.random(), f2: 70, glide: 0.08, d: 0.12, vol: 0.24, pan });
   };
-  // Вода кончилась: столб опадает дождём
+  // Напор кончился: столб оседает и опадает дождём
   A.pumpEnd = pan => {
     if (!A.ready) return;
     const t = ctx.currentTime;
-    noise({ t: t + 0.1, ft: 'lowpass', f: 1300, f2: 260, q: 0.6, a: 0.18, d: 1, vol: 0.2, pan });
-    for (let i = 0; i < 7; i++) { const f = 300 + Math.random() * 380; tone({ t: t + 0.35 + Math.random() * 0.8, f, f2: f * 1.9, glide: 0.05, a: 0.005, d: 0.06, vol: 0.05, pan: (pan || 0) + Math.random() * 0.4 - 0.2 }); }
+    noise({ t: t + 0.5, ft: 'lowpass', f: 1300, f2: 260, q: 0.6, a: 0.5, d: 1.2, vol: 0.2, pan });
+    for (let i = 0; i < 14; i++) { const f = 300 + Math.random() * 380; tone({ t: t + 0.7 + Math.random() * 1.6, f, f2: f * 1.9, glide: 0.05, a: 0.005, d: 0.06, vol: 0.05, pan: (pan || 0) + Math.random() * 0.4 - 0.2 }); }
   };
   // Воды ещё мало: пустое «буль-буль»
   A.pumpDry = pan => {

@@ -11,11 +11,13 @@
   const LEAD = 116;                 // px до препятствия: здесь лента столба становится частицами
   const SUB = 3;                    // шагов расчёта на шаг игры: за один вода пролетает не больше SPACE
   const G0 = 900;                   // px/s²
+  const CALM = 800;                 // px/s: медленнее столб уже не лента
   const PRESS = 0.7, NEAR = 1.6, PULL = 0.03; // px за шаг расчёта: давление, отталкивание вблизи, поверхностное натяжение
   const MIX = 0.05;                 // доля скорости, которой соседи обмениваются за шаг расчёта: вязкость
   const RUB = 0.12, AWAY = 0.2;     // доля хода, которую съедает удар; доля воды, которую сильный удар выбивает из плоскости поля
   const SEEP = 0.16;                // столько хода за шаг расчёта теряет вода в щели между кирпичами: она там сочится
   const SKIN = 1.6;                 // px: ближе к грани частица не подходит
+  let fall = G0;                    // px/s²: какова тяжесть сейчас — у оседающего фонтана та же, что замедляет его столб (Pump.FALL)
   const S = AK.Splash = { MAX, SPACE, LEAD, n: 0, fed: 0 };
   const arr = () => new Float32Array(MAX);
   // место, прошлое место, скорость; плотность; тон (у каждой свой); воздух — насколько вспенена; размер капли; сколько живёт
@@ -34,7 +36,7 @@
   const RHO = comb(2), RHO3 = comb(3);
   S.RHO = RHO;
 
-  S.start = () => { S.n = 0; S.fed = 0; damp.length = 0; S.m = 0; haze = 0; };
+  S.start = () => { fall = G0; S.n = 0; S.fed = 0; damp.length = 0; S.m = 0; haze = 0; };
   function drop(i) { // последняя частица — на место убранной
     const l = --S.n;
     if (i === l) return;
@@ -88,24 +90,33 @@
   function feed(q) {
     const v = q.nodes, n = v.length;
     if (n < 2) return;
-    const hand = S.hand = min(q.from, max(q.top + LEAD, min(front + LEAD * 0.7, q.top + LEAD * 1.4)));
+    let hand = max(q.top + LEAD, min(front + LEAD * 0.7, q.top + LEAD * 1.4));
+    if (q.phase === 'off') { // оседает: столб — только та вода, что ещё летит быстро; вверх линия уже не идёт
+      hand = max(hand, S.hand);
+      for (let i = 1; i < n; i++) if (v[i].soft && v[i].v < CALM) { const a = v[i - 1], b = v[i]; hand = max(hand, b.y + (a.y - b.y) * clamp((CALM - b.v) / max(a.v - b.v, 1), 0, 1)); break; }
+    }
+    hand = S.hand = min(q.from, hand);
     for (let i = n - 1; i > 0; i--) { // от верха вниз
       const a = v[i], b = v[i - 1]; // a выше b
       if (b.s <= S.fed) continue;
       const len = b.s - a.s;
-      for (let s = max(S.fed + SPACE * 0.87, a.s); s <= b.s; s += SPACE * 0.87) {
-        const f = len > 0 ? (s - a.s) / len : 1, yy = a.y + (b.y - a.y) * f;
+      const slow = a.soft ? 230 * (1 - a.v / AK.Pump.V) : 0; // слабая вода расходится чашей
+      const row1 = SPACE * 0.87 * clamp(len / max(b.y - a.y, 0.5), 0.35, 4); // ряд от ряда — на SPACE по высоте: замедлилась вода — сжалась, а сами ряды шире
+      for (let s = max(S.fed + row1, a.s); s <= b.s; s += row1) {
+        const f = len > 0 ? (s - a.s) / len : 1, V = a.v + (b.v - a.v) * f, soft = a.soft && b.soft, wide = a.wide + (b.wide - a.wide) * f, yy = a.y + (b.y - a.y) * f;
         if (yy > hand) return;
-        const xx = a.x + (b.x - a.x) * f, u = a.vx + (b.vx - a.vx) * f, half = (0.84 + 0.08 * q.n) * (21.5 + 0.012 * max(q.from - yy, 0)) - 5, k = Math.round(2 * half / SPACE);
+        const xx = a.x + (b.x - a.x) * f, u = a.vx + (b.vx - a.vx) * f, half = max(SPACE / 2, wide * (0.84 + 0.08 * q.n) * (21.5 + 0.012 * max(q.from - yy, 0)) - 5), k = max(1, Math.round(2 * half / SPACE)); // на исходе струя тоньше пальца, но не меньше двух капель
         const head = max(0, 1 - s / 130), h2 = head * head; // голова струи: воздух рвёт её на языки, перед ними летят капли
         row ^= 1; S.fed = s;
         for (let j = 0; j <= k - row; j++) {
           const o = (j + row * 0.5) / k * 2 - 1;
           const lane = folds(o * 3.4 + 31.7 * q.shots, s * 0.012), tongue = h2 * (0.42 * lane - 0.3), px = xx + o * half * (1 + 0.25 * h2);
-          for (let c = 1.3 * h2; rnd() < c; c--) { const r = rnd(); fleck(DROP, px, yy - 14 * rnd(), u + o * 130 + (rnd() - 0.5) * 420, -AK.Pump.V * (1.02 + 0.6 * rnd() * rnd()), 0.6 + 0.4 * rnd(), 0.7 + 1.7 * r * r * r, 0, 0.3 + 0.6 * rnd()); }
+          for (let c = 1.3 * h2; rnd() < c; c--) { const r = rnd(); fleck(DROP, px, yy - 14 * rnd(), u + o * 130 + (rnd() - 0.5) * 420, -V * (1.02 + 0.6 * rnd() * rnd()), 0.6 + 0.4 * rnd(), 0.7 + 1.7 * r * r * r, 0, 0.3 + 0.6 * rnd()); }
           if (lane < 0.25 + 0.5 * h2 && rnd() < 1.6 * head) continue; // между языками пусто
+          if (soft && rnd() < 0.3) continue; // она всё равно сожмётся, пока замедляется
           const edge = 1 + 0.26 * (folds(o < 0 ? 3.5 : 17.5, s * 0.04) - 0.5); // край струи волнистый: она бурлит
-          add(xx + o * half * edge * (1 + 0.25 * h2) + (rnd() - 0.5) * 0.7, yy + (rnd() - 0.5) * 0.7, u + o * (26 + 120 * h2) + (rnd() - 0.5) * (40 + 240 * h2), -AK.Pump.V * (1 - 0.03 * o * o + (rnd() - 0.5) * 0.03 + tongue), 0.05 + head * (0.2 + 0.6 * rnd()) + 0.3 * rnd() * rnd() + 0.2 * o * o, 0.6 * folds(o * 1.7 + 9, s * 0.021) + 0.3 * folds(o * 3.6, s * 0.05) + 0.1 * rnd());
+          add(xx + o * half * edge * (1 + 0.25 * h2) + (rnd() - 0.5) * 0.7, yy + (rnd() - 0.5) * 0.7, u + o * (26 + 120 * h2 + slow) + (rnd() - 0.5) * (40 + 240 * h2 + slow), -V * (1 - 0.03 * o * o + (rnd() - 0.5) * 0.03 + tongue), 0.05 + head * (0.2 + 0.6 * rnd()) + 0.3 * rnd() * rnd() + 0.2 * o * o, 0.6 * folds(o * 1.7 + 9, s * 0.021) + 0.3 * folds(o * 3.6, s * 0.05) + 0.1 * rnd());
+          if (soft && !torn[S.n - 1]) torn[S.n - 1] = -0.1 - 0.35 * rnd(); // напора нет: дальше её тянет тяжесть, а рваться ей рано
         }
       }
     }
@@ -115,6 +126,14 @@
   const damp = S.damp = []; // мокрые кирпичи: k.wet, 0…1, — сохнут
   // Кирпичи с настоящими гранями, тарелка и сундук — кругами. Сетка CELL px: в клетке — номера тех, кто до неё достаёт
   const CELL = 24, COLS = 31, ROWS = 42, solid = [], cells = Array.from({ length: COLS * ROWS }, () => []), used = [];
+  // Ракетка: фонтан падает и на неё, разбивается и стекает по краям
+  const board = { deck: true, world: new Float32Array(16), x: 0, y: 0, rad: 0 };
+  function deck(p) {
+    const a = p.hw + p.r * 0.4, b = p.hw - p.r * 0.4, r = p.r, c = p.r * 0.4;
+    [-b, -r, b, -r, a, -c, a, c, b, r, -b, r, -a, c, -a, -c].forEach((d, i) => { board.world[i] = d + (i % 2 ? p.y : p.x); });
+    board.x = p.x; board.y = p.y; board.rad = a;
+    return board;
+  }
   function solids(G, x0, y0, x1, y1) {
     for (const c of used) cells[c].length = 0;
     used.length = solid.length = 0;
@@ -125,6 +144,7 @@
         for (let i = max(0, ((o.x - r) / CELL) | 0), ie = min(COLS - 1, ((o.x + r) / CELL) | 0); i <= ie; i++) { const c = j * COLS + i; if (!cells[c].length) used.push(c); cells[c].push(n); }
     };
     for (const k of G.bricks) if (k.alive && !k.ghost) put(k);
+    put(deck(G.paddle));
     const u = G.ufo;
     if (AK.Ufo.flying(u)) for (const [d, r] of [[-34, 13], [0, 20], [34, 13]]) put({ x: u.x + d * u.s, y: u.y, rad: r * u.s, circle: r * u.s });
     const c = G.event?.kind === 'chest' && AK.Events.targets(G)[0];
@@ -168,7 +188,7 @@
     // скорость вдоль грани — почти без потерь; удар вспенивает
     const vn = (x[i] - ox[i]) * nx + (y[i] - oy[i]) * ny;
     x[i] -= nx * deep; y[i] -= ny * deep;
-    if (vn < -0.4 && k.world) { if (!(k.wet > 0)) damp.push(k); k.wet = min(1, (k.wet || 0) + 0.03); }
+    if (vn < -0.4 && k.world && !k.deck) { if (!(k.wet > 0)) damp.push(k); k.wet = min(1, (k.wet || 0) + 0.03); }
     if (vn > -1) return true;
     air[i] = min(1, air[i] - vn * 0.06);
     ox[i] += (x[i] - ox[i] + nx * vn) * RUB; oy[i] += (y[i] - oy[i] + ny * vn) * RUB; // часть хода теряется в завихрениях
@@ -202,7 +222,7 @@
     const n = S.n, inv = 1 / h, L = G.L + 1, R = G.R - 1, top = G.T + 1;
     for (let i = 0; i < n; i++) {
       // Пока струя летит, снизу её толкает столб: скорость та же, что у него. Разбилась — тяжесть её тянет вниз, оторвавшуюся тормозит воздух
-      if (torn[i]) { const f = lone[i] > 0 ? 1 - 1.6 * h : 1; vx[i] *= f; vy[i] = vy[i] * f + G0 * h; }
+      if (torn[i]) { const f = lone[i] > 0 ? 1 - 1.6 * h : 1; vx[i] *= f; vy[i] = vy[i] * f + (vy[i] < 0 ? fall : G0) * h; }
       ox[i] = x[i]; oy[i] = y[i]; x[i] += vx[i] * h; y[i] += vy[i] * h;
     }
     pairs();
@@ -212,15 +232,15 @@
       gx[i] += pnx[p] * a; gy[i] += pny[p] * a; gx[j] -= pnx[p] * a; gy[j] -= pny[p] * a;
     }
     for (let i = 0; i < n; i++) {
-      const g = gx[i] * gx[i] + gy[i] * gy[i], k = g > 16 ? 4 / sqrt(g) : 1;
+      const g = gx[i] * gx[i] + gy[i] * gy[i], k = (g > 16 ? 4 / sqrt(g) : 1) * (torn[i] < 0 ? 0.33 : 1); // без напора она мягче: не взрывается, а переваливается
       x[i] += gx[i] * k; y[i] += gy[i] * k;
       if (hard) { const c = cells[clamp(y[i] / CELL | 0, 0, ROWS - 1) * COLS + clamp(x[i] / CELL | 0, 0, COLS - 1)]; let t = 0; for (let a = 0; a < c.length; a++) if (out(i, solid[c[a]])) t++; if (t > 1) { ox[i] += (x[i] - ox[i]) * SEEP; oy[i] += (y[i] - oy[i]) * SEEP; slit[i] = min(1, slit[i] + 0.1); } }
       if (x[i] < L) x[i] = L; else if (x[i] > R) x[i] = R;
       if (y[i] < top) { if (vy[i] < -300) burst(i, 0, 1, (top - y[i]) * 0.7); y[i] = top; torn[i] = max(torn[i], 0.001); }
       vx[i] = (x[i] - ox[i]) * inv; vy[i] = (y[i] - oy[i]) * inv;
     }
-    for (let p = 0; p < np; p++) { // вязкость
-      const i = pi[p], j = pj[p], k = MIX * pw[p], a = (vx[j] - vx[i]) * k, b = (vy[j] - vy[i]) * k;
+    for (let p = 0; p < np; p++) { // вязкость; в давке соседей много — каждому поровну, иначе скорости раскачаются
+      const i = pi[p], j = pj[p], k = pw[p] * min(MIX, 0.9 / max(mates[i], mates[j])), a = (vx[j] - vx[i]) * k, b = (vy[j] - vy[i]) * k;
       vx[i] += a; vy[i] += b; vx[j] -= a; vy[j] -= b;
     }
   }
@@ -242,7 +262,9 @@
 
   // ---------- Шаг ----------
   S.step = (G, q, dt) => {
-    if (q.phase === 'jet' && !q.fresh) { q.fresh = true; S.fed = 0; q.from = front = q.y - 26; }
+    if (q.phase === 'jet' && !q.fresh) { q.fresh = true; S.fed = 0; front = q.y - 26; }
+    if (q.v) q.from = q.y - 26;
+    fall += ((q.phase === 'off' ? AK.Pump.FALL : G0) - fall) * (1 - exp(-dt * 6));
     if (q.phase === 'drink') q.fresh = false;
     if (q.nodes.length > 1) feed(q);
     for (let i = damp.length - 1; i >= 0; i--) { const k = damp[i]; k.wet -= dt * 0.22; if (k.wet <= 0 || !k.alive) { k.wet = 0; damp.splice(i, 1); } }
@@ -253,7 +275,8 @@
     solids(G, x0 - 20, y0 - 20, x1 + 20, y1 + 20);
     if (S.m) drift(G, dt);
     if (!S.n) return;
-    for (let k = 0; k < SUB; k++) sub(G, dt / SUB, solid.length > 0);
+    const subs = q.phase === 'off' ? SUB - 1 : SUB; // без напора вода медленнее, ей хватает и двух
+    for (let k = 0; k < subs; k++) sub(G, dt / subs, solid.length > 0);
     drag(G, dt);
     front = S.hand;
     for (let i = S.n - 1; i >= 0; i--) {

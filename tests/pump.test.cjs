@@ -19,7 +19,7 @@ function sea(w, { level = 2, x = 360, bare = false, saucer = false } = {}) {
   Wt.level = Wt.levelT = 900 - w;
   return { AK, G, Wt, run, q: G.pump };
 }
-const fired = (s, f) => { assert.ok(s.AK.Pump.fire(s.G), 'залп'); return s.run(4, () => (f && f(), s.q.phase === 'idle')); };
+const fired = (s, f) => { assert.ok(s.AK.Pump.fire(s.G), 'залп'); return s.run(9, () => (f && f(), s.q.phase === 'idle')); };
 const alive = G => G.bricks.filter(k => k.alive).length;
 
 test('ниже отметки водомёт молчит, у отметки — бьёт и выпивает всё, что накопилось', () => {
@@ -37,6 +37,22 @@ test('чем больше воды, тем дольше бьёт столб', ()
   const time = w => { const s = sea(w); let t = 0; fired(s, () => { if (s.q.phase === 'jet') t += 1 / 60; }); return [s.q.n, t]; };
   const { LEVELS, POWER } = game(1).Pump;
   LEVELS.forEach((w, i) => { const [n, t] = time(w + 2); assert.equal(n, i + 1); assert.ok(Math.abs(t - POWER[i]) < 0.05, `${i + 1}: ${t}`); });
+});
+
+test('после залпа напор спадает: столб оседает, не висит в воздухе и ничего больше не ломает', () => {
+  for (const [w, x] of [[92, 360], [156, 200], [156, 360]]) {
+    const s = sea(w, { level: 14, x }), { AK, G, q } = s; assert.ok(AK.Pump.fire(G)); s.run(6, () => q.phase === 'off');
+    s.run(0.5); const left = alive(G); let top = 140, slow = 0, last = q.v, t = 0.5; // вода, вылетевшая под полным напором, ещё долетает и бьёт
+    s.run(4, () => {
+      t += 1 / 60;
+      assert.ok(q.v <= last + 1e-6, 'напор только падает'); last = q.v;
+      if (q.nodes.length > 1) { if (t > 1.2) assert.ok(q.top > top + 60, `столб висит: ${top} → ${q.top}`); slow = Math.max(slow, t); }
+      for (const o of q.nodes) assert.ok([o.x, o.y, o.v, o.wide].every(Number.isFinite));
+      return q.phase === 'idle';
+    });
+    assert.equal(alive(G), left, 'слабая вода кирпичи не ломает');
+    assert.equal(q.phase, 'idle'); assert.equal(q.nodes.length, 0); assert.ok(slow > 0.9 && slow < 2.4, 'оседал ' + slow);
+  }
 });
 
 test('столб бьёт в кирпич над ракеткой, один за другим; стекло стоит, пока его не разобьёт', () => {
@@ -134,7 +150,7 @@ test('залп смывает лаву с ракетки, каменная ра�
 
 test('потеряна жизнь или пройден уровень — столб обрывается, запас нового уровня пуст', () => {
   const s = sea(156), { G, AK } = s; assert.ok(AK.Pump.fire(G)); s.run(1); assert.equal(s.q.phase, 'jet');
-  G.state = 'serve'; frames(G, 0.05); assert.equal(s.q.phase, 'off'); frames(G, 1.5); assert.equal(s.q.phase, 'idle'); assert.equal(s.q.nodes.length, 0);
+  G.state = 'serve'; frames(G, 0.05); assert.equal(s.q.phase, 'off'); frames(G, 2.6); assert.equal(s.q.phase, 'idle'); assert.equal(s.q.nodes.length, 0);
   G.newGame(5, false, 3, 'classic'); assert.equal(G.pump.phase, 'idle'); assert.equal(AK.Pump.charge(), 0);
 });
 

@@ -42,7 +42,7 @@
     vec3 c = mix(vec3(0.0, 0.29, 0.52), vec3(0.62, 1.04, 1.1), min(1.0, shine + m * 0.38));
     return vec4(c * a, a);
   }
-  // v_src: поперёк, px; высота над слиянием; сколько воды прошло. v_ex: до места, где столб переходит в частицы (splash.js), затухание, толщина.
+  // v_src: поперёк, px; высота над слиянием; сколько воды прошло. v_ex: до места, где столб переходит в частицы (splash.js), рыхлость, толщина, оторвался ли от сопел.
   vec4 jet() {
     float x = v_src.x, y = v_src.y, s = v_src.z, top = v_ex.x, off = v_ex.y;
     if (y < -4.0 || top < -64.0) return vec4(0.0);
@@ -68,7 +68,7 @@
     c *= 0.71 + 0.33 * L;
     c = mix(c, vec3(0.68, 1.04, 1.13), min(1.0, foam + 0.78 * thread + rim));
     float mist = 0.58 * smoothstep(0.53, 0.77, n) * (1.0 - smoothstep(1.05, 1.56, r));
-    float tail = smoothstep(-4.0, 3.0 + min(1.0, 20.0 * off) * (26.0 + 43.0 * (n - 0.5)), y);
+    float tail = smoothstep(-4.0, 3.0 + v_ex.w * (26.0 + 43.0 * (n - 0.5)), y);
     float a = max(mist, body * (0.7 + 0.29 * max(foam, rim))) * head * tear * tail;
     return vec4(c * a, a);
   }
