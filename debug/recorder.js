@@ -20,9 +20,10 @@
   };
   // raw — от прошлого кадра до этого (0 — первый после паузы), late — на сколько он начался позже, чем обещал браузер,
   // update и draw — расчёт и рисование, rest — остальное в кадре (подписи, фон), tick — таймеры (музыка) с прошлого
-  // кадра, touch — сколько касание ждало своей очереди, gpu и gpuLight — видеокарта, если браузер это говорит; дальше
+  // кадра, touch — сколько касание ждало своей очереди, gpu… — видеокарта, если браузер это говорит: весь кадр и по частям; дальше
   // — части, а за ними не время, а числа
-  const TIMES = ['raw', 'late', 'update', 'draw', 'rest', 'tick', 'touch', 'gpu', 'gpuLight', ...Object.keys(PARTS)];
+  const TIMES = ['raw', 'late', 'update', 'draw', 'rest', 'tick', 'touch', 'gpu', 'gpuLight', 'gpuPrep', 'gpuBack', 'gpuMain', 'gpuPost', ...Object.keys(PARTS)];
+  R.gpuParts = true;
   const COUNTS = ['particles', 'debris', 'balls', 'x', 'input'];
   const cols = {};
   for (const k of ['t', ...TIMES, ...COUNTS]) cols[k] = k === 't' ? new Uint32Array(N) : new Uint16Array(N);
@@ -88,7 +89,7 @@
   function frame(stamp, t0, t1) {
     const i = n++ % N, inp = G.input;
     acc.raw = gap ? 0 : stamp - last; acc.late = t0 - stamp; acc.rest = t1 - t0 - acc.update - acc.draw;
-    if (R.gpu) { acc.gpu = R.gpu.frame; acc.gpuLight = R.gpu.gi; } else { acc.gpu = guess; if (n % PROBE === 0) ask(t1); }
+    if (R.gpu) { acc.gpu = R.gpu.frame; acc.gpuLight = R.gpu.gi; acc.gpuPrep = R.gpu.prep; acc.gpuBack = R.gpu.back; acc.gpuMain = R.gpu.main; acc.gpuPost = R.gpu.post; } else { acc.gpu = guess; if (n % PROBE === 0) ask(t1); }
     gap = false;
     cols.t[i] = stamp;
     for (const k of TIMES) put(k, i, Math.round(acc[k] * UNIT));

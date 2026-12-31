@@ -1367,6 +1367,7 @@
       const jet = R.gi && AK.PumpDraw.lamp(g);
       if (jet) spots.push(jet);
       R.topLights(spots);
+      R.prep();
       if (g.geode) AK.GeodeDraw.prepare(g, t);
       R.splashPrepare();
       R.hall = g.disco ? AK.DiscoDraw.prepare(g, t) : null; // зал — вместо неба и рифа

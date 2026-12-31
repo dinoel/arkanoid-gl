@@ -13,7 +13,8 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   }
   const living = () => evaluate("document.body.classList.contains('living')");
   const visible = id => evaluate(`getComputedStyle(document.getElementById('${id}')).visibility === 'visible'`);
-  await tab.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 400, deviceScaleFactor: 1, mobile: false });
+  const SIZE = { width: 800, height: 400, deviceScaleFactor: 1, mobile: false };
+  await tab.send('Emulation.setDeviceMetricsOverride', SIZE);
   await ready('/index.html');
   await evaluate("localStorage.setItem('brick-tide.coached', 'true')"); // откроется меню
   await tab.send('Page.reload'); await sleep(200); await ready('/index.html');
@@ -114,9 +115,16 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   await evaluate('lose.restoreContext()');
   await until("document.body.classList.contains('living')", 'фон снова жив');
 
-  // ---- Видеокарта не успевает: на месте живого фона картина ----
-  await evaluate('AK.R.skyEvery = 0');
+  // ---- Видеокарта не успевает: живой фон замирает на последнем кадре, а если окно поменялось — картина ----
+  await evaluate("(() => { const gl = document.getElementById('live').getContext('webgl2'), draw = gl.drawArrays; window.painted = 0; gl.drawArrays = function (...a) { painted++; return draw.apply(this, a); }; })()");
+  await until('painted > 2', 'фон рисуется');
+  await evaluate('AK.R.skyEvery = 0'); await sleep(300);
+  await evaluate('painted = 0'); await sleep(700);
+  assert.equal(await evaluate('painted'), 0, 'фон замер');
+  assert.ok(await living(), 'и остался на экране');
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 1111, height: 700, deviceScaleFactor: 1, mobile: false });
   await until("!document.body.classList.contains('living')", 'картина вместо живого фона');
+  await tab.send('Emulation.setDeviceMetricsOverride', SIZE);
   await evaluate('AK.R.skyEvery = 1');
   await until("document.body.classList.contains('living')", 'фон снова жив');
 

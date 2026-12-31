@@ -951,7 +951,7 @@
     wTw = wTh = nv = ni = gpuQ.length = gpuFree.length = 0;
     hdr = !!gl.getExtension('EXT_color_buffer_float');
     tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-    R.gpu = tq ? { frame: 0, gi: 0 } : null;
+    R.gpu = tq ? { frame: 0, gi: 0, prep: 0, back: 0, main: 0, post: 0 } : null;
     pMain = program(VS_MAIN, FS_MAIN);
     pBg = program(VS_FULL, FS_BG);
     pBright = program(VS_FULL, FS_BRIGHT);
@@ -1305,7 +1305,11 @@
   // ---- Время видеокарты ----
   // Сколько видеокарта на самом деле рисует кадр (EXT_disjoint_timer_query_webgl2, если браузер его даёт):
   // отдельно свет (сцена освещения и каскады) и всё остальное. Ответ приходит через кадр-другой, поэтому
-  // R.gpu — последний известный кадр, мс: frame — весь, gi — из него свет; null — замерять нечем.
+  // R.gpu — последний известный кадр, мс: frame — весь, gi — из него свет; null — замерять нечем. Самописец просит ещё и по
+  // частям (R.gpuParts): prep — то, что готовится до кадра (зал и механизм шара, глыба, брызги), back — небо и пол, main —
+  // всё, что на поле, post — свечение и сборка.
+  R.gpuParts = false;
+  const parts = {}; // сколько уже насчитано в кадре n
   let tq = null, gpuOpen = null, gpuN = 0, giN = -1, giMs = 0;
   const gpuQ = [], gpuFree = [];
   function gpuStart(tag) {
@@ -1314,8 +1318,9 @@
     gl.beginQuery(tq.TIME_ELAPSED_EXT, q);
     gpuOpen = { q, tag, n: gpuN };
   }
-  function gpuStop() {
+  function gpuStop(end = false) {
     if (!gpuOpen) return;
+    gpuOpen.end = end; // последний замер кадра
     gl.endQuery(tq.TIME_ELAPSED_EXT);
     gpuQ.push(gpuOpen); gpuOpen = null;
   }
@@ -1330,8 +1335,13 @@
       gpuQ.shift(); gpuFree.push(x.q);
       if (bad) continue;
       const ms = gl.getQueryParameter(x.q, gl.QUERY_RESULT) / 1e6;
-      if (x.tag === 'gi') { giN = x.n; giMs = ms; }
-      else { R.gpu.gi = giN === x.n ? giMs : 0; R.gpu.frame = ms + R.gpu.gi; }
+      if (x.tag === 'gi') { giN = x.n; giMs = ms; continue; }
+      if (parts.n !== x.n) Object.assign(parts, { n: x.n, prep: 0, back: 0, main: 0, post: 0 });
+      parts[x.tag] = ms;
+      if (!x.end) continue;
+      const g = R.gpu;
+      g.gi = giN === x.n ? giMs : 0; g.prep = parts.prep; g.back = parts.back; g.main = parts.main; g.post = parts.post;
+      g.frame = g.gi + g.prep + g.back + g.main + g.post;
     }
   }
 
@@ -1426,9 +1436,11 @@
   let shipU = null;
   R.ships = s => { shipU = s; };
   let frameShake = [0, 0];
+  R.prep = () => gpuStart('prep'); // отсюда и до R.begin рисуется то, из чего потом складывается кадр
   R.begin = function (time, shx, shy, c1, c2) {
+    gpuStop();
     gpuPoll();
-    gpuStart('main');
+    gpuStart(R.gpuParts ? 'back' : 'main');
     frameShake = [shx, shy];
     if (!R.hall) paintSky();
     to(msaa || T.scene);
@@ -1461,6 +1473,7 @@
     if (R.hall) disco.painter.hall(u, R.hall); else bindTex(6, live ? liveSky.tex : skyTex);
     waterUniforms(u);
     full();
+    if (R.gpuParts) { gpuStop(); gpuStart('main'); }
     const t = msaa || T.scene;
     batchTo(t.fb, t.w, t.h, shx, shy, true);
     fieldY(pMain.u.u_vy);
@@ -1557,6 +1570,7 @@
   const warp = new Float32Array(MAX_WARP * 4);
   R.end = function (aberration, flash, flashCol, waves = [], rift = null) {
     flush();
+    if (R.gpuParts) { gpuStop(); gpuStart('post'); }
     gl.disable(gl.BLEND);
     if (msaa) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaa.fb);
@@ -1609,7 +1623,7 @@
     full();
     if (R.gi && R.giDebug >= 0) AK.GI.show(R.giDebug, 0.5);
     gl.activeTexture(gl.TEXTURE0);
-    gpuStop();
+    gpuStop(true);
     gpuN++;
   };
 

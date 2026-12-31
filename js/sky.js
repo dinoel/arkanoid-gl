@@ -210,7 +210,7 @@
     const y = pk / k; return [0, (1 - y) / 2, 1, y];
   }
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let cv = null, gl = null, paint = null, lost = false, last = 0, seen = '';
+  let cv = null, gl = null, paint = null, lost = false, last = 0, seen = '', size = [0, 0];
   // Слабый телефон может не успевать и в меню, где качество игры ещё не подбирается: два раза подряд по 60 кадров
   // реже 24 в секунду — точек вдвое меньше, ещё раз — на место живого фона возвращается картина.
   let prev = 0, n = 0, sum = 0, bad = 0;
@@ -242,6 +242,8 @@
     },
     // Обратно к неподвижной картине
     still() { if (seen) document.body.classList.remove('living'); seen = ''; },
+    // Замереть на последнем кадре: картину под холстом браузеру пришлось бы разворачивать заново, а это рывок в 0,1 с
+    hold() { if (seen && (window.innerWidth !== size[0] || window.innerHeight !== size[1])) Sky.still(); },
     // Кадр: fps — не чаще стольких раз в секунду, light — слабая видеокарта, hole — прямоугольник поля на экране
     // [x, y, w, h] в px или null (меню). Под полем не рисуем.
     frame(now, { fps = Sky.FPS, light = false, hole = null } = {}) {
@@ -263,7 +265,7 @@
       }
       try { paint.draw(null, w, h, rect, { up: true, fly: true, parts }); } catch (e) { console.warn(e.message); gl = null; Sky.still(); return; }
       if (!seen) document.body.classList.add('living');
-      seen = key;
+      seen = key; size = [W, H];
     },
   };
 })(window.AK);

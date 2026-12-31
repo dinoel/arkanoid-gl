@@ -352,37 +352,66 @@
   }
 
   // ---------- Качество под видеокарту ----------
-  // Авто ходит по лестнице LADDER: сверху — лучшее, вниз — легче. Самое дорогое в кадре — свет (на встроенной
+  // Авто ходит по лестнице: сверху — лучшее, вниз — легче. Самое дорогое в кадре — свет (на встроенной
   // Iris Xe высокий свет каждый кадр — 11 мс из 16), поэтому сначала он считается через кадр, потом проще;
   // разрешение и сглаживание — потом, без света — для совсем слабых машин и рисования процессором.
+  // Разрешение убывает мелкими шагами: на плотном экране ноутбука 2 от 1,5 на глаз не отличить, а точек вдвое меньше.
+  const FINE = [1.75, 1.5, 1.25, 1], own = (gi, sizes) => sizes.map(res => ({ gi, rate: 2, res, aa: 1 }));
   const LADDER = [
     { gi: 'high', rate: 1, res: 2, aa: 1 },
     { gi: 'high', rate: 2, res: 2, aa: 1 },
-    { gi: 'medium', rate: 2, res: 2, aa: 1 },   // START_WEAK
-    { gi: 'medium', rate: 2, res: 1.5, aa: 1 },
-    { gi: 'medium', rate: 2, res: 1, aa: 1 },
+    ...own('medium', [2, ...FINE]),           // START_WEAK…WEAK_RES
     { gi: 'low', rate: 2, res: 1, aa: 1 },
     { gi: 'off', rate: 1, res: 1, aa: 1 },
     { gi: 'off', rate: 1, res: 1, aa: 0 },    // START_SW
     { gi: 'off', rate: 1, res: 0.75, aa: 0 },
     { gi: 'off', rate: 1, res: 0.5, aa: 0 },
   ];
-  // С чего авто начинает на этой машине: с лучшего; на встроенной (и мобильной) видеокарте — со среднего света
+  // Качество, выбранное вручную, — тоже лестница, только короткая: выбранное — это сколько самое большее. Если
+  // видеокарта говорит, сколько рисует кадр, и не успевает, сбавляем чёткость, а свет остаётся; не говорит — стоит
+  // выбранное. Раньше оно стояло всегда, и на ноутбуке с экраном ×2 «высокое» шло рывками: 19 мс на кадр вместо 16
+  const LADDERS = { auto: LADDER };
+  for (const [k, q] of Object.entries(AK.Settings.GRAPHICS)) {
+    if (!q) continue;
+    const less = FINE.filter(res => res < q.res);
+    LADDERS[k] = q.gi === 'off' ? [q]
+      : q.gi === 'high' ? [q, { ...q, rate: 2 }, ...own('high', less.filter(res => res >= 1.5)), ...own('medium', FINE.slice(1))] : [q, ...own(q.gi, less)];
+  }
+  let rungs = LADDER; // лестница выбранной графики
+  // На встроенной и мобильной видеокарте свет всегда считается в два приёма, через кадр
+  const rung = i => (R.weakGpu && rungs[i].gi !== 'off' ? { ...rungs[i], rate: 2 } : rungs[i]);
+  const dense = q => Math.min(window.devicePixelRatio || 1, q.res);
+  // С чего начинать на этой машине. Авто: с лучшего; на встроенной (и мобильной) видеокарте — со среднего света
   // через кадр (начинать с лучшего и снижать по ходу значит первые секунды каждой игры дёргаться) и такого
   // разрешения, чтобы точек было не больше WEAK_PX: на мониторе это пиксель на точку, а на маленьком экране
   // телефона — два, иначе картинка там мыльная; рисует процессор — без света и сглаживания: со светом там
-  // пара кадров в секунду.
-  const START_WEAK = 2, WEAK_RES = 4, START_SW = 7, WEAK_PX = 1e6;
+  // пара кадров в секунду. Выбрано вручную — с выбранного, а на встроенной видеокарте, которую можно замерить, — не
+  // больше OWN_PX точек: есть запас — чёткость сама поднимется.
+  const START_WEAK = 2, WEAK_RES = START_WEAK + FINE.length, START_SW = WEAK_RES + 3, WEAK_PX = 1e6, OWN_PX = 1.5e6;
   function startLevel() {
-    if (R.software) return START_SW;
-    if (!R.weakGpu) return 0;
-    let i = START_WEAK;
-    while (i < WEAK_RES && cw * ch * Math.min(window.devicePixelRatio || 1, LADDER[i].res) ** 2 > WEAK_PX) i++;
+    const auto = rungs === LADDER;
+    if (auto && R.software) return START_SW;
+    if (!R.weakGpu || !(auto || R.gpu)) return 0;
+    const last = auto ? WEAK_RES : rungs.length - 1;
+    let i = auto ? START_WEAK : 0;
+    while (i < last && rungs[i + 1].gi === rungs[i].gi && cw * ch * dense(rungs[i]) ** 2 > (auto ? WEAK_PX : OWN_PX)) i++;
     return i;
   }
-  // lvl — где стоим; ceil — ступень, на которой уже не успевали: на неё и выше авто больше не поднимается.
-  let lvl = 0, ceil = -1;
-  // Живой фон в игре — первое, чем авто жертвует, раньше чёткости и света. До следующего запуска.
+  // lvl — где стоим; ceil — ступень, на которой уже не успевали: на неё и выше больше не поднимаемся. У каждого вида
+  // уровней они свои (known): босс и бальный зал тяжелее кирпичей, и качество остальной игры от них не страдает.
+  let lvl = 0, ceil = -1, kind = 'field', known = {};
+  const kindNow = () => (G.focus ? G.focus.id : G.boss ? 'boss' : G.mine ? 'mine' : 'field');
+  function turn(now) {
+    kind = now;
+    const q = known[kind], was = looks(lvl);
+    lvl = (q || known.field)?.lvl ?? startLevel();
+    ceil = q ? q.ceil : -1;
+    dts = []; gms = []; span = 0; roomy = 0; trial = null;
+    if (looks(lvl) !== was) useStep();
+  }
+  // Живой фон в игре — первое, чем жертвуем, раньше чёткости и света; только лишнюю чёткость плотного экрана (SHARP и
+  // больше точек на точку) отдаём ещё раньше. До следующего запуска.
+  const SHARP = 1.3;
   let alive = true;
   // На маленьком экране высокий свет от среднего не отличить (клетка света там и так мельче, чем видит глаз), а кадр с
   // ним на шестую часть дороже
@@ -390,22 +419,36 @@
   // Как ступень выглядит на этом экране: разрешение выше плотности экрана ничего не добавляет, а без света
   // неважны его качество и частота. Соседние ступени, которые выглядят одинаково, проходим разом.
   function looks(i) {
-    const q = LADDER[i], gi = R.giAvailable && q.gi !== 'off';
-    return [gi ? light(q) : 'off', gi ? q.rate : 1, Math.min(window.devicePixelRatio || 1, q.res), q.aa].join();
+    const q = rung(i), gi = R.giAvailable && q.gi !== 'off';
+    return [gi ? light(q) : 'off', gi ? q.rate : 1, dense(q), q.aa].join();
   }
-  // Шаг по лестнице: dir 1 — легче, -1 — лучше. false — дальше некуда.
-  function step(dir) {
-    const now = looks(lvl);
-    let i = lvl;
-    do i += dir; while (i >= 0 && i < LADDER.length && looks(i) === now);
-    if (i < 0 || i >= LADDER.length || (dir < 0 && i <= ceil)) return false;
-    lvl = i;
-    useStep();
-    return true;
+  // Следующая ступень, которая выглядит иначе: dir 1 — легче, -1 — лучше. -1 — дальше некуда.
+  function beyond(i, dir) {
+    const now = looks(i);
+    do i += dir; while (i >= 0 && i < rungs.length && looks(i) === now);
+    return i < 0 || i >= rungs.length || (dir < 0 && i <= ceil) ? -1 : i;
   }
+  // Сколько видеокарта будет рисовать кадр на ступени i, если сейчас рисует ms: прикидка по числу точек, свету и сглаживанию
+  const LOAD = { high: 1.25, medium: 1, low: 0.85, off: 0.75 };
+  const weight = q => dense(q) ** 2 * LOAD[light(q)] * (q.gi !== 'off' && q.rate === 1 ? 1.3 : 1) * (q.aa ? 1 : 0.8);
+  const guess = (i, ms) => ms * weight(rung(i)) / weight(rung(lvl));
   function useStep() {
-    setQuality(LADDER[lvl]);
+    known[kind] = { lvl, ceil };
+    setQuality(rung(lvl));
     resize(); saveAuto();
+  }
+  // Есть ли ещё лишняя чёткость: ступень ниже — тот же свет, только точек меньше
+  function surplus() {
+    const i = beyond(lvl, 1);
+    return i >= 0 && dense(rung(lvl)) > SHARP && rung(i).gi === rung(lvl).gi;
+  }
+  // Вниз — сразу настолько, чтобы хватило: без замера (ms) на ступень
+  function lower(ms, goal) {
+    let i = beyond(lvl, 1);
+    if (i < 0) return;
+    for (let k = i; ms && k >= 0 && guess(i, ms) > goal; k = beyond(i, 1)) i = k;
+    ceil = Math.max(ceil, lvl); lvl = i;
+    useStep();
   }
 
   // Раз в ~1,5 с (90 кадров, а если кадры долгие — сколько их наберётся за 1,5 с, но не меньше 10) проверяем,
@@ -415,11 +458,13 @@
   // судим по тяжёлому): дольше 80% периода — кадры то и дело опаздывают к смене кадра экрана и игра дёргается,
   // хотя средний FPS почти полный. Замера нет — по самим интервалам: медиана заметно больше периода или больше 5%
   // кадров опоздали. В обоих случаях — и если всё медленнее ~40 кадров/с — ступень вниз, и эта ступень
-  // запоминается как потолок. Обратно вверх — только по замеру видеокарты: три проверки подряд (4,5 с) она
-  // занята меньше 40% периода, и ступень выше — ниже потолка. Так качество не скачет: снизу вверх оно
+  // запоминается как потолок до конца игры. Известно, на сколько не успела, — сходим сразу на столько ступеней, чтобы
+  // хватило с запасом (GOAL): ноутбук, нагревшись, рисует тот же кадр в полтора раза дольше. Обратно вверх — только по
+  // замеру видеокарты: три проверки подряд (4,5 с) и на ступени выше кадр тоже поместился бы, а она ниже потолка; и
+  // лучше, пока мяч на ракетке: смена чёткости — сама по себе сорванный кадр. Так качество не скачет: снизу вверх оно
   // поднимается, пока не упрётся, и дальше стоит. Отдельные сорванные кадры перцентиль и медиана
   // не замечают, а вот долгие кадры подряд — это и есть медленная машина, их не выбрасываем.
-  // Всё это — только при графике «авто» в настройках; иначе стоит выбранное там, и уступить может лишь живой фон.
+  // Без замера всё это — только при графике «авто» в настройках; иначе стоит выбранное там, и уступить может лишь живой фон.
   //
   // Раньше качества уступает частота. На экране в 120 Гц на кадр всего 8 мс: телефон то успевает, то нет, кадры идут
   // через 1, 3, 1, 3 обновления экрана — это и видно как рывки, — греется и сбавляет ход. Поэтому, если кадры UNEVEN
@@ -438,6 +483,7 @@
   // бы ни было на экране. Снижать тогда качество бесполезно. Есть замер — видно, что видеокарта свободна; нет —
   // пробуем: TRIAL ступеней подряд ничего не дали, значит, это потолок браузера (capped — его период), и качество
   // возвращается туда, где было (trial).
+  const GOAL = 0.7, PERIOD = 17.5; // мс: реже 57 кадров в секунду нам мало, даже если экран сейчас идёт реже
   const TRIAL = 3, CAP_MAX = 45; // мс: реже 30 кадров браузер сам не рисует — это уже видеокарта
   let capped = 0, trial = null;
   let dts = [], gms = [], span = 0, resumed = true, roomy = 0;
@@ -461,20 +507,25 @@
       dts = []; gms = []; span = 0;
       return;
     }
-    if (uneven >= UNEVEN && R.weakGpu && AK.S.graphics !== 'auto') R.skyEvery = 0; // не помогло — встаёт живой фон
-    if (AK.S.graphics !== 'auto') { dts = []; gms = []; span = 0; return; }
+    const timed = gms.length >= dts.length >> 1;
+    if (!timed && AK.S.graphics !== 'auto') {
+      if (uneven >= UNEVEN && R.weakGpu) R.skyEvery = 0; // не помогло — встаёт живой фон
+      dts = []; gms = []; span = 0;
+      return;
+    }
     if (p10 < capped * 0.8) { // заряд больше не берегут; этот замер — наполовину из прежних кадров
       capped = 0; dts = []; gms = []; span = 0;
       return;
     }
     const rare = p10 > Math.max(24, capped * 1.15);
-    let slow = rare, spare = false;
-    if (gms.length >= dts.length >> 1) {
+    let slow = rare, spare = false, g75 = 0;
+    const goal = GOAL * Math.min(p10, PERIOD), up = beyond(lvl, -1);
+    if (timed) {
       gms.sort((a, b) => a - b);
-      const g75 = gms[Math.floor(gms.length * 0.75)];
+      g75 = gms[Math.floor(gms.length * 0.75)];
       slow = g75 > p10 * (rare ? 0.5 : 0.8);
       if (slow && fast) { setPace(p10 * 2); slow = false; } // видеокарта занята почти всё время
-      spare = !slow && g75 < p10 * 0.4;
+      spare = !slow && up >= 0 && guess(up, g75) < goal * 0.95;
       trial = null;
     } else {
       slow = slow || (!fast && (med > p10 * 1.25 || dts.filter(d => d > p10 * 1.5).length > dts.length * 0.05));
@@ -486,10 +537,10 @@
       }
     }
     dts = []; gms = []; span = 0;
-    if (slow && R.skyEvery) { roomy = 0; alive = false; setQuality(LADDER[lvl]); }
-    else if (slow) { roomy = 0; ceil = Math.max(ceil, lvl); step(1); }
+    if (slow && R.skyEvery && !(timed && surplus())) { roomy = 0; alive = false; setQuality(rung(lvl)); }
+    else if (slow) { roomy = 0; lower(g75, goal); }
     else if (!spare) roomy = 0;
-    else if (++roomy >= 3) { roomy = 0; step(-1); }
+    else if (++roomy >= 3 && (G.state !== 'play' || roomy > 12)) { roomy = 0; lvl = up; useStep(); }
   }
   // Качество — { gi: high/medium/low/off, res: пикселей на точку, aa: 0/1, rate: свет раз в столько кадров }
   function setQuality(q) {
@@ -500,28 +551,30 @@
   }
   // Подобранное авто хранится вместе с названием видеокарты: другая видеокарта (или браузер) — подбор заново
   // (v — версия правил подбора).
-  const AUTO_V = 3;
-  function saveAuto() { save('auto', { v: AUTO_V, gpu: R.gpuName, sw: R.software, lvl, ceil }); }
-  function loadAuto() {
-    const q = load('auto');
-    if (!q || q.v !== AUTO_V || q.gpu !== R.gpuName || q.sw !== R.software) return null;
-    const ok = (x, lo) => Number.isInteger(x) && x >= lo && x < LADDER.length;
-    return ok(q.lvl, 0) && ok(q.ceil, -1) && q.ceil < q.lvl ? q : null;
+  // Хранятся ступени, а потолок — нет: в другой раз ноутбук может быть холоднее или у розетки, и если замер покажет
+  // запас, качество поднимется снова. Раньше одна неудачная минута оставляла компьютер без света навсегда.
+  const AUTO_V = 4;
+  function saveAuto() {
+    save('auto', { v: AUTO_V, gpu: R.gpuName, sw: R.software, for: AK.S.graphics, lvl: Object.fromEntries(Object.entries(known).map(([k, q]) => [k, q.lvl])) });
   }
-  // Графика из настроек: вручную — ставим выбранное; авто — при запуске игры то, что подобрано раньше на этой
-  // машине (или стартовую ступень), и дальше следим за видеокартой. «Авто» выбрали заново — подбор с начала.
+  function loadAuto() {
+    const q = load('auto'), out = {};
+    if (!q || q.v !== AUTO_V || q.gpu !== R.gpuName || q.sw !== R.software || q.for !== AK.S.graphics || !q.lvl) return out;
+    for (const [k, i] of Object.entries(q.lvl)) if (Number.isInteger(i) && i >= 0 && i < rungs.length) out[k] = { lvl: i, ceil: -1 };
+    return out;
+  }
+  // Графика из настроек: при запуске игры — то, что подобрано раньше на этой машине (или стартовая ступень), и дальше
+  // следим за видеокартой. Выбрали заново — подбор с начала.
   function applyQuality(boot) {
-    const fixed = AK.Settings.GRAPHICS[AK.S.graphics];
+    rungs = LADDERS[AK.S.graphics];
     layout();
     capped = 0; trial = null; alive = true;
     if (boot === true) pace = R.pace = loadPace(); else setPace(0);
-    // На встроенной и мобильной видеокарте свет и при выбранном вручную качестве считается в два приёма, через кадр
-    if (fixed) setQuality(R.weakGpu ? { ...fixed, rate: 2 } : fixed);
-    else {
-      const saved = boot === true ? loadAuto() : null;
-      lvl = saved ? saved.lvl : startLevel(); ceil = saved ? saved.ceil : -1;
-      setQuality(LADDER[lvl]);
-    }
+    known = boot === true ? loadAuto() : {};
+    kind = kindNow();
+    lvl = (known[kind] || known.field)?.lvl ?? startLevel(); ceil = -1;
+    known[kind] = { lvl, ceil };
+    setQuality(rung(lvl));
     dts = []; gms = []; span = 0; roomy = 0;
     resize();
   }
@@ -1142,7 +1195,8 @@
   function backdrop(now, menu) {
     const s = wrap.style;
     if (menu) AK.Sky.frame(now, { light: R.weakGpu });
-    else if (!R.skyEvery || coarse.matches) AK.Sky.still();
+    else if (coarse.matches) AK.Sky.still();
+    else if (!R.skyEvery) AK.Sky.hold();
     else AK.Sky.frame(now, { fps: R.weakGpu ? 15 : 20, light: true, hole: [s.left, s.top, s.width, s.height].map(parseFloat) });
   }
   // Пока открыто меню, доделываем то, что иначе сорвало бы первые кадры игры: рисуем её кадр под меню, как только
@@ -1200,6 +1254,7 @@
     // мяч должен сдвигаться поровну
     const raw = now - lastT, long = Math.min(raw, 50), dt = (resumed ? long : (long + lastRaw) / 2) / 1000;
     lastRaw = long;
+    if (kindNow() !== kind) turn(kindNow());
     adapt(raw);
     lastT = now;
     const dir = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
