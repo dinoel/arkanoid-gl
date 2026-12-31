@@ -19,20 +19,30 @@ const lamp = (G, i) => G.bricks.find(k => k.pz && (k.pz.bell === i || k.pz.sky =
 const aimed = { precise: true };
 
 test('луч и мяч идут одним путём на всех новых уровнях: сквозь зеркала, порталы и мимо всего, что движется', () => {
-  let struck = 0;
+  let struck = 0, blind = 0;
   for (const id in ID) {
     let long = 0;
     for (let j = 0; j < 30; j++) {
-      const { AK, G, f } = level(id);
+      const { AK, G, f, pz } = level(id);
+      if (j % 3) for (const p of pz.portals) p.dark = false; // разведанные норы: луч идёт насквозь
       G.input.x = 60 + 600 * ((j * 0.382) % 1);
       frames(G, 1 + j * 0.13);
       AK.Focus.begin(G, 1);
       AK.Focus.steer(f.aim, -Math.PI / 2 + 1.15 * Math.sin(j * 2.4));
+      const near = pz.portals.filter(p => p.y > 300);
+      if (id === 'wormholes' && j % 2) AK.Focus.point(f.aim, near[j % near.length].x, near[j % near.length].y);
       const { aim } = f, b = G.balls[0];
       const d = AK.Focus.trace(G, b, aim.angle, aim), k = aim.target, legs = aim.path.length / 4;
       const [x0, y0, x, y] = aim.path.slice(-4), len = Math.hypot(x - x0, y - y0) || 1, speed = G.targetSpeed();
       if (legs > 1) long++;
       AK.Focus.release(G);
+      if (k?.dark) { // куда ведёт нора, луч не знает: он обещает только вход
+        const { pair } = k;
+        assert.ok(frames(G, 4, () => !k.dark), `${id} ${j}: мяч влетел в нору`);
+        assert.ok(pz.portals.every(p => p.pair !== pair || !p.dark), 'второй её конец теперь тоже виден');
+        blind++;
+        continue;
+      }
       const t0 = G.levelTime; // часы игры: перед взрывом она замедляется
       assert.ok(frames(G, 8, () => !b.precise || G.state !== 'play'), `${id} ${j}: бросок закончился`);
       const t = G.levelTime - t0;
@@ -46,28 +56,32 @@ test('луч и мяч идут одним путём на всех новых �
     if (id === 'mirrors' || id === 'kraken' || id === 'express' || id === 'wormholes') assert.ok(long > 1, `${id}: лучи с продолжением были`);
   }
   assert.ok(struck > 10, 'до целей долетело ' + struck);
+  assert.ok(blind > 2, 'влетел в неизвестные норы: ' + blind);
 });
 
-test('зеркало отражает ровно: угол падения равен углу отражения, скорость прежняя', () => {
-  const { AK, G } = level('mirrors');
-  const m = G.bricks.find(k => k.kind === 'mirror' && k.pz.turn), b = G.balls[0];
-  Object.assign(b, { stuck: false, x: 360, y: 500, vx: 0, vy: -540, w: 0, precise: true, legs: 0 });
-  G.state = 'play';
-  assert.ok(frames(G, 1, () => Math.abs(b.vx) > 1));
+test('зеркало отражает ровно: угол падения равен углу отражения; повернулось — но только когда мяч от него отлетел', () => {
+  const { G } = level('mirrors');
+  const m = G.bricks.filter(k => k.kind === 'mirror').sort((a, b) => b.y - a.y || a.x - b.x)[1], b = G.balls[0], was = m.ang;
+  const shot = precise => {
+    Object.assign(b, { stuck: false, x: m.x, y: m.y + 80, vx: 0, vy: -540, w: 0, precise, legs: 0 });
+    G.state = 'play';
+    assert.ok(frames(G, 1, () => { if (Math.abs(b.vx) < 1) assert.equal(m.ang, was2, 'пока мяч рядом, стоит'); return Math.abs(b.vx) > 1; }));
+    return Math.sign(b.vx);
+  };
+  let was2 = was;
+  const dir = shot(true);
   assert.ok(Math.abs(b.vy) < 1 && Math.abs(Math.abs(b.vx) - 540) < 2, `после зеркала под 45°: ${b.vx}, ${b.vy}`);
   assert.ok(b.precise, 'бросок остаётся прицельным');
-  // группа поворачивает зеркало: сразу для мяча, плавно на вид
-  const dir = Math.sign(b.vx);
-  AK.Puzzle.hit(G, { kind: 'switch', x: 0, y: 0, pz: { fires: 'a', cool: 0 } }, api, b);
-  const was = m.ang;
-  assert.equal(m.pz.shown, was, 'сигнал ещё бежит по проводу');
-  assert.ok(frames(G, 0.6, () => m.ang !== was), 'дошёл');
-  assert.notEqual(m.pz.shown, m.ang);
-  Object.assign(b, { x: 360, y: 500, vx: 0, vy: -540 });
-  assert.ok(frames(G, 1, () => Math.abs(b.vx) > 1));
-  assert.equal(Math.sign(b.vx), -dir, 'теперь в другую сторону');
-  frames(G, 0.2);
+  assert.ok(frames(G, 0.4, () => m.ang !== was), 'повернулось');
+  assert.ok(Math.hypot(b.x - m.x, b.y - m.y) > m.rad + b.r, 'мяча рядом уже не было');
+  assert.ok(Math.abs(Math.abs(m.ang - was) - Math.PI / 2) < 1e-9, 'на другую диагональ');
+  assert.notEqual(m.pz.shown, m.ang, 'на вид поворачивается плавно');
+  Object.assign(b, { x: 40, y: 860, vx: 0, vy: -1 }); frames(G, 0.4);
   assert.equal(m.pz.shown, m.ang, 'поворот закончился');
+  was2 = m.ang;
+  assert.equal(shot(false), -dir, 'теперь в другую сторону');
+  frames(G, 0.3);
+  assert.equal(m.ang, was2, 'от случайного отскока зеркало не поворачивается');
 });
 
 test('цепочка: что прицел обещает снести, то и взрывается; заряды возвращаются без новых очков', () => {
@@ -97,7 +111,7 @@ test('цепочка: что прицел обещает снести, то и �
   assert.ok(hearts > 2, 'цепочки до сердец были: ' + hearts);
 });
 
-test('поезд: вагоны держат расстояние и скорость, семафор останавливает весь состав', () => {
+test('поезд: вагоны держат расстояние и скорость; удар по ходу подгоняет весь состав, навстречу — тормозит, потом машинист берёт своё', () => {
   const { AK, G } = level('express');
   const cars = G.bricks.filter(k => k.pz?.wagon), at = () => cars.map(k => [k.x, k.y]);
   let far = 0;
@@ -106,17 +120,26 @@ test('поезд: вагоны держат расстояние и скорос
     G.update(1 / 60);
     cars.forEach((k, j) => {
       const v = Math.hypot(k.x - was[j][0], k.y - was[j][1]) * 60;
-      assert.ok(v > 60 && v < 97, 'едет ровно, без скачков: ' + v);
+      assert.ok(v > 75 && v < 100, 'едет ровно, без скачков: ' + v);
       if (j) { const d = Math.hypot(k.x - cars[j - 1].x, k.y - cars[j - 1].y); far = Math.max(far, d); assert.ok(d > 56 && d < 63, 'сцепка ' + d); }
     });
   }
-  const sw = G.bricks.find(k => k.kind === 'switch'), hit = () => { AK.Puzzle.hit(G, sw, api, aimed); frames(G, 0.4); };
-  hit();
-  const stop = at();
-  frames(G, 1);
-  assert.deepEqual(at(), stop, 'стоит');
-  hit(); frames(G, 0.5);
-  assert.notDeepEqual(at(), stop, 'поехал');
+  const pace = () => { const was = at(); G.update(1 / 60); return cars.map((k, j) => Math.hypot(k.x - was[j][0], k.y - was[j][1]) * 60); };
+  const o = {}, k = cars[2], knock = way => {
+    AK.P.pose(k.motion, k.bx, k.by, k.bang, k.pz.mt, o);
+    AK.Shove.hit(G, k, { x: k.x, y: k.y, ix: o.vx * way, iy: o.vy * way, precise: true }, api);
+  };
+  const calm = pace()[0];
+  knock(1);
+  assert.ok(pace().every(v => v > calm * 1.8), 'быстрее поехали все');
+  frames(G, 8);
+  assert.ok(Math.abs(pace()[0] - calm) < 4, 'и снова обычным ходом');
+  knock(-1);
+  const x = [k.x, k.y];
+  assert.ok(frames(G, 2, () => pace()[0] < 12), 'встал');
+  assert.ok(Math.hypot(k.x - x[0], k.y - x[1]) < 60);
+  frames(G, 8);
+  assert.ok(Math.abs(pace()[0] - calm) < 4, 'поехал дальше');
 });
 
 test('колокола: случайный удар не считается, ошибка сбивает мелодию, верный порядок открывает звонницу', () => {

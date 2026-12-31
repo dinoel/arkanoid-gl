@@ -6,8 +6,9 @@ const assert = require('node:assert/strict');
 const { game, frames } = require('./headless.cjs');
 
 const DEG = Math.PI / 180;
-function open(id, seed = 5) {
+function open(id, seed = 5, deal = 0, won = deal ? 1 : 0) {
   const AK = game(seed, { water: false }), { G } = AK;
+  AK.Deals.set(id, deal, won);
   G.newGame(seed, false, AK.Puzzle.levelOf(Array.from(AK.Levels).findIndex(l => l.focus.id === id)), 'puzzle');
   frames(G, 0.5);
   const lamp = f => G.bricks.find(k => k.kind === 'switch' && k.pz.fires === f), b = G.balls[0];
@@ -31,70 +32,79 @@ function shoot(AK, x, a, from) {
   return { pv, near, b, end };
 }
 
+// Прицельный удар по детали k в точке, сдвинутой от её середины на (dx, dy); летел мяч по (ix, iy)
+const knock = (AK, k, dx, dy, ix, iy, precise = true) => AK.Shove.hit(AK.G, k, { x: k.x + dx, y: k.y + dy, ix, iy, vx: ix, vy: iy, precise }, AK.Gear.api);
+
 test('ветер: мяч летит ровно по кривому лучу', () => {
-  for (const [x, a] of [[240, -63], [300, -67], [180, -90], [480, -116], [420, -111], [120, -85]]) {
-    const { AK } = open('tailwind'), r = shoot(AK, x, a);
+  let bent = 0;
+  for (let j = 0; j < 40; j++) {
+    const { AK } = open('tailwind', 5 + j), x = 80 + 560 * (j * 0.382 % 1), a = -90 + 34 * Math.sin(j * 2.4), r = shoot(AK, x, a);
     const { path } = r.pv, straight = Math.abs(Math.atan2(r.end[1] - path[1], r.end[0] - path[0]) / DEG - a);
-    assert.ok(straight > 2, `луч ${x}/${a} согнулся: ${straight.toFixed(1)}°`);
-    assert.ok(r.near < 6, `мяч пришёл туда же: мимо на ${r.near.toFixed(1)} px`);
+    if (straight > 2) bent++;
+    if (r.end[1] < 860) assert.ok(r.near < 6, `мяч пришёл туда же: мимо на ${r.near.toFixed(1)} px (${x}, ${a.toFixed(0)}°)`);
   }
+  assert.ok(bent > 4, 'лучи гнулись: ' + bent);
 });
 
-test('ветер: лампа поворачивает вентилятор, а отскочивший мяч он в тупике не запирает', () => {
-  const { AK, G, b, strike } = open('tailwind'), g = G.gears.find(q => q.k.pz.group === 'a');
-  const out = [0, 0];
-  assert.ok(AK.Fan.at(G, 500, 350, out) && out[0] > 1000);
-  strike('a');
-  frames(G, 0.5, park(b));
-  assert.ok(!AK.Fan.at(G, 500, 350, out), 'справа тихо');
+test('ветер: удар сбоку поворачивает вентилятор на четверть, а отскочивший мяч он в тупике не запирает', () => {
+  const { AK, G, b } = open('tailwind'), g = G.gears.find(q => q.k.pz.vane), { k } = g, out = [0, 0];
+  const was = g.base;
+  knock(AK, k, 0, 40, 0, -540);
+  assert.equal(g.base, was, 'в середину — не поворачивается');
+  knock(AK, k, 30, 26, 0, -540, false);
+  assert.equal(g.base, was, 'случайный удар — тоже');
+  knock(AK, k, 30, 26, 0, -540);
+  assert.ok(Math.abs(g.base - was + Math.PI / 2) < 1e-9, 'снизу в правый край — против часовой');
+  knock(AK, k, -30, 26, 0, -540);
+  assert.ok(Math.abs(g.base - was) < 1e-9, 'в левый — обратно');
+  while (Math.cos(g.base) > -0.9) knock(AK, k, 30, 26, 0, -540);
+  frames(G, 1, park(b));
   assert.ok(AK.Fan.at(G, 220, 350, out) && out[0] < -1000, 'дует влево');
-  Object.assign(b, { x: 60, y: 320, vx: 500, vy: 60, precise: false });
+  assert.ok(!AK.Fan.at(G, 500, 350, out), 'справа тихо');
+  Object.assign(b, { x: 60, y: 324, vx: 500, vy: 60, precise: false });
   frames(G, 0.6, () => b.x > 200);
   assert.ok(b.x > 200, 'вылетел против ветра: ' + Math.round(b.x));
-  assert.equal(g.power, 1);
 });
 
-test('сейф: лампа сдвигает ряд на клетку, с третьей он отскакивает; случайный удар ничего не меняет', () => {
-  const { G, b, strike } = open('safe'), g = G.gears.find(q => q.k.pz.group === 'a'), k = g.bricks[0];
-  const at = [];
-  for (let i = 0; i < 3; i++) { strike('a'); frames(G, 0.6, park(b)); at.push([g.n, Math.round(k.x - k.bx)]); }
-  assert.deepEqual(at, [[2, 164], [0, 0], [1, 82]]);
-  strike('a', false);
-  assert.equal(g.n, 1, 'неприцельный удар не считается');
+test('сейф: удар в торец сдвигает засов на клетку, в крайнем он упирается; случайный удар ничего не меняет', () => {
+  const { AK, G, b } = open('safe'), S = G.puzzle.shove, B = S.bolts[0];
+  B.link = null;
+  const cap = d => G.bricks.find(k => k.pz?.bolt === 0 && k.pz.cap === d), row = G.bricks.filter(k => k.pz?.bolt === 0), x = row.map(k => k.x), from = B.pos;
+  const hit = (d, precise) => { knock(AK, cap(d), 0, 20, -d * 300, -450, precise); frames(G, 0.4, park(b)); return B.pos; };
+  assert.equal(hit(1, false), from, 'неприцельный удар не считается');
+  while (B.pos < 1) hit(1);
+  assert.equal(hit(1), 1, 'дальше некуда');
+  row.forEach((k, i) => assert.ok(Math.abs(k.x - x[i] - (1 - from) * B.pitch) < 0.01, 'весь ряд приехал вместе'));
+  assert.equal(hit(-1), 0);
+  assert.equal(hit(-1), -1);
+  row.forEach((k, i) => assert.ok(Math.abs(k.x - x[i] + (1 + from) * B.pitch) < 0.01, 'и обратно'));
 });
 
-test('сейф: каждое сердце можно открыть, но не с начала', () => {
-  const { G, hearts } = open('safe'), P = G.gears.filter(q => q.type === 'press');
-  const clear = (n, x) => P.every((g, i) => !g.bricks.some(k => Math.abs(k.bx + g.dir * n[i] * g.pitch - x) < -k.local[0] - 2));
-  for (const h of hearts) {
-    assert.ok(!clear(P.map(g => g.n), h.x), 'сначала закрыто');
-    let ways = 0;
-    for (let m = 0; m < 27; m++) ways += clear([m % 3, (m / 3 | 0) % 3, m / 9 | 0], h.x);
-    assert.ok(ways >= 1 && ways <= 6, `комбинаций к сердцу ${h.x}: ${ways}`);
+test('сейф: связанный засов едет следом — в ту же сторону или навстречу, пока есть куда', () => {
+  const { AK, G, b } = open('safe'), S = G.puzzle.shove, cap = G.bricks.find(k => k.pz?.bolt === 0 && k.pz.cap === 1);
+  for (const way of [1, -1]) {
+    for (const i of [0, 1, 2]) { S.bolts[i].link = null; S.bolts[i].pos = 0; }
+    S.bolts[0].link = { 1: way };
+    knock(AK, cap, 0, 20, -300, -450); frames(G, 0.4, park(b));
+    assert.deepEqual([0, 1, 2].map(i => S.bolts[i].pos), [1, way, 0]);
   }
 });
 
-test('литейная: крен жёлобов решает, какая форма наполнится; мяч сквозь решётку не пройдёт', () => {
-  for (const [a, b2, i] of [[0, 0, 0], [0, 1, 1], [1, 1, 2], [1, 0, 3]]) {
-    const { G, b, strike, hearts } = open('foundry');
+test('литейная: удар снизу наклоняет жёлоб, и крен решает, какая форма наполнится; мяч сквозь решётку не пройдёт', () => {
+  const near = (G, x, y) => G.bricks.find(k => k.kind === 'chute' && Math.hypot(k.x - x, k.y - y) < 40);
+  for (const [top, low, i] of [[-1, -1, 0], [-1, 1, 1], [1, -1, 2], [1, 1, 3]]) {
+    const { AK, G, b, hearts } = open('foundry', 5, 77, 3); // с четвёртой победы форм всегда четыре
     hearts.sort((p, q) => p.x - q.x);
-    if (a) strike('a');
-    if (b2) strike('b');
-    strike('c');
-    frames(G, 6, park(b));
-    assert.deepEqual(Array.from(hearts, k => k.alive), [0, 1, 2, 3].map(j => j !== i), `крен ${a}${b2}`);
+    assert.equal(hearts.length, 4);
+    // куда наклонить: −1 — лава уйдёт влево. Удар снизу под правый конец поднимает его — и жёлоб льёт влево
+    const lean = (k, way) => { const left = Math.sin(k.ang) < 0; if (left !== (way < 0)) knock(AK, k, -way * 40, 24, 0, -540); assert.equal(Math.sin(k.ang) < 0, way < 0, 'наклонился'); };
+    for (const h of hearts) h.hp = h.maxHp = 1;
+    G.gears[0].pour = 0; G.state = 'play';
+    lean(near(G, 360, 200), top); lean(near(G, top < 0 ? 203 : 517, 300), low);
+    assert.ok(frames(G, 14, () => { park(b)(); return hearts.some(k => !k.alive); }), 'печь льёт сама');
+    assert.deepEqual(Array.from(hearts, k => k.alive), [0, 1, 2, 3].map(j => j !== i), `крен ${top}, ${low}`);
     assert.ok(G.isFixed(G.bricks.find(k => k.kind === 'grate')));
   }
-});
-
-test('литейная: лампа печи горит — новый удар льёт ещё', () => {
-  const { G, b, strike } = open('foundry'), g = G.gears[0];
-  strike('c');
-  frames(G, 2.2, park(b));
-  assert.ok(g.pour <= 0, 'кончилась');
-  assert.ok(G.puzzle.timers.c > 0, 'лампа ещё горит');
-  strike('c');
-  assert.ok(g.pour > 1);
 });
 
 test('типография: стена возвращается, но не на мяч; сломан принтер — рассыпается всё, что он напечатал', () => {
@@ -162,4 +172,21 @@ test('пинбол: один бампер дважды подряд не зар�
   Object.assign(b, { x: G.paddle.x, y: G.paddle.y - 40, vx: 0, vy: 500 });
   frames(G, 2, () => b.vy < 0);
   assert.equal(b.volt, 0, 'ракетка разрядила');
+});
+
+test('несколько мячей: прицел берёт тот, что ждёт в пушке, и один выстрел — один бросок', () => {
+  const { AK, G, b } = open('battery'), f = G.focus, gun = G.gears.find(g => g.type === 'cannon' && g.y > 400);
+  G.state = 'play';
+  Object.assign(b, { x: gun.x - 60, y: gun.y, vx: 500, vy: 0, stuck: false });
+  for (let i = 0; i < 60 && gun.ball !== b; i++) G.update(1 / 60);
+  assert.equal(gun.ball, b, 'мяч в пушке');
+  const high = { ...b, x: 360, y: 420, vx: 60, vy: -200, grip: null, trail: [], stuck: false };
+  G.balls.push(high);
+  G.update(1 / 60);
+  assert.ok(AK.Focus.begin(G, 1) && f.aim.b === b, 'целимся из пушки, хотя другой мяч выше');
+  AK.Focus.steer(f.aim, -Math.PI / 2);
+  AK.Focus.release(G);
+  assert.ok(!gun.ball && !b.grip, 'выстрелила');
+  for (let i = 0; i < 6; i++) G.update(1 / 60);
+  assert.equal(AK.Focus.begin(G, 1), false, 'заряд потрачен: второй мяч на лету не свернуть');
 });

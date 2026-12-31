@@ -22,7 +22,7 @@
       gate: of('door').find(k => k.pz.needs),
       lamp: of('switch').find(k => k.pz.once), gem: of('crystal').find(k => k.pz?.star),
       inlet: G.puzzle.portals.find(p => p.pull), lantern: G.puzzle.portals.find(p => !p.pull) || center,
-      ready: true, aim: null, slow: 0, clean: true, strokes: 0, result: null,
+      ready: true, aim: null, slow: 0, clean: true, strokes: 0, shots: 0, result: null,
     };
   }
 
@@ -46,7 +46,7 @@
     if (stage === 'geode') return Math.round(100 * AK.Geode.done(G)) + '%';
     if (stage === 'disco') return Math.round(100 * AK.Disco.done(G)) + '%';
     if (stage === 'switch') return '↗';
-    if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.order || code.lamps).length;
+    if (stage === 'bells' || stage === 'stars') return code.step + '/' + (code.goal || code.lamps.length);
     if (stage === 'lamps') return [...f.gate.pz.needs].filter(g => AK.Puzzle.flipped(G, g)).length + '/' + f.gate.pz.needs.length;
     return f[stage].reduce((n, k) => n + !k.alive, 0) + '/' + f[stage].length;
   }
@@ -78,13 +78,14 @@
     if (b.precise && ++b.legs >= LEGS) b.precise = false;
   }
 
+  const loaded = (G, b) => !!b.grip && G.gears.some(g => g.ball === b); // ждёт выстрела в пушке
   function begin(G, control) {
     const f = G.focus;
     if (!f?.ready || f.aim || G.demo || G.paused || AK.Tower.busy(G) || (G.state !== 'serve' && G.state !== 'play')) return false;
-    // У мультимяча выбираем самый высокий — тот, что уже забрался в башню.
-    let b;
-    for (const ball of G.balls) {
-      if (ball.grip && !G.gears.some(g => g.ball === ball)) continue; // в пасти мурены, у малька (geode-tricks.js)
+    // Из нескольких мячей — тот, что ждёт в пушке, а нет такого — самый высокий: он уже забрался в башню.
+    let b = G.balls.find(q => loaded(G, q));
+    if (!b) for (const ball of G.balls) {
+      if (ball.grip) continue; // в пасти мурены, у малька (geode-tricks.js)
       if (ball.y < G.paddle.y && (!b || ball.y < b.y)) b = ball;
     }
     if (!b) return false;
@@ -111,6 +112,7 @@
     f.slow = 0;
     f.ready = b.stuck; // подача бесплатна
     if (b.stuck) f.strokes++;
+    f.shots++;
     const shell = !!b.grip;
     if (shell) AK.Gear.launch(G, b, angle);
     else {
@@ -134,7 +136,7 @@
     const f = G.focus, got = gem(G).got;
     const stars = 1 + Number(f.clean) + Number(got);
     const extra = (stars - 1) * 750;
-    f.result = { id: f.id, stars, strokes: f.strokes, gem: got, clean: f.clean };
+    f.result = { id: f.id, stars, strokes: f.strokes, gem: got, clean: f.clean, shots: f.shots, par: G.puzzle.par };
     f.slow = 0;
     return extra;
   }
@@ -144,7 +146,7 @@
   // o — начало луча, как если бы он весь был прямым: точка луча на расстоянии s от броска — o + s·(dx, dy);
   // сам этот отрезок идёт от from до d.
   const pose = {}, blade = new Float32Array(8), o = { x: 0, y: 0 };
-  function intercept(k, r, dx, dy, from, d, step, substeps, dt) {
+  function intercept(G, k, r, dx, dy, from, d, step, substeps, dt) {
     const m = k.motion, pad = k.rad + r;
     let start = from, end = d, mid, across;
     if (m.type === 'orbit') {
@@ -167,12 +169,13 @@
     }
     // Остальные (поезд, колокол) бывают где угодно: пока деталь далеко, шагаем сразу на столько, сколько мяч и она
     // заведомо не сойдутся
-    const reach = m.type === 'shift' ? 1 + m.v * dt / step : m.type === 'track' ? 1 + Math.abs(m.v) * dt * substeps / (step * substeps)
-      : m.type === 'swing' ? 1 + m.l * m.a * m.f * dt / step : 0;
+    const reach = m.type === 'shift' ? 1 + m.v * dt / step : m.type === 'track' ? 1 + Math.abs(m.v) * (k.pz.clock ? 2.3 : 1) * dt / step
+      : m.type === 'glide' ? 1 + 1.5 * (Math.abs(m.x1 - m.x0) + Math.abs(m.y1 - m.y0) + Math.abs(m.a1 - m.a0) * 260) / m.dur * dt / step
+      : m.type === 'swing' ? 1 + Math.abs(m.l * m.a * m.f) * dt / step : 0; // зеркальная раздача качается в другую сторону: a < 0
     for (let i = Math.max(1, Math.ceil(start / step)); i * step <= end; i++) {
       const s = i * step;
       if (m.type === 'orbit' && m.r > pad && (s - mid) ** 2 + across < (m.r - pad) ** 2) continue;
-      const time = k.pz.mt + Math.ceil(i / substeps) * dt;
+      const time = k.pz.mt + AK.Shove.ahead(G, k, Math.ceil(i / substeps) * dt);
       AK.P.pose(m, k.bx, k.by, k.bang, time, pose);
       const x = o.x + s * dx, y = o.y + s * dy, far2 = (x - pose.x) ** 2 + (y - pose.y) ** 2;
       if (far2 > pad * pad) {
@@ -198,12 +201,12 @@
   function openings(G, a, bx, by, r, dx, dy, from, d, target) {
     a.gaps ||= [];
     for (const k of G.focus.motors) {
-      if (!k.alive || k === target || !AK.Puzzle.running(G, k)) continue;
+      if (!k.alive || k === target || !AK.Puzzle.running(G, k) || settled(k)) continue;
       const x = k.x - bx, y = k.y - by;
       const s = k.motion.type === 'slide' && Math.abs(dy) > 0.01 ? y / dy : dx * x + dy * y;
       if (s <= 0 || from + s >= d || Math.abs(dy * x - dx * y) > k.rad + r) continue;
       if (!AK.P.circleVsPoly(bx + s * dx, by + s * dy, r, k.world, k.orient)) continue;
-      const time = k.pz.mt + (from + s) / speedOf(G, a.b);
+      const time = k.pz.mt + AK.Shove.ahead(G, k, (from + s) / speedOf(G, a.b));
       AK.P.pose(k.motion, k.bx, k.by, k.bang, time, pose);
       const out = a.gaps[a.count++] ||= new Float32Array(8);
       AK.P.transform(k.local, pose.x, pose.y, pose.ang, out);
@@ -234,7 +237,7 @@
   }
   // Один прямой участок луча: из (x, y) по (dx, dy), от броска уже пройдено from. Что встретится и где — в seen.
   const seen = { d: 0, target: null, nx: 0, ny: 0 };
-  const settled = k => k.motion.type === 'shift' && k.vx === 0 && (k.pz.mt - k.motion.t0) * k.motion.v > Math.abs(k.motion.x1 - k.motion.x0); // ряд сейфа доехал и стоит
+  const settled = k => (k.motion.type === 'glide' ? k.pz.mt >= k.motion.t0 + k.motion.dur : k.motion.type === 'shift') && (k.motion.type === 'glide' || k.vx === 0 && (k.pz.mt - k.motion.t0) * k.motion.v > Math.abs(k.motion.x1 - k.motion.x0)); // ряд сейфа доехал и стоит
   // limit — дальше не смотреть; gone — кирпичи, которые ядро уже прошибло (null — летит обычный мяч)
   function cast(G, x, y, r, dx, dy, from, step, substeps, last, skip, preview, limit, gone, fire) {
     let target = null;
@@ -247,7 +250,7 @@
       if (!k.alive || k.ghost || (sway && k.pz) || k === last || (k.kind === 'glass' && !(gone?.length < AK.Gear.SHOT)) || (fire && !G.isFixed(k)) || gone?.includes(k)) continue;
       if (k.kind === 'gate' && dx * k.pz.pass[0] + dy * k.pz.pass[1] > 0) continue;
       if (k.motion && k.pz?.mt != null && AK.Puzzle.running(G, k) && !settled(k)) {
-        const hit = intercept(k, r, dx, dy, from, d, step, substeps, G.STEP);
+        const hit = intercept(G, k, r, dx, dy, from, d, step, substeps, G.STEP);
         if (hit < d) {
           d = hit; target = k;
           if (preview) (preview.outline ||= new Float32Array(8)).set(blade);
@@ -265,7 +268,7 @@
         if (c < d) { d = c; target = k; seen.nx = x + (c - from) * dx - k.x; seen.ny = y + (c - from) * dy - k.y; }
         continue;
       }
-      const v = k.world, before = d;
+      const v = bent.size && bent.get(k)?.v || k.world, before = d;
       for (let i = 0; i < v.length; i += 2) {
         const j = (i + 2) % v.length;
         const ax = v[i] - x, ay = v[i + 1] - y;
@@ -290,14 +293,22 @@
   // Весь путь до первого настоящего отскока; возвращает его длину. Прямые участки — в preview.path: x0, y0, x1, y1;
   // точки, где луч повернул, — в preview.joints; что по пути прошибёт ядро — в preview.holes.
   const tip = { x: 0, y: 0, vx: 0, vy: 0 };
+  // Зеркала, которые этот же бросок уже повернул (shove.js): сколько раз и как они теперь стоят
+  const bent = new Map();
+  function bend(k) {
+    const q = bent.get(k) || { n: 0, v: new Float32Array(8) };
+    AK.P.transform(k.local, k.x, k.y, AK.Shove.lean(k, ++q.n), q.v);
+    bent.set(k, q);
+  }
   function trace(G, b, angle, preview) {
     const gun = b.grip ? G.gears.find(g => g.ball === b) : null, speed = G.targetSpeed() * (gun ? AK.Gear.SHOT_V : 1);
     const stride = speed * G.STEP, substeps = Math.max(1, Math.ceil(stride / (b.r * 0.45))), step = stride / substeps;
     const path = preview ? preview.path ||= [] : null, fire = G.lit(b), gone = gun ? [] : null;
+    if (bent.size) bent.clear();
     let x = b.x, y = b.y, dx = Math.cos(angle), dy = Math.sin(angle), from = 0, last = null, skip = b.skip, legs = 0, blown = 0, volt = b.volt || 0, bumped = b.bumped;
     if (gun) { x = gun.x + dx * AK.Gear.MUZZLE * gun.q; y = gun.y + dy * AK.Gear.MUZZLE * gun.q; }
     const wind = !gun && AK.Fan.any(G), odd = !gun && !!G.geode && AK.GeodeTricks.bends(G), pit = !gun && !!G.disco && AK.Disco.bends(G), windy = wind || odd || pit; // odd — путь гнут руда или водопад в глыбе, pit — дыра в зеркальном шаре
-    if (preview) { path.length = 0; preview.count = 0; preview.toy = null; (preview.joints ||= []).length = 0; preview.holes = gone; }
+    if (preview) { path.length = 0; preview.count = 0; preview.toy = null; (preview.joints ||= []).length = 0; if (preview.flips) preview.flips.length = 0; preview.holes = gone; }
     for (;;) {
       // в ветре — шаг за шагом, как полетит мяч; до ветра — одним прямым участком
       let limit = Infinity;
@@ -322,7 +333,7 @@
       if (preview && G.focus.timed && limit !== step) openings(G, preview, x, y, b.r, dx, dy, from, d, k);
       if (!k && d >= from + limit - 1e-6) { from = d; x = ex; y = ey; last = null; if (skip && Math.hypot(x - skip.x, y - skip.y) > skip.r + b.r) skip = null; continue; }
       if (gone && k && k.pair == null && !G.isFixed(k) && gone.length < AK.Gear.SHOT) { gone.push(k); from = d; x = ex; y = ey; continue; }
-      const other = k?.pair != null && !k.pull ? G.puzzle.portals.find(q => q !== k && q.pair === k.pair) : null;
+      const other = k?.pair != null && !k.pull && !k.dark ? G.puzzle.portals.find(q => q !== k && q.pair === k.pair) : null;
       const bump = k?.kind === 'bumper';
       if ((k?.kind === 'mirror' || bump || (other && AK.Puzzle.portalOn(G, other))) && ++legs < LEGS) {
         from = d; x = ex; y = ey;
@@ -331,13 +342,15 @@
         const n = 2 * (dx * seen.nx + dy * seen.ny) / (seen.nx ** 2 + seen.ny ** 2);
         dx -= n * seen.nx; dy -= n * seen.ny;
         if (bump) { if (!volt || bumped !== k) volt = Math.min(AK.Bumper.CHARGE, volt + 1); bumped = k; }
+        if (k.pz?.flip) { bend(k); if (preview) (preview.flips ||= []).push(k); }
         last = k; skip = null;
         continue;
       }
       if (preview) {
         preview.target = k; preview.volt = volt; preview.legs = legs;
+        const push = preview.push = k && k.pair == null && k.alive ? AK.Shove.what(G, k, ex, ey, dx, dy) : null;
         preview.blade = k?.motion && k.pz && AK.Puzzle.running(G, k) && !settled(k) ? preview.outline : null;
-        preview.clear = !!k && !k.tin && (k.pair != null || (G.isFixed(k) ? (k.kind === 'switch' && AK.Puzzle.wanted(G, k)) || (k.kind === 'gong' && AK.Echo.fresh(G, k)) || (k.kind === 'cannon' && !gun) || (k.kind === 'cannon' && k !== gun.k) : !(k.pz?.shield > volt)));
+        preview.clear = push ? !push.stuck : !!k && !k.tin && (k.pair != null || (G.isFixed(k) ? (k.kind === 'switch' && AK.Puzzle.wanted(G, k)) || (k.kind === 'gong' && AK.Echo.fresh(G, k)) || (k.kind === 'cannon' && !gun) || (k.kind === 'cannon' && k !== gun.k) : !(k.pz?.shield > volt)));
         preview.chain = k?.kind === 'explosive' ? AK.Puzzle.chain(G, k, d / speed) : null;
       }
       return d;
@@ -356,8 +369,9 @@
     const a = f.aim;
     r.lit(0);
     if (!a) {
+      const gun = G.balls.find(b => loaded(G, b));
       for (const b of G.balls) {
-        if (b.grip?.hide) continue;
+        if (b.grip?.hide || (gun && b !== gun)) continue; // кольцо — на том, которым целимся
         r.color(...ICE, 0.55 + 0.2 * Math.sin(t * 5), 1);
         r.ring(b.x, b.y, b.r + 6 + Math.sin(t * 5), 0.09);
       }
@@ -388,6 +402,7 @@
       r.color(...ICE, 0.9, 1); r.ring(b.x, b.y, 19, 0.07);
     }
     ray(a, t, a.clear, reach, blind);
+    if (!blind) AK.Shove.draw.sight(G, a, t);
   }
   // Сам луч: пунктир бежит от мяча к удару, в местах поворота огоньки, в конце перекрестье: голубое — туда и надо.
   // reach — докуда луч виден в темноте, blind — удар дальше; far — после стольких px луч бледнее (липкая ракетка, sticky.js)
@@ -478,5 +493,5 @@
     }
   }
 
-  AK.Focus = { LEGS, create, objective, progress, gem, charge, enter, checkDoors, leg, begin, steer, point, release, finish, trace, ray, sight, markers };
+  AK.Focus = { LEGS, create, objective, progress, gem, charge, enter, checkDoors, leg, loaded, begin, steer, point, release, finish, trace, ray, sight, markers };
 })(window.AK);

@@ -73,9 +73,12 @@
   //   spin — крутится на месте;
   //   liss — фигура Лиссажу: размахи ax, ay, частоты fx, fy, фазы px, py; может ещё и крутиться (w);
   //   shift — разовый сдвиг (ряд сейфа, gear.js): с момента t0 едет от x0 до x1 со скоростью v и стоит;
+  //   glide — разовый плавный переезд (shove.js): с момента t0 за dur с — сдвиг (x0, y0) → (x1, y1) и поворот a0 → a1,
+  //     вокруг (cx, cy), если они есть;
   //   swing — маятник: висит на нити длины l из точки (px, py), отклоняется на a·sin(f·t + ph);
   //   track — конвейер: едет со скоростью v по петле-стадиону (см. P.trackAt), повторяя её изгибы.
   // Другие типы (кирпичи босса: их двигает boss.js) o не меняют.
+  P.ease = (m, t) => { const q = Math.min(1, Math.max(0, (t - m.t0) / m.dur)); return q * q * (3 - 2 * q); };
   P.pose = (m, bx, by, bang, t, o) => {
     let x = bx, y = by, ang = bang, vx = 0, vy = 0, w = 0;
     switch (m.type) {
@@ -95,6 +98,17 @@
       case 'shift': {
         const d = m.x1 - m.x0, s = (t - m.t0) * m.v, go = s < Math.abs(d);
         x = bx + (go ? m.x0 + Math.sign(d) * Math.max(0, s) : m.x1); vx = go && s > 0 ? Math.sign(d) * m.v : 0;
+        break;
+      }
+      case 'glide': {
+        const q = Math.min(1, Math.max(0, (t - m.t0) / m.dur)), e = q * q * (3 - 2 * q), de = 6 * q * (1 - q) / m.dur, a = m.a0 + (m.a1 - m.a0) * e;
+        w = (m.a1 - m.a0) * de; vx = (m.x1 - m.x0) * de; vy = (m.y1 - m.y0) * de;
+        if (m.cx != null) {
+          const c = Math.cos(a), s = Math.sin(a), rx = bx - m.cx, ry = by - m.cy;
+          x = m.cx + rx * c - ry * s; y = m.cy + rx * s + ry * c;
+          vx -= w * (y - m.cy); vy += w * (x - m.cx);
+        }
+        x += m.x0 + (m.x1 - m.x0) * e; y += m.y0 + (m.y1 - m.y0) * e; ang = bang + a;
         break;
       }
       case 'spin': ang = bang + m.w * t; w = m.w; break;

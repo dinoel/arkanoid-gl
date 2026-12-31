@@ -39,15 +39,19 @@ withBrowser('gear', '/index.html', async page => {
       const k = G.bricks.find(k => k.alive && !G.isFixed(k)); b.volt = 3; AK.Bumper.zap(G, b, k); const arcs = G.arcs.length; run(1.6, away); return [...out, arcs > 0, G.gears.some(g => g.lit)]; })()`);
     assert.deepEqual(bumper, [true, true, true, true, false], 'бамперы');
 
-    // те же машины в головоломках: лава по жёлобам, ряд сейфа, печать, щит
+    // те же машины в головоломках: лава по жёлобам-качелям, засов сейфа, печать, щит
     const pz = await evaluate(`(() => { const G = AK.G, out = {}, open = i => { AK.playPuzzle(i); run(0.8); G.state = 'play'; away(); }, api = AK.Gear.api;
-      const hit = f => AK.Puzzle.hit(G, G.bricks.find(k => k.kind === 'switch' && k.pz.fires === f), api, { precise: true }), hearts = () => G.bricks.filter(k => k.kind === 'heart' && k.alive).length;
-      open(12); hit('a'); hit('c'); out.lava = run(6, () => { away(); return hearts() === 3; });
-      open(13); hit('b'); run(0.6, away); out.safe = G.gears.map(g => g.n).join('');
+      const hearts = () => G.bricks.filter(k => k.kind === 'heart' && k.alive).length;
+      // прицельный удар снизу: по концу верхнего жёлоба, по краю засова
+      const shot = (k, dx) => AK.Shove.hit(G, k, { precise: true, x: k.x + dx, y: k.y + 20, vx: 0, vy: -500 }, api);
+      open(12); out.lava = run(9, () => { away(); return hearts() === 3; });
+      const tip = G.bricks.filter(k => k.pz?.tip).sort((a, c) => a.y - c.y)[0], lean = tip.ang; shot(tip, 40); if (!G.puzzle.trail.length) shot(tip, -40);
+      run(1.2, away); out.tip = Math.abs(tip.ang - lean) > 0.2;
+      open(13); const bolt = G.puzzle.shove.bolts[0], at = bolt.pos; shot(G.bricks.find(k => k.pz?.cap === (at > 0 ? -1 : 1) && k.pz.bolt === 0), 0); run(0.6, away); out.safe = Math.abs(bolt.pos - at) === 1;
       open(14); const g = G.gears[0]; smash(g.sheet[0].k); run(5.6, away); out.back = g.sheet[0].k.alive; smash(g.k); run(1.5, away); out.gone = g.sheet.every(o => !o.k.alive);
       open(17); const h = G.bricks.find(k => k.pz && k.pz.shield === 1), b = G.balls[0]; out.held = AK.Puzzle.shield(G, h, { volt: 0 }, api); b.volt = 2; run(0.4, away); out.open = !AK.Puzzle.shield(G, h, b, api); run(0.3, away);
       return out; })()`);
-    assert.deepEqual(pz, { lava: true, safe: '111', back: true, gone: true, held: true, open: true });
+    assert.deepEqual(pz, { lava: true, tip: true, safe: true, back: true, gone: true, held: true, open: true });
   });
 
   for (const kind of ['fan', 'bumper']) {

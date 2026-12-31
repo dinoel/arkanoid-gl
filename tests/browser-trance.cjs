@@ -112,7 +112,7 @@ const game = () => withBrowser('trance-game', '/index.html', async ({ base, tab,
   }
   await evaluate('AK.G.boss.api.destroy(AK.G.boss.core, true)');
   await until('the theme after the fight', "AK.Music.state().section === 'break'", 30000);
-  await until('the second sea', "(document.querySelector('#chart .go, #chartGo')?.click(), AK.Music.state()?.piece === 'sea2' && AK.Music.state().title === 'Последний маяк')", 30000);
+  await until('the second sea', "((AK.Voyage.open ? document.querySelector('#giftCards button') : document.querySelector('#chart .go, #chartGo'))?.click(), AK.Music.state()?.piece === 'sea2' && AK.Music.state().title === 'Последний маяк')", 30000);
   await until('its music', "AK.Music.state().section === 'intro' && AK.Music.clock(AK.A.now()) && 1", 1500); // готова заранее, без паузы
   const heard = await evaluate('[said, lights, AK.Trance.late, AK.Trance.test.stats().size]');
   for (const n of ['kick', 'snare', 'hat', 'bass', 'pluck', 'lead', 'stab', 'pad', 'chord', 'crash']) assert.ok(heard[1][n] > 0, 'the light show gets ' + n);

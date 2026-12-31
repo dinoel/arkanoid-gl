@@ -132,7 +132,7 @@
       if (s.type === 'lava') Object.assign(g, { pour: 0, acc: 0, tick: 0, drops: [], heat: k.pz ? 0 : WARM });
       if (s.type === 'press') Object.assign(g, { phase: 'heat', heat: k.pz ? 0 : 0.35 * s.row, ext: 0, d: 0, kick: false, chain: null, cool: 0 });
       if (s.type === 'maker') Object.assign(g, { made: [], job: null, wait: 1.2, total: 0, fall: null, aim: 0 });
-      if (k.pz && s.type === 'lava') g.pour = 0;
+      if (k.pz && s.type === 'lava') { g.pour = 0; g.next = 1.2; }
       if (s.type === 'cannon') { Object.assign(g, { a: -Math.PI / 2, ball: null, cool: 0, recoil: 0, ph: 0 }); k.m = { hand: k }; }
       G.gears.push(g);
       k.gear = g;
@@ -176,6 +176,8 @@
       if (g.heat >= 1) { g.pour = SPILL; g.boils = (g.boils || 0) + 1; api.sfx('ignite', api.pan(g.x)); api.shake(2); }
       else if (g.heat > 0.8 && Math.random() < dt * 9 * g.heat) api.puff(g.x + rand(-34, 34) * g.q, g.k.y - 30 * g.q, STEAM, rand(9, 16), rand(0.4, 0.7), 2);
     }
+    // литейная: печь льёт сама, раз в auto с (deals.js)
+    if (alive && g.auto && G.state === 'play' && (g.next -= dt) <= 0) { g.next = g.auto; g.pour = g.secs; g.boils = (g.boils || 0) + 1; api.sfx('ignite', api.pan(g.x)); }
     if (g.pour > 0) {
       g.pour -= dt;
       const k = Math.min(1, g.pour / 1.5); // под конец струя тоньше

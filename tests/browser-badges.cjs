@@ -20,6 +20,8 @@ withBrowser('badges', '/index.html', async ({ tab, evaluate, ready, sleep }) => 
   const click = id => evaluate(`document.getElementById('${id}').click()`);
   const text = id => evaluate(`document.getElementById('${id}').textContent`);
   const saved = () => evaluate("JSON.parse(localStorage.getItem('brick-tide.badges'))");
+  // всегда день: с двух до четырёх ночи игра даёт ещё одну нашивку, и проверка зависела бы от часа
+  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: 'Date.prototype.getHours = () => 14' });
   await size(390, 760); await ready('/index.html');
 
   // Новичок: сорок пустых мест, у секретных — только форма и «???»; выбрано низкое качество — это уже нашивка

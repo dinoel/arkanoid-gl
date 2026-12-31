@@ -1294,9 +1294,9 @@
     clack(t, 130, 0.34, pan); clack(t + 0.09, 170, 0.26, pan);
     for (const [i, f] of [41, 41.7].entries()) tone({ f, f2: f * 1.12, glide: 1.4, a: 0.3, d: 1.5, vol: 0.18 - i * 0.03, pan });
   };
-  A.ratchet = (pan, n) => {
+  A.ratchet = (pan, n = 0) => {
     if (!A.ready || !gate('ratchet', 0.05)) return;
-    const t = ctx.currentTime, u = Math.min(1, (n || 0) / 26);
+    const t = ctx.currentTime, u = Math.min(1, n / 26);
     clack(t, 175 + 130 * u + (n % 2) * 22, 0.5, pan); clack(t + 0.045, 150 + 90 * u, 0.26, pan);
     for (const k of [1, 1.013]) tone({ t: t + 0.02, f: (58 + 62 * u) * k, f2: (62 + 68 * u) * k, glide: 0.16, a: 0.05, d: 0.2, vol: 0.10 + 0.05 * u, type: 'triangle', lp: 520, pan }); // пружина кряхтит
   };

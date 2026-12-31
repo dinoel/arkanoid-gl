@@ -41,7 +41,11 @@
     records[id] = [1, 2, 3].includes(r?.stars) && Number.isInteger(r.strokes) && r.strokes > 0 ? r : { stars: 0, strokes: 0 };
   }
   const STARS = 3 * AK.Levels.length, starsWon = () => Object.values(records).reduce((s, r) => s + r.stars, 0);
+  // Раздачи головоломок (deals.js): какая сейчас, сколько раз пройдена и сколько из них — точно, в норму бросков
+  AK.Deals.load(load('deals'), id => records[id]?.stars > 0);
+  save('deals', AK.Deals.list); // раздача останется той же и после перезагрузки: проигранную надо одолеть
   function recordPuzzle(r) {
+    if (r.par && r.sharp == null) { r.sharp = AK.Deals.won(r.id, r.shots, r.par); save('deals', AK.Deals.list); } // победа считается один раз
     const best = records[r.id];
     if (r.stars < best.stars || (r.stars === best.stars && r.strokes >= best.strokes)) return;
     records[r.id] = { stars: r.stars, strokes: r.strokes };
@@ -83,6 +87,9 @@
   // …&guest=octo — первым в бальный зал придёт этот гость, и сразу: ghosts, beam, octo, lustre (disco-guests.js)
   AK.Disco.Guests.first = AK.Disco.Guests.ALL.find(k => k === new URLSearchParams(location.search).get('guest')) || null;
   const riddle = AK.Levels.findIndex(lv => lv.focus.id === new URLSearchParams(location.search).get('puzzle'));
+  // …и &deal=7 — раздача с этим номером (deals.js), &won=3 — такая, будто головоломка уже пройдена три раза
+  const pack = ask('deal', 99999);
+  if (riddle >= 0 && pack) AK.Deals.set(AK.Levels[riddle].focus.id, pack, ask('won', 99) || 1);
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
@@ -155,7 +162,11 @@
     const { got, count } = AK.Focus.gem(G); // в башне кристаллов несколько: рядом — сколько уже
     set('gem', !!G.geode + ' ' + !!G.disco + ' ' + got + count, () => { $('starGem').textContent = (got ? '★ ' : '☆ ') + T(G.geode ? 'Pearl' : G.disco ? 'Gold mirror' : 'Crystal') + count; $('starGem').classList.toggle('lit', got); });
     set('clean', f.clean, v => { $('starClean').textContent = (v ? '★ ' : '× ') + T('No misses'); $('starClean').classList.toggle('lit', v); });
-    set('strokes', f.strokes, v => { $('strokes').textContent = T(G.cav ? 'Fired · {0}' : 'Shots · {0}', v); });
+    const { par } = G.puzzle; // норма бросков у этой раздачи: пока укладываешься — золотом
+    set('strokes', par ? f.shots + '/' + par : f.strokes, v => {
+      $('strokes').textContent = par ? T('Aimed · {0} / {1}', ...v.split('/')) : T(G.cav ? 'Fired · {0}' : 'Shots · {0}', v);
+      $('strokes').classList.toggle('lit', !!par && f.shots <= par);
+    });
     if (f.result) set('result', f.result, recordPuzzle);
   }
 
@@ -210,7 +221,8 @@
       const broke = !m && !G.challenge && saveClassic(score);
       saveRun(0, START_LIVES);
       const top = record || broke ? T('NEW RECORD!') : m ? T('BEST {0} m', m.best) : T('BEST {0}', AK.num(classicBest));
-      const sub = result ? T(G.cav ? 'SCORE {0} · FIRED {1} · BEST GAME {2} / {3}' : 'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}', AK.num(score), result.strokes, stars(best.stars), best.strokes)
+      const sub = result?.par ? T('SCORE {0} · AIMED SHOTS {1} OF {2}', AK.num(score), result.shots, result.par)
+        : result ? T(G.cav ? 'SCORE {0} · FIRED {1} · BEST GAME {2} / {3}' : 'SCORE {0} · SHOTS {1} · BEST GAME {2} / {3}', AK.num(score), result.strokes, stars(best.stars), best.strokes)
         : m ? T('SHIP {0} · {1} m · {2}', m.ship + 1, Math.floor(m.depth), top)
         : G.challenge ? T('ONE MORE TRY?') : T('LEVEL {0} · {1}', level, top);
       playing = A.playing = false;
@@ -218,7 +230,7 @@
       const left = !m && !G.challenge && !G.boss && G.goal > 0;
       const why = { crush: T('A brick hit the paddle'), lance: T('A lance hit the boat'), rider: T('A rider ran into the boat') };
       $('overWhy').textContent = result ? '' : why[G.end.why] || T('The last ball fell into the sea');
-      $('overLeft').textContent = left ? T('Bricks left: {0}', G.goal) : '';
+      $('overLeft').textContent = left ? T('Bricks left: {0}', G.goal) : !result?.par ? '' : result.sharp ? T('Exact win! You have {0}', AK.Deals.of(result.id).sharp) : T('Fit into {0} shots for an exact win', result.par);
       overAt = performance.now();
       const next = !!result && puzzleIndex < AK.Levels.length - 1;
       $('overTitle').textContent = result ? T(G.focus.win).toUpperCase() : T('GAME OVER');
@@ -235,6 +247,7 @@
       $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor || act || hewn ? 'CONTINUE' : 'TRY AGAIN');
       $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : act ? T('Wave {0}', act + 1) : hewn ? T('Opened {0} %', Math.round(hewn.done * 100)) : m || G.challenge ? '' : T('Level {0}', level);
       afterWin = next;
+      $('fresh').hidden = !result?.par; // ту же головоломку — уже в новой раздаче
       // Вторая попытка за рекламу — раз за игру и только если реклама вообще бывает
       $('revive').hidden = revived || G.challenge || !AK.Poki.ready;
       $('overFish').hidden = mode !== 'classic' || !AK.Chart.needed();
@@ -266,7 +279,8 @@
       const tall = document.body.classList.contains('tall'); // строка телефона короткая
       const many = tall && (G.lives > 3 || document.body.classList.contains('pill'));
       set('lives', many ? '◆×' + G.lives : '◆'.repeat(Math.max(0, G.lives)), v => { el.lives.textContent = v; });
-      const shots = T(G.cav ? 'FIRED' : 'SHOTS'), strokes = tall ? `<span class="lbl">${shots}</span><b>${f?.strokes}</b>` : `${shots} ${f?.strokes}`;
+      const norm = f && G.puzzle.par, shots = T(G.cav ? 'FIRED' : norm ? 'AIMED' : 'SHOTS'), fired = norm ? f.shots + '/' + norm : f?.strokes;
+      const strokes = tall ? `<span class="lbl">${shots}</span><b>${fired}</b>` : `${shots} ${fired}`;
       set('combo', G.combo >= 3 ? (tall ? '×' : T('COMBO ×')) + G.combo : f ? strokes : '', v => { el.combo.innerHTML = v; });
       let pw = '';
       for (const k in POWER_LABELS) if (G.pw[k] > 0) pw += `<span>${T(POWER_LABELS[k])} ${Math.ceil(G.pw[k])}</span>`;
@@ -599,8 +613,8 @@
     harbour(run.level, life => { if (life) run.lives = Math.min(run.lives + 1, AK.Voyage.LIVES); }, go, chart, card);
   }
   // Главная кнопка после конца игры: тот же уровень, та же головоломка или следующая
-  function again() {
-    if (afterWin) puzzleIndex++;
+  function again(same) {
+    if (afterWin && !same) puzzleIndex++;
     start(mode, undefined, false); // ещё раз — сразу, без карточки: рыбок меняют кнопкой рядом
   }
   function revive() {
@@ -886,6 +900,7 @@
   $('newGame').addEventListener('click', () => start('classic', null));
   $('goMine').addEventListener('click', () => start('mine'));
   $('again').addEventListener('click', () => { if (!tooSoon()) again(); });
+  $('fresh').addEventListener('click', () => { if (!tooSoon()) again(true); });
   $('revive').addEventListener('click', () => { if (!tooSoon()) revive(); });
   $('overMenu').addEventListener('click', () => showOverlay('menu'));
   $('overFish').addEventListener('click', () => { if (!tooSoon()) start(mode); });
@@ -919,7 +934,9 @@
       b.innerHTML = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><use href="#icon-${id}"/></svg>
         <i>${i + 1}</i><b>${T(title)}<small>${T(name)}</small></b>
         <span class="result">${stars(best.stars)}</span>`;
-      if (best.strokes) b.title = T('Shots · {0}', best.strokes);
+      if (best.strokes && !AK.Deals.DEAL[id]) b.title = T('Shots · {0}', best.strokes);
+      const { sharp } = AK.Deals.of(id);
+      if (sharp) { const s = document.createElement('u'); s.textContent = '◎ ' + sharp; s.title = T('Exact wins: {0}', sharp); b.querySelector('.result').append(s); }
       b.addEventListener('click', () => choosePuzzle(i));
       b.dataset.i = i;
       list.append(b);

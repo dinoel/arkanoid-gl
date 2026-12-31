@@ -509,7 +509,7 @@
     const lv = floorOf(T, T.n), add = lv.bricks.map(api.makeBrick);
     G.lv = lv; G.bricks = add; G.boss = lv.boss;
     AK.Puzzle.start(G, lv);
-    if (f) { G.focus = AK.Focus.create(G); G.focus.clean = f.clean; G.focus.strokes = f.strokes; }
+    if (f) { G.focus = AK.Focus.create(G); G.focus.clean = f.clean; G.focus.strokes = f.strokes; G.focus.shots = f.shots; }
     G.boss.lift = -FALL;
     G.boss.bind(add, api.boss);
     T.add = add; G.bricks = T.old.concat(add);

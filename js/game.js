@@ -501,7 +501,9 @@
     if (k.esc && AK.Escort.hit(G, k, ivx, ivy)) { unlure(ball); G.combo++; return; } // глыба Колосса: улетела, а не разбилась
     k.heal = 0;
     if (ball && ball.wet > 0) Wt.spray(px, py, nx, ny, ball.wet);
+    if (k.pz?.aimed && G.focus && ball && !ball.precise && !FIXED[k.kind]) { sfx('clang', pan(px)); return; } // гиря весов (shove.js): только прицельным
     if (k.kind === 'steel') {
+      if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, ball);
       k.mass *= Math.exp(-power / STEEL_WEAR);
       k.gm = GCONST * k.mass;
       sfx('steel', power, pan(px));
@@ -864,6 +866,7 @@
     if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; }
     b.x += b.vx * lo; b.y += b.vy * lo;
     k.flash = 0.8;
+    if ((b.precise || !G.focus) && k.pz?.flip) AK.Shove.mirrored(G, k);
     AK.Focus.leg(b);
     if (k.gear) { AK.Gear.hit(G, k, b); return; } // бампер
     sfx('glint', pan(px));
@@ -958,6 +961,7 @@
       b.x += nx * pen; b.y += ny * pen;
       const cvx = k.vx - k.w * (py - k.y), cvy = k.vy + k.w * (px - k.x);
       let j = 0;
+      b.ix = b.vx; b.iy = b.vy; // как летел до удара (shove.js)
       if (hard) {
         // Грани стали неровные (заклёпки, сколы): нормаль удара слегка гуляет. Это перемешивает горизонтальное
         // и вертикальное движение — иначе в прямоугольном стальном кармане, куда мяч прижимает притяжение,
@@ -2047,7 +2051,12 @@
     for (const k of G.bricks) {
       if (!k.alive) continue;
       // у механизма головоломки свои часы: остановленный мотор стоит (puzzle.js)
-      if (k.pz && k.pz.mt != null) { if (AK.Puzzle.running(G, k)) pose(k, k.pz.mt); }
+      if (k.pz && k.pz.mt != null) {
+        if (AK.Puzzle.running(G, k)) {
+          pose(k, k.pz.mt);
+          if (k.pz.clock) { const v = AK.Shove.rate(G, k); k.vx *= v; k.vy *= v; k.w *= v; }
+        }
+      }
       else if (k.motion || k.mine || k.dirty) pose(k, G.levelTime);
       k.flash = Math.max(0, k.flash - dt * 5);
       if (k.kind === 'phase') phaseBrick(k);

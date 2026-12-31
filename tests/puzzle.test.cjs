@@ -53,7 +53,7 @@ for (const [name, levels] of [['маленькие', FIXTURES], ['кампани
     assert.ok(AK.Puzzle.remaining(G) > 0, `${AK.Levels[i].title}: есть цель`);
     const groups = new Set([...G.bricks.filter(k => k.pz && k.pz.group).map(k => k.pz.group), ...G.puzzle.portals.filter(p => p.group).map(p => p.group)]);
     for (const k of G.bricks) for (const g of k.pz?.needs || '') groups.add(g);
-    for (const g of groups) assert.ok(G.puzzle.code?.fires === g || G.bricks.some(k => k.pz && k.pz.fires === g), `${AK.Levels[i].title}: группу ${g} есть чем переключить`);
+    for (const g of groups) assert.ok(G.puzzle.code?.fires === g || (g === 'a' && G.puzzle.shove.scales) || G.bricks.some(k => k.pz && k.pz.fires === g), `${AK.Levels[i].title}: группу ${g} есть чем переключить`);
     // кирпичи не налезают друг на друга (статуя в жеоде — под кристаллами, её круги — одно тело; а куски глыбы лежат вплотную, углы их округлены до 0,1 px)
     const still = G.bricks.filter(k => !k.motion && k.kind !== 'statue');
     for (let a = 0; a < still.length; a++) for (let b = a + 1; b < still.length; b++) {

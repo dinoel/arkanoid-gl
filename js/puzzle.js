@@ -78,7 +78,8 @@
   }
 
   // Свойства механизма из знака или детали. У всего, что движется, свои часы: их знает прицел (focus.js).
-  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed', 'treat', 'to', 'shelf', 'ropes', 'tone'];
+  const PZ = ['group', 'fires', 'open', 'run', 'once', 'star', 'track', 'turn', 'hold', 'needs', 'bell', 'sky', 'links', 'lit', 'regrow', 'wagon', 'hue', 'duo', 'shield', 'aimed', 'treat', 'to', 'shelf', 'ropes', 'tone',
+    'clock', 'rate', 'tip', 'vane', 'flip'];
   function pzOf(sym) {
     const pz = {};
     for (const k of PZ) if (sym[k] != null) pz[k] = sym[k];
@@ -92,9 +93,9 @@
 
   // Машина из gear.js. Всё, кроме места и пульта (group, fires, run, turn…), уходит в неё самой: gear
   function machine(out, p, x, y, legend) {
-    const { type: _, gear: type, group, fires, run, turn, once, hue, hp, x: _x, y: _y, ...own } = p, q = p.q || 1, r = p.r || ROUND[type] * q;
+    const { type: _, gear: type, group, fires, run, turn, once, vane, hue, hp, x: _x, y: _y, ...own } = p, q = p.q || 1, r = p.r || ROUND[type] * q;
     const pz = {};
-    for (const [k, v] of Object.entries({ group, fires, run, turn, once })) if (v != null) pz[k] = v;
+    for (const [k, v] of Object.entries({ group, fires, run, turn, once, vane })) if (v != null) pz[k] = v;
     const s = { x, y, ang: 0, kind: MACHINE[type], hp: hp || 1, pz, motion: null, key: [x | 0, y | 0], t: 0.5, gear: { ...own, type, q } };
     if (hue != null) s.gear.hue = hue;
     if (ROUND[type]) { s.circle = r; s.local = P.ngon(20, r); }
@@ -120,12 +121,13 @@
 
   // Уровень из описания: кирпичи (как у LevelGen.generate), порталы и прочее для Puzzle.start
   function build(def, seedInt) {
+    def = AK.Deals.apply(def);
     if (def.floors) return Object.assign(build({ ...def, ...def.floors[0], floors: null, title: def.title, name: def.name }, seedInt), { floors: def.floors, def }); // tower.js
     const rng = U.rng(seedInt);
     const hue = def.hue != null ? def.hue : rng();
     const legend = Object.assign({}, SYM, def.legend);
     const merge = def.merge != null ? def.merge : MERGE;
-    const out = [], portals = [];
+    const out = [], portals = [], kit = { spec, legend, CX: (L + RX) / 2 };
     const rows = def.rows || [];
     let slid = 0;
     rows.forEach((row, r) => {
@@ -148,7 +150,8 @@
     for (const p of def.parts || []) {
       const [x, y] = at(p);
       if (p.type === 'portal') {
-        portals.push({ x, y, r: p.r || PORTAL_R, pair: p.pair, group: p.group || null, on: p.on !== false, pull: p.pull || 0, hue: p.hue || 'c' });
+        portals.push({ x, y, r: p.r || PORTAL_R, pair: p.pair, group: p.group || null, on: p.on !== false, pull: p.pull || 0, hue: p.hue || 'c', dark: !!p.dark, hole: !!p.dark });
+      } else if (AK.Shove.part(out, p, kit)) { // механизмы, которые мяч двигает сам (shove.js)
       } else if (p.type === 'bar') {
         // свободная деталь: прямоугольник w×h под углом ang, любого вида, можно с движением
         const sym = Object.assign({}, legend[p.sym] || {}, p);
@@ -166,13 +169,13 @@
       } else if (p.type === 'machine') {
         machine(out, p, x, y, legend);
       } else if (p.type === 'chute') {
-        out.push(spec({ kind: 'chute', group: p.group, turn: p.turn }, x, y, P.rect(p.len, 12), { ang: p.ang || 0, key: [x | 0, y | 0], t: 0.5 }));
+        out.push(spec({ kind: 'chute', group: p.group, turn: p.turn, tip: p.tip }, x, y, P.rect(p.len, 12), { ang: p.ang || 0, key: [x | 0, y | 0], t: 0.5 }));
       } else if (p.type === 'mirror') {
-        out.push(spec({ kind: 'mirror', group: p.group, turn: p.turn }, x, y, P.rect(p.len, MIRROR_H), { ang: p.ang || 0, key: [x | 0, y | 0], t: 0.5 }));
+        out.push(spec({ kind: 'mirror', group: p.group, turn: p.turn, flip: p.flip }, x, y, P.rect(p.len, MIRROR_H), { ang: p.ang || 0, key: [x | 0, y | 0], t: 0.5 }));
       } else if (p.type === 'train') {
         // Вагоны по кольцу: знаки wagons от паровоза к хвосту через gap px друг за другом
         [...p.wagons].forEach((ch, i) => {
-          const sym = Object.assign({ track: p.track, group: p.group, wagon: i ? 'car' : 'loco' }, legend[ch]);
+          const sym = Object.assign({ track: p.track, group: p.group, clock: p.clock, rate: p.rate, wagon: i ? 'car' : 'loco' }, legend[ch]);
           const motion = { type: 'track', cx: x, cy: y, hl: p.hl, r: p.r, v: p.v, dir: p.dir || 1, s0: (p.s0 || 0) - i * p.gap, lead: i === 0 };
           out.push(spec(Object.assign(sym, { motion }), x, y, P.rect(p.len, p.thick), { key: [i, 98], t: i / p.wagons.length }));
         });
@@ -202,7 +205,7 @@
       bricks, gen: 'puzzle', seedInt, title: def.title, name: def.name, hint: def.hint,
       c1: U.hsl(hue, 0.7, 0.5), c2: U.hsl(hue + 0.08, 0.75, 0.55), rng,
       puzzle: { portals, goal: bricks.some(b => b.kind === 'heart') ? 'hearts' : 'all', say: def.say || {}, focus: def.focus,
-        speed: def.speed || 0, code: def.code || null, fuse: !!def.fuse, look: def.look || null },
+        speed: def.speed || 0, code: def.code || null, fuse: !!def.fuse, look: def.look || null, shove: out.shove || null, par: def.par || 0, deal: def.deal || 0, plan: def.plan || null },
     };
   }
 
@@ -233,18 +236,19 @@
   const live = (G, g) => !!(g && G.puzzle.live[g]);
   // С needs дверь открыта, пока переключены все названные группы
   const doorOpen = (G, k) => (k.pz.needs ? [...k.pz.needs].every(g => live(G, g)) : !!k.pz.open !== live(G, k.pz.group));
-  const running = (G, k) => k.motion?.type === 'shift' || (k.pz.run !== false) !== live(G, k.pz.group);
+  const running = (G, k) => k.motion?.type === 'shift' || k.motion?.type === 'glide' || (k.pz.run !== false) !== live(G, k.pz.group);
   const portalOn = (G, p) => p.on !== live(G, p.group);
 
   function start(G, lv) {
     G.puzzle = {
       portals: lv.puzzle.portals.map(p => Object.assign({}, p, { glow: 0 })), goal: lv.puzzle.goal,
-      flip: {}, live: {}, pulses: [], rails: [], idle: 0, say: lv.puzzle.say, said: {},
+      par: lv.puzzle.par, plan: lv.puzzle.plan, flip: {}, live: {}, pulses: [], rails: [], idle: 0, say: lv.puzzle.say, said: {},
       timers: {}, hold: {}, grow: [], fuse: lv.puzzle.fuse, look: lv.puzzle.look,
       code: lv.puzzle.code && { ...lv.puzzle.code, step: 0, done: false, wrong: 0, lamps: G.bricks.filter(k => k.pz && (k.pz.bell != null || k.pz.sky != null)) },
     };
     const code = G.puzzle.code;
     if (code && !code.order) code.step = code.lamps.filter(k => k.pz.lit).length;
+    if (code?.order) { code.goal = code.rounds ? code.rounds[0] : code.order.length; code.play = code.rounds ? FIRST_WAIT : null; code.quiet = 0; }
     for (const k of G.bricks) {
       // механизмы не притягивают мяч: иначе он скатывается в ямы у стальных стен и прилипает к ним
       if (FIXED[k.kind] || k.pz?.track) k.nograv = true;
@@ -255,6 +259,7 @@
       if (TURNS[k.kind]) k.pz.shown = k.ang;
       if (k.kind === 'door') { k.ghost = doorOpen(G, k); k.vis = k.ghost ? 0 : 1; }
     }
+    AK.Shove.start(G, lv);
     if (lv.puzzle.look === 'geode') AK.Geode.start(G);
     if (lv.puzzle.look === 'disco') AK.Disco.start(G);
     G.puzzle.wires = AK.Wires.lay(G); // провода от ламп и ключей (wires.js)
@@ -269,6 +274,11 @@
     P.transform(k.local, k.x, k.y, k.ang, k.world); P.transform(k.inset, k.x, k.y, k.ang, k.worldIn);
   }
 
+  // Зеркало или жёлоб повернулись без лампы (shove.js)
+  function settle(k) {
+    k.ang = AK.Shove.lean(k, 0);
+    P.transform(k.local, k.x, k.y, k.ang, k.world); P.transform(k.inset, k.x, k.y, k.ang, k.worldIn);
+  }
   // Угол зеркала: on — его лампа горит
   const angleOf = (k, on) => k.bang + (on ? k.pz.turn : 0);
   function turned(G, k) {
@@ -309,6 +319,7 @@
   // уже по тому, что вышло
   function turnMirrors(G, dt, api) {
     if (G.puzzle.echo) AK.Echo.tick(G, dt, api);
+    if (G.puzzle.code?.rounds) chimes(G, dt, api);
     if (G.puzzle.wires) for (const g of AK.Wires.step(G, dt)) {
       arrive(G, g, api);
       if (G.focus) { G.focus.gridDirty = true; if (G.focus.aim) G.focus.aim.traced = null; }
@@ -322,6 +333,7 @@
   function step(G, dt, api) {
     const pz = G.puzzle;
     if (pz.echo) AK.Echo.step(G, dt);
+    AK.Shove.step(G, dt, api);
     for (const g in pz.timers) if ((pz.timers[g] -= dt) <= 0) {
       delete pz.timers[g];
       if (pz.flip[g]) toggle(G, g, G.bricks.find(k => k.pz?.fires === g) || G.paddle, api);
@@ -330,7 +342,7 @@
     for (const q of pz.grow) {
       const k = q.k;
       q.t -= dt;
-      if (k.motion) { if (running(G, k)) k.pz.mt += dt; place(k, k.pz.mt); }
+      if (k.motion) { if (running(G, k)) k.pz.mt += AK.Shove.adv(G, k, dt); place(k, k.pz.mt); }
       if (q.t > 0 || overlaps(G, k)) continue;
       q.t = -1;
       k.alive = k.reborn = true; k.hp = k.maxHp; k.cracks.length = 0; k.flash = 0.7;
@@ -338,7 +350,7 @@
       api.sfx('heal', api.pan(k.x));
     }
     if (pz.grow.length) pz.grow = pz.grow.filter(q => !q.k.alive);
-    if (pz.code) for (const k of pz.code.lamps) if (k.pz.ring > 0) k.pz.ring = Math.max(0, k.pz.ring - dt * 1.4);
+    if (pz.code && !pz.code.rounds) for (const k of pz.code.lamps) if (k.pz.ring > 0) k.pz.ring = Math.max(0, k.pz.ring - dt * 1.4);
     if (pz.code?.wrong > 0) pz.code.wrong = Math.max(0, pz.code.wrong - dt * 1.5);
     // набрано: играет вся песенка, а колокола или звёзды вспыхивают ей в такт
     if (pz.code?.song >= 0) {
@@ -352,7 +364,7 @@
       if (!k.alive || !k.pz) continue;
       if (k.pz.cool > 0) k.pz.cool -= dt;
       if (k.motion && k.pz.mt != null) {
-        if (running(G, k)) k.pz.mt += dt;
+        if (running(G, k)) k.pz.mt += AK.Shove.adv(G, k, dt);
         else { k.vx = k.vy = k.w = 0; }
       }
       if (k.kind === 'door') {
@@ -385,6 +397,11 @@
     // мяч летает, не задевая ни ракетку, ни кирпичи, — видно, заперт: двери открываются
     if (G.state === 'play' && G.balls.some(b => !b.stuck)) pz.idle += dt;
     if (pz.idle > FREE_T && G.focus && !G.focus.ready) AK.Focus.charge(G, G.paddle);
+    // в демо целиться некому: мяч, который долго скачет между двух стенок, поворачивает вдоль них — вниз или к середине
+    if (!G.focus && pz.idle > FREE_T && pz.idle % FREE_T < dt) for (const b of G.balls) if (!b.stuck) {
+      const v = Math.hypot(b.vx, b.vy), down = Math.abs(b.vx) > Math.abs(b.vy), side = b.x > (G.L + G.R) / 2 ? -1 : 1;
+      b.vx = side * v * (down ? 0.25 : 0.968); b.vy = v * (down ? 0.968 : 0.25);
+    }
     if (pz.idle > IDLE_T) {
       pz.idle = 0;
       const shut = new Set(); // каждую группу — один раз: в ней бывают двери наоборот
@@ -414,7 +431,10 @@
       b.x = q.x + dx; b.y = q.y + dy;
       b.skip = q;
       // прицельный бросок сквозь обычный портал продолжается по лучу; воронка доворачивает мяч, и луч кончается
-      if (G.focus && p.pull) { b.precise = false; AK.Focus.enter(G, q); } else AK.Focus.leg(b);
+      // Нора, в которую ещё не залетал: теперь видно, куда она ведёт, и оттуда можно прицелиться заново
+      const news = p.dark;
+      if (news) { p.dark = q.dark = false; G.puzzle.trail.push('tunnel' + p.pair + (p.x | 0)); }
+      if (G.focus && (p.pull || news)) { b.precise = false; AK.Focus.enter(G, q); } else { AK.Focus.leg(b); if (p.hole && G.focus) AK.Focus.charge(G, q); }
       b.trail.length = 0;
       p.glow = q.glow = 1;
       api.sparks(p.x, p.y, 10, GROUP[p.hue], 220);
@@ -434,6 +454,7 @@
 
   // Мяч (или лазер) ударил неразбиваемую деталь
   function hit(G, k, api, b) {
+    if (k.pz) AK.Shove.hit(G, k, b, api);
     if (k.kind === 'gong') { AK.Echo.gong(G, k, api); return; }
     if (k.kind === 'statue') { AK.Geode.ring(G, k, b); return; }
     if (k.kind !== 'switch') return;
@@ -469,7 +490,25 @@
     return false;
   }
   // Есть ли толк бить в переключатель: не тот колокол только собьёт мелодию
-  const wanted = (G, k) => k.pz.bell == null || (!G.puzzle.code.done && k.pz.bell === G.puzzle.code.order[G.puzzle.code.step]);
+  // (а по слуху — какой колокол тот, прицел не подсказывает)
+  const wanted = (G, k) => k.pz.bell == null || (!G.puzzle.code.done && (!!G.puzzle.code.rounds || k.pz.bell === G.puzzle.code.order[G.puzzle.code.step]));
+  const PITCH = [0, 2, 4, 7]; // до, ре, ми, соль
+  // Песенка по слуху: с на ноту; сколько нот помолчать, прежде чем звонить; с тишины — и башня звонит снова
+  const NOTE = 0.62, FIRST_WAIT = -2.4, AGAIN_WAIT = -2, QUIET = 15;
+  function chimes(G, dt, api) {
+    const code = G.puzzle.code;
+    for (const k of code.lamps) if (k.pz.ring > 0) k.pz.ring = Math.max(0, k.pz.ring - dt * 1.7);
+    if (code.done || G.demo) return;
+    if (code.play == null) { if ((code.quiet += dt) > QUIET && !code.step) { code.quiet = 0; code.play = -1; } return; }
+    const was = Math.floor(code.play);
+    code.play += dt / NOTE;
+    const i = Math.floor(code.play);
+    if (i === was || i < 0) return;
+    if (i >= code.goal) { code.play = null; code.quiet = 0; return; }
+    const k = code.lamps.find(q => q.pz.bell === code.order[i]);
+    k.pz.ring = 1;
+    api.sfx('ring', PITCH[k.pz.bell], api.pan(k.x), true);
+  }
   const BEAT = 0.19, SONG = [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 0, 1, 2, 2, 2, 2]; // с на долю; колокола по долям «Jingle Bells»
   // Удар по колоколу или звезде
   function press(G, k, api) {
@@ -479,18 +518,27 @@
     if (tune) {
       good = k.pz.bell === tune[code.step];
       if (good) code.step++;
-      else { code.step = k.pz.bell === tune[0] ? 1 : 0; code.wrong = 1; }
-      api.sfx('ring', [0, 2, 4, 7][k.pz.bell], api.pan(k.x), good); // до, ре, ми, соль
+      else { code.step = !code.rounds && k.pz.bell === tune[0] ? 1 : 0; code.wrong = 1; }
+      G.puzzle.trail.push('bell' + k.pz.bell);
+      api.sfx('ring', PITCH[k.pz.bell], api.pan(k.x), good);
+      if (code.rounds) { // по слуху: сбился — башня напомнит; начало повторил — вызвонит песенку до конца
+        code.play = good ? null : AGAIN_WAIT; code.quiet = 0;
+        if (good && code.step === code.goal && code.goal < tune.length) {
+          code.goal = code.rounds[code.rounds.indexOf(code.goal) + 1]; code.step = 0; code.play = AGAIN_WAIT;
+          if (!G.demo) AK.UI.banner(AK.T('RIGHT!'), AK.T('Now the whole tune. Listen'), 2.2);
+        }
+      }
     } else {
       for (const o of code.lamps) if (o === k || k.pz.links.includes(o.pz.sky)) {
         o.pz.lit = !o.pz.lit;
         G.puzzle.pulses.push({ x0: k.x, y0: k.y, k: o, t: 0, col: GROUP.b });
       }
       code.step = code.lamps.filter(o => o.pz.lit).length;
+      G.puzzle.trail.push('star' + k.pz.sky);
       api.sfx('ring', [0, 2, 4, 5, 7, 9, 11, 12][code.step], api.pan(k.x), true); // чем больше горит, тем выше
     }
     if (good && G.focus) AK.Focus.charge(G, k);
-    if (code.step < (tune || code.lamps).length) return;
+    if (code.step < (tune || code.lamps).length || code.goal < tune?.length) return;
     code.done = true;
     code.song = 0;
     api.sfx('tune', code.tune, BEAT);
@@ -503,6 +551,7 @@
       if (k.kind === 'key' || k.kind === 'heart' || (k.kind === 'crystal' && !G.geode)) AK.Focus.charge(G, k);
     }
     if (G.geode && k.pz?.geo != null) AK.Geode.broken(G, k);
+    AK.Shove.broken(G, k, api);
     if (k.pz?.regrow) G.puzzle.grow.push({ k, t: k.pz.regrow });
     if (k.kind !== 'key' || !k.pz || !k.pz.fires) return;
     const g = k.pz.fires;
@@ -514,7 +563,7 @@
   const pose = {};
   function later(G, k, t) {
     if (!k.motion || k.pz?.mt == null) return k;
-    return P.pose(k.motion, k.bx, k.by, k.bang, k.pz.mt + (running(G, k) ? t : 0), pose);
+    return P.pose(k.motion, k.bx, k.by, k.bang, k.pz.mt + (running(G, k) ? AK.Shove.ahead(G, k, t) : 0), pose);
   }
   function chain(G, k0, t) {
     const { x, y } = later(G, k0, t), out = [{ k: k0, x, y, x0: x, y0: y, t }], seen = new Set([k0]);
@@ -545,6 +594,6 @@
 
   AK.Puzzle = {
     FIXED, GROUP, BELLS, SW_COOL, build, handIndex, levelOf, start, toggle, step, turnMirrors, ball, passes, hit, lamp, shield, wanted, destroyed, chain, remaining,
-    flipped, live, doorOpen, running, portalOn, angleOf,
+    flipped, live, doorOpen, running, portalOn, angleOf, settle, place,
   };
 })(window.AK);

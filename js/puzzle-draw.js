@@ -104,6 +104,11 @@
     code.order.forEach((b, i) => {
       const x = x0 + 8 + gap * (i + 0.5), py = y + 13 - 8.7 * b, c = BELLS[b], done = on || i < code.step, next = !on && i === code.step;
       const p = next ? 0.5 + 0.5 * Math.sin(t * 6) : 0;
+      if (code.rounds && !done) { // по слуху: сколько нот — видно, какие — слушай
+        const far = i >= code.goal, now = code.play != null && Math.floor(code.play) === i;
+        r.color(0.62, 0.72, 0.88, now ? 1 : far ? 0.18 : 0.5, 1); r.ring(x, y, now ? 11 : 7, now ? 0.4 : 0.26); if (now) r.soft(x, y, 26);
+        return;
+      }
       r.color(...c, done ? 1 : next ? 0.95 : 0.55, 1);
       if (done) { r.disc(x, py, 8); r.soft(x, py, 22); } else r.ring(x, py, 8 + 2.5 * p, 0.32);
       r.line(x + 7, py, x + 7, py - 15, 2);
@@ -205,8 +210,10 @@
     if (pz.rails.length) rails(G, r);
     if (pz.fuse) cords(G, r, t);
     if (pz.code && !pz.code.order) links(G, r, t);
+    AK.Shove.draw.under(G, t);
     if (pz.wires) AK.Wires.draw(G, pz.wires, t);
     for (const p of G.puzzle.portals) {
+      if (p.dark) { r.lit(0); AK.Shove.draw.unknown(r, p, t); continue; }
       const on = portalOn(G, p), c = GROUP[p.hue], a = on ? 1 : 0.25, gl = p.glow;
       r.lit(0);
       r.color(c[0], c[1], c[2], (0.18 + 0.4 * gl) * a, 1); r.soft(p.x, p.y, p.r * 2.4);
@@ -347,6 +354,7 @@
     const c = Math.cos(k.ang), sn = Math.sin(k.ang);
     const toW = (lx, ly) => [k.x + (lx * c - ly * sn) * s, k.y + (lx * sn + ly * c) * s];
     r.lit(0);
+    if (AK.Shove.draw.over(k, r, toW, t)) return;
     if (k.pz.wagon) wagon(G, k, r, t, toW);
     if (k.pz.wagon && k.kind === 'steel') { /* всё уже нарисовано */ } else if (k.pz.bell != null) {
       // колокол: ушко, обод, язычок и блик; только что прозвенел — расходятся круги

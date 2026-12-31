@@ -197,6 +197,7 @@
   #puzzleList b { font-size: .98em; line-height: 1.15; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; }
   #puzzleList i { position: absolute; left: .55em; top: .4em; font-style: normal; font-weight: 700; font-size: .85em; color: var(--tone); }
   #puzzleList .result { margin-top: auto; color: #ffd473; white-space: nowrap; }
+  #puzzleList .result u { margin-left: .7em; color: #8ff0d2; text-decoration: none; font-weight: 600; }
   #puzzleList .big { grid-column: span 6; flex-direction: row; gap: .9em; min-height: 5.4em; padding: .7em 1.1em .7em 2.2em; text-align: left; }
   #puzzleList .big svg { width: 3.4em; }
   #puzzleList .big b { flex: 1; font-size: 1.08em; }
@@ -246,6 +247,8 @@
   #overlay :is(#overWhy, #overLeft):empty { display: none; }
   /* награда за рекламу: со значком видео, не крупнее обычной кнопки и под ней */
   #overlay .go.reward { --accent: #d9b3ff; --base: #4b2a86; font-size: 1.1em; }
+  #overlay .go.fresh { --accent: #8ff0d2; --base: #125a57; font-size: 1.1em; }
+  #overlay .go.fresh svg { fill: none; width: 1.35em; }
   #overlay .go span { white-space: nowrap; }
   #overlay #again:has(.note:not(:empty)) span:lang(ru):not(.note), #overlay .go.puzzle span:lang(ru):not(.note) { font-size: .86em; letter-spacing: .02em; }
   #overlay .modes { display: grid; justify-items: center; }
@@ -740,6 +743,10 @@
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3v26l21-13z"/></svg>
       <span id="againText" data-live></span><span class="note" id="againLevel" data-live></span>
     </button>
+    <button class="go fresh" id="fresh" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5C6 6 11 3.6 15.500 5.600q2 .9 3.400 2.700m.4-4.300q.3 2.400-.2 4.600q-2.200.4-4.500-.1M19.500 13.500C18 18 13 20.400 8.500 18.400q-2-.9-3.400-2.700m-.4 4.300q-.3-2.400.2-4.600q2.200-.4 4.500.1"/></svg>
+      <span>NEW LAYOUT</span>
+    </button>
     <button class="go reward" id="revive" hidden>
       <span aria-hidden="true">🎬</span> <span id="reviveText" data-live></span>
     </button>
@@ -763,7 +770,8 @@
         <circle cx="24" cy="35" r="7"/><circle cx="13" cy="17" r="2"/><circle cx="35" cy="17" r="2"/>
       </symbol>
       <symbol id="icon-locks" viewBox="0 0 48 48">
-        <path d="M3 10h42M3 24h42M3 38h42" opacity=".5"/><path d="M6 10h17m4 14h15M10 38h19" stroke-width="7"/>
+        <path d="M24 4v40m-8 0h16M7 15q17-9 34 0"/><path d="m7 15-5 14h10zm34 0-5 14h10z" stroke-width="2.2" opacity=".7"/>
+        <path d="M1 29h12a6 6 0 0 1-12 0zm34 0h12a6 6 0 0 1-12 0z" fill="currentColor"/>
       </symbol>
       <symbol id="icon-lamp" viewBox="0 0 48 48">
         <path d="M24 3v7M13 18q11-15 22 0M15 18q-6 10 0 20h18q6-10 0-20zM12 43h24"/><path d="M24 34q-6-4 0-12 6 8 0 12z" fill="currentColor"/>
@@ -797,7 +805,7 @@
         <path d="M15 22V6m-6 6 6-6 6 6m12-6v16m-6-6 6 6 6-6"/>
       </symbol>
       <symbol id="icon-dipper" viewBox="0 0 48 48">
-        <path d="m4 13 10-4 8 6 8 5 14 1-3 15-10-1-1-15" stroke-width="2"/>
+        <path d="m4 13 10-4 8 6 8 5 14 1-3 15-10-1-1-15" stroke-width="2" opacity=".7"/>
         <path d="M4 13h.01M14 9h.01M22 15h.01M30 20h.01M44 21h.01M41 36h.01M31 35h.01" stroke-width="7" stroke-linecap="round"/>
       </symbol>
       <symbol id="icon-kraken" viewBox="0 0 48 48">
@@ -934,9 +942,9 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=17820cd2"></script>
-<script src="js/i18n.js?v=2c78ba5f"></script>
+<script src="js/i18n.js?v=0de7b013"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
-<script src="js/physics.js?v=5db27f47"></script>
+<script src="js/physics.js?v=dd115c35"></script>
 <script src="js/shards.js?v=813d7b2e"></script>
 <script src="js/sky.js?v=6605f786"></script>
 <script src="js/blast.js?v=14151dee"></script>
@@ -949,12 +957,12 @@
 <script src="js/score.js?v=df74dbec"></script>
 <script src="js/orchestra.js?v=cf17d466"></script>
 <script src="js/music.js?v=647539e2"></script>
-<script src="js/audio.js?v=9b215473"></script>
+<script src="js/audio.js?v=a6737521"></script>
 <script src="trance/trance.js?v=8480d073"></script>
 <script src="js/badges.js?v=4f795550"></script>
 <script src="js/levelgen.js?v=59fb00cb"></script>
-<script src="js/puzzle.js?v=befce913"></script>
-<script src="js/puzzle-draw.js?v=ddca798a"></script>
+<script src="js/puzzle.js?v=7526133b"></script>
+<script src="js/puzzle-draw.js?v=c8dce628"></script>
 <script src="js/wires.js?v=dd548d30"></script>
 <script src="js/echo.js?v=5bc61afc"></script>
 <script src="js/geode-art.js?v=31d8e5d2"></script>
@@ -978,8 +986,11 @@
 <script src="js/cavalry-acts-draw.js?v=41b173b7"></script>
 <script src="js/cavalry-boat.js?v=ce7b7933"></script>
 <script src="js/ropes.js?v=97ec3717"></script>
-<script src="js/focus.js?v=a6d2064e"></script>
-<script src="js/levels.js?v=8c67010c"></script>
+<script src="js/focus.js?v=c8ade0c7"></script>
+<script src="js/levels.js?v=fd24f3a4"></script>
+<script src="js/deals.js?v=ce7376fe"></script>
+<script src="js/shove.js?v=32bf6b8c"></script>
+<script src="js/shove-draw.js?v=8cbca29a"></script>
 <script src="js/ending.js?v=c06aca51"></script>
 <script src="js/mine.js?v=617d7a53"></script>
 <script src="js/boss.js?v=920d8845"></script>
@@ -987,9 +998,9 @@
 <script src="js/boss-sea.js?v=40618d3f"></script>
 <script src="js/boss-sky.js?v=3dbde2e8"></script>
 <script src="js/mini.js?v=58b90909"></script>
-<script src="js/tower.js?v=6af7fd7f"></script>
+<script src="js/tower.js?v=9d701a6f"></script>
 <script src="js/tower-draw.js?v=da943ab8"></script>
-<script src="js/gear.js?v=64c45e25"></script>
+<script src="js/gear.js?v=bb1ee2b0"></script>
 <script src="js/fan.js?v=67f56207"></script>
 <script src="js/bumper.js?v=da6dc237"></script>
 <script src="js/gear-draw.js?v=e2d585a6"></script>
@@ -1014,7 +1025,7 @@
 <script src="js/escort-draw.js?v=9a4b1bcc"></script>
 <script src="js/fish.js?v=0054d6f5"></script>
 <script src="js/fish-top.js?v=87c17322"></script>
-<script src="js/game.js?v=990bf87e"></script>
+<script src="js/game.js?v=7f851cc8"></script>
 <script src="js/settings.js?v=a683326b"></script>
 <script src="js/fullscreen.js?v=b62fb1da"></script>
 <script src="js/lamps.js?v=3be95018"></script>
@@ -1024,7 +1035,7 @@
 <script src="js/draw.js?v=303befe5"></script>
 <script src="js/badges-ui.js?v=8c1a2449"></script>
 <script src="js/chart.js?v=e15f1639"></script>
-<script src="js/main.js?v=d35ca567"></script>
+<script src="js/main.js?v=31d37465"></script>
 <script src="debug/recorder.js?v=f8a7c443"></script>
 </body>
 </html>

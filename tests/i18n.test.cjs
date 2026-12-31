@@ -14,6 +14,8 @@ function shown() {
   const all = new Set();
   const { AK } = { AK: game(1) };
   for (const lv of AK.Levels) for (const s of [lv.title, lv.name, lv.hint, lv.focus.win, ...Object.values(lv.say || {}).flat()]) all.add(s);
+  for (const [name] of AK.Deals.SKY) all.add(name); // раздачи (deals.js) меняют и подписи
+  for (const m of read('js/deals.js').matchAll(/\b(?:title|hint): '([^']+)'/g)) all.add(m[1]);
   for (const s of AK.LevelGen.gens.map(gen => AK.LevelGen.generate(5, 7, null, gen).title)) all.add(s);
   for (const kind of Object.keys(AK.Boss.KINDS)) { AK.Boss.only = kind; const { name, boss } = AK.LevelGen.generate(4, 7, null); all.add(name); if (boss.hint) all.add(boss.hint); }
   for (const s of AK.Seas.LIST) all.add(s.name);

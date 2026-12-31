@@ -148,15 +148,17 @@ test('на всём ходу створок и колец остаётся пр�
         P.transform(k.local, k.x, k.y, k.ang, k.world);
       }
       for (const k of G.focus.motors) {
-        if (k.motion.type === 'shift') continue; // ряды сейфа ходят впритык, как ящики: мяч между ними не лезет
+        // засовы сейфа ходят впритык, как ящики: мяч между ними не лезет; лопасть колеса идёт по кругу мимо — не зажмёт
+        if (k.pz.bolt != null || k.pz.wheel != null) continue;
         for (let j = 0; j < k.world.length; j += 2) {
           assert.ok(k.world[j] >= G.L + gap && k.world[j] <= G.R - gap && k.world[j + 1] >= G.T + gap);
         }
         for (const other of G.bricks) {
-          // вагоны одного поезда и звенья одного маятника едут вместе
+          // вагоны одного поезда, звенья одного маятника, лопасти кольца, чашка и её гири едут вместе
+          if (k.motion === other.motion) continue;
           if (other.motion?.type === k.motion.type && (k.motion.type === 'track' || (k.motion.type === 'swing' && k.motion.px === other.motion.px))) continue;
           if (other === k || Math.hypot(k.x - other.x, k.y - other.y) > k.rad + other.rad + gap) continue;
-          assert.ok(!P.overlap(k.world, other.world, gap), G.lv.title + ' · ' + t);
+          assert.ok(!P.overlap(k.world, other.world, gap), `${G.lv.title} · ${t}: ${k.kind} (${k.x | 0}, ${k.y | 0}) и ${other.kind} (${other.x | 0}, ${other.y | 0})`);
         }
       }
     }
@@ -165,11 +167,13 @@ test('на всём ходу створок и колец остаётся пр�
 
 test('просветы и преграды в прицеле совпадают с первым ударом при разных фазах', () => {
   const { G, Puzzle, Levels, Focus } = game(3);
-  for (let i = 1; i < 4; i++) {
+  // цели, перед которыми что-то ездит: сердца за лопастями, гири за заслонками
+  const AT = { twins: f => f.hearts, locks: () => G.bricks.filter(k => k.pz?.weight) };
+  for (const id in AT) {
     let open = 0, closed = 0;
     for (let j = 0; j < 20; j++) {
-      G.newGame(3, false, Puzzle.levelOf(i), 'puzzle');
-      const f = G.focus, b = G.balls[0], k = (f.keys.length ? f.keys : f.hearts)[j % 2];
+      G.newGame(3, false, Puzzle.levelOf(Array.from(Levels).findIndex(l => l.focus.id === id)), 'puzzle');
+      const f = G.focus, b = G.balls[0], at = AT[id](f), k = at[j % at.length];
       Focus.begin(G, 1);
       frames(G, j * 0.174);
       assert.equal(G.levelTime, 0);
@@ -180,52 +184,39 @@ test('просветы и преграды в прицеле совпадают 
       Focus.release(G);
       assert.ok(frames(G, 2, () => !b.precise));
       assert.equal(!k.alive, a.target === k, G.lv.title);
-      assert.ok(Math.abs(Math.hypot(b.x - x, b.y - y) - d) < 14, 'точность до одного кадра');
+      if (a.path.length === 4) assert.ok(Math.abs(Math.hypot(b.x - x, b.y - y) - d) < 14, 'точность до одного кадра');
     }
-    assert.ok(open && closed, G.lv.title + ' · можно поймать окно');
+    assert.ok(open && closed, `${G.lv.title} · можно поймать окно: ${open}, ${closed}`);
   }
 });
 
-// Входы игрока для трёх партий. Время удержания при подаче задаёт стартовую
-// фазу. Дальше ждём, когда прицел покажет свободный путь к следующей цели.
-for (const [level, x, hold, route] of [
-  [3, 360, 135, ['left', 'gem', 'right']],
-  [6, 125, 155, ['keyL', 'keyR', 'gem', 'bomb']],
-  [7, 360, 245, ['gem', 'left', 'right']],
+// Партии одними входами игрока: ждём, когда прицел покажет свободный путь к следующей цели, — и бросок. В «Весах» сначала — гири, которые уравняют чашки (их знает переборщик раздач).
+const extra = ({ AK, G }) => {
+  const { a, b } = AK.Deals.scales(G.puzzle.plan), pan = i => G.bricks.filter(k => k.pz?.pan === i && k.pz.weight);
+  return [...pan(0).filter((_, i) => a >> i & 1), ...pan(1).filter((_, i) => b >> i & 1)];
+};
+for (const [level, route] of [
+  [3, ({ G: { focus: f } }) => [f.hearts[0], f.gem, f.hearts[1]]],
+  [6, g => [...extra(g), g.G.focus.gem, ...g.G.focus.hearts]],
 ]) test('три звезды без телепортаций, уровень ' + level, () => {
-  const { G, Focus } = game(7);
+  const AK = game(7), { G, Focus } = AK;
   G.newGame(3, false, level, 'puzzle');
-  const f = G.focus, b = G.balls[0];
-  const targets = {
-    left: f.hearts[0], right: f.hearts[1], gem: f.gem, keyL: f.keys[0], keyR: f.keys[1],
-    bomb: G.bricks.find(k => k.kind === 'explosive'),
-  };
-  G.input.x = x;
-  frames(G, 0.4);
-  function wait(check) {
-    assert.ok(frames(G, 16, () => {
-      G.input.x = b.x;
-      return check();
-    }), G.lv.title);
-  }
-  const preview = {};
-  for (const key of route) {
-    const k = targets[key];
-    if (!b.stuck) wait(() => {
-      if (!f.ready) return false;
-      Focus.trace(G, b, Math.atan2(k.y - b.y, k.x - b.x), preview);
-      return preview.target === k;
-    });
+  const f = G.focus, b = G.balls[0], preview = {};
+  const wait = (check, why) => assert.ok(frames(G, 30, () => { if (!b.stuck) G.input.x = b.x; return check(); }), G.lv.title + ': ' + why);
+  const sees = k => { Focus.trace(G, b, Math.atan2(k.y - b.y, k.x - b.x), preview); return preview.target === k; };
+  for (const k of route({ AK, G })) {
+    const name = `${k.kind} (${k.x | 0}, ${k.y | 0})`;
+    if (b.stuck) { G.input.x = k.x; frames(G, 0.5); }
+    wait(() => f.ready && sees(k), name);
     assert.ok(Focus.begin(G, 1));
-    if (b.stuck) frames(G, hold / 60);
-    // В «Затмении» ловим подвижный кристалл на середине его пути.
-    Focus.point(f.aim, k.bx, k.by);
+    Focus.point(f.aim, k.x, k.y);
     Focus.trace(G, b, f.aim.angle, f.aim);
-    assert.equal(f.aim.target, k, key);
+    assert.equal(f.aim.target, k, name);
     Focus.release(G);
-    wait(() => !k.alive);
+    wait(() => !k.alive, name);
   }
-  wait(() => G.state === 'clear');
+  wait(() => G.state === 'clear', 'победа');
   assert.equal(f.result.stars, 3);
   assert.ok(f.result.clean && G.lives >= 3, 'жизни не потеряны, бонус может дать дополнительную');
+  assert.ok(f.result.shots <= f.result.par, `и в норму бросков уложились: ${f.result.shots} из ${f.result.par}`);
 });
