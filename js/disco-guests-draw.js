@@ -173,17 +173,22 @@
     const [fx, fy] = e.spot || [q.x + q.dx * 840, q.y + q.dy * 840];
     R.discoRay(t + 3, q.x, q.y, fx, fy, w, e.spot ? 17 : 26, 0.30 * e.on, (e.spot ? 0.62 : 0.05) * e.on, SUN);
   };
-  // Поверх ракетки: она вся в зеркальцах
-  V.top = G => {
-    const e = who(G.disco, 'beam'), p = G.paddle;
-    if (!e || G.state === 'over') return;
-    const n = Math.max(6, Math.round((2 * p.hw + p.r) / 10.5)), w = (2 * p.hw + p.r) / n, h = L.helm(G.disco, e.lamp), t = W.env.t;
+  // Зеркальца на ракетке: на half px в обе стороны от середины; h — сколько их наросло, 0…1, heat — как горячи
+  V.plating = (p, half, h, heat, t) => {
+    const n = Math.max(4, Math.round(2 * half / 10.5)), w = 2 * half / n;
     W.tiles(tile => {
       for (let i = 0; i < n; i++) for (const row of [0, 1]) {
         const u = clamp(h * 2.2 - Math.abs(i - (n - 1) / 2) / n * 2 * 1.1, 0, 1); // нарастают от середины
-        if (u > 0) tile(p.x - p.hw - p.r / 2 + w * (i + 0.5), p.y + (row - 0.5) * w * 0.98, 0, w * 0.47 * u, 0, (row ? -0.35 : 0.6) + 0.12 * Math.sin(t * 1.3 + i * 1.7 + row), 0, 0.18 * e.on * (row ? 0.4 : 1), 0, u);
+        if (u > 0) tile(p.x - half + w * (i + 0.5), p.y + (row - 0.5) * w * 0.98, 0, w * 0.47 * u, 0, (row ? -0.35 : 0.6) + 0.12 * Math.sin(t * 1.3 + i * 1.7 + row), 0, heat * (row ? 0.4 : 1), 0, u);
       }
     });
+  };
+  // Поверх ракетки: она вся в зеркальцах
+  V.top = (G, t) => {
+    const e = who(G.disco, 'beam'), p = G.paddle;
+    AK.VolleyDraw.top(G, t);
+    if (!e || G.state === 'over') return;
+    V.plating(p, p.hw + p.r / 2, L.helm(G.disco, e.lamp), 0.18 * e.on, W.env.t);
     R.lit(0);
     if (e.on > 0.05) { R.color(1, 0.9, 0.68, 0.32 * e.on, 1); R.soft(p.x, p.y - p.r, p.hw * 1.1); }
   };

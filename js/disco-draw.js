@@ -268,7 +268,7 @@
   }
   W.over = (G, t) => {
     const g = G.disco, w = g.wake;
-    AK.GuestsDraw.over(G, t);
+    AK.GuestsDraw.over(G, t); AK.VolleyDraw.over(G, t);
     R.lit(0);
     for (const b of G.balls) if (b.nova > 0 && !b.grip) { const k = Math.min(1, b.nova * 2); R.color(1, 0.55, 0.2, 0.5 * k, 1); R.soft(b.x, b.y, 34); R.color(1, 0.8, 0.5, 0.5 * k, 1); R.soft(b.x, b.y, 18); }
     if (g.flash > 0 && !w) for (const q of G.spots) { R.color(q.c[0], q.c[1], q.c[2], 0.5 * g.flash, 1); R.soft(q.bx, q.by, 60); }
@@ -288,7 +288,7 @@
   // Шар заслоняет лучи прожекторов: за ним на стенах темно. Там, где по краю дыра, наружу светит лампа
   W.gi = G => {
     const g = G.disco, w = g.wake, k = e.wk.lamp, WARM = e.wk.warm;
-    AK.GuestsDraw.gi(G);
+    AK.GuestsDraw.gi(G); AK.VolleyDraw.gi(G);
     if (w && w.t < D.T.burst + 1.6) return;
     const ring = shone(g) > 0.6, r = ring ? RING : RAD, [cx, cy] = e.mid;
     R.color(0.05, 0.06, 0.07, 1); R.disc(cx, cy, r);

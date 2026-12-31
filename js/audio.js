@@ -1252,6 +1252,37 @@
     [0, 2, 5, 4].forEach((s, i) => goblet(A.note(3 + n + s), 0.1 - i * 0.015, pan + (Math.random() - 0.5) * 0.4, 0.8, t + 0.01 + i * (0.035 + Math.random() * 0.03)));
     tone({ f: 170, f2: 74, glide: 0.08, d: 0.13, vol: 0.26, pan });
   };
+  // Шар бросает зеркала (disco-volley.js). Зайчик: how 0 — пополз по воде, 1 — замер
+  A.glint = (pan, how) => {
+    if (!A.ready || !gate('glint' + how, 0.1)) return;
+    const t = ctx.currentTime;
+    if (!how) { for (const [i, s] of [1, 2, 4].entries()) goblet(A.note(s), 0.05 + 0.012 * i, pan, 0.9, t + i * 0.13); tone({ f: 96, f2: 148, glide: 1.2, a: 0.5, d: 1.1, vol: 0.13, type: 'triangle', lp: 700, pan }); return; }
+    goblet(A.note(5), 0.12, pan, 0.6); tone({ f: 196, f2: 150, glide: 0.06, d: 0.12, vol: 0.2, type: 'triangle', lp: 1000, pan });
+  };
+  // Зеркало (0) или зуб (1) сорвалось и летит, нарастая; 2 — ушло в воду
+  A.fling = (pan, how) => {
+    if (!A.ready || !gate('fling' + how, 0.08)) return;
+    const t = ctx.currentTime;
+    if (how === 2) { noise({ ft: 'lowpass', f: 1100, f2: 220, q: 0.7, d: 0.3, vol: 0.3, pan }); tone({ f: 180, f2: 62, glide: 0.2, d: 0.28, vol: 0.2, pan }); return; }
+    if (how) clack(t, 170, 0.4, pan); else { noise({ f: 1500, f2: 700, q: 0.8, d: 0.09, vol: 0.24, pan }); goblet(A.note(3), 0.08, pan, 0.6); }
+    noise({ t: t + 0.05, ft: 'lowpass', f: 260, f2: how ? 1100 : 1500, q: 1.1, a: 0.75, d: 0.25, vol: 0.26, pan });
+    tone({ t: t + 0.05, f: how ? 80 : 110, f2: how ? 170 : 240, glide: 0.9, a: 0.6, d: 0.35, vol: 0.13, type: 'triangle', lp: 800, pan });
+  };
+  // Середина ракетки отбила осколок: упругий удар и чистый звон вверх
+  A.parry = (pan, how) => {
+    if (!A.ready || !gate('parry', 0.1)) return;
+    const t = ctx.currentTime;
+    tone({ f: 120, f2: 300, glide: 0.1, a: 0.004, d: 0.22, vol: 0.32, pan }); tone({ f: 210, f2: 130, glide: 0.05, d: 0.12, vol: 0.26, type: 'triangle', lp: 1100, pan });
+    if (how) clack(t, 240, 0.4, pan);
+    [2, 4, 6].forEach((s, i) => goblet(A.note(s + 1), 0.12 - 0.02 * i, pan, 1, t + 0.02 + i * 0.07));
+  };
+  // Край ракетки надкололо: хруст, и глухо осело вниз
+  A.chip = pan => {
+    if (!A.ready || !gate('chip', 0.2)) return;
+    const t = ctx.currentTime;
+    noise({ f: 760, f2: 240, q: 1.1, d: 0.16, vol: 0.5, pan }); tone({ f: 190, f2: 58, glide: 0.18, d: 0.4, vol: 0.4, type: 'triangle', lp: 900, pan });
+    [0.05, 0.11, 0.2].forEach((at, i) => clack(t + at, 190 - 34 * i, 0.3 - 0.07 * i, pan));
+  };
   // Рубильник: щелчок, гул — и прожекторы горят
   A.lightsOn = pan => {
     if (!A.ready || !gate('lightsOn', 0.3)) return;

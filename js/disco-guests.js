@@ -160,7 +160,7 @@
     else { const c = PLATES.filter(p => g.hp[p.id] === 1); if (c.length) { const p = rnd.pick(c); g.hp[p.id] = 2; g.hot[p.id] = 0.6; e.pulls++; } }
   }
   // Где сейчас зеркало, что возвращается: дугой из воды
-  L.flight = (g, q) => { const [x1, y1, z1] = D.spot(g, PLATES[q.i]), u = smooth(q.t), v = q.t * q.t * (3 - 2 * q.t); return [lerp(q.x, x1, u), lerp(q.y, y1, v) - 60 * Math.sin(Math.PI * q.t), z1 * u, u]; };
+  L.flight = (g, q) => { const [x1, y1, z1] = D.spot(g, PLATES[q.i]), t = Math.max(0, q.t), u = smooth(t), v = t * t * (3 - 2 * t); return [lerp(q.x, x1, u), lerp(q.y, y1, v) - 60 * Math.sin(Math.PI * t), z1 * u, u]; };
   L.lands = q => (1 - q.t) * DJ.home; // через сколько с зеркало будет на месте
   function homing(G, dt) {
     const g = G.disco, { api } = K();

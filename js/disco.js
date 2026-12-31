@@ -11,6 +11,7 @@
 //   дыру — шестерни заклинит, и сорвёт целый пояс;
 //   темнота — прожекторы гаснут, светят только шкатулка и мяч, и зайчики по стенам бегут от него;
 //   гости — двое за игру, добрый и вредный (disco-guests.js).
+// А в тишине он отбивается: бросает в ракетку свои зеркала (disco-volley.js).
 //
 // В середине — живое сердце шкатулки, раскалённый шар. Его берегут двадцать шесть шестерён (SLOTS), и у каждой своё место на сфере.
 // Пока есть зеркала, шестерням ничего не делается. Мало зеркал — скорлупа осыпается пояс за поясом (SHOW), и видно всё, что было внутри.
@@ -82,8 +83,8 @@
   rnd.range = (a, b) => a + (b - a) * rnd();
   rnd.pick = a => a[Math.floor(rnd() * a.length)];
 
-  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, DEEP, ZOOM, RHO, SLOTS, HALF, AXES, LIFE, MOVE, TEETH, FALL, SHOW, FREE, WARN, LONG, FADE, DARK, THROUGH, DRINK, SPIT, GAP, BPM, CEIL, SWAY, IDLE, WILD, STILL, cell, fresh, from: null };
-  D.init = a => { api = a; D.kit = { api, rnd, tell, crack, out }; };                 // kit — для гостей (disco-guests.js)
+  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, DEEP, ZOOM, RHO, SLOTS, HALF, AXES, LIFE, MOVE, TEETH, FALL, SHOW, FREE, WARN, LONG, FADE, DARK, THROUGH, DRINK, SPIT, GAP, BPM, CEIL, SWAY, IDLE, WILD, STILL, KEEP, cell, fresh, from: null };
+  D.init = a => { api = a; D.kit = { api, rnd, tell, crack, out, hurt, chip }; };     // kit — для гостей (disco-guests.js) и бросков (disco-volley.js)
 
   D.start = G => {
     seed = ((G.seed || 1) * 7919 + 17) % 2147483646 + 1;
@@ -107,6 +108,7 @@
       run: rnd() * 6, pace: 0, key: 0,             // поворот шестерён и их ход, рад/с; поворот ключа
       wake: null, again: false, saved: 0,
     };
+    D.Volley.start(g);
     const [one, two] = guest().pick(rnd);
     g.plan = [one, 'breath', two, 'dark', 'breath', 'dark', 'breath'];
     if (!G.demo && D.from) resume(G, D.from);
@@ -327,7 +329,7 @@
     if (from + d >= max) return null;
     const px = x + d * dx - c[0], py = y + d * dy - c[1], l = Math.hypot(px, py), t = (from + d) / v;
     D.met = from + d;
-    const i = D.rim(g, px / l, py / l, t), glass = whole && (g.hp[i] || g.home.some(q => q.i === i && guest().lands(q) < t));
+    const i = D.rim(g, px / l, py / l, t), glass = whole && ((g.hp[i] && !D.Volley.torn(g, i, t)) || g.home.some(q => q.i === i && guest().lands(q) < t));
     if (glass || whole) return { kind: glass ? 'mirrorlet' : 'hole', i };
     const q = D.under(g, Math.atan2(py, px), t, r, layer(g));
     return q ? { kind: 'gear', i, gear: q.i } : { kind: 'core', i };
@@ -633,7 +635,7 @@
   function events(G, dt) {
     const g = G.disco, e = g.now;
     if (e) { if (guest().is(e.kind)) guest().step(G, e, dt); else (e.kind === 'breath' ? breathe : blackout)(G, e, dt); return; }
-    if (g.stage !== 'dance' || G.state !== 'play') return;
+    if (g.stage !== 'dance' || G.state !== 'play' || g.volley) return;
     if (g.left <= N * KEEP && g.next - g.t < GAP - 4 && !g.inside.length && !g.queue.length && !g.home.length) { collapse(G); return; }
     if (g.t < g.next || g.inside.length || g.left <= N * KEEP) return;
     if ((g.plan[0] || 'breath') === 'breath' && g.left <= N * KEEP + 8) return; // под самый конец зеркал не возвращает
@@ -696,7 +698,7 @@
     }
     for (const q of g.queue) if ((q.t -= dt) <= 0) { out(G, q.i, q.how); q.over = true; if (rnd() < 0.4) api.sfx('mirror', 0, 1); }
     if (g.queue.length) g.queue = g.queue.filter(q => !q.over);
-    if (g.wake) waking(G, dt); else { travel(G, dt); events(G, dt); guest().after(G, dt); }
+    if (g.wake) waking(G, dt); else { travel(G, dt); events(G, dt); guest().after(G, dt); D.Volley.step(G, dt); }
     if (g.stage === 'fall') shed(G, dt);
     if (!g.wake) orbit(G, dt);
     g.flare = Math.max(0, g.flare - dt / 1.8); if (g.chain) g.chain += dt;
@@ -812,7 +814,7 @@
   const T = D.T = { black: 1.5, burst: 2.6, name: 3.4, sink: 5.3, land: 7.3, bow: 5.6, free: 8.4, end: 10.6 }, KEY = D.KEY = { big: 1.85, small: 0.92, hang: LARGE, up: POLE, foot: 16.5, lie: [0.75, 1.09, 0.25] }; // lie — как лежит на ракетке: на боку, колесом вполоборота к нам
   D.wake = G => {
     const g = G.disco;
-    g.now = null; g.beat = 0.05; g.queue.length = 0; g.inside.length = 0; g.home.length = 0; g.orbit.length = 0;
+    g.now = g.volley = null; g.plate = 0; g.beat = 0.05; g.queue.length = 0; g.inside.length = 0; g.home.length = 0; g.orbit.length = 0;
     if (!g.ruin) g.ruin = g.hp.slice();
     g.wake = { t: 0 };
     const [x, y] = D.mid(g);

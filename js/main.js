@@ -84,8 +84,9 @@
   // ?puzzle=geode — откроет список головоломок на этой (имена — focus.id в levels.js)
   // …и &trick=eel — первым выйдет этот сюрприз: eel, raft, ink, fry, spring, ore (geode-tricks.js)
   AK.GeodeTricks.first = AK.GeodeTricks.POOL.find(k => k === new URLSearchParams(location.search).get('trick')) || null;
-  // …&guest=octo — первым в бальный зал придёт этот гость, и сразу: ghosts, beam, octo, lustre (disco-guests.js)
+  // …&guest=octo — первым в бальный зал придёт этот гость, и сразу: ghosts, beam, octo, lustre (disco-guests.js); volley — шар сразу бросает зеркала (disco-volley.js)
   AK.Disco.Guests.first = AK.Disco.Guests.ALL.find(k => k === new URLSearchParams(location.search).get('guest')) || null;
+  AK.Disco.Volley.now = new URLSearchParams(location.search).get('guest') === 'volley';
   const riddle = AK.Levels.findIndex(lv => lv.focus.id === new URLSearchParams(location.search).get('puzzle'));
   // …и &deal=7 — раздача с этим номером (deals.js), &won=3 — такая, будто головоломка уже пройдена три раза
   const pack = ask('deal', 99999);

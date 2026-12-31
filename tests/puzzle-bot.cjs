@@ -188,7 +188,7 @@ function scan(G, AK, b, stuck) {
 }
 // from — с какого этажа башни начать; watch(G) — после каждого кадра
 // deal — раздача (0 — первая), won — сколько раз уже пройдена (deals.js)
-function play(level, seed, noise = 0.6, secs = 200, { from = 0, watch, lives, only, deal = 0, won = deal ? 1 : 0 } = {}) {
+function play(level, seed, noise = 0.6, secs = 200, { from = 0, watch, lives, only, deal = 0, won = deal ? 1 : 0, catcher = 14 } = {}) {
   const AK = game(seed, { water: false }), { G, Focus: F } = AK;
   AK.Deals.set(AK.Levels[level].focus.id, deal, won);
   Ropes = AK.Ropes; D = AK.Deals; D.lean = k => AK.Shove.lean(k, 0); plan = {};
@@ -207,6 +207,13 @@ function play(level, seed, noise = 0.6, secs = 200, { from = 0, watch, lives, on
     if (G.state === 'clear') return { stars: f.result.stars, time: G.levelTime, strokes: f.result.strokes, gem: f.result.gem, lives: G.lives, shots: f.result.shots, par: f.result.par, wide };
     if (G.lives <= 0 || G.state === 'over') return { stars: 0, time: G.levelTime, dead: true, left: f.hearts.filter(k => k.alive).length };
     G.input.x = b?.stuck ? goalX : low ? low.x + 10 * Math.sin(i * 0.05) : goalX;
+    // Осколок шара: ловить серединой, если мяч подождёт; catcher — насколько игрок в этом ловок, px (null — не замечает)
+    const shard = catcher != null && G.disco?.volley?.shots.find(s => s.still && !s.hit && !s.over);
+    if (shard) {
+      const V = AK.Disco.Volley, e = G.disco.volley, wait = (shard.at + shard.aim + V.LOCK + V.FLY - e.t) * e.beat, ball = low ? (G.paddle.y - low.y) / low.vy : 9;
+      shard.miss ??= gauss() * catcher;
+      if (ball > wait + 0.25 || Math.abs((low?.x ?? shard.x) - shard.x) < 20) G.input.x = shard.x + shard.miss;
+    }
     // за зеркалом — пока мяч не близко
     const spots = AK.Tower.stand(G);
     if (spots.length) {

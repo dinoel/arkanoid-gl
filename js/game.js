@@ -1879,7 +1879,16 @@
     if (last) G.end.from = 0.12; // последняя: удар — в замедлении
   } });
   AK.Geode.init({ ...gearApi, debris: spawnDebris });
-  AK.Disco.init({ ...gearApi, grab: bossApi.grab, toss: bossApi.toss, banner: bossApi.banner });
+  AK.Disco.init({ ...gearApi, grab: bossApi.grab, toss: bossApi.toss, banner: bossApi.banner,
+    // Осколок попал в край ракетки: надколол её, и какое-то время она короче
+    chop(x, secs) {
+      const p = G.paddle;
+      if (G.state !== 'play') return;
+      p.bit = secs; p.flash = 1; G.shake = Math.min(G.shake + 6, 18);
+      sparks(x, p.y - p.r, 16, [1, 0.55, 0.35], 380);
+      for (let i = 0; i < 12; i++) gearApi.crumb(x + rand(-14, 14), p.y - p.r, i % 3 ? [0.8, 0.86, 0.9] : [0.2, 0.9, 1]);
+      sfx('chip', pan(x));
+    } });
   AK.Sticky.init({ sfx, pan, sparks });
   // Дары моря (voyage.js): второй мяч к первому и волна, которая выносит упущенный
   AK.Voyage.init({
