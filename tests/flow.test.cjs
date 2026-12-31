@@ -106,7 +106,18 @@ test('последняя жизнь у того, кому трудно: один
   assert.equal(F.mercy(G), false, 'сильному не нужно');
 });
 
-test('на кораблях и в головоломках всего этого нет', () => {
+test('на кораблях игра тоже подстраивается под игрока, но эта оценка живёт один забег', () => {
+  const AK = game(3), G = AK.G, F = AK.Flow; let pad = 0;
+  F.skill = 0.2; G.newGame(3, false, 1, 'mine'); assert.equal(F.skill, 0.2, 'забег начинается с оценки из «Классики»');
+  G.paddle.x = 360; frames(G, 1); pad = G.paddle.hw; const v = G.targetSpeed();
+  F.lost(G); F.lost(G); assert.ok(F.skill < -0.7, 'трудно'); frames(G, 1);
+  assert.ok(G.targetSpeed() < v * 0.9 && G.paddle.hw > pad * 1.05, 'мяч медленнее, ракетка шире'); const low = F.skill;
+  F.cleared(G); assert.equal(F.skill, low, 'корабль с потерей чистым не считается'); F.cleared(G); assert.ok(F.skill > low, 'а без потерь — считается');
+  G.newGame(3, false, 1, 'mine'); assert.equal(F.skill, 0.2, 'новый забег — с начала'); F.lost(G);
+  G.newGame(3, false, 1, 'classic'); assert.equal(F.skill, 0.2, 'на «Классику» это не влияет');
+});
+
+test('остальное — только на обычных уровнях: ни на кораблях, ни в головоломках мяч не доворачивает и краем не пробивает', () => {
   for (const [mode, level] of [['mine', 1], ['puzzle', 2]]) {
     const AK = game(3), G = AK.G;
     G.newGame(3, false, level, mode);
@@ -116,7 +127,7 @@ test('на кораблях и в головоломках всего этого
     Object.assign(b, { vx: 10, vy: -500, idle: 5 });
     AK.Flow.steer(G, b);
     assert.equal(b.vx, 10);
-    assert.equal(AK.Flow.ease(G, 2, 0.5), 1);
+    if (mode === 'puzzle') assert.equal(AK.Flow.ease(G, 2, 0.5), 1);
     assert.equal(AK.Flow.edge(G, b), false);
   }
   park(play(1).G);

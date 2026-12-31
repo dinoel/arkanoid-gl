@@ -33,8 +33,8 @@
   // Скорлупы больше нет, с от начала: peel — когда сорвётся первый пояс и последний, turn — механизм показывает себя со всех сторон, open —
   // расправляется, creak — цепь трещит, snap — лопнула. FREE — сколько падает, пока сердце не поймает; с ним — FALL
   const SHOW = { peel: [0.3, 2.2], turn: [0.8, 6.0], open: [0.12, 0.95], creak: 5.4, snap: 6.3 }, FREE = 0.42, FALL = SHOW.snap + FREE, HEAVY = 900;
-  // Парит: TUMBLE — кувырок вглубь, рад/с; HOLD и SLACK — как упруго сердце держит его на месте; BOB — на сколько px и как быстро покачивается
-  const TUMBLE = 0.09, HOLD = 3.4, SLACK = 0.42, BOB = [7, 0.61, 9, 0.93];
+  // Парит: TUMBLE — кувырок вглубь, рад/с; BOB — на сколько px и как быстро покачивается
+  const TUMBLE = 0.09, BOB = [7, 0.61, 9, 0.93];
   // Мяч его крутит: PUSH — насколько, рад/с, LEAN — насколько мяч ниже середины колеса, то есть сколько уходит вглубь; TOP — быстрее не бывает
   const PUSH = 1.6, LEAN = 0.45, TOP = 6.5;
   const AWAY = 232, ROUNDS = 1.9, FREED = 1.1;     // пока механизм показывает себя, мяч кружит вокруг: на каком расстоянии, рад/с, и через сколько с после FALL отпущен
@@ -43,6 +43,10 @@
   const LIFE = [4, 3, 2], PAY = [600, 300, 150], MOVE = 1.0, GATHER = 8; // сколько ударов держит большая, средняя, малая; очки; за сколько сердце перетягивает шестерню, с, и сколько их за раз
   const LARGE = 1.25, POLE = 28 * LARGE, HELM = 15 * LARGE, LEVER = 26;                     // ключ торчит из макушки механизма: во сколько раз он крупнее, на сколько px его середина выше круга RING, а штурвал — выше середины; шар, которым мяч его чувствует
   const FAR = 455;                                 // дальше от середины не тянет: у ракетки мяч летит прямо
+  // Висит — качается маятником на цепи от CEIL до середины шара: размах SWAY рад/с, туда и обратно — ровно два такта вальса. IDLE — на сколько
+  // px ходит сам, SHOVE — сколько px/с добавит удар точно в бок, WILD — сильнее не раскачать, DAMP — как скоро это пройдёт. LULL — за сколько с
+  // разойдётся или притихнет, STILL — скорлупа рушится: за сколько с замрёт
+  const BPM = 112, CEIL = 26, ROPE = Y - CEIL, SWAY = TAU / (6 * 60 / BPM), IDLE = 20, SHOVE = 60, WILD = 34, DAMP = 0.13, LULL = 1.4, STILL = 4.5;
   const THROUGH = 0.8, DRINK = 0.85, SPIT = 0.24;  // сколько мяч внутри: катясь по зубьям, падая к сердцу, вылетая от него
 
   const ROWS = [], PLATES = [];
@@ -78,7 +82,7 @@
   rnd.range = (a, b) => a + (b - a) * rnd();
   rnd.pick = a => a[Math.floor(rnd() * a.length)];
 
-  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, DEEP, ZOOM, RHO, SLOTS, HALF, AXES, LIFE, MOVE, TEETH, FALL, SHOW, FREE, WARN, LONG, FADE, DARK, THROUGH, DRINK, SPIT, GAP, cell, fresh, from: null };
+  const D = AK.Disco = { X, Y, R, N, BELTS, ROUND, ROWS, PLATES, RING, CORE, DEEP, ZOOM, RHO, SLOTS, HALF, AXES, LIFE, MOVE, TEETH, FALL, SHOW, FREE, WARN, LONG, FADE, DARK, THROUGH, DRINK, SPIT, GAP, BPM, CEIL, SWAY, IDLE, WILD, STILL, cell, fresh, from: null };
   D.init = a => { api = a; D.kit = { api, rnd, tell, crack, out }; };                 // kit — для гостей (disco-guests.js)
 
   D.start = G => {
@@ -90,6 +94,7 @@
       gone: new Float32Array(N),                   // выбито: 0 — цело … 1 — дыра
       gold: rnd.pick(PLATES.filter(p => p.b > 3 && p.b < 10)).id, got: false, lost: false, // золотое зеркальце — звезда
       t: 0, phi: rnd() * TAU, kick: 0, left: N,
+      sw: { t: 0, o: 0, v: 0, k: 0 },              // качается: сколько уже, на сколько px сбит ударами и как быстро идёт, насколько разошёлся 0…1
       stage: 'hush', at: 0,                        // hush — темно и тихо, dance, fall, ring; at — сколько длится
       lit: 0, out: 0, pull: 0, breath: 0, shake: 0, // горят ли прожекторы; темнота; тяга у шара, px/с²; завод 0…1
       now: null, next: 1e9, plan: [], told: {}, queue: [], home: [],
@@ -119,11 +124,15 @@
   const wound = (g, t) => { const e = g.now; return e?.kind === 'breath' && !e.choke ? spun(e.t + t) - spun(e.t) : 0; };
   // Какое зеркало окажется на краю шара там, куда из середины смотрит (nx, ny), через t с
   D.rim = (g, nx, ny, t = 0) => {
+    const l = D.lean(g, t), c = Math.cos(l), s = Math.sin(l); [nx, ny] = [nx * c - ny * s, ny * c + nx * s];
     const lat = Math.asin(clamp(-ny, -1, 1)), b = clamp(Math.floor((Math.PI / 2 - lat) / Math.PI * BELTS), 0, BELTS - 1);
     return cell(b, (nx < 0 ? -Math.PI / 2 : Math.PI / 2) - D.phi(g, t));
   };
   // Точка шара над зеркалом p: x, y — px поля, z — к зрителю
-  D.spot = (g, p, r = R) => { const a = p.lon + g.phi, c = Math.cos(p.lat); return [X + r * c * Math.sin(a), Y - r * Math.sin(p.lat), r * c * Math.cos(a)]; };
+  D.spot = (g, p, r = R) => { const a = p.lon + g.phi, c = Math.cos(p.lat); return [...D.at(g, r * c * Math.sin(a), r * Math.sin(p.lat)), r * c * Math.cos(a)]; };
+  // …над точкой (x, y) от середины, y вверх, пока он не наклонился; и обратно: что сейчас в точке поля (px, py)
+  D.at = (g, x, y) => { const [cx, cy] = D.mid(g), l = D.lean(g), c = Math.cos(l), s = Math.sin(l); return [cx + x * c - y * s, cy - x * s - y * c]; };
+  D.of = (g, px, py) => { const [cx, cy] = D.mid(g), l = D.lean(g), c = Math.cos(l), s = Math.sin(l), x = px - cx, y = cy - py; return [x * c + y * s, y * c - x * s]; };
   // Радиус того, обо что бьётся мяч: шар, осыпающаяся скорлупа, шестерни
   const opened = (g, t = 0) => (bare(g) ? smooth(clamp((g.at + t - SHOW.open[0]) / (SHOW.open[1] - SHOW.open[0]), 0, 1)) : 0);
   D.size = (g, t = 0) => (g.stage === 'ring' && g.wake ? RING : lerp(R, RING, opened(g, t)));
@@ -142,7 +151,7 @@
     const l = Math.hypot(...w);
     return spinBy(spinBy(l > 1e-4 ? spinBy(q.f, w, l * SETTLE * (1 - Math.exp(-t / SETTLE))) : q.f, side(q), TUMBLE * t), AHEAD, q.a * t);
   };
-  const sprung = (o, v, t) => { // куда вернёт сердце: место и скорость
+  const sprung = (o, v, t, HOLD = 3.4, SLACK = 0.42) => { // куда вернёт сердце (или цепь): место и скорость
     const n = SLACK * HOLD, m = HOLD * Math.sqrt(1 - SLACK * SLACK), e = Math.exp(-n * t), c = Math.cos(m * t), s = Math.sin(m * t);
     return [e * (o * c + (v + n * o) / m * s), e * (v * c - (n * v + HOLD * HOLD * o) / m * s)];
   };
@@ -173,25 +182,49 @@
     q.w = [-p[1] / l * a, p[0] / l * a, 0.35 * q.w[2]];
     q.dl = Math.atan2(p[1], p[0]) + rnd.range(-0.6, 0.6); // и кувыркается теперь почти вокруг неё
   }
-  // Где середина механизма через t с, px поля: висит — на месте, цепь лопнула — падает, поймало сердце — покачивается
+  // ---------- Качается ----------
+  // Тоже по формуле. Рядом люстра — притихает: вдвоём им там тесно
+  const lull = g => (g.now?.kind === 'lustre' && !g.now.hit ? 0.1 : 1);
+  const swung = (g, t) => {
+    const q = g.sw, fall = g.stage === 'fall' ? 1 - smooth(clamp((g.at + t) / STILL, 0, 1)) : g.stage === 'dance' ? 1 : 0, k = lull(g);
+    return fall ? fall * (k + (q.k - k) * Math.exp(-t / LULL)) * (IDLE * Math.sin(SWAY * (q.t + t)) + sprung(q.o, q.v, t, SWAY, DAMP)[0]) : 0;
+  };
+  // На сколько рад отклонилась цепь, а с ней и шар: вправо — больше нуля
+  D.lean = (g, t = 0) => swung(g, t) / ROPE;
+  function sway(g, dt) {
+    const q = g.sw, k = lull(g);
+    q.t += dt; q.k = k + (q.k - k) * Math.exp(-dt / LULL); [q.o, q.v] = sprung(q.o, q.v, dt, SWAY, DAMP);
+  }
+  // Мяч летел (vx, vy) и ударил шар там, куда из середины смотрит (nx, ny): толкнул его от себя
+  function rock(g, nx, ny, vx, vy) {
+    const q = g.sw, top = SWAY * Math.sqrt(Math.max(0, WILD * WILD - q.o * q.o));
+    q.v = clamp(q.v + SHOVE * nx * (vx * nx + vy * ny) / (Math.hypot(vx, vy) || 1), -top, top);
+  }
+  // Где середина механизма через t с, px поля: висит — качается, цепь лопнула — падает, поймало сердце — покачивается
   const HOME = [X, Y];
   D.mid = (g, t = 0) => {
     const q = g.fl, w = g.wake;
-    if (!q) { const u = g.stage === 'fall' ? g.at + t - SHOW.snap : 0; return u > 0 ? [X, Y + HEAVY / 2 * u * u] : HOME; }
+    if (!q) {
+      const u = g.stage === 'fall' ? g.at + t - SHOW.snap : 0, a = u > 0 ? 0 : D.lean(g, t);
+      return u > 0 ? [X, Y + HEAVY / 2 * u * u] : a ? [X + ROPE * Math.sin(a), CEIL + ROPE * Math.cos(a)] : HOME;
+    }
     const u = g.at + t, k = smooth(clamp((u - 0.8) / 3, 0, 1));
     return [X + BOB[0] * k * Math.sin(u * BOB[1]) + sprung(q.o[0], q.v[0], t)[0], Y + BOB[2] * k * Math.sin(u * BOB[3]) + sprung(q.o[1], q.v[1], t)[0] + (w ? 34 * smooth(clamp(w.t / T.black, 0, 1)) : 0)];
   };
+  const upright = a => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 1, 0, s, 0, c]; };
+  // Как он стоял бы, не отклонись цепь: рисунок считает свет так, а наклоняет потом (disco-gl.js)
+  D.plumb = g => (g.fl ? g.fl.f : upright(D.phi(g)));
   // Как стоит механизм через t с: столбцы матрицы «оси шара → к зрителю» (x вправо, y вверх, z к нам)
   D.frame = (g, t = 0) => {
     if (g.fl) return t ? turned(g.fl, t) : g.fl.f;
-    const a = D.phi(g, t), c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 1, 0, s, 0, c];
+    const l = D.lean(g, t), f = upright(D.phi(g, t)); return l ? spinBy(f, AHEAD, l) : f;
   };
   // Ключ торчит из макушки механизма и крутится вместе с ним: где его колесо через t с; z — к зрителю
   D.grip = (g, t = 0) => { const f = D.frame(g, t), [x, y] = D.mid(g, t), r = D.size(g, t) + POLE + HELM; return [x + r * f[3], y - r * f[4], r * f[5]]; };
   // Как он стоит: x, y, z — середина, m — столбцы «оси ключа → к зрителю»
   D.keyNow = g => {
     const own = D.keyFrame(g.key, 0);
-    if (!g.fl && g.stage !== 'fall') return { x: X, y: Y - R - POLE, z: 0, m: own };
+    if (!g.fl && g.stage !== 'fall') { const [x, y] = D.at(g, 0, R + POLE), l = D.lean(g); return { x, y, z: 0, m: l ? spinBy(own, AHEAD, l) : own }; }
     const f = D.frame(g), [x, y] = D.mid(g), r = D.size(g) + POLE, m = own.map((_, i) => { const c = i - i % 3, k = i % 3; return f[k] * own[c] + f[3 + k] * own[c + 1] + f[6 + k] * own[c + 2]; });
     return { x: x + r * f[3], y: y - r * f[4], z: r * f[5], m };
   };
@@ -223,7 +256,7 @@
   D.pulse = g => Math.min(1, thump(g.beat, LUB, 0.085) + 0.62 * thump(g.beat, DUB, 0.10) + g.pain * (0.5 + 0.5 * Math.sin(g.t * 38)));
   D.health = G => 1 - D.done(G);
   // Бьётся оно в доли вальса: пока шар цел — раз в такт, дальше всё чаще. done — сколько сделано, от него — на сколько долей один удар
-  const STRIDE = [[0.80, 0.75], [0.70, 1], [0.35, 1.5], [0.15, 2], [0, 3]], BPM = 112;
+  const STRIDE = [[0.80, 0.75], [0.70, 1], [0.35, 1.5], [0.15, 2], [0, 3]];
   D.stride = done => STRIDE.find(q => done >= q[0])[1];
 
   D.left = G => { const g = G.disco; return g.wake || g.core <= 0 ? 0 : g.stage === 'ring' || g.stage === 'fall' ? g.core : Math.max(1, g.left - Math.floor(N * KEEP)) + g.core; };
@@ -258,7 +291,7 @@
   D.bends = G => pull(G.disco, 0) > 8 || G.disco.now?.kind === 'breath';
   // Повернуть скорость b за h с (ahead — через сколько с это будет: прицел смотрит вперёд); true — повернул
   D.turn = (G, b, h, ahead = 0) => {
-    const g = G.disco, dx = X - b.x, dy = Y - b.y, r = Math.hypot(dx, dy);
+    const g = G.disco, [cx, cy] = D.mid(g, ahead), dx = cx - b.x, dy = cy - b.y, r = Math.hypot(dx, dy);
     if (r >= FAR || r < 30) return false;
     const e = 1 - (r / FAR) ** 2, a = pull(g, ahead) * (R / Math.max(r, R * 0.8)) ** 2 * e, v = Math.hypot(b.vx, b.vy) || 1;
     const w = a * (b.vx * dy - b.vy * dx) / (r * v * v) * h;
@@ -269,9 +302,9 @@
   };
   // Через сколько px луч войдёт туда, где тянет
   D.reach = (G, x, y, dx, dy, step) => {
-    const ax = X - x, ay = Y - y;
-    if (ax * ax + ay * ay < FAR * FAR) return step;
-    const m = ax * dx + ay * dy, o = ax * dy - ay * dx, q = FAR * FAR - o * o;
+    const ax = X - x, ay = Y - y, F = FAR + IDLE + WILD; // куда бы он ни качнулся
+    if (ax * ax + ay * ay < F * F) return step;
+    const m = ax * dx + ay * dy, o = ax * dy - ay * dx, q = F * F - o * o;
     return m <= 0 || q <= 0 ? Infinity : Math.max(step, m - Math.sqrt(q));
   };
   D.lively = G => G.disco.stage !== 'hush';
@@ -280,12 +313,13 @@
     const g = G.disco;
     if (g.wake) return null;
     const whole = g.stage !== 'ring', q0 = D.size(g, from / v + 0.4) + r; // пока луч летит, механизм успеет расправиться
-    let c = D.mid(g, from / v), d = Infinity;
-    for (let n = g.fl ? 3 : 1; n--;) { // механизм покачивается: где он будет, когда мяч долетит
-      const ax = c[0] - x, ay = c[1] - y, m = ax * dx + ay * dy, o = ax * dy - ay * dx;
-      d = Math.abs(o) >= q0 || m <= 0 ? Infinity : Math.max(0, m - Math.sqrt(q0 * q0 - o * o));
-      if (d === Infinity) break;
-      if (n) c = D.mid(g, (from + d) / v);
+    let c = null, d = Infinity;
+    for (let n = 0, s = 0; n < 40 && from + s < max; n++) { // он качается навстречу или прочь: шагаем настолько, чтобы его не проскочить
+      c = D.mid(g, (from + s) / v);
+      const ax = x + s * dx - c[0], ay = y + s * dy - c[1], l = Math.hypot(ax, ay), out = ax * dx + ay * dy >= 0;
+      if (l - q0 < 0.05 && !out) { d = s; break; }
+      if (out && l > q0 + 60) break; // пролетел мимо
+      s += Math.max(out ? 6 : 0.05, (l - q0) * 0.8);
     }
     const h = guest().meet(g, x, y, r, dx, dy, from, max, v);
     if (h < max && h <= from + d) { D.met = h; return { kind: 'guest' }; }
@@ -298,11 +332,11 @@
     const q = D.under(g, Math.atan2(py, px), t, r, layer(g));
     return q ? { kind: 'gear', i, gear: q.i } : { kind: 'core', i };
   };
-  // На каком px луч заденет ключ: тот крутится вместе с механизмом, поэтому — по шагам, потом точнее
+  // На каком px луч заденет ключ: тот крутится вместе с механизмом, поэтому — по шагам, потом точнее. Чиркнет едва-едва — не обещаем
   function touch(g, x, y, r, dx, dy, from, max, v) {
     const far = R + POLE + HELM + LEVER + r, ax = g.fl ? D.mid(g, from / v) : HOME, m = (ax[0] - x) * dx + (ax[1] - y) * dy, o = (ax[0] - x) * dy - (ax[1] - y) * dx;
     if (Math.abs(o) > far + 12) return Infinity;
-    const w = Math.sqrt((far + 12) ** 2 - o * o), a = Math.max(from, from + m - w), b = Math.min(max, from + m + w, a + 900), hit = s => { const k = lever(g, s / v, r), u = s - from; return !!k && Math.hypot(x + dx * u - k[0], y + dy * u - k[1]) < k[2] && dx * (k[0] - x - dx * u) + dy * (k[1] - y - dy * u) > 0; };
+    const w = Math.sqrt((far + 12) ** 2 - o * o), a = Math.max(from, from + m - w), b = Math.min(max, from + m + w, a + 900), hit = s => { const k = lever(g, s / v, r), u = s - from; return !!k && Math.hypot(x + dx * u - k[0], y + dy * u - k[1]) < k[2] - 0.3 && dx * (k[0] - x - dx * u) + dy * (k[1] - y - dy * u) > 0; };
     for (let s = a; s < b; s += 7) {
       if (!hit(s) || (g.t + s / v - g.tap < 0.2)) continue;
       let lo = Math.max(a, s - 7), hi = s; for (let n = 0; n < 5; n++) { const u = (lo + hi) / 2; if (hit(u)) hi = u; else lo = u; }
@@ -316,10 +350,10 @@
   const col = i => (i === undefined ? [0.8, 0.9, 1] : [0.86, 0.93, 1]);
   // Осколки зеркала p
   function shards(G, p, n, vx = 0, vy = 0) {
-    const g = G.disco, [x, y, z] = D.spot(g, p);
+    const g = G.disco, [x, y, z] = D.spot(g, p), [cx, cy] = D.mid(g);
     for (let k = 0; k < n && g.fly.length < 90; k++) {
       const a = rnd() * TAU, s = rnd.range(30, 150);
-      g.fly.push({ x: x + rnd.range(-12, 12), y: y + rnd.range(-12, 12), z, vx: vx * 0.2 + (x - X) / R * 110 + Math.cos(a) * s, vy: vy * 0.2 + (y - Y) / R * 70 + Math.sin(a) * s - 90, w: rnd.range(-7, 7), wa: rnd() * TAU, a: rnd() * TAU, s: rnd.range(5, 11), form: rnd(), t: 0, max: 4.5, wet: false, gold: p.id === g.gold });
+      g.fly.push({ x: x + rnd.range(-12, 12), y: y + rnd.range(-12, 12), z, vx: vx * 0.2 + (x - cx) / R * 110 + Math.cos(a) * s, vy: vy * 0.2 + (y - cy) / R * 70 + Math.sin(a) * s - 90, w: rnd.range(-7, 7), wa: rnd() * TAU, a: rnd() * TAU, s: rnd.range(5, 11), form: rnd(), t: 0, max: 4.5, wet: false, gold: p.id === g.gold });
     }
   }
   function crack(G, i, hard) {
@@ -392,7 +426,7 @@
     const i = D.rim(g, nx, ny);
     if (g.stage === 'dance' && !g.hp[i]) { swallow(G, b, false, Math.atan2(dy, dx)); return true; }
     bounce(G, b, cx, cy, nx, ny, q);
-    if (g.stage !== 'fall') strike(G, i, b);
+    if (g.stage !== 'fall') { rock(g, nx, ny, vx, vy); strike(G, i, b); }
     return true;
   };
   // Мяч ударил по ключу: он — рычаг, механизм идёт волчком
@@ -507,10 +541,10 @@
     for (const q of g.home) { const [x, y, z] = guest().flight(g, q); g.fly.push({ x, y, z, vx: rnd.range(-60, 60), vy: rnd.range(-40, 60), w: rnd.range(-6, 6), wa: rnd() * TAU, a: rnd() * TAU, s: 8, form: 0.1 + 0.8 * rnd(), t: 0, max: 4.5, wet: false, gold: q.i === g.gold }); }
     g.home.length = 0;
     for (let k = 0; k < ROWS[b].n; k++) g.queue.push({ i: ROWS[b].at + k, t: 0.25 + 0.75 * k / ROWS[b].n, how: 'belt' });
-    G.score += 1500; api.popup(X, 1500, 1, [0.8, 0.95, 1], Y);
+    const [cx, cy] = D.mid(g); G.score += 1500; api.popup(cx, 1500, 1, [0.8, 0.95, 1], cy);
     if (g.now.slow) AK.A.drag(10, 0.25);
-    api.sfx('jam', 0); api.shake(9); api.wave(X, Y, 300, true); g.shake = 1;
-    for (let k = 0; k < 22; k++) { const w = k / 22 * TAU; api.sparks(X + 60 * Math.cos(w), Y + 60 * Math.sin(w), 1, [1, 0.72, 0.3], 420); }
+    api.sfx('jam', 0); api.shake(9); api.wave(cx, cy, 300, true); g.shake = 1;
+    for (let k = 0; k < 22; k++) { const w = k / 22 * TAU; api.sparks(cx + 60 * Math.cos(w), cy + 60 * Math.sin(w), 1, [1, 0.72, 0.3], 420); }
     if (!G.demo) api.banner(AK.T('THE GEARS JAMMED!'), AK.T('A whole belt of mirrors is torn off'));
   }
   const COGS = 9;
@@ -545,7 +579,9 @@
   function exit(G, q) {
     const g = G.disco, i = D.rim(g, Math.cos(q.a1), Math.sin(q.a1));
     leave(G, q, q.a1, q.s * 0.25);
-    if (g.stage === 'dance') { if (g.hp[i]) out(G, i, 'hit', q.b); for (const j of PLATES[i].near) if (g.hp[j] === 1 && rnd() < 0.45) out(G, j, 'hit', q.b); else crack(G, j); }
+    if (g.stage === 'dance') {
+      rock(g, Math.cos(q.a1), Math.sin(q.a1), -Math.cos(q.a1), -Math.sin(q.a1)); // отдача
+      if (g.hp[i]) out(G, i, 'hit', q.b); for (const j of PLATES[i].near) if (g.hp[j] === 1 && rnd() < 0.45) out(G, j, 'hit', q.b); else crack(G, j); }
     q.b.nova = 1;
     api.sparks(q.b.x, q.b.y, 22, [1, 0.85, 0.6], 460);
     api.sfx('sling', api.pan(q.b.x));
@@ -618,7 +654,7 @@
   }
   // Пока механизм показывает себя, мяч ходит вокруг него и светит: следить за ним не надо. Отпустят его сбоку, и полетит он к ракетке
   function carry(g, b) {
-    const T1 = FALL + FREED - g.at, dx = b.x - X, dy = b.y - Y, s = Math.sign(dx * b.vy - dy * b.vx) || 1, a0 = Math.atan2(dy, dx), a1 = s > 0 ? 0.35 : Math.PI - 0.35, gap = wrap(s * (a1 - a0));
+    const T1 = FALL + FREED - g.at, [cx, cy] = D.mid(g), dx = b.x - cx, dy = b.y - cy, s = Math.sign(dx * b.vy - dy * b.vx) || 1, a0 = Math.atan2(dy, dx), a1 = s > 0 ? 0.35 : Math.PI - 0.35, gap = wrap(s * (a1 - a0));
     const all = gap + TAU * Math.max(0, Math.round((ROUNDS * T1 - gap) / TAU)), at = { x: b.x, y: b.y };
     b.precise = false; b.nova = 0;
     g.orbit.push({ b, at, t: 0, T: T1, x: b.x, y: b.y, vx: b.vx, vy: b.vy, a0, s, all, join: clamp(0.8 + Math.hypot(dx, dy) / 300, 1.2, 2.4) });
@@ -626,7 +662,7 @@
   }
   function orbit(G, dt) {
     const g = G.disco, [cx, cy] = D.mid(g);
-    if (g.stage === 'fall' && g.at < FALL - 1) for (const b of G.balls) if (!b.stuck && !b.grip && (b.vy > 0 || Math.hypot(b.x - X, b.y - Y) < AWAY + 60)) carry(g, b);
+    if (g.stage === 'fall' && g.at < FALL - 1) for (const b of G.balls) if (!b.stuck && !b.grip && (b.vy > 0 || Math.hypot(b.x - cx, b.y - cy) < AWAY + 60)) carry(g, b);
     for (const q of g.orbit) {
       q.t += dt;
       const u = Math.min(1, q.t / q.T), a = q.a0 + q.s * q.all * u, k = smooth(clamp(q.t / q.join, 0, 1)), d = 0.45 * (1 - Math.exp(-q.t / 0.45)); // ещё летит, куда летел, — и его плавно уводит на круг
@@ -643,6 +679,7 @@
     const g = G.disco;
     g.t += dt; g.at += dt;
     if (g.again && G.focus) { G.focus.clean = false; g.again = false; }
+    if (g.stage !== 'hush') sway(g, dt);
     if (g.stage !== 'hush') { g.kick *= Math.exp(-dt / CALM); g.phi += (SPIN + g.kick) * dt; }
     if (g.stage === 'fall') g.phi += lap(g.at) - lap(g.at - dt);
     if (g.fl) drift(g, dt * (g.wake ? Math.max(0, 1 - g.wake.t / T.black) : 1));
@@ -752,10 +789,10 @@
     tell(G, 'snap', AK.T('THE CHAIN SNAPPED'), AK.T('The heart holds the box in the air. Hit it from the side and it turns'));
   }
   function flying(G, dt) {
-    const g = G.disco;
+    const g = G.disco, [mx, my] = D.mid(g);
     for (const c of g.fly) {
       c.t += dt; c.a += c.w * dt; c.wa += c.w * 0.7 * dt;
-      const dx = X - c.x, dy = Y - c.y, r = Math.hypot(dx, dy) || 1;
+      const dx = mx - c.x, dy = my - c.y, r = Math.hypot(dx, dy) || 1;
       const a = g.pull * 0.8 * (R / Math.max(r, R)) ** 2;
       c.vy += (c.wet ? 60 : 620) * dt + dy / r * a * dt; c.vx += dx / r * a * dt;
       if (c.wet) { const k = Math.exp(-dt * 3); c.vx *= k; c.vy *= k; c.w *= Math.exp(-dt); }

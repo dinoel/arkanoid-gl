@@ -59,12 +59,12 @@ test('the brickwork stands still while the ball waits on the paddle', () => {
 test('the demo player digs down: the brickwork moves, new pieces arrive, the mine never ends', () => {
   const { G, frames } = mine();
   let cleared = false;
+  const m = G.mine, laid = m.idx;
   frames(90, () => { if (G.state === 'clear') cleared = true; });
-  const m = G.mine;
   assert.ok(!cleared, 'no "level cleared" in the mine');
   assert.ok(m.depth > 15, `dug down ${m.depth.toFixed(0)} m in 90 s`);
-  assert.ok(m.idx > 6, `${m.idx} pieces laid`);
-  assert.ok(m.v > 6 && m.v <= 30, `descent sped up to ${m.v.toFixed(1)} px/s`);
+  assert.ok(m.idx > laid, `${m.idx - laid} new pieces laid`);
+  assert.ok(m.v > 4 && m.v <= 20, `descent sped up to ${m.v.toFixed(1)} px/s`);
   assert.ok(G.level >= 1 && G.level <= 6, 'ball speed grows only a little with depth');
   assert.ok(G.bricks.length < 500, `${G.bricks.length} bricks kept: broken ones are dropped`);
   for (const k of G.bricks) {
@@ -82,14 +82,28 @@ function lower(G, y, x0 = 0, x1 = 720) {
 // Keeps the paddle at x: in serve it follows the input
 function park(G, x, frames) { G.input.x = x; frames(1); }
 
-test('the brickwork comes down slowly, and only a little faster with time', () => {
-  const { G, frames } = mine();
-  frames(30);
-  const m = G.mine;
-  assert.ok(m.v > 5.5 && m.v < 7, `${m.v.toFixed(1)} px/s after half a minute`);
-  m.playT = 3600;
-  frames(1 / 60);
-  assert.ok(m.v > 20 && m.v <= 27, 'never faster than 27 px/s');
+test('the brickwork comes down slowly, and only a little faster with time; slower still where bricks are small', () => {
+  for (const [big, k] of [[true, 1], [false, 0.65]]) {
+    const { G, frames } = mine();
+    G.big = big;
+    frames(30);
+    const m = G.mine;
+    assert.ok(m.v > 6 * k && m.v < 7 * k, `${m.v.toFixed(1)} px/s after half a minute`);
+    m.playT = 3600;
+    frames(1 / 60);
+    assert.ok(m.v > 15 * k && m.v <= 20 * k, 'never faster than 20 px/s');
+  }
+});
+
+test('the ship hurries over an empty field and brakes when its plates hang low over the water', () => {
+  const { G, frames } = mine(5, false), m = G.mine;
+  const at = y => {
+    lower(G, y); G.lives = 3; G.state = 'play'; G.pw.slow = 0; Object.assign(G.balls[0], { stuck: false, x: 20, y: 880, vx: 0, vy: 1 });
+    frames(1 / 60); frames(1 / 60); return m.vNow / m.v;
+  };
+  const far = at(250), near = at(500), low = at(700), last = at(790);
+  assert.ok(far > 4, `an empty field: ${far.toFixed(1)}`); assert.ok(Math.abs(near - 1) < 0.02, `as usual: ${near.toFixed(2)}`);
+  assert.ok(low < 0.7 && last < 0.25 && last > 0.1, `low over the water: ${low.toFixed(2)}, ${last.toFixed(2)}`);
 });
 
 test('a brick that lands on the paddle costs a life; the bricks around it crumble', () => {
@@ -175,7 +189,11 @@ test('in the mine the water seeps away instead of only rising', () => {
 function toBridge(AK, G, frames) {
   const m = G.mine, demo = G.demo;
   G.demo = true;
-  while (m.phase === 'ship') { m.scroll += Math.max(5, Math.min(200, (AK.Mine.toBridge(G) - 2) * AK.Mine.MPX)); frames(1 / 60); }
+  while (m.phase === 'ship') {
+    const step = Math.max(5, Math.min(200, (AK.Mine.toBridge(G) - 2) * AK.Mine.MPX));
+    if (step === 5) G.demo = demo; // the boss has to see a real player: in the demo it comes without guards
+    m.scroll += step; frames(1 / 60);
+  }
   G.demo = demo;
 }
 
@@ -188,36 +206,72 @@ test('a ship is finite: plates stop below the bridge, and when the bridge comes 
   assert.equal(m.phase, 'boss');
   assert.ok(G.boss, 'a boss in the bridge');
   const bridgeEnd = m.hullTop + m.scroll + AK.Mine.BRIDGE_H;
-  for (const k of G.bricks) if (k.alive && k.mine) assert.ok(k.y > bridgeEnd - 40, 'no plates in the bridge');
-  const s = m.scroll;
+  const plates = () => G.bricks.filter(k => k.alive && k.mine && k.ship === 0);
+  for (const k of plates()) assert.ok(k.y > bridgeEnd - 40, 'no plates in the bridge');
+  const s = m.scroll, n = plates().length, top = Math.min(...plates().map(k => k.y));
+  assert.ok(n > 10, `${n} plates are still on board`);
+  frames(0.3); assert.ok(plates().length < n && Math.min(...plates().map(k => k.y)) >= top, 'the roar shakes them off, from the bridge down');
+  frames(n * 0.035 + 1); assert.equal(plates().length, 0, 'the field is for the fight');
   frames(6, () => G.boss.born); // explosions near the bridge run in slow motion, so not a fixed three seconds
   assert.equal(m.scroll, s, 'the ship stands still during the fight');
   assert.ok(G.boss.born, 'the boss has assembled');
 });
 
-test('no boss in a bridge has a part that cannot be broken', () => {
+test('no boss in a bridge has a part that cannot be broken, and neither have its guards', () => {
   const met = new Set();
   for (let n = 0; n < 10; n++) {
     const { AK, G, frames } = mine(3, false);
     G.mine.ship = n;
     toBridge(AK, G, frames);
     met.add(G.boss.name);
-    assert.deepEqual(Array.from(G.bricks).filter(k => k.boss && G.isFixed(k)).map(k => k.kind), [], G.boss.name);
+    const hide = () => { G.dry = 0; G.lives = 5; G.state = 'play'; for (const b of G.balls) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1, idle: 0 }); };
+    assert.ok(frames(12, () => { hide(); return G.escort.list.length && G.escort.list.every(k => k.esc.here); }), G.boss.name + ': its guards have come');
+    assert.equal(G.escort.act, 1); assert.ok(G.escort.shield.on, 'and hold a shield');
+    assert.deepEqual(Array.from(G.bricks).filter(k => (k.boss || k.esc) && G.isFixed(k)).map(k => k.kind), [], G.boss.name);
   }
   assert.equal(met.size, 10, 'all ten were met');
 });
 
-test('the boss beaten, the ship falls apart, sinks, and a longer one comes down; the ship is worth a bonus and a life', () => {
+test('the fight in the bridge has three acts, as on ordinary levels: hammering at the heart does not skip one', () => {
+  const { AK, G, frames } = mine(9, false);
+  toBridge(AK, G, frames);
+  const m = G.mine, bs = G.boss, e = G.escort, acts = [];
+  assert.ok(frames(400, () => {
+    G.dry = 0; G.lives = 5; if (G.state === 'serve') G.state = 'play';
+    for (const b of G.balls) Object.assign(b, { stuck: false, x: 40, y: 800, vx: 0, vy: -1, idle: 0 });
+    if (bs.born && bs.core.alive && !bs.core.ghost && Math.floor(G.time * 60) % 30 === 0) G.damageBrick(bs.core, 1, bs.core.x, bs.core.y, 0, -500, 0.2, 0, 1, null);
+    if (e.act !== acts[acts.length - 1]) acts.push(e.act);
+    return m.phase === 'sink';
+  }), 'the boss is beaten in the end');
+  assert.deepEqual(acts.filter(Boolean), [1, 2, 3]);
+  assert.ok(!G.boss && !G.escort && !G.bricks.some(k => k.alive && (k.boss || k.esc)), 'nobody is left of the boss and its guards');
+});
+
+test('bonuses and fire on a ship are as scarce as on ordinary levels', () => {
+  const count = mode => {
+    const { AK, G } = mine(3, false); AK.Flow.skill = 0;
+    if (mode === 'classic') G.newGame(3, false, 2, 'classic');
+    G.lives = 3; const got = {}, k = G.bricks.find(q => q.alive && q.kind === 'normal'); let n = 0;
+    for (let i = 0; i < 6000; i++) { G.powerups.length = 0; Object.assign(k, { alive: true, hp: 1, maxHp: 1, plus: 0 }); G.destroyBrick(k, 0, -200, 100, false); for (const q of G.powerups) { n++; got[q.type] = 1; } G.debris.length = 0; G.bricks = [k]; }
+    return { n, got, G };
+  };
+  const ship = count('mine'), sea = count('classic');
+  assert.ok(ship.n > 100 && Math.abs(ship.n / sea.n - 1) < 0.35, `${ship.n} on a ship, ${sea.n} on a level`);
+  assert.ok(!ship.got.life, 'a life is for the ship itself');
+  const { G } = ship, b = G.balls[0];
+  b.heat = b.burn = 0; G.ignite(b, 5, 9); assert.deepEqual([b.heat, b.burn], [5, 0], 'fire is a charge for a few bricks, not for seconds'); assert.ok(G.lit(b));
+});
+
+test('the boss beaten, the ship sinks, and a longer one comes down; the ship is worth a bonus and a life', () => {
   const { AK, G, frames } = mine(1, false);
   const m = G.mine;
   const music = [];
   AK.A.scene = (name, o) => music.push(name + (o.stage ? ' ' + o.stage : ''));
   G.input.fire = true;
   toBridge(AK, G, frames);
-  G.tune(); // на пути к рубке была демо-игра, а она музыку не просит
   const lives = G.lives, len0 = m.bow - m.hullTop, foe = 'boss' + AK.Seas.of(G.boss.kind);
   G.destroyBrick(G.boss.core, 0, 0, 1, false);
-  assert.ok(frames(15, () => m.phase === 'sink'), 'the ship falls apart and goes down');
+  assert.ok(frames(15, () => m.phase === 'sink'), 'the ship goes down');
   assert.equal(G.boss, null, 'the boss is gone');
   assert.ok(!G.bricks.some(k => k.alive && k.mine && k.ship === 0), 'nothing is left of the first ship');
   assert.equal(G.lives, Math.min(lives + 1, 6), 'a life for the ship');

@@ -285,7 +285,7 @@
     }
     if (f.power === 'sticky' && !f.G.cav) { AK.Sticky.toss(f.G, b, f); return; }
     if (f.power !== 'fire') return;
-    if (f.G.sea) f.G.ignite(b, f.G.HEAT); else f.G.pw.fire = Math.max(f.G.pw.fire, FIRE_T);
+    if (f.G.sea || f.G.mine) f.G.ignite(b, f.G.HEAT); else f.G.pw.fire = Math.max(f.G.pw.fire, FIRE_T);
     api.sparks(b.x, b.y, 22, POWER_COL.fire, 380, 0, -1, 1);
   };
   function up(G, b, n) {

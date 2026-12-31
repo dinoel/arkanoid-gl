@@ -101,9 +101,9 @@ test('ракетка-зеркало: угол падения равен углу
   const e = call('beam', 1); assert.ok(said.includes('THE PADDLE IS A MIRROR')); assert.equal(e.lamp.row, 0);
   const p = G.paddle; at(480); const q = L.ray(G, e), fall = Math.atan2(p.x - e.lamp.bx, q.y - e.lamp.by); assert.ok(Math.abs(fall - Math.atan2(q.dx, -q.dy)) < 1e-9 && q.dy < 0);
   // ведём так, чтобы луч шёл в середину
-  const sum = () => g.hp.reduce((a, v) => a + v, 0), mid = (D.X * (q.y - e.lamp.by) + e.lamp.bx * (q.y - D.Y)) / (2 * q.y - e.lamp.by - D.Y);
-  secs(1.3, () => { at(mid); }); assert.equal(sum(), 2 * D.N, 'сначала лампа только поворачивается');
-  secs(4, () => { at(mid); }); const n = 2 * D.N - sum(); assert.ok(n >= 8 && n <= 20, 'за четыре секунды: ' + n); assert.ok(Math.hypot(e.spot[0] - D.X, e.spot[1] - D.Y) < 60 && e.cells.length);
+  const sum = () => g.hp.reduce((a, v) => a + v, 0), mid = () => { const [cx, cy] = D.mid(g); return (cx * (q.y - e.lamp.by) + e.lamp.bx * (q.y - cy)) / (2 * q.y - e.lamp.by - cy); }; // шар качается — и луч за ним
+  secs(1.3, () => { at(mid()); }); assert.equal(sum(), 2 * D.N, 'сначала лампа только поворачивается');
+  secs(4, () => { at(mid()); }); const n = 2 * D.N - sum(); assert.ok(n >= 8 && n <= 20, 'за четыре секунды: ' + n); { const [cx, cy] = D.mid(g); assert.ok(Math.hypot(e.spot[0] - cx, e.spot[1] - cy) < 60 && e.cells.length); }
   secs(0.2, () => { at(60); }); const m = sum(); secs(1.5, () => { at(60); }); assert.equal(e.spot, null); assert.equal(sum(), m, 'мимо шара — ничего');
   assert.ok(secs(9, () => !g.now));
 });
@@ -111,8 +111,8 @@ test('ракетка-зеркало: угол падения равен углу
 test('люстра: сбил — радуга и трещины; не сбил — падает в воду и глушит только того, кто рядом', () => {
   for (const [near, side] of [[true, 1], [false, 1], [true, -1]]) {
     const { G, D, L, g, call, secs, heard } = start(), at = x => { G.input.active = true; G.input.x = x; G.paddle.x = x; }, x0 = D.X + side * L.LAMP.x;
-    const e = call('lustre', side); let still = 0;
-    assert.ok(secs(L.LAMP.down + L.LAMP.swing + 0.3, () => { at(near ? x0 : D.X - side * 200); still = Math.max(still, Math.abs(e.x - x0)); return e.fall; }), 'сорвалась'); assert.ok(still > 35, 'раскачалась на ' + still); assert.ok(heard.filter(s => s === 'jingle').length >= 3);
+    const e = call('lustre', side); let still = 0; g.sw.k = 1; g.sw.o = 34; // шар качается вовсю — к приходу люстры притихнет
+    assert.ok(secs(L.LAMP.down + L.LAMP.swing + 0.3, () => { at(near ? x0 : D.X - side * 200); still = Math.max(still, Math.abs(e.x - x0)); if (e.t > L.LAMP.down) { const [cx, cy] = D.mid(g); assert.ok(Math.hypot(e.x - cx, e.y - cy) > D.R + L.LAMP.r - 8, 'задела шар: ' + Math.hypot(e.x - cx, e.y - cy).toFixed(0)); } return e.fall; }), 'сорвалась'); assert.ok(still > 35, 'раскачалась на ' + still); assert.ok(heard.filter(s => s === 'jingle').length >= 3);
     assert.ok(L.target(g), 'и в полёте можно сбить');
     assert.ok(secs(3, () => { at(near ? x0 : D.X - side * 200); return e.done; })); assert.ok(e.done - e.fall > 0.9, 'падает ' + (e.done - e.fall).toFixed(2) + ' с — успеешь отойти'); assert.ok(heard.includes('crash'));
     assert.equal(G.paddle.stun > 0, near, `ракетка в ${Math.abs(G.paddle.x - e.x) | 0} px`); assert.equal(D.N - g.left, 0); assert.ok(secs(3, () => !g.now));

@@ -29,7 +29,7 @@ function open(d) {
   run(6, () => !bs.daze);
 }
 
-test('свита есть только у боссов «Классики»: в меню, на кораблях и на обычных уровнях её нет', () => {
+test('свита есть у боссов «Классики» и кораблей (mine.test.cjs): в меню, на обычных уровнях и на корабле до рубки её нет', () => {
   for (const [mode, level, demo] of [['classic', 4, true], ['classic', 5, false], ['mine', 1, false], ['puzzle', 3, false]]) {
     const G = game(3).G;
     G.newGame(3, demo, level, mode);

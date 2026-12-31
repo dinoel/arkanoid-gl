@@ -11,8 +11,8 @@
 //   lustre — люстра. Раскачивается на цепи всё сильнее. Сбил — по залу радуга. Не сбил — рухнет в воду и оглушит, если стоишь рядом.
 (function (AK) {
   const { U, P } = AK, { clamp, TAU, smooth, lerp } = U;
-  const D = AK.Disco, { X, Y, R, N, ROWS, PLATES, BELTS } = D;
-  const BEAT = 60 / 112;                                                          // доля вальса, с: все гости двигаются под музыку
+  const D = AK.Disco, { X, R, N, ROWS, PLATES, BELTS } = D;
+  const BEAT = 60 / D.BPM;                                                       // доля вальса, с: все гости двигаются под музыку
   const GOOD = ['ghosts', 'beam'], BAD = ['octo', 'lustre'], ALL = [...GOOD, ...BAD];
   const DANCE = { rise: 1.8, stay: 19, fade: 1.6, turn: 6 * BEAT, lap: 24 * BEAT, x: 360, y: 776, rx: 212, ry: 66, tall: 84, r: 44, spin: 0.75, rest: 1.3 }; // y, ry — где ступают; tall — от пояса до пола
   const DJ = { warn: 1.7, rise: 0.9, work: 20 * BEAT, sink: 0.9, x: 214, y: 760, s: 1.22, deep: 152, r: 60, amp: 0.42, home: 0.95 };   // y — уровень воды, deep — на сколько он под ней прячется
@@ -93,14 +93,14 @@
   // Куда бросить: пробуем направления и берём то, где зеркала целее всего
   const try1 = { x: 0, y: 0, vx: 0, vy: 0 };
   function aimed(G, b) {
-    const g = G.disco, v = K().api.speed(), mid = Math.atan2(Y - b.y, X - b.x), wide = Math.asin(Math.min(0.95, R / Math.hypot(X - b.x, Y - b.y))), h = 1 / 120;
+    const g = G.disco, v = K().api.speed(), [mx, my] = D.mid(g, Math.max(0, Math.hypot(X - b.x, D.Y - b.y) - R) / v), mid = Math.atan2(my - b.y, mx - b.x), wide = Math.asin(Math.min(0.95, R / Math.hypot(mx - b.x, my - b.y))), h = 1 / 120;
     let best = -1, way = mid;
     for (let i = 0; i <= 24; i++) {
       const a = mid + wide * 0.86 * (i / 12 - 1);
       Object.assign(try1, { x: b.x, y: b.y, vx: v * Math.cos(a), vy: v * Math.sin(a) });
       for (let k = 0; k < 260; k++) {
         D.turn(G, try1, h, k * h); try1.x += try1.vx * h; try1.y += try1.vy * h;
-        const dx = try1.x - X, dy = try1.y - Y, r = Math.hypot(dx, dy);
+        const [cx, cy] = D.mid(g, k * h), dx = try1.x - cx, dy = try1.y - cy, r = Math.hypot(dx, dy);
         if (r > R + b.r) continue;
         const p = PLATES[D.rim(g, dx / r, dy / r, k * h)], s = 3 * g.hp[p.id] + p.near.reduce((n, j) => n + g.hp[j], 0) - Math.abs(i - 12) * 0.05;
         if (g.hp[p.id] && s > best) { best = s; way = a; }
@@ -144,8 +144,9 @@
       const last = q.t;
       q.t += dt; q.a += dt * 26;
       const p = Math.min(1, q.t / CUT.fly), s = smooth(p), c = (q.t - CUT.fly) / CUT.saw;
-      if (c <= 0) { q.x = lerp(q.x0, X + e.side * q.r, s); q.y = lerp(q.y0, q.y1, s) - 120 * Math.sin(Math.PI * p); }
-      else { q.x = X + e.side * q.r * (1 - 2 * c); q.y = q.y1 + (c > 1 ? 160 * (c - 1) ** 2 : 0); if (c < 1) api.sparks(q.x, q.y, 2, [1, 0.85, 0.6], 340); }
+      const [cx, cy] = D.at(g, e.side * q.r * (1 - 2 * Math.max(0, c)), q.y1); // шар качается — и она режет его наклонно
+      if (c <= 0) { q.x = lerp(q.x0, cx, s); q.y = lerp(q.y0, cy, s) - 120 * Math.sin(Math.PI * p); }
+      else { q.x = cx; q.y = cy + (c > 1 ? 160 * (c - 1) ** 2 : 0); if (c < 1) api.sparks(q.x, q.y, 2, [1, 0.85, 0.6], 340); }
       if (last < CUT.fly && q.t >= CUT.fly) saw(G, q, e.side);
       if (q.t > CUT.fly + CUT.saw + CUT.gone) e.disc = null;
     }
@@ -177,7 +178,7 @@
     // срежет пояс, где зеркал больше всего
     const full = r => { let n = 0; for (let k = 0; k < r.n; k++) n += g.hp[r.at + k] > 0; return n; };
     const r = ROWS.slice(2, BELTS - 2).reduce((a, q) => (full(q) > full(a) ? q : a));
-    e.disc = { x0: e.x - e.side * 32, y0: DJ.y - 36, x: e.x, y: DJ.y - 36, y1: Y - R * Math.sin(r.lat), r: R * Math.cos(r.lat), b: r.b, t: 0, a: 0 };
+    e.disc = { x0: e.x - e.side * 32, y0: DJ.y - 36, x: e.x, y: DJ.y - 36, y1: R * Math.sin(r.lat), r: R * Math.cos(r.lat), b: r.b, t: 0, a: 0 };
     G.score += 1000; api.popup(e.x, 1000, 1, [1, 0.8, 0.4], DJ.y - 90);
     api.sfx('scratch', api.pan(e.x), 2); api.shake(6);
     if (!G.demo) api.banner(AK.T('THE RECORD FLIES!'), AK.T('It cuts off a whole belt of mirrors'));
@@ -185,8 +186,8 @@
   function saw(G, q, side) { // зеркала отлетают там, где она сейчас
     const { api } = K(), g = G.disco, r = ROWS[q.b];
     if (g.stage !== 'dance') return;
-    for (let k = 0; k < r.n; k++) g.queue.push({ i: r.at + k, t: CUT.saw * clamp((1 - side * (D.spot(g, PLATES[r.at + k])[0] - X) / q.r) / 2, 0, 1), how: 'belt' });
-    api.wave(X, Y - R * Math.sin(r.lat), 260, true); api.shake(9); g.shake = 1; api.sfx('choke', 0);
+    for (let k = 0; k < r.n; k++) g.queue.push({ i: r.at + k, t: CUT.saw * clamp((1 - side * (D.spot(g, PLATES[r.at + k])[0] - D.mid(g)[0]) / q.r) / 2, 0, 1), how: 'belt' });
+    api.wave(...D.at(g, 0, R * Math.sin(r.lat)), 260, true); api.shake(9); g.shake = 1; api.sfx('choke', 0);
   }
 
   // ---------- Зеркальная ракетка ----------
@@ -194,15 +195,15 @@
   L.ray = (G, e) => { const p = G.paddle, y = p.y - p.r, dx = p.x - e.lamp.bx, dy = e.lamp.by - y, l = Math.hypot(dx, dy); return { x: p.x, y, dx: dx / l, dy: dy / l }; };
   // Какое зеркало на лицевой стороне шара видно в точке (x, y); −1 — мимо шара
   L.plate = (g, x, y) => {
-    const s = (Y - y) / R;
+    const [lx, ly] = D.of(g, x, y), s = ly / R;
     if (Math.abs(s) >= 1) return -1;
-    const lat = Math.asin(s), q = (x - X) / (R * Math.cos(lat));
+    const lat = Math.asin(s), q = lx / (R * Math.cos(lat));
     return Math.abs(q) >= 1 ? -1 : D.cell(clamp(Math.floor((Math.PI / 2 - lat) / Math.PI * BELTS), 0, BELTS - 1), Math.asin(q) - g.phi);
   };
   function beam(G, e, dt) {
     const { api, rnd, crack, out } = K(), g = G.disco, live = e.t > RAY.warn && e.t < RAY.warn + RAY.stay && G.state === 'play';
     e.on += ((live ? 1 : 0) - e.on) * (1 - Math.exp(-dt * 6));
-    const q = L.ray(G, e), m = (X - q.x) * q.dx + (Y - q.y) * q.dy, off = (X - q.x) * q.dy - (Y - q.y) * q.dx;
+    const q = L.ray(G, e), [cx, cy] = D.mid(g), m = (cx - q.x) * q.dx + (cy - q.y) * q.dy, off = (cx - q.x) * q.dy - (cy - q.y) * q.dx;
     e.spot = null;
     if (Math.abs(off) < R * 0.96 && m > 0) { const c = m - 0.3 * Math.sqrt(R * R - off * off); e.spot = [q.x + q.dx * c, q.y + q.dy * c, m - Math.sqrt(R * R - off * off)]; }
     e.cells.length = 0;
@@ -265,7 +266,7 @@
     for (let k = 0; k < 30; k++) { const a = k / 30 * TAU; api.sparks(e.x + 20 * Math.cos(a), e.y + 20 * Math.sin(a), 1, U.hsl(k / 30, 0.9, 0.65), 360); }
     e.bits = Array.from({ length: 26 }, () => { const a = rnd() * TAU, s = rnd.range(60, 260); return { x: e.x, y: e.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 120, w: rnd.range(-6, 6), a: rnd() * TAU, s: rnd.range(3, 7), h: rnd() }; });
     // подвески долетают до шара: по нему бегут трещины
-    const c = PLATES.filter(p => g.hp[p.id] === 2 && (D.spot(g, p)[0] - X) * e.side > 20 && D.spot(g, p)[2] > 0);
+    const c = PLATES.filter(p => g.hp[p.id] === 2 && (D.spot(g, p)[0] - D.mid(g)[0]) * e.side > 20 && D.spot(g, p)[2] > 0);
     for (let k = 0; k < 12 && c.length; k++) crack(G, c.splice(Math.floor(rnd() * c.length), 1)[0].id, true);
     if (!G.demo) api.banner(AK.T('RAINBOW'), AK.T('The crystals crack the mirrors of the ball'));
   }

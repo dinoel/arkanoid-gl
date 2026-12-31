@@ -66,7 +66,7 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   assert.equal(await evaluate("AK.Draw.frame(AK.G.time), document.getElementById('gl').getContext('webgl2').getError()"), 0, 'поле рисуется без ошибок WebGL');
 
   // ---- Блеск кирпичей и приподнятые прожекторы ----
-  // На обычном уровне картинка кирпичей меняется, но не разгорается; у босса и в головоломке всё как было
+  // На обычном уровне картинка кирпичей меняется, но не разгорается, и на корабле блестят так же; у босса и в головоломке всё как было
   const gloss = await evaluate(`(() => {
     const G = AK.G, { R } = AK, gl = document.getElementById('gl').getContext('webgl2'), up = G.update, show = AK.Show.update, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, q = h >> 1, out = { start: R.shine };
     const look = on => { R.shine = on; for (let i = 0; i < 16; i++) AK.Draw.frame(5); const px = new Uint8Array(w * q * 4); gl.readPixels(0, h - q, w, q, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
@@ -81,6 +81,7 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
     AK.play('classic', { seed: 7, level: 34, score: 0, lives: 3 }); out.up.push(tilt());
     AK.play('classic', { seed: 7, level: 4, score: 0, lives: 3 }); out.up.push(tilt()); out.boss = R.gloss;
     AK.playPuzzle(0); out.up.push(tilt()); out.puzzle = R.gloss;
+    AK.play('mine'); for (let i = 0; i < 30; i++) up.call(G, 1 / 60); out.ship = [tilt(), R.gloss];
     R.shine = false; AK.play('classic', { seed: 7, level: 11, score: 0, lives: 3 }); out.up.push(tilt()); out.error = gl.getError();
     R.shine = true; R.giOn = lit; G.update = up; AK.Show.update = show; AK.play('classic', { seed: 7, level: 1, score: 0, lives: 3 }); return out;
   })()`);
@@ -88,6 +89,7 @@ withBrowser('sky', '/index.html', async ({ tab, evaluate, ready, sleep, out }) =
   assert.ok(gloss.on && gloss.part > 0.02 && gloss.part < 0.5, 'кирпичи отражают свет: ' + JSON.stringify(gloss));
   assert.ok(gloss.more > 0.9 && gloss.more < 1.15 && gloss.still < 0.01, 'без засветки и мигания: ' + JSON.stringify(gloss));
   assert.deepEqual([gloss.boss, gloss.puzzle, gloss.error], [false, false, 0]);
+  assert.deepEqual(gloss.ship, [1, true], 'на корабле — как на обычном уровне');
   assert.deepEqual(gloss.up, [1, 0, 0, 0, 0], 'прожекторы приподняты на обычном уровне, но не в темноте, не у босса, не в головоломке и не с ?shine=0');
 
   // ---- Луч прожектора ----

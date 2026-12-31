@@ -1346,7 +1346,7 @@
       // При входе в фокус фиксируем свет у мяча. Пока физика стоит, обновляем
       // карту раз в четыре кадра ради цветомузыки. У самого прицела полная частота.
       const aim = g.focus?.aim;
-      R.gloss = R.shine && !!g.sea && !g.boss; // только обычные уровни
+      R.gloss = R.shine && !!(g.sea || g.mine) && !g.boss; // обычные уровни и корабли
       const updateGI = R.beginGI(sx, sy, aim ? (aim.lit ? 4 : 1) : R.giEvery);
       if (aim && updateGI) aim.lit = true;
       const p = g.paddle, dt = clamp(t - prevT, 0, 0.05);

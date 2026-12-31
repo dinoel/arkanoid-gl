@@ -4,7 +4,7 @@
 // шар рисуется простыми плитками.
 (function (AK) {
   const { U } = AK, { clamp, TAU, lerp, smooth } = U;
-  const D = AK.Disco, Q = AK.DiscoGL, R = AK.R, { X, Y, N, BELTS, ROUND, PLATES, RING, CORE } = D, RAD = D.R;
+  const D = AK.Disco, Q = AK.DiscoGL, R = AK.R, { X, Y, N, CEIL: TOP, BELTS, ROUND, PLATES, RING, CORE } = D, RAD = D.R;
   const W = AK.DiscoDraw = {};
   const byte = v => (v <= 0 ? 0 : v >= 1 ? 255 : (v * 255 + 0.5) | 0);
   const diff = a => a - TAU * Math.round(a / TAU);
@@ -18,7 +18,7 @@
   const FRONT = 2.6, HIGH = 3.4;
   const e = {
     v0: 0, v1: 960, t: 0, phi: 0, on: 0, black: 0, dawn: 0, n: 0, l: new Float32Array(Q.LAMPS * 3), bm: new Float32Array(Q.LAMPS * 4), c: new Float32Array(Q.LAMPS * 3), nb: 0, b: new Float32Array(Q.BALLS * 4), bc: new Float32Array(Q.BALLS * 3),
-    sea: [0, 0, 0], lamp: [0, 0, 0], ball: [0, 0, 0], lens: new Float32Array(4), warp: [0, 0], inside: new Float32Array(4), mid: [X, Y], dx: 0, dy: 0, show: 0, rain: 0,
+    sea: [0, 0, 0], lamp: [0, 0, 0], ball: [0, 0, 0], lens: new Float32Array(4), warp: [0, 0], inside: new Float32Array(4), mid: [X, Y], lean: [1, 0], lu: new Float32Array(Q.LAMPS * 3), bu: new Float32Array(Q.LAMPS * 4), dx: 0, dy: 0, show: 0, rain: 0,
     // шкатулка: как стоит механизм (disco-works.js), свет зала и прожекторы для металла; лампа внутри — карта и цвет
     wk: { seen: false, run: 0, frame: [1, 0, 0, 0, 1, 0, 0, 0, 1], zoom: 1, has: 0, gears: [], loose: [], core: 0, snap: 0, twist: 0, pinch: 0, lamp: 0, pulse: 0, warm: [1, 0.66, 0.3], hall: 0, shell: 1, wheel: true }, mo: [0, 0, 0], mc: new Float32Array(16), lc: [0, 0, 0], bend: 0, haze: 0,
   };
@@ -28,7 +28,7 @@
   function scene(G, t) {
     const g = G.disco, w = g.wake, on = g.lit * (1 - g.out) * (w ? (w.t < D.T.burst ? 1 - ease(w.t / D.T.black) : ease((w.t - D.T.burst) / 0.6)) : 1);
     e.on = on; e.black = w && w.t < D.T.burst ? ease(w.t / D.T.black) : 0; e.v0 = R.top; e.v1 = R.bottom; e.t = t; e.phi = g.phi % TAU;
-    [e.mid[0], e.mid[1]] = D.mid(g);
+    [e.mid[0], e.mid[1]] = D.mid(g); const lean = D.lean(g); e.lean[0] = Math.cos(lean); e.lean[1] = Math.sin(lean);
     e.dawn = w ? ease((w.t - D.T.burst - 0.3) / 3.6) : 0;
     e.rain = AK.Disco.Guests.rainbow(g);
     e.n = 0;
@@ -36,7 +36,7 @@
     if (whole && g.out < 0.98) for (const q of G.spots) {
       const th = Math.atan2(e.mid[1] - q.by, e.mid[0] - q.bx), off = away(q) * Math.sin(q.a - th) / RAD;
       if (q.helm > 0.02 || !q.duty || !(q.soft > 0.08) || Math.abs(off) > 1.1 + WIDE || e.n >= Q.LAMPS) continue;
-      const z = q.row < 0 ? HIGH : FRONT, x = (q.bx - X) / 100, y = (Y - q.by) / 100, l = Math.hypot(x, y, z), n = e.n++, i = n * 3;
+      const z = q.row < 0 ? HIGH : FRONT, x = (q.bx - e.mid[0]) / 100, y = (e.mid[1] - q.by) / 100, l = Math.hypot(x, y, z), n = e.n++, i = n * 3;
       e.l[i] = x / l; e.l[i + 1] = y / l; e.l[i + 2] = z / l;
       e.bm[n * 4] = -Math.sin(th); e.bm[n * 4 + 1] = -Math.cos(th); e.bm[n * 4 + 2] = off; e.bm[n * 4 + 3] = WIDE;
       const k = 2.1 * q.soft * on * (1 - 0.6 * e.dawn), m = q.c; // в финале зал залит рассветом: пятнам хватает и меньшего
@@ -46,8 +46,13 @@
     if (g.out > 0.02 && whole) for (const b of G.balls) {
       if (b.grip || e.n >= Q.LAMPS) continue;
       e.bm.set([0, 0, 0, 9], e.n * 4);
-      const x = (b.x - X) / 100, y = (Y - b.y) / 100, z = 0.9, l = Math.hypot(x, y, z), i = e.n++ * 3, k = 3.4 * g.out / (0.7 + 0.12 * l * l);
+      const x = (b.x - e.mid[0]) / 100, y = (e.mid[1] - b.y) / 100, z = 0.9, l = Math.hypot(x, y, z), i = e.n++ * 3, k = 3.4 * g.out / (0.7 + 0.12 * l * l);
       e.l[i] = x / l; e.l[i + 1] = y / l; e.l[i + 2] = z / l; e.c[i] = k; e.c[i + 1] = 0.9 * k; e.c[i + 2] = 0.72 * k;
+    }
+    // те же лампы, какими они были бы, виси шар ровно (disco-gl.js u_lean)
+    const [c0, s0] = e.lean;
+    for (let n = 0; n < e.n; n++) for (const [to, from, i] of [[e.lu, e.l, n * 3], [e.bu, e.bm, n * 4]]) {
+      to[i] = from[i] * c0 + from[i + 1] * s0; to[i + 1] = from[i + 1] * c0 - from[i] * s0; to[i + 2] = from[i + 2]; if (to === e.bu) to[i + 3] = from[i + 3];
     }
     // мячи отражаются в зеркалах
     e.nb = 0;
@@ -99,7 +104,7 @@
     // Пространство внутри скручивается от завода, от мяча у сердца и от лопнувшего витка: всё сцеплённое вместе
     const dive = q?.core ? (q.back ? 1 - u : Math.sin(Math.PI * 0.5 * u)) : 0, sway = 0.5 * (1 - g.snap) * Math.sin(g.snap * 14) * (g.snap < 1 ? 1 : 0), coils = clamp(g.core - (CORE - 3), 0, 3);
     let has = 0; for (const o of g.gears) if (o.hp > 0 && !o.move) has |= 1 << o.at;
-    Object.assign(k, { seen: open > 0 || bare > 0, run: g.run, frame: D.frame(g), zoom: D.zoom(g), has: has >>> 0, gears: g.gears, loose: g.loose, core: back ? 3 : coils, snap: g.snap < 1 && g.core >= CORE - 3 ? Math.max(0.001, g.snap) : 0, twist: 0.75 * breath + 0.7 * dive + sway, pinch: 0.22 * breath + 0.26 * dive, lamp, hall: lerp(0.34, 0.8, Math.max(bare, open)), shell: 1 - bare, wheel: back || g.stage !== 'ring' });
+    Object.assign(k, { seen: open > 0 || bare > 0, run: g.run, frame: D.frame(g), plumb: D.plumb(g), zoom: D.zoom(g), has: has >>> 0, gears: g.gears, loose: g.loose, core: back ? 3 : coils, snap: g.snap < 1 && g.core >= CORE - 3 ? Math.max(0.001, g.snap) : 0, twist: 0.75 * breath + 0.7 * dive + sway, pinch: 0.22 * breath + 0.26 * dive, lamp, hall: lerp(0.34, 0.8, Math.max(bare, open)), shell: 1 - bare, wheel: back || g.stage !== 'ring' });
     const deep = q?.core ? Math.max(0.55, Math.hypot(q.at.x - e.mid[0], q.at.y - e.mid[1]) / RING) : 1, show = q ? (q.back ? (1 - u) * 6 : q.core ? u * 8 : Math.min(u * 8, (1 - u) * 8)) : 0; // глубже — меньше: он дальше от нас, а пространство сжато
     e.inside.set(q ? [(q.at.x - e.mid[0]) / RAD, (e.mid[1] - q.at.y) / RAD, Math.min(1, show), 0.068 * deep] : [0, 0, 0, 0]);
     const far = lerp(0.35, 1, bare); // сквозь дыры прожекторы достают до механизма слабо
@@ -177,11 +182,11 @@
     if (g.stage === 'fall') for (const p of PLATES) { // скорлупа осыпается: каждое зеркало — в свой срок, кувыркаясь, в воду
       const u = g.at - falls(p.id), v = u - 0.2;
       if (v > 0 && p.id % 3 === 0) { // и обломки рёбер
-        const [x0, y0, z0] = D.spot(g, p), x = x0 + ((x0 - X) * 0.4 + 60 * (own(p.id, 9) - 0.5)) * v, y = y0 + 430 * v * v, s = G.surfAt(clamp(x, G.L, G.R));
+        const [x0, y0, z0] = D.spot(g, p), x = x0 + ((x0 - e.mid[0]) * 0.4 + 60 * (own(p.id, 9) - 0.5)) * v, y = y0 + 430 * v * v, s = G.surfAt(clamp(x, G.L, G.R));
         if (y < s) tile(x, y, z0 / 100, 4.2, v * (own(p.id, 3) - 0.5) * 9, v * (3 + 4 * own(p.id, 8)), 0.3 + 0.6 * own(p.id, 2), 0, 0.55, clamp((s - y) / 24, 0, 1));
       }
       if (u <= 0 || !g.ruin[p.id]) continue;
-      const [x0, y0, z0] = D.spot(g, p), x = x0 + ((x0 - X) * 0.55 + 50 * (own(p.id, 5) - 0.5)) * u, y = y0 - 40 * own(p.id, 6) * u + 430 * u * u, s = G.surfAt(clamp(x, G.L, G.R));
+      const [x0, y0, z0] = D.spot(g, p), x = x0 + ((x0 - e.mid[0]) * 0.55 + 50 * (own(p.id, 5) - 0.5)) * u, y = y0 - 40 * own(p.id, 6) * u + 430 * u * u, s = G.surfAt(clamp(x, G.L, G.R));
       if (y < s) tile(x, y, z0 / 100, 8.5, u * (own(p.id, 7) - 0.5) * 7, u * (2 + 5 * own(p.id, 8)), own(p.id, 4) * 0.8 + 0.1, 0, p.id === g.gold && !g.got ? 1 : 0, (z0 < 0 ? 0.6 : 1) * clamp((s - y) / 24, 0, 1));
     }
     if (w && w.t > D.T.burst) for (const p of PLATES) { // обратно: из точки — каждое на своё место
@@ -215,23 +220,24 @@
     if (front) turnkey(wand);
   };
   // На чём висит: цепь от потолка, над шаром — ключ. Лопнула — огрызок ещё качается под потолком
-  const TOP = 26;
   function rod(g, t) {
     const home = !g.fl && !(g.stage === 'fall' && g.at >= D.SHOW.snap), wound = g.stage === 'fall' ? clamp((g.at - D.SHOW.creak) / (D.SHOW.snap - D.SHOW.creak), 0, 1) : 0, end = D.LINK;
     const swing = home ? 0 : 0.62 * Math.exp(-0.42 * g.chain) * Math.sin(3.4 * g.chain) + 0.05 * Math.sin(1.1 * t);
     R.lit(0);
+    // висит — тянется к ключу и чуть прогибается, отставая от шара; весу на ней много
+    const lean = home ? D.lean(g) : 0, bow = home ? 2.6 * Math.sin(D.SWAY * g.sw.t + 0.9) * Math.min(1, Math.abs(lean) * 12) : 0, lc = Math.cos(lean), ls = Math.sin(lean);
     let x = X, y = TOP;
     const n = Math.round((end - TOP) / 5.2), step = (end - TOP) / n;
     for (let i = 0; i <= n; i++) {
-      const u = i / n, a = swing * (0.35 + 0.9 * u), dx = home ? 0.7 * Math.sin(i * 1.3) + 2.4 * wound * wound * Math.sin(Math.PI * u) * Math.sin(t * 83) : 0, flat = i % 2;
+      const u = i / n, a = swing * (0.35 + 0.9 * u), dx = home ? 0.7 * Math.sin(i * 1.3) + 2.4 * wound * wound * Math.sin(Math.PI * u) * Math.sin(t * 83) + bow * Math.sin(Math.PI * u) : 0, flat = i % 2;
       R.color(0.17, 0.14, 0.09, 1); R.disc(x + dx, y, flat ? 3.0 : 4.2); R.color(0.52, 0.43, 0.26, 0.85); R.disc(x + dx - 1.2, y - 1, flat ? 1.2 : 1.7);
       if (!flat) { R.color(0.05, 0.05, 0.05, 0.9); R.disc(x + dx, y + 0.4, 1.3); }
-      x += step * Math.sin(a); y += step * Math.cos(a);
+      if (home) { x += step * ls; y += step * lc; } else { x += step * Math.sin(a); y += step * Math.cos(a); }
     }
     if (g.fl) return;
-    const q = D.keyNow(g), top = q.y + D.KEY.up;
+    const q = D.keyNow(g), at = D.at(g, 0, RAD + 2), hi = D.at(g, 0, RAD + 6);
     if (!(g.wake && g.wake.t > D.T.burst)) key(q.x, q.y, D.KEY.hang, q.m, 1);
-    R.lit(0); R.color(0.16, 0.13, 0.09, 1); R.disc(q.x, top - 2, 12); R.color(0.55, 0.45, 0.27, 0.7); R.disc(q.x - 3, top - 6, 4.6);
+    R.lit(0); R.color(0.16, 0.13, 0.09, 1); R.disc(at[0], at[1], 12); R.color(0.55, 0.45, 0.27, 0.7); R.disc(hi[0] - 3, hi[1], 4.6);
   }
   // Парит — и ключ крутится вместе с ним: к нам — крупнее, от нас — мельче и глуше
   const turnkey = q => key(q.x, q.y, D.KEY.hang * (1 + 0.10 * q.z / RING), q.m, 1);
@@ -295,9 +301,13 @@
   };
   // Он же — для теней в самих лучах (shadows.js)
   const body = { x: X, y: Y, rad: RAD, alive: true, kind: 'disco', world: new Float32Array(48), n: 24 };
-  for (let i = 0; i < 24; i++) { body.world[i * 2] = X + RAD * Math.cos(i / 24 * TAU); body.world[i * 2 + 1] = Y + RAD * Math.sin(i / 24 * TAU); }
   const one = [body], none = [];
-  W.solid = G => (G.disco.wake || shone(G.disco) > 0.5 ? none : one);
+  W.solid = G => {
+    if (G.disco.wake || shone(G.disco) > 0.5) return none;
+    [body.x, body.y] = D.mid(G.disco);
+    for (let i = 0; i < 24; i++) { body.world[i * 2] = body.x + RAD * Math.cos(i / 24 * TAU); body.world[i * 2 + 1] = body.y + RAD * Math.sin(i / 24 * TAU); }
+    return one;
+  };
   // Завод гнёт пространство вокруг шара (renderer.js, композит)
   const rift = { x: X, y: Y, r: 0, twist: 0, pinch: 0, wave: 0, t: 0 };
   W.rift = (G, t) => {
@@ -328,7 +338,7 @@
       return;
     }
     rod(g, t);
-    R.lit(0); R.color(0.02, 0.025, 0.04, 1); R.disc(X, Y, RAD);
+    R.lit(0); R.color(0.02, 0.025, 0.04, 1); R.disc(...D.mid(g), RAD);
     for (const p of PLATES) {
       const [x, y, z] = D.spot(g, p);
       if (z < 6 || !g.hp[p.id]) continue;

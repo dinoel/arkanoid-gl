@@ -70,6 +70,29 @@ test('сначала темно и тихо; первый удар включа�
   assert.ok(D.done({ disco: g }) > 0);
 });
 
+test('шар качается на цепи: ровно два такта туда и обратно, от удара сильнее, а в темноте и перед обвалом висит неподвижно', () => {
+  const { D, g, secs, shoot } = start(), off = () => D.mid(g)[0] - D.X, rope = D.Y - D.CEIL, beat = 60 / D.BPM;
+  secs(2); assert.equal(off(), 0, 'до первого удара не шелохнётся');
+  assert.ok(shoot(-Math.PI / 2)); let far = 0; secs(3, () => { far = Math.max(far, Math.abs(off())); }); assert.ok(far > 4, 'разошёлся'); g.next = 1e8;
+  secs(5); g.sw.o = g.sw.v = 0; far = 0; const turns = []; let was = off();
+  secs(20, () => { const x = off(); if (was < 0 && x >= 0) turns.push(g.t); was = x; far = Math.max(far, Math.abs(x)); const [cx, cy] = D.mid(g); assert.ok(Math.abs(Math.hypot(cx - D.X, cy - D.CEIL) - rope) < 1e-6, 'цепь не тянется'); });
+  assert.ok(far > D.IDLE * 0.9 && far < D.IDLE * 1.05, 'сам по себе — на ' + far.toFixed(1)); assert.ok(turns.length >= 5 && turns.slice(1).every((t, i) => Math.abs(t - turns[i] - 6 * beat) < 0.04), 'в такт вальсу');
+  // толкнули справа — ушёл влево; как ни колоти, из зала не вылетит
+  assert.ok(shoot(0)); assert.ok(g.sw.v < -20, 'толчок ' + g.sw.v); secs(0.5); assert.ok(g.sw.o < -8, 'ушёл от мяча'); far = 0;
+  for (let i = 0; i < 40; i++) { shoot(i % 2 ? 0.2 : Math.PI - 0.2, 900); g.hp.fill(2); g.left = D.N; secs(0.2, () => { far = Math.max(far, Math.abs(off())); }); }
+  assert.ok(far > D.IDLE && far <= D.IDLE + D.WILD + 1, 'не дальше ' + far.toFixed(1));
+  // где он будет через полторы секунды — известно заранее
+  const [px, py] = D.mid(g, 1.5), l = D.lean(g, 1.5); secs(1.5); const m = D.mid(g); assert.ok(Math.hypot(m[0] - px, m[1] - py) < 1e-6 && Math.abs(D.lean(g) - l) < 1e-9);
+  // место зеркала на поле и обратно
+  g.sw.o = 30; for (const p of D.PLATES.filter(p => p.b % 3 === 1)) { const [x, y, z] = D.spot(g, p); if (z < 60) continue; const [cx, cy] = D.mid(g), [u, v] = D.of(g, x, y), [bx, by] = D.at(g, u, v); assert.ok(Math.hypot(bx - x, by - y) < 1e-9); assert.ok(Math.abs(v - D.R * Math.sin(p.lat)) < 1e-9, 'пояс наклонён вместе с шаром'); assert.ok(Math.abs(cx - D.X) > 5 && cy < D.Y); }
+});
+
+test('скорлупа пошла осыпаться — шар замирает до того, как лопнет цепь', () => {
+  const { D, g, shoot, lose } = start(); shoot(-Math.PI / 2); g.sw.k = 1; g.sw.o = 34; g.sw.v = 0; lose(130); g.stage = 'fall'; g.at = 0; assert.ok(D.lean(g) > 0.05);
+  let last = 1; for (let t = 0; t < D.SHOW.snap; t += STEP) { const a = Math.abs(D.lean(g, t)); assert.ok(Math.abs(a - last) < 0.02 || last === 1, 'без рывка'); last = a; if (t >= D.STILL) assert.equal(a, 0); }
+  assert.ok(D.STILL < D.SHOW.snap - 1); assert.deepEqual([...D.mid(g, D.SHOW.snap)], [D.X, D.Y]);
+});
+
 test('прицел не врёт: какое зеркало показал, в то мяч и попал — и на полном ходу шара, и когда путь гнётся', () => {
   let n = 0, near = 0; const kinds = new Set();
   for (const mode of ['few', 'many', 'breath', 'ring', 'bare', 'key']) {

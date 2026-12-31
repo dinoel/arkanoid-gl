@@ -202,15 +202,17 @@
 
   function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: G.size.hw, r: G.size.r, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE, crust: 0, bit: 0 }; }
   function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: G.lv.puzzle ? NORMAL.ball : G.size.ball, stuck: false, off: 0, trail: [], tt: 0, dead: false, flame: 0, burn: 0, pierce: 0 }; }
-  // Горит ли мяч. В «Классике» огонь — это заряд: b.heat кирпичей мяч прожжёт и погаснет. На кораблях и в головоломках —
+  // Где бонусы скупые: в «Классике», на кораблях и в «Жеоде» кирпичи бьёт игрок, а не они
+  const scarce = () => !!(G.sea || G.mine || G.geode);
+  // Горит ли мяч. Там огонь — это заряд: b.heat кирпичей мяч прожжёт и погаснет. В остальных головоломках —
   // время: b.burn у мяча, G.pw.fire — у всех сразу
   const HEAT = 3;
-  const lit = G.lit = b => (G.sea || G.geode ? b.heat > 0 : G.pw.fire > 0) || b.burn > 0;
+  const lit = G.lit = b => (scarce() ? b.heat > 0 : G.pw.fire > 0) || b.burn > 0;
   // Огонь на вид. b.torch — от феникса (tower.js): кирпичи он не прожигает, а пылает только у прицельного броска
   const ablaze = G.ablaze = b => lit(b) || b.torch > 0;
   G.HEAT = HEAT;
-  // Поджечь мяч: n кирпичей в «Классике», t секунд в остальных режимах
-  G.ignite = (b, n, t) => { if (G.sea || G.geode) b.heat = Math.max(b.heat || 0, n); else b.burn = Math.max(b.burn || 0, t); };
+  // Поджечь мяч: на n кирпичей, а где бонусы щедрые — на t секунд
+  G.ignite = (b, n, t) => { if (scarce()) b.heat = Math.max(b.heat || 0, n); else b.burn = Math.max(b.burn || 0, t); };
 
   function serve() {
     const p = G.paddle;
@@ -639,12 +641,12 @@
 
   // ---------- Бонусы ----------
   const PU = [['expand', 3], ['multi', 3], ['slow', 2], ['laser', 2.2], ['fire', 1.4], ['sticky', 1.6], ['life', 0.6]];
-  // «Классика» с бонусами скупее: вдвое реже, лазер короче, жизнь дают только за босса, «огонь» зажигает один мяч, и не
+  // «Классика» и корабли с бонусами скупее: втрое реже, лазер короче, жизнь дают только за босса и за корабль, «огонь» зажигает один мяч, и не
   // дольше чем на HEAT кирпичей, а «мультимяч» делит один мяч и больше MULTI_SEA не бывает: кирпичи бьёт игрок, а не они
   const PU_SEA = [['expand', 3], ['multi', 2], ['slow', 2], ['laser', 1], ['fire', 1], ['sticky', 1.5]];
   const kinds = list => (G.gift ? [[G.gift, 1]] : G.focus ? list.filter(p => p[0] !== 'sticky') : list); // в головоломках мяч и так останавливают прицелом
   const RARE = 0.38, LASER_SEA = 6;
-  const MULTI_MINE = 5, MULTI_SEA = 4, MULTI_FAR = 3, FAR = 24; // в дальних морях, за уровнем FAR, мячей не больше трёх
+  const MULTI_SEA = 4, MULTI_FAR = 3, FAR = 24; // в дальних морях, за уровнем FAR, мячей не больше трёх
   G.PU_COLORS = {
     expand: [0.3, 0.6, 1], multi: [1, 0.85, 0.25], slow: [0.35, 1, 0.55],
     laser: [1, 0.3, 0.35], fire: [1, 0.55, 0.12], life: [1, 0.45, 0.85], sticky: AK.Sticky.COL,
@@ -653,8 +655,8 @@
     const gem = k.kind === 'crystal' || AK.Geode.shell(k); // в жеоде бонусы — под аммонитами
     if (k.pz?.geo != null && !gem) return;
     const chance = gem ? 1 : k.maxHp - k.plus > 1 ? 0.22 : 0.12;
-    if (Math.random() > (gem || !G.sea ? chance : chance * RARE * AK.Voyage.luck(G) * AK.Flow.ease(G, 0.65, 1.6)) || (G.powerups.length > 5 && !gem)) return;
-    G.powerups.push({ type: AK.Flow.mercy(G) ? 'life' : weighted(kinds(G.sea || G.geode ? PU_SEA : PU)), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
+    if (Math.random() > (gem || !(G.sea || G.mine) ? chance : chance * RARE * AK.Voyage.luck(G) * AK.Flow.ease(G, 0.65, 1.6)) || (G.powerups.length > 5 && !gem)) return;
+    G.powerups.push({ type: AK.Flow.mercy(G) ? 'life' : weighted(kinds(scarce() ? PU_SEA : PU)), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
   }
   function weighted(items) {
     let s = 0; for (const it of items) s += it[1];
@@ -664,7 +666,7 @@
   }
   function applyPower(type) {
     G.score += 100;
-    const tight = G.sea || G.geode;
+    const tight = scarce();
     if (tight && type === 'laser') { G.pw.laser = LASER_SEA; for (const b of G.balls) b.heat = 0; return; }
     if (tight && type === 'fire') {
       const b = lowest();
@@ -680,8 +682,7 @@
       case 'sticky': G.pw.sticky = AK.Sticky.TIME; break;
       case 'life': G.lives = Math.min(G.lives + 1, 6); break;
       case 'multi': {
-        // в шахте мячи не сбрасываются концом уровня и копились бы без конца — там их меньше
-        const add = [], cap = G.mine ? MULTI_MINE : G.sea ? (G.level > FAR ? MULTI_FAR : MULTI_SEA) : G.geode ? 2 : 12, one = tight ? lowest() : null;
+        const add = [], cap = G.sea || G.mine ? (G.level > FAR ? MULTI_FAR : MULTI_SEA) : G.geode ? 2 : 12, one = tight ? lowest() : null;
         for (const b of G.balls) {
           if (b.stuck && !b.hop) { launch(b); }
           if (b.grip || b.stuck || (one && b !== one)) continue; // в пушке — один
@@ -773,7 +774,7 @@
   // ---------- Шаг симуляции ----------
   function updatePaddle(dt) {
     const p = G.paddle, inp = G.input;
-    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G) * (G.sea ? G.sea.slim * AK.Voyage.slim(G) * AK.Flow.ease(G, 0.87, 1.12) : 1) * (p.bit > 0 ? BIT_K : 1);
+    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G) * (G.sea ? G.sea.slim * AK.Voyage.slim(G) : 1) * AK.Flow.ease(G, 0.87, 1.12) * (p.bit > 0 ? BIT_K : 1);
     p.bit = Math.max(0, p.bit - dt);
     p.hw += (hwT - p.hw) * (1 - Math.exp(-dt * 10));
     const minX = L + p.hw + p.r, maxX = RX - p.hw - p.r;
@@ -813,7 +814,7 @@
     if (fire && AK.Gear.fire(G)) G.magLock = true; // выстрел из пушки (gear.js)
     else if (fire && stuck.length && !AK.Tower.busy(G)) { stuck.forEach(launch); G.magLock = true; }
     else if ((fire || inp.held) && G.pw.laser > 0 && p.cool <= 0 && !G.demo && !(p.stone > 0)) {
-      p.cool = G.sea ? 0.32 : 0.22;
+      p.cool = G.sea || G.mine ? 0.32 : 0.22;
       G.lasers.push({ x: p.x - p.hw, y: p.y - p.r - 4 }, { x: p.x + p.hw, y: p.y - p.r - 4 });
       sfx('laser', pan(p.x));
     }
@@ -1865,7 +1866,7 @@
     goo(x, y, vx, vy, size, col) { const life = rand(0.4, 0.75); G.particles.push({ x, y, vx, vy, life, max: life, size, col, g: 760, drag: 0.8, type: 3 }); },
     flame(x, y, size) { const life = rand(0.25, 0.42); G.particles.push({ x, y, vx: rand(-30, 30), vy: rand(-60, 0), life, max: life, size, col: [1, 0.48, 0.13], g: -160, drag: 1, type: 1 }); },
     // бонус: type — какой именно, null — любой
-    drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(kinds(G.sea ? PU_SEA : PU)), x, y, vx, vy: -90, a: 0, t: 0 }); },
+    drop(type, x, y, vx) { if (!G.demo) G.powerups.push({ type: type || weighted(kinds(scarce() ? PU_SEA : PU)), x, y, vx, vy: -90, a: 0, t: 0 }); },
   };
   AK.Tower.init({ ...gearApi, boss: bossApi, serve, eat: k => mineApi.eatBrick(k), finale: () => finale(LAST_HOLD) });
   // В ракетку «Морской кавалерии» попали: by — копьё или всадник
@@ -2004,6 +2005,7 @@
       G.bricks.push(...parts);
       bs.bind(parts, bossApi);
       G.boss = bs;
+      AK.Escort.start(G);
       tell('bridge');
       if (!G.demo) G.tune();
       sfx('bossRoar', 0);
@@ -2023,6 +2025,7 @@
       embers(W / 2, T + 140, 1.5);
       sfx('clear');
       if (G.demo) return;
+      AK.Flow.cleared(G);
       tell('ship');
       G.tune();
       G.score += bonus;
