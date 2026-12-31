@@ -1,6 +1,6 @@
 'use strict';
 // Видеокарта «Последнего танца» (правила — disco.js, что где стоит — disco-draw.js): зеркальный шар, его пятна на стенах и летящие
-// зеркала. Что внутри шара — disco-mech.js.
+// зеркала. Что внутри шара — disco-works.js, как его лампа светит наружу и ключ — disco-mech.js.
 //
 // Пятна — честные отражения, но лучи никто не ищет. Для точки стены и прожектора известно, как должно быть повёрнуто зеркало, чтобы
 // свет из него попал сюда: ровно посередине между ними. Шар повёрнут на φ — значит, известно и какое это зеркало. Если его
@@ -13,7 +13,7 @@
 // Зал снят заранее (tools/disco): краска, три света по отдельности и глубина. Третий свет — от точки на месте шара — и есть то, на что
 // умножаются пятна, поэтому на лепнине у них настоящие тени. Сам зал рисует renderer.js (FS_BG, вариант HALL) функцией hall() отсюда.
 (function (AK) {
-  const D = AK.Disco, M = AK.DiscoMech, { X, Y, R, BELTS, ROUND, ROWS } = D;
+  const D = AK.Disco, M = AK.DiscoMech, W = AK.DiscoWorks, { X, Y, R, BELTS, ROUND, ROWS } = D;
   const EYE = 16, UNIT = 100, BOX = [-20, -140, 760, 1740]; // tools/disco/hall.py: расстояние до глаза, px в единице, что снято (x, y, ширина, высота)
   const LAMPS = 8, BALLS = 3, FL = 12, MAX = 6 * 420;
   const DIR = 'art/disco/', FILES = ['paint.webp', 'light.webp', 'depth.png'];
@@ -76,7 +76,7 @@
   uniform int u_n; uniform vec3 u_l[${LAMPS}]; uniform vec3 u_c[${LAMPS}]; uniform vec4 u_bm[${LAMPS}];
   uniform sampler2D u_lm; uniform vec3 u_lc; uniform float u_bend; // карта света изнутри, его цвет и на сколько рад лучи загибает у шкатулки
   ${LIB}
-  ${M.SLIDE}
+  ${W.SHADE}
   float patchAt(vec2 q, float s) { vec2 d = max(abs(q) - s * 0.62, 0.0); return 1.0 - smoothstep(0.0, s * 0.5, length(d)); }
   void main() {
     vec2 p = vec2(v_uv.x * 720.0, u_v.x + (1.0 - v_uv.y) * u_v.y), d = p - C;
@@ -117,8 +117,8 @@
     }
     a = u_bend * (1.0 - exp(-max(r - 140.0, 0.0) / 240.0));
     w.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * w.xy;
-    vec3 m1 = textureLod(u_lm, vec2(fract(atan(w.x, w.z) / TAU), 0.5 - asin(clamp(w.y, -1.0, 1.0)) / PI), 0.0).rgb * 2.0;
-    float in1 = (m1.r + (m1.b > 0.01 ? m1.b * mix(0.17, slide(w), smoothstep(0.62, 0.86, abs(w.z))) : 0.0)) * (1.0 + 6.5 / (3.0 + dist));
+    float in1 = textureLod(u_lm, vec2(fract(atan(w.x, w.z) / TAU), 0.5 - asin(clamp(w.y, -1.0, 1.0)) / PI), 0.0).r * 2.0;
+    if (in1 > 0.004) in1 *= (1.0 - 0.95 * shadeAt(vec3(w.x * cos(u_phi) - w.z * sin(u_phi), w.y, w.x * sin(u_phi) + w.z * cos(u_phi)), 1.2)) * (1.0 + 6.5 / (3.0 + dist)); // тени самих шестерён: шар повернулся — и они поплыли по залу
     o = vec4(sum + u_lc * in1 / (1.0 + 0.45 * in1), 1.0);
   }`;
 
@@ -188,19 +188,29 @@
   const FS_BALL = `#version 300 es
   precision highp float;
   in vec2 v_q; out vec4 o;
-  uniform sampler2D u_st, u_lm; uniform float u_phi, u_px; uniform vec3 u_lc; // u_px — точек экрана в радиусе
+  uniform sampler2D u_st, u_lm; uniform float u_phi, u_px; uniform vec3 u_lc, u_mo; // u_px — точек экрана в радиусе
   ${LIB}${HALL}${ROOM}
-  #define hn1 hn
-  ${M.GLSL}
+  ${W.LOOK}${W.SHADE}
   // Лучи из дыр, что смотрят на нас: висят в воздухе перед шаром
   vec3 front(vec2 q) {
     float r = length(q), a0 = acos(min(r, 1.0)), s = 0.0; vec2 n = q / max(r, 1e-3);
     for (int i = 0; i < 5; i++) { float a = mix(a0, 1.50, (float(i) + 0.5) / 5.0), c = cos(a); s += textureLod(u_lm, vec2(fract(atan(n.x * c, sin(a)) / TAU), 0.5 - asin(clamp(n.y * c, -1.0, 1.0)) / PI), 0.0).g * 2.0; }
-    return u_lc * s / 5.0 * (1.50 - a0) / (r + 0.30) * 0.20;
+    return u_lc * s / 5.0 * (1.50 - a0) / (r + 0.30) * 0.11;
   }
   void belts(vec3 n, out float bc, out float lc, out int b, out float cnt) {
     bc = (0.5 - asin(clamp(n.y, -1.0, 1.0)) / PI) * ${f1(BELTS)}; b = min(int(bc), ${BELTS - 1}); cnt = ROWN[b];
     lc = fract((atan(n.x, n.z) - u_phi) / TAU) * cnt;
+  }
+  // Задняя стенка изнутри, видна между колёсами: на неё светит лампа, по ней ползут их тени. В дыру видно зал
+  vec4 behind(vec2 q) {
+    vec3 d = vec3(q, -${f1(W.CAM)}); float a = dot(d, d), h = ${f1(W.CAM * W.CAM)}, t = (h + sqrt(max(h * h - a * (h - 1.0), 0.0))) / a; vec3 P = vec3(q * t, ${f1(W.CAM)} * (1.0 - t));
+    float bc, lc, cnt; int b; belts(P, bc, lc, b, cnt);
+    vec4 s = texelFetch(u_st, ivec2(int(lc), b), 0); vec2 f = fract(vec2(lc, bc)), e = min(f, 1.0 - f) * vec2(TAU / cnt * max(length(P.xz), 0.08), PI / ${f1(BELTS)}); float rib = 1.0 - smoothstep(0.010, 0.020, min(e.x, e.y));
+    if (s.r < 0.1 && s.b > 0.5 && rib <= 0.0) return vec4(0.0);
+    P = vec3(P.x * cos(u_phi) - P.z * sin(u_phi), P.y, P.x * sin(u_phi) + P.z * cos(u_phi));
+    float lit = 1.0 - 0.94 * shadeAt(P, 0.7);
+    vec3 c = vec3(0.34, 0.20, 0.10) * WARM * u_lk.x * (0.05 + 1.25 * lit) * (0.75 + 0.5 * h11(floor(lc) + 31.0 * float(b))) * (1.0 - 0.65 * rib) + 0.010 * u_mo;
+    return vec4(c, s.r < 0.1 ? max(rib, 1.0 - s.b) : 1.0);
   }
   void main() {
     float rr = length(v_q), cov = clamp((1.0 - rr) * u_px + 0.5, 0.0, 1.0);
@@ -220,7 +230,11 @@
     // рёбра каркаса остаются и в дырах
     float rib = 1.0 - smoothstep(0.007 - px, 0.007 + px, big);
     bool glass = st.r > 0.1 || cut < 1.0; vec4 deep = vec4(0.0);
-    if (!glass || cut > 0.0) deep = mech(q, u_px); // шкатулка видна в дыру или сквозь открытую скорлупу
+    if (!glass || cut > 0.0) { // механизм виден в дыру
+      deep = mech(q);
+      if (deep.a < 0.995) { vec4 w = behind(q); w.rgb = tone(w.rgb) * w.a; deep = vec4(deep.rgb + w.rgb * (1.0 - deep.a), deep.a + w.a * (1.0 - deep.a)); }
+      deep.rgb = (deep.rgb + haze(q)) / max(deep.a, 0.02);
+    }
     if (glass) {
       vec2 sf = fract(f * 2.0), se = min(sf, 1.0 - sf) * wide * 0.5;
       float bf = floor(bc * 2.0), lf = floor(lc * 2.0), id = bf * 57.0 + lf, n2 = cnt * 2.0;
@@ -247,15 +261,15 @@
       c *= 1.0 - 0.5 * rib;
       c *= 0.62 + 0.38 * N.z;
       // лампа шкатулки светит в трещины и по кромкам вокруг дыр
-      c += WARM * WARM * u_me.w * crackle * (0.55 + 0.45 * sin(id * 2.0 + u_ms.w * 1.7)) * (0.35 + 0.65 * N.z) * 1.5;
-      if (cut > 0.0) c = mix(c, deep.rgb, cut);
+      c += WARM * WARM * u_lk.x * crackle * (0.55 + 0.45 * sin(id * 2.0 + u_lk.y * 1.7)) * (0.35 + 0.65 * N.z) * 1.5;
+      if (cut > 0.0) { c = mix(c, deep.rgb, cut); al = mix(1.0, deep.a, cut); }
     } else {
       c = deep.rgb; al = deep.a;
       float th = 0.028, wall = smoothstep(th + px, th * 0.4, e.y) * step(f.y, 0.5) + 0.6 * smoothstep(th + px, th * 0.4, e.x) * step(f.x, 0.5); // толщина стенки
-      vec3 glow = WARM * u_me.w * (0.10 + 0.55 * (1.0 - N.z));             // кромку дыры лампа освещает изнутри
+      vec3 glow = WARM * u_lk.x * (0.10 + 0.55 * (1.0 - N.z));             // кромку дыры лампа освещает изнутри
       c = mix(c, vec3(0.05, 0.055, 0.065) + 0.05 * u_csea + glow, clamp(wall, 0.0, 1.0) * 0.85);
       c = mix(c, vec3(0.055, 0.045, 0.032) * (0.4 + 0.6 * N.z) + 0.05 * u_c[0] * float(u_n > 0) + 0.35 * glow, rib * 0.95);
-      al = max(al, max(rib, clamp(wall, 0.0, 1.0) * 0.85) * u_mr.w);
+      al = max(al, max(rib, clamp(wall, 0.0, 1.0) * 0.85) * u_lk.z);
     }
     o = vec4(c + front(q), 1.0) * cov * al;
   }`;
@@ -264,11 +278,9 @@
   const FS_BOX = `#version 300 es
   precision highp float;
   in vec2 v_q; out vec4 o;
-  uniform float u_px, u_show;
-  ${LIB}${HALL}
-  #define hn1 hn
-  ${M.GLSL}
-  void main() { if (dot(v_q, v_q) > 1.0) discard; vec4 c = mech(v_q, u_px); o = vec4(c.rgb, 1.0) * c.a * u_show; }`;
+  uniform float u_show;
+  ${W.LOOK}
+  void main() { if (dot(v_q, v_q) > 1.0) discard; vec4 c = mech(v_q); o = vec4(c.rgb + haze(v_q) * smoothstep(1.0, 0.8, length(v_q)), c.a) * u_show; }`;
 
   // ---------- Летящие зеркала ----------
   const VS_FLY = `#version 300 es
@@ -378,7 +390,7 @@
 
   Q.painter = function (gl, program, make, full, VS_FULL, hdr, bgSource) {
     const pSpots = program(VS_FULL, FS_SPOTS, true), pRays = program(VS_FULL, FS_RAYS, true), pBall = program(VS_FULL2, FS_BALL, true), pFly = program(VS_FLY, FS_FLY, true), pBox = program(VS_FULL2, FS_BOX, true);
-    const pCogs = program(VS_FULL, M.FS_COGS, true), pMap = program(VS_FULL, M.FS_MAP, true), pKey = program(VS_FULL2, M.FS_KEY(LIB, HALL, ROOM), true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), pGuest = program(VS_GUEST, FS_GUEST, true), pRay = program(VS_RAY, FS_RAY, true), all = [pBall, pBox, pBg, pCogs, pKey, pSpots, pRays, pFly, pMap, pDepth, pGuest, pRay]; // долгие — первыми
+    const works = W.painter(gl, program, LIB, HALL, ROOM), pMap = program(VS_FULL, M.FS_MAP, true), pKey = program(VS_FULL2, M.FS_KEY(LIB, HALL, ROOM), true), pDepth = program(VS_FULL, FS_DEPTH, true), pBg = program(VS_FULL, bgSource, true), pGuest = program(VS_GUEST, FS_GUEST, true), pRay = program(VS_RAY, FS_RAY, true), all = [pBall, ...works.programs, pBg, pKey, pSpots, pRays, pFly, pBox, pMap, pDepth, pGuest, pRay]; // долгие — первыми
     const A = { bg: pBg, state: new Uint8Array(ROUND * BELTS * 4) }, tex = {}, data = A.data = new Float32Array(MAX * FL);
     const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
     function texture(min, mag = min) {
@@ -423,18 +435,10 @@
       if (hdr) { onto(tex.z, w, h); gl.useProgram(pDepth.p); bind(0, d); gl.uniform1i(pDepth.u.u_d, 0); full(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteTexture(d); }
       tex.state = texture(gl.NEAREST);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ROUND, BELTS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      { // колёса шкатулки — полосами: телефону на один раз многовато
-        const w = M.CELL * M.COLS, h = M.CELL * M.LINES, step = 64;
-        tex.cogs = blank(w, h, gl.LINEAR, true);
-        for (let y = 0; y < h; y += step) {
-          if (gl.isContextLost()) throw new Error('context');
-          onto(tex.cogs, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y, w, step); gl.useProgram(pCogs.p); gl.uniform1i(pCogs.u.u_five, 5); full(); gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-          sent = 0.5 + 0.5 * y / h;
-          await pause();
-        }
-        bind(0, tex.cogs); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        tex.map = blank(...M.MAP, gl.LINEAR, true); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      }
+      sent = 0.7; await pause();
+      if (gl.isContextLost()) throw new Error('context');
+      await works.init(pause);
+      tex.map = blank(...M.MAP, gl.LINEAR, true); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       bind(0, null);
     };
     let sw = 0, sh = 0, rw = 0, rh = 0;
@@ -446,7 +450,7 @@
       if (u.u_hlens) gl.uniform4fv(u.u_hlens, e.lens);
     }
     function lampsOf(u, e) { gl.uniform1i(u.u_n, e.n); if (e.n) { if (u.u_l) gl.uniform3fv(u.u_l, e.l); if (u.u_bm) gl.uniform4fv(u.u_bm, e.bm); gl.uniform3fv(u.u_c, e.c); } }
-    function mechOf(u, e) { gl.uniform1i(u.u_cog, 10); gl.uniform4fv(u.u_me, e.me); gl.uniform4fv(u.u_mr, e.mr); gl.uniform4fv(u.u_ms, e.ms); gl.uniform4fv(u.u_in, e.inside); gl.uniform3fv(u.u_mo, e.mo); gl.uniform4fv(u.u_mc, e.mc); }
+    function ballsOf(u, e) { gl.uniform1i(u.u_nb, e.nb); if (e.nb) { gl.uniform4fv(u.u_b, e.b); gl.uniform3fv(u.u_bc, e.bc); } }
     const hang = () => { bind(6, tex.paint); bind(7, tex.light); bind(12, tex.spots); bind(15, tex.rays); };
     // До начала кадра: таблица зеркал и пятна
     A.prepare = (e, w, h) => {
@@ -459,13 +463,13 @@
       }
       bind(12, null); bind(15, null); bind(10, null);
       const m = pMap.u; // куда светит лампа шкатулки
-      onto(tex.map, ...M.MAP); gl.useProgram(pMap.p); bind(9, tex.cogs); gl.uniform1i(m.u_cog, 9); gl.uniform1i(m.u_st, 8); gl.uniform1f(m.u_phi, e.phi); gl.uniform4fv(m.u_me, e.me); gl.uniform4fv(m.u_lm, e.lm);
+      onto(tex.map, ...M.MAP); gl.useProgram(pMap.p); bind(9, works.cogs); gl.uniform1i(m.u_cog, 9); gl.uniform1i(m.u_st, 8); gl.uniform1f(m.u_phi, e.phi); gl.uniform1f(m.u_run, e.wk.run); gl.uniform3fv(m.u_lm, e.lm);
       if (e.lc[0] > 0) full(); else { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
-      onto(tex.spots, sw, sh); bind(10, tex.map); bind(11, tex.cogs);
+      onto(tex.spots, sw, sh); bind(10, tex.map); bind(11, works.cogs);
       const u = pSpots.u;
       gl.useProgram(pSpots.p);
       bind(9, tex.z);
-      gl.uniform1i(u.u_z, 9); gl.uniform1i(u.u_cog, 11); gl.uniform1f(u.u_run, e.me[0]); gl.uniform1i(u.u_st, 8); gl.uniform1i(u.u_lm, 10); gl.uniform3fv(u.u_lc, e.lc); gl.uniform1f(u.u_bend, e.bend);
+      gl.uniform1i(u.u_z, 9); gl.uniform1i(u.u_cog, 11); gl.uniform1f(u.u_run, e.wk.run); gl.uniform1i(u.u_st, 8); gl.uniform1i(u.u_lm, 10); gl.uniform3fv(u.u_lc, e.lc); gl.uniform1f(u.u_bend, e.bend);
       gl.uniform4f(u.u_v, e.v0, e.v1 - e.v0, e.warp[0], e.warp[1]); gl.uniform1f(u.u_phi, e.phi); gl.uniform1f(u.u_rain, e.rain);
       lampsOf(u, e);
       full();
@@ -473,6 +477,7 @@
       gl.useProgram(pRays.p); gl.uniform1i(v.u_s, 9); gl.uniform4f(v.u_v, e.v0, e.v1 - e.v0, 0, 0); gl.uniform1i(v.u_lm, 10); gl.uniform3fv(v.u_lc, e.lc); gl.uniform1f(v.u_t, e.t); gl.uniform1f(v.u_bend, e.bend); gl.uniform1f(v.u_haze, e.haze);
       for (const [i, from, to] of [[0, tex.spots, tex.rays], [1, tex.rays, tex.ray2], [2, tex.ray2, tex.rays]]) { bind(9, from); onto(to, rw, rh); gl.uniform2f(v.u_k, 5.5 * 4 ** i, i === 2 ? 1 : 0); full(); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (e.wk.seen) { hang(); works.render(e, 2 * R * sw * 3 / 720, q => { hallOf(q, e); lampsOf(q, e); }); }
     };
     A.hall = (u, e) => { hang(); hallOf(u, e); }; // для программы фона (renderer.js)
     A.draw = (mode, view, w, e, n) => {
@@ -480,15 +485,14 @@
       const q = mode === 'fly' ? pFly : mode === 'box' ? pBox : pBall, u = q.u;
       gl.useProgram(q.p);
       gl.uniform4fv(u.u_view, view);
-      lampsOf(u, e);
-      if (mode !== 'box') { hallOf(u, e); gl.uniform1i(u.u_nb, e.nb); if (e.nb) { gl.uniform4fv(u.u_b, e.b); gl.uniform3fv(u.u_bc, e.bc); } }
+      if (mode !== 'box') { hallOf(u, e); lampsOf(u, e); ballsOf(u, e); }
       if (mode === 'fly') {
         gl.bindVertexArray(fVao); gl.bindBuffer(gl.ARRAY_BUFFER, fBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, n * FL);
         gl.drawArrays(gl.TRIANGLES, 0, n);
       } else {
-        bind(10, tex.cogs); mechOf(u, e); gl.uniform1f(u.u_px, R * w / 720);
+        bind(11, works.tex); gl.uniform1i(u.u_mech, 11); gl.uniform4f(u.u_lk, e.wk.lamp, e.t, e.wk.shell, 0); gl.uniform4fv(u.u_in, e.inside);
         if (mode === 'box') { gl.uniform4f(u.u_at, X + e.dx, Y + e.dy, R, R); gl.uniform1f(u.u_show, e.show); }
-        else { gl.uniform4f(u.u_at, X + e.dx, Y + e.dy, R + 1.5, R + 1.5); gl.uniform1i(u.u_st, 8); gl.uniform1f(u.u_phi, e.phi); bind(9, tex.map); gl.uniform1i(u.u_lm, 9); gl.uniform3fv(u.u_lc, e.lc); }
+        else { gl.uniform4f(u.u_at, X + e.dx, Y + e.dy, R + 1.5, R + 1.5); gl.uniform1i(u.u_st, 8); gl.uniform1f(u.u_phi, e.phi); gl.uniform1f(u.u_px, R * w / 720); bind(9, tex.map); gl.uniform1i(u.u_lm, 9); gl.uniform3fv(u.u_lc, e.lc); bind(10, works.cogs); gl.uniform1i(u.u_cog, 10); gl.uniform1f(u.u_run, e.wk.run); gl.uniform3fv(u.u_mo, e.mo); }
         gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
       gl.bindVertexArray(null);
@@ -520,7 +524,7 @@
     // Ключ: x, y — середина, s — px поля в мерке, a — поворот вокруг своей оси, tilt — наклон, k — видимость
     A.key = (view, w, e, x, y, s, a, tilt, k) => {
       const u = pKey.u, { W, H } = M.KEY;
-      hang(); gl.useProgram(pKey.p); gl.uniform4fv(u.u_view, view); hallOf(u, e); lampsOf(u, e); gl.uniform1i(u.u_nb, e.nb); if (e.nb) { gl.uniform4fv(u.u_b, e.b); gl.uniform3fv(u.u_bc, e.bc); }
+      hang(); gl.useProgram(pKey.p); gl.uniform4fv(u.u_view, view); hallOf(u, e); lampsOf(u, e); ballsOf(u, e);
       const c = Math.abs(Math.cos(tilt)), n = Math.abs(Math.sin(tilt));
       gl.uniform4f(u.u_at, x, y, (W * c + H * n) * s, (H * c + W * n) * s); gl.uniform4f(u.u_k, a, tilt, s, k); gl.uniform1f(u.u_px, 720 / (w * s));
       gl.bindVertexArray(qVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.bindVertexArray(null);

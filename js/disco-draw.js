@@ -1,7 +1,7 @@
 'use strict';
-// Как выглядит «Последний танец» (правила — disco.js, шейдеры — disco-gl.js и disco-mech.js): что сейчас горит в зале, какие зеркала на
-// месте, как ходит механизм шкатулки, где летят осколки, ключ. Без картинок (страница с диска, файлы ещё едут) шар рисуется простыми
-// плитками.
+// Как выглядит «Последний танец» (правила — disco.js, шейдеры — disco-gl.js, disco-works.js и disco-mech.js): что сейчас горит в
+// зале, какие зеркала на месте, как ходит механизм шкатулки, где летят осколки, ключ. Без картинок (страница с диска, файлы ещё едут)
+// шар рисуется простыми плитками.
 (function (AK) {
   const { U } = AK, { clamp, TAU, lerp, smooth } = U;
   const D = AK.Disco, Q = AK.DiscoGL, R = AK.R, { X, Y, N, BELTS, ROUND, PLATES, RING, CORE } = D, RAD = D.R;
@@ -19,8 +19,8 @@
   const e = {
     v0: 0, v1: 960, t: 0, phi: 0, on: 0, black: 0, dawn: 0, n: 0, l: new Float32Array(Q.LAMPS * 3), bm: new Float32Array(Q.LAMPS * 4), c: new Float32Array(Q.LAMPS * 3), nb: 0, b: new Float32Array(Q.BALLS * 4), bc: new Float32Array(Q.BALLS * 3),
     sea: [0, 0, 0], lamp: [0, 0, 0], ball: [0, 0, 0], lens: new Float32Array(4), warp: [0, 0], inside: new Float32Array(4), dx: 0, dy: 0, show: 0, rain: 0,
-    // шкатулка (disco-mech.js): ход, большое колесо, пружина, свет зала и прожекторы для металла; лампа внутри — карта и цвет
-    me: new Float32Array(4), mr: new Float32Array(4), ms: new Float32Array(4), mo: [0, 0, 0], mc: new Float32Array(16), lm: new Float32Array(4), lc: [0, 0, 0], bend: 0, haze: 0,
+    // шкатулка: как стоит механизм (disco-works.js), свет зала и прожекторы для металла; лампа внутри — карта и цвет
+    wk: { seen: false, run: 0, phi: 0, face: 0, gap: 0, half: 0, spin: 0, core: 0, snap: 0, twist: 0, pinch: 0, lamp: 0, hall: 0, shell: 1, wheel: true }, mo: [0, 0, 0], mc: new Float32Array(16), lm: new Float32Array(3), lc: [0, 0, 0], bend: 0, haze: 0,
   };
   const WIDE = 0.98;                             // полуширина луча у шара, в радиусах шара
   const away = q => Math.hypot(X - q.bx, Y - q.by);
@@ -78,17 +78,24 @@
   }
   // Что внутри: как ходит механизм и куда светит его лампа
   const WARM = [1, 0.62, 0.27];
+  let flat = null; // как большое колесо встаёт в плоскость экрана: откуда и куда, рад
   function box(G, t, on, black) {
     const g = G.disco, w = g.wake, back = w && w.t > D.T.burst, ring = g.stage === 'ring' && !back, bare = g.stage === 'fall' ? ease((g.at - 0.3) / 1.5) : ring ? 1 : 0, breath = g.breath;
     const flick = 1 + 0.05 * Math.sin(t * 7.3) + 0.04 * Math.sin(t * 12.7 + 1) - 0.10 * g.shake * Math.sin(t * 43);
     const jam = g.now?.choke ? 0.35 + 0.65 * ease((g.now.t - D.WARN - D.LONG) / 0.8) : 1, end = w ? (back ? 0 : 1 - ease(w.t / D.T.black)) : 1; // заклинило — лампа моргнула; в финале гаснет
     const lamp = g.lit * flick * jam * end * (1 + 0.35 * breath + 0.22 * g.glow);
     const q = g.inside[0], u = q ? clamp(q.t / q.T, 0, 1) : 0;
-    e.me.set([g.run, 0.10 * Math.sin(t * 0.23) + 0.85 * breath + (q?.core ? 0.9 * Math.sin(Math.PI * u) : 0) + 0.5 * (1 - g.snap) * Math.sin(g.snap * 14) * (g.snap < 1 ? 1 : 0), g.deep, lamp]);
-    const half = ring && g.gapw > 0.02 ? g.gapw / 2 : -0.2; // зубья на месте — просвета нет
-    e.mr.set([-g.gap, half, -g.wheel, 1 - bare]);
-    e.ms.set([back ? CORE : Math.max(0, g.core), g.snap < 1 ? Math.max(0.001, g.snap) : 0, g.shake + 0.35 * g.glow, t]);
-    const deep = q?.core ? Math.max(0.25, Math.hypot(q.at.x - X, q.at.y - Y) / RING) : 1; // чем глубже, тем он меньше: пространство там сжато
+    const half = ring && g.gapw > 0.02 ? g.gapw / 2 : -0.2, open = (N - g.left) / N; // зубья на месте — просвета нет
+    // Пространство внутри скручивается от завода, от мяча в сердцевине и от лопнувшего витка: всё сцеплённое вместе
+    const k = e.wk, sway = 0.5 * (1 - g.snap) * Math.sin(g.snap * 14) * (g.snap < 1 ? 1 : 0), dive = q?.core ? Math.sin(Math.PI * u) : 0;
+    Object.assign(k, { seen: open > 0 || bare > 0, run: g.run, phi: e.phi, core: back ? CORE : Math.max(0, g.core), snap: g.snap < 1 ? Math.max(0.001, g.snap) : 0, twist: 0.75 * breath + 0.7 * dive + sway, pinch: 0.22 * breath + 0.30 * dive, lamp, hall: lerp(0.34, 0.8, Math.max(bare, open)), shell: 1 - bare });
+    // Большое колесо крутится с шаром; скорлупа осыпалась — оно поворачивается к нам лицом (иногда — тыльной стороной: тогда всё зеркально)
+    if (g.stage === 'fall' || ring) {
+      if (!flat) { const a = diff(g.phi); flat = { from: a, to: a > 0 ? Math.PI : 0 }; }
+      k.face = lerp(flat.from, flat.to, g.stage === 'fall' ? ease((g.at - 0.2) / 1.7) : 1);
+    } else { flat = null; k.face = e.phi; }
+    const mir = flat && flat.to > 0; k.gap = mir ? Math.PI + g.gap : -g.gap; k.half = half; k.spin = mir ? g.wheel : -g.wheel;
+    const deep = q?.core ? Math.max(0.45, Math.hypot(q.at.x - X, q.at.y - Y) / RING) : 1; // глубже — меньше: он дальше от нас, а пространство сжато
     e.inside.set(q ? [(q.at.x - X) / RAD, (Y - q.at.y) / RAD, Math.min(1, u * 8, (1 - u) * 8), 0.068 * deep] : [0, 0, 0, 0]);
     const far = bare > 0 ? 1 : 0.35; // сквозь дыры прожекторы достают до механизма слабо
     for (let i = 0; i < 3; i++) e.mo[i] = (0.42 * e.sea[i] + 0.16 * e.lamp[i] + 0.35 * e.ball[i]) * (0.55 + 0.45 * far) + 0.012 * black;
@@ -96,9 +103,9 @@
     let n = 0;
     for (const s of G.spots) if (s.duty && s.soft > 0.08 && s.helm < 0.02 && n < 4) { const k = 1.15 * s.soft * on * far, i = n++ * 4; for (let c = 0; c < 3; c++) e.mc[i + c] = k * (0.06 + 0.94 * s.c[c] ** 1.4); e.mc[i + 3] = Math.atan2(Y - s.by, s.bx - X); }
     // свет наружу: чем больше дыр, тем слабее каждая, иначе зал пересвечен. В темноте он главный
-    const open = (N - g.left) / N, k = lamp * (bare > 0 ? 1.1 : (1.7 + 0.35 * g.out) / (1 + 0.9 * open)) * (open > 0 || bare > 0 ? 1 : 0);
-    for (let c = 0; c < 3; c++) e.lc[c] = WARM[c] * k;
-    e.lm.set([1 - bare, -g.gap, half, clamp(open * 1.8 - 0.25, 0, 1)]);
+    const out = lamp * (bare > 0 ? 1.1 : (1.7 + 0.35 * g.out) / (1 + 0.9 * open)) * (open > 0 || bare > 0 ? 1 : 0);
+    for (let c = 0; c < 3; c++) e.lc[c] = WARM[c] * out;
+    e.lm.set([1 - bare, -g.gap, half]);
     e.haze = lerp(0.72 / (1 + 0.8 * open), 0.24, bare);
     e.bend = 0.42 + 1.1 * breath + (q?.core ? 0.8 * Math.sin(Math.PI * u) : 0);
   }
@@ -238,7 +245,7 @@
   // ---------- Свет игры ----------
   // Шар заслоняет лучи прожекторов: за ним на стенах темно. Там, где по краю дыра, наружу светит лампа
   W.gi = G => {
-    const g = G.disco, w = g.wake, k = e.me[3];
+    const g = G.disco, w = g.wake, k = e.wk.lamp;
     AK.GuestsDraw.gi(G);
     if (w && w.t < D.T.burst + 1.6) return;
     const ring = g.stage === 'ring' || (g.stage === 'fall' && g.at > 1.2), r = ring ? RING : RAD;

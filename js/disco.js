@@ -1,6 +1,6 @@
 'use strict';
 // «Последний танец»: бальный зал затонувшего лайнера. Под потолком зеркальный шар, а шар этот — музыкальная шкатулка: пока она играет,
-// призраки не могут остановиться. Рисунок — disco-draw.js, disco-gl.js и disco-mech.js, зал — tools/disco.
+// призраки не могут остановиться. Рисунок — disco-draw.js, disco-gl.js, disco-works.js и disco-mech.js, зал — tools/disco.
 //
 // Шар — поясá плоских зеркал. Он висит в плоскости поля и крутится вокруг вертикальной оси, поэтому мяч бьёт по его краю: в какое
 // зеркало — решают высота и поворот. Поворот известен наперёд, и прицел показывает настоящее зеркало. Удар раскалывает его и
@@ -69,7 +69,7 @@
       inside: [], fly: [], core: CORE, snap: 1, gap: Math.PI / 2, gapw: 0, turn: TURN[CORE - 1], whirl: 0, wheel: 0, rush: 0, glow: 0,
       waltz: 0, step: 0, ball: 0,                  // бал: сколько оборотов сделала пара, её ход (1 — обычный), сколько секунд танцуют
       open: 0, hold: 0, shut: 0,                   // выбиты ли зубья большого колеса, 0…1; сколько с просвет ещё не зарастает; как быстро потом ping: 0, pinga: 0,
-      run: rnd() * 6, pace: 0, key: 0, deep: 0,    // поворот шестерён и их ход, рад/с; поворот ключа; на сколько пространство внутри затянуло вглубь
+      run: rnd() * 6, pace: 0, key: 0,             // поворот шестерён и их ход, рад/с; поворот ключа
       wake: null, again: false, saved: 0,
     };
     const [one, two] = guest().pick(rnd);
@@ -416,7 +416,7 @@
     const w = g.wake, e = g.now?.kind === 'breath' ? g.now : null, stop = w && w.t < T.burst;
     const want = w ? (stop ? 0 : 0.25) : e?.choke ? 0 : e ? -2.6 * g.breath - 0.2 : 0.55 * [0.45, 0.72, 1][clamp(g.core - 1, 0, 2)];
     g.pace += (want - g.pace) * (1 - Math.exp(-dt * (stop ? 2.2 : 4)));
-    g.run += g.pace * dt; g.deep += (0.012 + 0.30 * g.breath) * (stop ? 0 : 1) * dt;
+    g.run += g.pace * dt;
     // ключ: пока играет — раскручивается, заводится — щёлкает назад
     if (e && !e.choke) { const u = clamp((e.t - 0.1) / (WARN + LONG), 0, 1) * 26, n = Math.floor(u); g.key += (n + smooth(clamp((u - n) * 2.5, 0, 1)) - (e.turned || 0)) * 0.62; if (n > (e.clicks ?? 0)) { e.clicks = n; api.sfx('ratchet', 0, n); } e.turned = n + smooth(clamp((u - n) * 2.5, 0, 1)); }
     else g.key -= (stop ? 0.5 * Math.exp(-w.t * 2) : e ? 0 : 0.5 * [0.45, 0.72, 1][clamp(g.core - 1, 0, 2)]) * dt;

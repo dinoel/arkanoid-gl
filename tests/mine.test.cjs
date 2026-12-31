@@ -86,10 +86,10 @@ test('the brickwork comes down slowly, and only a little faster with time', () =
   const { G, frames } = mine();
   frames(30);
   const m = G.mine;
-  assert.ok(m.v >= 6 && m.v < 8, `${m.v.toFixed(1)} px/s after half a minute`);
+  assert.ok(m.v > 5.5 && m.v < 7, `${m.v.toFixed(1)} px/s after half a minute`);
   m.playT = 3600;
   frames(1 / 60);
-  assert.ok(m.v <= 30, 'never faster than 30 px/s');
+  assert.ok(m.v > 20 && m.v <= 27, 'never faster than 27 px/s');
 });
 
 test('a brick that lands on the paddle costs a life; the bricks around it crumble', () => {
