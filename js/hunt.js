@@ -47,7 +47,7 @@
 
     // Где была бы пасть относительно середины тела, если смотреть в сторону f, опустив морду на a
     const reach = (f, a) => { const c = Math.cos(a), s = Math.sin(a); return [(80 * c - 14 * s) * f * S, (80 * s + 14 * c) * S]; };
-    const rest = g => { bs.cool = bs.period * bs.pace * (rage(bs) ? 0.7 : 1) * AK.Flow.ease(g || AK.G, 0.8, 1.3) * bs.rng.range(0.85, 1.15); };
+    const rest = g => { bs.cool = bs.period * bs.pace * AK.Voyage.wrath(g || AK.G) * (rage(bs) ? 0.7 : 1) * AK.Flow.ease(g || AK.G, 0.8, 1.3) * bs.rng.range(0.85, 1.15); };
     const go = phase => { h.phase = phase; h.t = 0; };
     function start(kind, g) {
       h.kind = kind; h.miss = h.weak = 0;

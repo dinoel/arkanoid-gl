@@ -87,7 +87,7 @@
   // не стреляет и не тянет магнитом, а в воде сидит на STONE_DRAFT px глубже. Каменеет она не сразу: взгляд
   // должен продержаться на ней STARE с (вне луча набранное спадает вдвое быстрее), так что рывок сквозь луч
   // проходит безнаказанно. Оттаяв, ракетка осыпается крошкой и ещё STONE_IMM с не каменеет снова.
-  const STONE = 1.7, STONE_IMM = 1, STONE_DRAFT = 5, STARE = 0.4;
+  const STONE = 1.25, STONE_IMM = 1.6, STONE_DRAFT = 5, STARE = 0.5;
   const SHOT_R = { fire: 9, spore: 7, dart: 6, fry: 8, feather: 8, ball: 8, ink: 9, rock: 10, bomb: 13 };
   const SHOT_G = { ball: 420, ink: 260, rock: 380, bomb: 230 }; // летят по дуге: ядра Галеона, чернила Наутилуса, камни Колосса; бомбы ежа (crew.js)
   // Покачиваются на лету: рыбёшки Удильщика виляют, перья Феникса планируют; [размах px, частота рад/с]
@@ -250,6 +250,7 @@
     G.tower = null;
     if (lv.floors) lv = AK.Tower.enter(G, lv); // «Часовая башня»: этаж за этажом (tower.js)
     G.lv = lv; G.prevGen = lv.gen;
+    AK.Voyage.mix(G, lv);
     G.bricks = lv.bricks.map(makeBrick);
     G.puzzle = G.geode = G.disco = null;
     if (lv.puzzle) AK.Puzzle.start(G, lv);
@@ -264,7 +265,7 @@
     G.debris = []; G.particles = []; G.powerups = []; G.lasers = []; G.waves = []; G.explQ = []; G.popups = []; G.blasts = [];
     G.shots = []; G.food = [];
     G.boss = lv.boss || null;
-    AK.Ufo.start(G); AK.Pump.start(G);
+    AK.Ufo.start(G); AK.Pump.start(G); AK.Voyage.start(G);
     if (G.boss) G.boss.bind(G.bricks, bossApi);
     if (G.tower) AK.Tower.ready(G);
     AK.Escort.start(G);
@@ -308,7 +309,7 @@
     const s = G.sea, up = s?.lap ? 2 : 0;
     if (G.tower && G.tower.floors[G.tower.n].rule !== 'sun') A.scene('puzzle'); // в башне музыка боя — только у мастера
     else if (G.cav) A.scene('cavalry');
-    else if (G.boss) { const n = AK.Seas.of(G.boss.kind); A.scene('boss' + n, { up, next: G.mine ? 'ships' : 'sea' + (n % 10 + 1) }); }
+    else if (G.boss) { const n = AK.Seas.of(G.boss.kind); A.scene('boss' + n, { up, next: G.mine ? 'ships' : 'sea' + (s ? AK.Seas.at(G.level + 1).sea : n % 10 + 1) }); }
     else if (G.mine) A.scene('ships', { stage: 1 + Math.min(G.mine.ship, 2), after: true });
     else if (s) A.scene('sea' + s.sea, { stage: s.stage, up, next: s.stage === AK.Seas.STAGES - 1 ? 'boss' + s.sea : null });
     else if (G.geode) AK.Geode.tune(G);
@@ -327,7 +328,7 @@
   function targetSpeed() {
     const base = G.sea ? G.sea.speed : (G.challenge && G.lv.puzzle.speed) || Math.min(SPEED + SPEED_STEP * (G.level - 1), G.challenge ? Infinity : SPEED_MAX);
     const ramp = 1 + (G.sea ? Math.min(G.rally / RALLY_T, 1) * RAMP_SEA : Math.min(G.levelTime / RAMP_T, 1) * (G.challenge ? RAMP_PUZZLE : RAMP));
-    return base * ramp * AK.Flow.ease(G, 1.3, 0.8) * (G.pw.slow > 0 ? 0.7 : 1);
+    return base * ramp * AK.Voyage.swift(G) * AK.Flow.ease(G, 1.3, 0.8) * (G.pw.slow > 0 ? 0.7 : 1);
   }
 
   // Притяжение гнёт путь мяча так же, как путь честно падающего тела, которое на линии ракетки летит с tgt:
@@ -397,6 +398,7 @@
     else if (G.gift && !G.demo && !G.focus) G.powerups.push({ type: G.gift, x: clamp(p.x, G.L + 60, G.R - 60), y: p.y - 330, vx: 0, vy: -40, a: 0, t: 0 }); // ?bonus=… — сразу он
     sfx(caught ? 'unstick' : 'launch', pan(b.x));
     G.state = 'play';
+    if (!caught) AK.Voyage.launched(G, b);
   }
   G.targetSpeed = targetSpeed;
 
@@ -601,7 +603,7 @@
         hold: 0.05 * Math.min(1, el / (2 * k.rad)), hvx: bvx, hvy: bvy,
         a: k.ang, w: k.w + fx.range(-2.6, 2.6), r: Math.max(3, Math.sqrt(q.area / Math.PI) * 0.95), rad: q.rad,
         color: k.color, kind: k.kind, pts: Math.max(1, Math.round((SHARD_PTS[k.kind] || 10) * share)), share,
-        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * (G.puzzle ? POOL_VOL : SHARD_VOL)) / 100, 4),
+        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * (G.puzzle ? POOL_VOL : SHARD_VOL)) / 100, 4) * AK.Voyage.tide(G),
       });
     }
     for (let i = 0, n = G.debris.length - SHARD_MAX; i < n; i++) { G.debris[i].loose = true; G.debris[i].still = 0; }
@@ -633,7 +635,7 @@
     const gem = k.kind === 'crystal' || AK.Geode.shell(k); // в жеоде бонусы — под аммонитами
     if (k.pz?.geo != null && !gem) return;
     const chance = gem ? 1 : k.maxHp > 1 ? 0.22 : 0.12;
-    if (Math.random() > (gem || !G.sea ? chance : chance * RARE * AK.Flow.ease(G, 0.65, 1.6)) || (G.powerups.length > 5 && !gem)) return;
+    if (Math.random() > (gem || !G.sea ? chance : chance * RARE * AK.Voyage.luck(G) * AK.Flow.ease(G, 0.65, 1.6)) || (G.powerups.length > 5 && !gem)) return;
     G.powerups.push({ type: AK.Flow.mercy(G) ? 'life' : weighted(kinds(G.sea || G.geode ? PU_SEA : PU)), x: k.x, y: k.y, vx: k.vx * 0.5 + rand(-30, 30), vy: -90, a: 0, t: 0 });
   }
   function weighted(items) {
@@ -715,8 +717,9 @@
   }
   // why, arg — почему рвануло (blast.js WHY); у взрывного кирпича arg — какой он в цепочке
   function explode(x, y, why, arg) {
+    const rad = RAD * AK.Voyage.blast(G);
     if (G.slo.on) G.slo.hold = BLAST_HOLD;
-    G.waves.push({ x, y, t: 0, max: 0.5, r: RAD * 2 });
+    G.waves.push({ x, y, t: 0, max: 0.5, r: rad * 2 });
     G.shake = Math.min(G.shake + 9, 18);
     G.aberr = Math.min(G.aberr + 0.8, 1.5);
     G.flash = Math.min(G.flash + 0.12, 0.3);
@@ -727,7 +730,7 @@
     for (const k of G.bricks) {
       if (!k.alive || k.ghost || FIXED[k.kind]) continue;
       const d = Math.hypot(k.x - x, k.y - y) - k.rad * 0.5;
-      if (d >= RAD) continue;
+      if (d >= rad) continue;
       if (k.boss && ((k.boss === 'core' && k.hp <= 2) || !G.boss.spare(k, 2))) { k.flash = 1; continue; } // добивает босса только удар
       if (k.boss === 'core') { k.hp -= AK.Escort.ward(G, k, 2, x, y); k.flash = 1; continue; }
       // взрыв наносит 2 единицы урона: обычные и двухударные рушатся, трёхударные трескаются
@@ -735,7 +738,7 @@
       else { k.hp -= 2; k.flash = 1; addCrack(k, (k.x + x) / 2, (k.y + y) / 2); }
     }
     blasting = false;
-    AK.Ufo.blast(G, x, y, RAD);
+    AK.Ufo.blast(G, x, y, rad);
     // ударная волна толкает мячи и обломки
     for (const b of G.balls) {
       if (b.stuck) continue;
@@ -752,7 +755,7 @@
   // ---------- Шаг симуляции ----------
   function updatePaddle(dt) {
     const p = G.paddle, inp = G.input;
-    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G) * (G.sea ? G.sea.slim * AK.Flow.ease(G, 0.87, 1.12) : 1) * (p.bit > 0 ? BIT_K : 1);
+    const hwT = (G.pw.expand > 0 ? G.size.wide : G.size.hw) * AK.Pals.wide(G) * (G.sea ? G.sea.slim * AK.Voyage.slim(G) * AK.Flow.ease(G, 0.87, 1.12) : 1) * (p.bit > 0 ? BIT_K : 1);
     p.bit = Math.max(0, p.bit - dt);
     p.hw += (hwT - p.hw) * (1 - Math.exp(-dt * 10));
     const minX = L + p.hw + p.r, maxX = RX - p.hw - p.r;
@@ -906,6 +909,7 @@
             G.focus.strokes++;
             AK.Focus.charge(G, p);
           }
+          if (hny < -0.2) AK.Voyage.caught(G, b);
           sfx('paddle', j, pan(b.x));
           sparks(hpx, hpy, 6, [0.5, 0.9, 1], 260, hnx, hny, 1.0);
           // ракетка на воде мокрая: мяч с неё уходит в брызгах и сам намокает
@@ -966,7 +970,7 @@
       if (j > 0) {
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); if (k.gear) AK.Gear.hit(G, k, b); }
         else {
-          damageBrick(k, fireOn && !heart ? 99 : (b.precise || (heart && (fireOn || keen)) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0), px, py, b.vx, b.vy, j, nx, ny, b);
+          damageBrick(k, fireOn && !heart ? 99 : (b.precise || (heart && (fireOn || keen)) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0) + AK.Voyage.heavy(G, k), px, py, b.vx, b.vy, j, nx, ny, b);
           if (heart && keen) b.keen = 0; else if (fireOn && !hard) fireOn = cool(b);
           if (b.volt > 0 && !G.puzzle) AK.Bumper.zap(G, b, k); // заряд от бампера: молния по соседям
         }
@@ -1074,7 +1078,7 @@
         G.particles.push({ x: b.x, y: b.y, vx: rand(-30, 30), vy: rand(-30, 30), life, max: life, size: rand(6, 8), col: [1, 0.5, 0.15], g: -200, drag: 1, type: 1 });
       }
     }
-    if (b.y - b.r > H + 30 && !(G.geode && AK.GeodeTricks.rescue(G, b))) { b.dead = true; G.lost = b; AK.Deep.lose(b); }
+    if (b.y - b.r > H + 30 && !(G.geode && AK.GeodeTricks.rescue(G, b)) && !AK.Voyage.saved(G, b, targetSpeed())) { b.dead = true; G.lost = b; AK.Deep.lose(b); }
   }
 
   // Мяч и вода: всплеск, когда он в неё влетает или выскакивает, в воде — след; намокший мяч какое-то время
@@ -1319,6 +1323,7 @@
       if (!u.held) { // а в зубах у рыбки (pals.js) плывёт с ней
         u.vy = Math.min(u.vy + 520 * dt, inW ? (u.y > H ? 105 : 70) : 210); // в воде капсула тонет медленно
         u.vx *= Math.exp(-dt * 0.8);
+        if (AK.Voyage.has(G, 'pull') && !inW) u.vx += clamp((p.x - u.x) * 3, -420, 420) * dt; // Сирена (voyage.js)
         u.x += u.vx * dt; u.y += u.vy * dt;
         // ложится на дно и ждёт рыбку, потом тает
         if (inW && u.y > Wt.floor - 24 && AK.Pals.on(G)) {
@@ -1429,12 +1434,14 @@
     if (G.tower) return; // заводные боссы пустые внутри
     const gild = k => { const v = rand(0.85, 1.1); k.food = true; k.color = ROCK.map(c => c * v); }; // осколки и пыль от него — каменные
     const own = list.filter(k => k.food); // на нарисованных уровнях золото на своих местах
-    if (own.length) { own.forEach(gild); return; }
+    own.forEach(gild);
+    const more = AK.Voyage.gold(G); // дар «Золотая жила»
+    if (own.length && more === 1) return;
     // у босса золотые — FOOD_BOSS кирпичей покрупнее, кроме сердца и глаз
     const boss = list.some(k => k.boss);
-    const ok = boss ? list.filter(k => k.rad > 11 && k.boss !== 'core' && k.boss !== 'lamp' && !k.vital) : list.filter(k => !FIXED[k.kind] && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star && k.kind !== 'forge' && k.kind !== 'maker');
-    const n = boss ? Math.min(ok.length, FOOD_BOSS) : G.mine ? Math.min(2, Math.round(ok.length / FOOD_MINE))
-      : Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))));
+    const ok = boss ? list.filter(k => k.rad > 11 && k.boss !== 'core' && k.boss !== 'lamp' && !k.vital) : list.filter(k => !FIXED[k.kind] && !k.food && k.kind !== 'explosive' && k.kind !== 'key' && k.kind !== 'heart' && !k.pz?.star && k.kind !== 'forge' && k.kind !== 'maker');
+    const n = own.length ? Math.min(ok.length, own.length * (more - 1)) : boss ? Math.min(ok.length, FOOD_BOSS) : G.mine ? Math.min(2, Math.round(ok.length / FOOD_MINE))
+      : Math.min(ok.length, Math.max(FOOD_MIN, Math.min(FOOD_MAX, Math.round(ok.length / 16))) * more);
     for (let i = 0; i < n; i++) {
       const j = i + ((Math.random() * (ok.length - i)) | 0);
       [ok[i], ok[j]] = [ok[j], ok[i]];
@@ -1853,6 +1860,19 @@
   AK.Geode.init({ ...gearApi, debris: spawnDebris });
   AK.Disco.init({ ...gearApi, grab: bossApi.grab, toss: bossApi.toss, banner: bossApi.banner });
   AK.Sticky.init({ sfx, pan, sparks });
+  // Дары моря (voyage.js): второй мяч к первому и волна, которая выносит упущенный
+  AK.Voyage.init({
+    sfx, pan, sparks,
+    twin(b) { const c = newBall(b.x, b.y, -b.vx - (Math.abs(b.vx) < 40 ? 160 : 0), b.vy); G.balls.push(c); sparks(b.x, b.y, 14, [0.4, 1, 0.9], 300); },
+    surge(x) {
+      const y = surfAt(x);
+      Wt.splash(x, y + 6, 1.5, 34); Wt.splash(x - 26, y + 8, 0.8, 20); Wt.splash(x + 26, y + 8, 0.8, 20);
+      for (let i = 0; i < 34; i++) { const l = rand(0.45, 0.95); G.particles.push({ x: x + rand(-16, 16), y: y + rand(-4, 10), vx: rand(-70, 70), vy: -rand(180, 620), life: l, max: l, size: rand(4, 10), col: [0.55, 0.9, 1], g: 900, drag: 0.6, type: 0 }); }
+      G.waves.push({ x, y, t: 0, max: 0.6, r: 150, cold: true });
+      G.shake = Math.min(G.shake + 6, 18);
+      sfx('geyser', pan(x));
+    },
+  });
   AK.Pump.init({ ...gearApi, popShot: s => popShot(s, true), launch(fn) { for (const b of G.balls) if (b.stuck && b.held && !b.hop) { launch(b); fn(b); } } });
   AK.Gear.init(gearApi); AK.Ufo.init(gearApi); AK.Events.init(gearApi); AK.Escort.init(gearApi);
 

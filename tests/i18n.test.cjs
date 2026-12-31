@@ -20,6 +20,8 @@ function shown() {
   for (const make of Object.values(AK.Seas.HAND)) { const h = make({ q: 1, ball: 8, big: false, B: AK.LevelGen.bounds }); all.add(h.title); if (h.hint) all.add(h.hint); }
   all.add('Two Walls');
   for (const o of Object.values(AK.Shoal.ROLES)) all.add(o.name).add(o.own).add(o.strong);
+  for (const o of [...Object.values(AK.Voyage.GIFTS), AK.Voyage.HEART]) all.add(o.name).add(o.own);
+  for (const s of Object.values(AK.Voyage.PRICES)) all.add(s);
   for (const o of AK.Badges.LIST) { all.add(o.name).add(o.how); if (o.tease) all.add(o.tease); }
   for (const s of [...AK.Badges.GROUPS, ...AK.Looks.NAMES]) all.add(s);
   for (const m of read('js/chart.js').matchAll(/\['[a-z]+', '([^']+)'\]/g)) all.add(m[1]); // подписи «что впереди»

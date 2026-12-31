@@ -397,7 +397,7 @@
       if (bs.charge >= 1) {
         bs.charging = false; bs.charge = 0; bs.recoil = 1;
         bs.fire(g);
-        bs.cool = bs.period * bs.pace * (rage(bs) ? 0.62 : 1) * AK.Flow.ease(g, 0.8, 1.3) * bs.rng.range(0.85, 1.15);
+        bs.cool = bs.period * bs.pace * AK.Voyage.wrath(g) * (rage(bs) ? 0.62 : 1) * AK.Flow.ease(g, 0.8, 1.3) * bs.rng.range(0.85, 1.15);
       }
     }
   }

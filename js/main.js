@@ -90,6 +90,7 @@
   G.gift = ['expand', 'slow', 'laser', 'fire', 'multi', 'sticky'].find(k => k === new URLSearchParams(location.search).get('bonus')) || null;
   // ?bonus=cannon — море сразу стоит у отметки и после залпа поднимается снова (pump.js)
   AK.Pump.flood = new URLSearchParams(location.search).get('bonus') === 'cannon';
+  const dowry = (new URLSearchParams(location.search).get('gifts') || '').split(',').filter(Boolean).map(s => s.split('.')).filter(([g]) => AK.Voyage.GIFTS[g]).map(([g, p]) => [g, AK.Voyage.PRICES[p] ? p : 'swift']);
   const duel = (G.gift || AK.Pump.flood) && !jump ? { seed: randomSeed(), level: 5, score: 0, lives: START_LIVES } : jump || event ? { seed: randomSeed(), level: jump || 14, score: 0, lives: START_LIVES } : foe || gear ? { seed: randomSeed(), level: foe ? AK.Boss.EVERY : 5, score: 0, lives: START_LIVES } : null;
   // ?fish=jet,puffer — эти две рыбки (shoal.js ROLES), без карточки перед уровнем
   const crew = (new URLSearchParams(location.search).get('fish') || '').split(',').filter(r => AK.Shoal.ROLES[r]).slice(0, AK.Shoal.PAIR);
@@ -104,7 +105,7 @@
   }
   function saveRun(score = G.score, lives = G.lives, level = G.level) {
     if (duel) return;
-    if (mode === 'classic') { save('run', { seed: G.seed, level, score, lives, wrecks: AK.Ufo.saved(G), loot: AK.Crew.saved(G) }); save('skill', AK.Flow.skill); }
+    if (mode === 'classic') { save('run', { seed: G.seed, level, score, lives, wrecks: AK.Ufo.saved(G), loot: AK.Crew.saved(G), voyage: AK.Voyage.data() }); save('skill', AK.Flow.skill); }
   }
   // Насколько игрок силён (flow.js)
   if (!duel) { const s = load('skill'); AK.Flow.skill = typeof s === 'number' && Math.abs(s) <= 1 ? s : AK.Flow.guess(loadRun()?.level || 1); }
@@ -113,6 +114,9 @@
   const saveFish = () => { if (!duel) save('shoal', AK.Shoal.data()); };
   function reach(level) { if (AK.Shoal.reach(level).length) saveFish(); }
   AK.Shoal.load(load('shoal'));
+  // Поход: дары моря и свой путь (voyage.js). ?gifts=thunder.swift,twins.slim — с этими дарами и ценами
+  const chart = () => { const r = duel ? null : loadRun(); AK.Voyage.load(r?.voyage, r?.level, r?.seed); if (dowry.length) AK.Voyage.load({ gifts: dowry, salt: 7 }); };
+  chart();
   reach(loadRun()?.level || 1);
   AK.Chart.changed = saveFish;
   // Нашивки (badges.js); за то, что сделано раньше, чем они появились, — тоже
@@ -173,12 +177,13 @@
     cannonTip() { this.banner(T('WATER CANNON READY!'), T(coarse.matches ? 'Double tap — a jet shoots up from the paddle' : 'Double click or ↑ — a jet shoots up from the paddle'), 3.4); },
     // Уровень «Классики» пройден: следующий — после перерыва
     levelDone() {
-      if (busy || AK.Chart.open) return; // в кадре несколько шагов игры, а уровень кончается один раз
+      if (busy || AK.Chart.open || AK.Voyage.open) return; // в кадре несколько шагов игры, а уровень кончается один раз
       report('complete');
+      AK.Voyage.passed(G.level);
       saveRun(G.score, G.lives, G.level + 1); // пройденное не пропадёт, даже если карточку закрыть
       reach(G.level + 1);
       const next = () => interlude(() => { A.playing = true; G.nextLevel(); saveRun(); report('start'); });
-      if (AK.Chart.needed()) AK.Chart.show(G.level + 1, () => { A.init(); next(); }, quit); else next();
+      harbour(G.level + 1, life => { if (life) G.lives = Math.min(G.lives + 1, AK.Voyage.LIVES); saveRun(G.score, G.lives, G.level + 1); }, next, quit);
     },
     // Этаж башни пройден: с него и продолжим
     floor(from) { save('tower', from); if (from) report('floor ' + from.floor); },
@@ -574,6 +579,12 @@
     saveRun();
     report('start');
   }
+  // Перед уровнем: сперва дары моря, если оно их должно (took — выбрал; true — жизнь), потом карточка с рыбками, если выбирать
+  // есть из чего. then — играть, menu — «В меню»
+  function harbour(level, took, then, menu, card = true) {
+    const fish = () => { if (card && AK.Chart.needed()) AK.Chart.show(level, () => { A.init(); then(); }, menu); else { A.init(); then(); } };
+    if (AK.Voyage.due === level) AK.Voyage.show(life => { took(life); fish(); }, menu); else fish();
+  }
   // Начать по кнопке. Звук будим сразу: iPhone разрешает это только в ответ на нажатие
   // card — сперва карточка с рыбками, если выбирать есть из чего
   function start(m, run = m === 'classic' ? duel || loadRun() : null, card = m === 'classic') {
@@ -581,8 +592,11 @@
     showSettings(false);
     A.init();
     const go = () => interlude(() => { begin(m, run); A.start(); });
-    if (m === 'classic') reach(run?.level || 1);
-    if (card && AK.Chart.needed()) AK.Chart.show(run?.level || 1, () => { A.init(); go(); }, () => {}); else go();
+    if (m !== 'classic') { go(); return; }
+    if (!duel) { if (run) chart(); else { AK.Voyage.fresh(); run = { seed: randomSeed(), level: 1, score: 0, lives: START_LIVES }; } }
+    reach(run.level);
+    // раздумал — в силе прежний поход
+    harbour(run.level, life => { if (life) run.lives = Math.min(run.lives + 1, AK.Voyage.LIVES); }, go, chart, card);
   }
   // Главная кнопка после конца игры: тот же уровень, та же головоломка или следующая
   function again() {
@@ -603,7 +617,7 @@
     }, AK.Poki.reward);
   }
   function setPaused(p) {
-    if (!playing || busy || p === G.paused || AK.Chart.open) return;
+    if (!playing || busy || p === G.paused || AK.Chart.open || AK.Voyage.open) return;
     if (p) {
       cancelAim(); clearTimeout(bannerTimer); banner.style.opacity = 0;
       G.paused = true;
@@ -618,6 +632,8 @@
   // Меню паузы: на телефоне это единственный путь к настройкам, музыке и выходу
   const pauseMenu = $('pauseMenu');
   function showPause(on) {
+    if (on) AK.Voyage.list($('pauseGifts'));
+    if (!G.sea) $('pauseGifts').hidden = true;
     pauseMenu.classList.toggle('hidden', !on);
     // фокус на скрытой кнопке съел бы первый пробел (см. closePuzzles)
     if (!on && pauseMenu.contains(document.activeElement)) document.activeElement.blur();
@@ -1011,7 +1027,7 @@
       if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button')) { e.preventDefault(); AK.Chart.play(); }
       return;
     }
-    if (help.open || $('album').open || AK.Patches.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
+    if (help.open || AK.Voyage.open || $('album').open || AK.Patches.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
     keys[e.code] = true;
     // Удержание повторяет клавишу раз тридцать в секунду, а нужно оно только пробелу

@@ -94,8 +94,8 @@
   const TIP = 0.88, KEEN = 2; // кончик — всё, что дальше этой доли полуширины; сколько кирпичей мяч пробьёт
   Flow.KEEN = KEEN;
   Flow.edge = (G, b) => {
-    const p = G.paddle, hit = active(G) && G.state === 'play' && !(p.stone > 0) && Math.abs(b.x - p.x) > p.hw * TIP;
-    b.keen = hit ? KEEN : 0;
+    const p = G.paddle, { tip, keen } = AK.Voyage.edge(G, TIP, KEEN), hit = active(G) && G.state === 'play' && !(p.stone > 0) && Math.abs(b.x - p.x) > p.hw * tip;
+    b.keen = hit ? keen : 0;
     return hit;
   };
 

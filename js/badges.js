@@ -115,7 +115,7 @@
   Badges.past = ({ level = 1, depth = 0, graphics = 'auto' }) => {
     const was = beaten.size;
     if (level > 1) give('splash', true);
-    for (let s = 1; s <= AK.Seas.LIST.length && level > s * AK.Seas.STAGES; s++) { beaten.add(AK.Seas.LIST[s - 1].boss); give('tamer', true); }
+    for (let s = 1; s <= AK.Seas.LIST.length && level > s * AK.Seas.STAGES; s++) { beaten.add(AK.Seas.LIST[AK.Seas.id(s - 1) - 1].boss); give('tamer', true); }
     if (level > AK.Seas.LEVELS) give('lap', true);
     if (depth >= 150) give('wreck', true);
     if (depth >= KM) give('km', true);

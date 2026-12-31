@@ -16,7 +16,7 @@ withBrowser('shoal', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
   const fresh = async (level, shoal, url = '/index.html', lang = 'ru') => {
     await evaluate(`(() => { const L = localStorage; L.clear(); L.setItem('brick-tide.coached', 'true');
       L.setItem('brick-tide.settings', JSON.stringify({ graphics: 'low', lang: '${lang}' }));
-      ${level ? `L.setItem('brick-tide.run', JSON.stringify({ seed: 7, level: ${level}, score: 500, lives: 3 }));` : ''}
+      ${level ? `L.setItem('brick-tide.run', JSON.stringify({ seed: 7, level: ${level}, score: 500, lives: 3, voyage: { gifts: [], route: null, salt: 7, due: 0 } }));` : ''}
       ${shoal ? `L.setItem('brick-tide.shoal', '${JSON.stringify(shoal)}');` : ''} })()`);
     await tab.send('Page.navigate', { url: new URL(url, await evaluate('location.href')).href }); await sleep(250); await ready('/index.html');
   };
@@ -82,6 +82,7 @@ withBrowser('shoal', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
   await click('goClassic');
   await until('AK.G.level === 4 && AK.G.cage', 'у босса пленница');
   await evaluate("AK.Shoal.add('bubble'); AK.UI.rescued('bubble'); AK.UI.levelDone()");
+  await click('giftNone'); // за босса — дар моря (tests/browser-voyage.cjs), карточка — после него
   assert.deepEqual((await saved()).have, ['keeper', 'courier', 'bubble']);
   assert.deepEqual(await evaluate("[AK.Chart.open, document.getElementById('chartAsk').textContent, document.querySelectorAll('#chartSwap .fresh').length]"), [true, 'Новая рыбка! Нажми, чтобы взять её', 1]);
   await click('chartMenu');

@@ -42,39 +42,56 @@
   // На втором круге морей — по два на уровень, у каждого уровня свои
   const again = n => { const k = AK.Events.KINDS, a = (n * 7 + (n >> 2)) % k.length; return [k[a], k[(a + 1 + (n % (k.length - 1))) % k.length]]; };
 
-  const Seas = AK.Seas = { LIST, STAGES, LEVELS, only: null };
+  // route — свой путь (voyage.js): номера морей по порядку похода; null — все десять подряд. salt — чем этот поход не похож на
+  // другие, bend — чем его меняют дары
+  const Seas = AK.Seas = { LIST, STAGES, LEVELS, only: null, route: null, salt: 1, bend: null };
+  // Какое море на k-м месте похода (с нуля). Дальше выбранного — первое, где в этом круге ещё не были
+  Seas.id = k => {
+    if (!Seas.route) return k % LIST.length + 1;
+    const r = Seas.route.slice(0, k + 1);
+    while (r.length <= k) { const been = new Set(r.slice(r.length - r.length % LIST.length)); r.push(LIST.findIndex((_, i) => !been.has(i + 1)) + 1); }
+    return r[k];
+  };
   const memo = new Map();
-  // Что открыто на уровне level: sea — номер моря с единицы, stage — место в нём, kinds — кирпичи, more — во сколько раз чаще
+  // Что открыто на уровне level: sea — номер моря с единицы, no — которое оно в этом круге похода, stage — место в нём, kinds — кирпичи, more — во сколько раз чаще
   // новые, gears — машины (null — какие выпадут), mobs, saucer, wave — вторая стена, night, boss, dark — темнота, d — сложность для раскладок
-  Seas.at = level => {
-    if (memo.has(level)) return memo.get(level);
-    const n = level - 1, lap = Math.floor(n / LEVELS), i = Math.floor((n % LEVELS) / STAGES), stage = (n % STAGES) + 1, sea = LIST[i];
-    const past = lap ? LIST : LIST.slice(0, i + 1), o = {
-      sea: i + 1, stage, lap, name: sea.name, boss: sea.boss,
+  Seas.at = level => { const o = plan(level); return Seas.bend ? Seas.bend(o) : o; };
+  // На своём пути море узнаётся по кирпичам, машинам, событиям и свету, а трудность — от места в походе: он для тех, кто уже
+  // победил нескольких боссов, и начинается не с самого лёгкого
+  const LEAD = 1.5;
+  function plan(level) {
+    const n = level - 1, lap = Math.floor(n / LEVELS), at = Math.floor((n % LEVELS) / STAGES), stage = (n % STAGES) + 1, own = !!Seas.route;
+    const ids = own ? Array.from({ length: at + 1 }, (_, k) => Seas.id(lap * LIST.length + k) - 1) : null, key = own ? `${level}:${Seas.salt}:${ids.join()}` : level;
+    if (memo.has(key)) return memo.get(key);
+    const i = own ? ids[at] : at, sea = LIST[i], home = i * STAGES + stage, hard = own ? Math.min(9, at + LEAD) : at, chance = own ? U.seedFrom(Seas.salt, level) : 0;
+    const past = lap ? LIST : own ? [LIST[0], ...ids.map(k => LIST[k])] : LIST.slice(0, i + 1), o = {
+      sea: i + 1, no: at + 1, stage, lap, name: sea.name, boss: sea.boss,
       kinds: new Set(past.flatMap(s => s.add)), more: lap ? {} : Object.fromEntries(sea.add.filter(k => k !== 'steel').map(k => [k, 2.2])), // лишняя сталь только отбивает мяч
-      gears: lap ? null : GEARS[level] || [], mobs: new Set(past.flatMap(s => s.mobs || [])),
-      saucer: (lap > 0 || i >= 2) && stage < STAGES, wave: stage === 2 && (lap > 0 || i >= 3), night: i === 9,
+      gears: lap ? null : GEARS[home] || [], mobs: new Set(past.flatMap(s => s.mobs || [])),
+      saucer: (lap > 0 || own || i >= 2) && stage < STAGES, wave: stage === 2 && (lap > 0 || Math.max(at, i) >= 3), night: i === 9,
       dark: (stage === 2 || stage === 3) && NIGHTS[i + 1] || null,
-      events: stage === STAGES ? [] : lap ? again(n) : EVENTS[level] || [],
-      hand: lap ? null : HAND[level] || null, d: lap ? 12 : Math.round(clamp(1.1 * i + 0.4 * (stage - 1), 0, 12)),
-      speed: Math.min(660, 475 + 17 * (lap ? 10 : i) + 7 * (stage - 1)), // мяча, px/с
-      slim: 1 - 0.027 * (lap ? 9 : i), // ракетка от моря к морю чуть уже
+      events: stage === STAGES ? [] : lap ? again(n) : EVENTS[home] || (own && stage !== 2 ? again(chance % 97).slice(0, 1) : []),
+      hand: lap || (own && (at > 2 || chance % 2)) ? null : HAND[home] || null, // на своём пути рисунки первых морей — через раз
+      d: lap ? 12 : Math.round(clamp(1.1 * hard + 0.4 * (stage - 1), 0, 12)),
+      speed: Math.min(660, 475 + 17 * (lap ? 10 : hard) + 14 * Math.min(hard, 1) + 7 * (stage - 1)), // мяча, px/с; первое море учит, дальше уже нет
+      slim: 1 - 0.027 * (lap ? 9 : hard) - 0.02 * Math.min(hard, 1), // ракетка от моря к морю чуть уже
     };
     if (o.wave) o.gears = [];
     if (lap && o.dark) o.events = o.events.slice(0, 1);
     // Не больше трёх затей на уровень: где машины и события уже набрали их, тарелки нет; нет её и в темноте. На втором круге она — на уровнях с двумя
     // стенами: там машин не бывает
     if (o.dark || (lap ? !o.wave : o.gears.length + o.events.length > 2)) o.saucer = false;
-    o.back = stage < STAGES && level >= 5 ? 0.6 : 0; // какую долю кирпичей море потом вынесет ещё (more)
-    memo.set(level, o);
+    if (o.saucer && !o.mobs.size) o.mobs = new Set(['jelly']);
+    o.back = stage < STAGES && (level >= 5 || own) ? 0.6 : 0; // какую долю кирпичей море потом вынесет ещё (more)
+    memo.set(key, o);
     return o;
-  };
+  }
   // Что игрок встретит на уровне, новое вперёд: для карточки перед ним (chart.js), больше трёх там не разглядеть
   Seas.ahead = level => {
     const o = Seas.at(level), sea = LIST[o.sea - 1], hand = o.hand?.({ q: 1, ball: 8, big: false, B: AK.LevelGen.bounds });
     if (o.stage === STAGES) return [];
     // событие, которого ещё не было, — первым: остальное на этом уровне уже знакомо
-    const news = o.lap ? [] : o.events.filter(k => !Object.keys(EVENTS).some(l => l < level && EVENTS[l].includes(k)));
+    const news = o.lap || Seas.route ? [] : o.events.filter(k => !Object.keys(EVENTS).some(l => l < level && EVENTS[l].includes(k)));
     const drawn = hand && new Set([...hand.make(), ...(hand.wave?.() || [])].map(s => s.kind));
     return [...new Set([
       ...news, ...(o.dark ? ['dark'] : []),

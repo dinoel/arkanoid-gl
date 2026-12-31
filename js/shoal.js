@@ -36,7 +36,7 @@
   const ORDER = Object.keys(ROLES), START = 2, PAIR = 2;
   const REST = 25;               // с: вратарь отдыхает после спасения
   const Shoal = AK.Shoal = {
-    ROLES, ORDER, PAIR, REST,
+    ROLES, ORDER, PAIR, REST, START,
     have: ORDER.slice(0, START), pick: ORDER.slice(0, PAIR),
     only: undefined,             // для проверок и ссылки ?fish=: своя пара; null — рыбки без ролей, как на кораблях
   };
@@ -44,7 +44,7 @@
   Shoal.init = a => { api = a; };
   // Кого держит босс моря sea (с единицы) и сколько боссов позади у того, кто дошёл до уровня level
   Shoal.captive = sea => ORDER[START + sea - 1] || null;
-  Shoal.open = level => ORDER.slice(0, START + Math.min(Math.floor((level - 1) / AK.Seas.STAGES), ORDER.length));
+  Shoal.open = level => { const past = Array.from({ length: Math.floor((level - 1) / AK.Seas.STAGES) }, (_, k) => Shoal.captive(AK.Seas.id(k))); return ORDER.filter((r, i) => i < START || past.includes(r)); };
   Shoal.has = role => Shoal.have.includes(role);
   // Спасена: true — впервые
   Shoal.add = role => {

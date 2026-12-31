@@ -141,7 +141,7 @@ test('от горящего мяча тарелка уворачивается �
   for (const seed of [1, 2, 3]) {
     const { AK, G, b, park, u } = sky({ seed, lv: 9 });
     G.bricks.forEach((k, i) => { k.alive = i < 14; k.x = 30; k.y = 100; }); // путь свободен
-    const idle = () => { park(); G.mobs = []; u.left = 0; u.wait = Math.min(u.wait, 0.5); };
+    const idle = () => { park(); G.balls = [b]; G.powerups = []; G.mobs = []; u.left = 0; u.wait = Math.min(u.wait, 0.5); }; // второй мяч из бонуса её бы сбил
     for (let i = 0; i < 30; i++) {
       assert.ok(frames(G, 30, () => { idle(); return u.phase === 'hover' && !u.bare && u.t > 0.3 && u.t < 3; }));
       const at = [u.x, u.y];

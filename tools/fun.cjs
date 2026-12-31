@@ -4,6 +4,7 @@
 //   node tools/fun.cjs                     уровни 1–20 и первые десять минут, около минуты
 //   node tools/fun.cjs --levels 21-40      другие уровни        --seeds 1-6    больше прогонов
 //   node tools/fun.cjs --pals fire,fry    с этими рыбками (js/shoal.js)
+//   node tools/fun.cjs --gifts           к уровню робот приходит со случайными дарами моря (js/voyage.js); --free — и своим путём
 //   node tools/fun.cjs --by                строка на каждый уровень
 //   node tools/fun.cjs --root папка        другая версия игры (в ней js/ и tests/headless.cjs)
 // Робот видит мяч с человеческой задержкой, промахивается и целится как человек, но радости не чувствует: таблица
@@ -68,8 +69,15 @@ function bounce(G, vx, vy, off, to = reach) {
   return to(G, G.paddle.x + off * G.paddle.hw, G.paddle.y - 20, (vx - 2 * d * nx) / sp, Math.min(-0.3, (vy - 2 * d * ny) / sp));
 }
 
+// Поход до уровня level: за каждого босса — случайный из предложенных даров
+function travel(AK, level, free, rnd) {
+  const V = AK.Voyage;
+  V.fresh(free); V.salt = 1 + Math.floor(rnd() * 99999);
+  for (let at = free ? 1 : 5; at <= level; at += 4) { V.due = at; const o = V.offer(); V.take(o[Math.floor(rnd() * o.length)]); }
+}
+
 // Игра с одного уровня (one) или подряд, пока не кончатся минуты или жизни. Возвращает записи — по одной на уровень
-function play({ skill, seed, level, secs, one, each, pals }) {
+function play({ skill, seed, level, secs, one, each, pals, gifts }) {
   const { game } = require(path.join(ROOT, 'tests', 'headless.cjs'));
   const me = SKILL[skill], { rnd, gauss } = random(seed * 7919 + level * 31 + skill), AK = game(seed * 31 + level + skill * 977, { water: false }), G = AK.G;
   G.big = true; // телефон: крупный мяч, ракетка и кирпичи
@@ -115,6 +123,7 @@ function play({ skill, seed, level, secs, one, each, pals }) {
   }
 
   if (AK.Flow) AK.Flow.skill = one ? me.level : AK.Flow.guess(1); // к чему подстройка приходит у такого игрока; десять минут — с самого начала
+  if (gifts && AK.Voyage) travel(AK, level, gifts === 'free', rnd);
   G.newGame(seed * 1013, false, level, 'classic');
   begin();
   let err = 0, off = 0, target = null, serve = 0, lives = G.lives;
@@ -240,10 +249,10 @@ if (require.main === module) {
 }
 
 async function main() {
-  const levels = range(arg('levels', '1-20')), seeds = range(arg('seeds', '1-4')), skills = range(arg('skills', '0-2')), ten = has('no-ten') ? [] : range(arg('ten', '1-6')), pals = arg('pals')?.split(',');
+  const levels = range(arg('levels', '1-20')), seeds = range(arg('seeds', '1-4')), skills = range(arg('skills', '0-2')), ten = has('no-ten') ? [] : range(arg('ten', '1-6')), pals = arg('pals')?.split(','), gifts = has('free') ? 'free' : has('gifts');
   const jobs = [];
-  for (const seed of ten) for (const skill of skills) jobs.push({ skill, seed: 500 + seed, level: 1, secs: 640, one: false, pals });
-  for (const seed of seeds) for (const level of levels) for (const skill of skills) jobs.push({ skill, seed, level, secs: 420, one: true, pals });
+  for (const seed of ten) for (const skill of skills) jobs.push({ skill, seed: 500 + seed, level: 1, secs: 640, one: false, pals, gifts });
+  for (const seed of seeds) for (const level of levels) for (const skill of skills) jobs.push({ skill, seed, level, secs: 420, one: true, pals, gifts });
   const L = [], t0 = Date.now();
   await Promise.all(Array.from({ length: +arg('cpus', 4) }, async () => {
     while (jobs.length) {

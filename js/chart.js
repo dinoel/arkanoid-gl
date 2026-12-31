@@ -34,7 +34,7 @@
 
   function draw(level) {
     const at = Seas.at(level), bs = at.stage === Seas.STAGES, held = bs && !at.lap ? Shoal.captive(at.sea) : null;
-    $('chartNo').textContent = T('SEA {0} OF {1}', at.sea, Seas.LIST.length) + (at.lap ? ' · ' + T('lap {0}', at.lap + 1) : '');
+    $('chartNo').textContent = T('SEA {0} OF {1}', at.no, Seas.LIST.length) + (at.lap ? ' · ' + T('lap {0}', at.lap + 1) : '');
     $('chartSea').textContent = T(at.name);
     $('chartPath').innerHTML = path(level);
     $('chartAhead').innerHTML = bs
