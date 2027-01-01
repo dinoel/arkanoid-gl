@@ -84,6 +84,7 @@
   const STUN = 1.1, STUN_K = 90, SHOT_PTS = 25, CORE_HIT = 2;
   const BITTEN = 6, BIT_K = 0.68; // надкушенная удильщиком ракетка: сколько с она короче и во сколько раз
   // Под застывшей лавой (gear.js) ракетка движется не быстрее CRUST_V px/s; пока корка тонкая — ещё на CRUST_EASE быстрее
+  const CORD_HIT = 3;       // больше стольких ударов разом пуповина живого корабля не теряет (flesh.js)
   const SLIME_V = 520;      // px/s: быстрее ракетка в слизи живого корабля не едет
   const CRUST_V = 190, CRUST_EASE = 1100;
   // Взгляд Горгоны обращает ракетку в камень на STONE с: она стоит как вкопанная (мяч от неё отскакивает),
@@ -523,6 +524,7 @@
 
   function damageBrick(k, dmg, px, py, ivx, ivy, power, nx, ny, ball) {
     if (k.pod) AK.Pods.bump(k, px, py, ivx, ivy); // вещь на цепях качнулась
+    if (k.tissue === 'cord') dmg = Math.min(dmg, CORD_HIT); // и огнём с одного раза не пережечь
     if (k.guard && AK.Crew.cover(G, k, dmg, px, py, ivx, ivy)) return; // закрыт панцирником
     if (G.tower && (k.mini || k.pz?.treat) && AK.Tower.hit(G, k, ball, px, py)) return; // заводная игрушка или её приманка
     k.flash = 1;
@@ -619,7 +621,7 @@
   // раздвинутая мозаика, и поворачиваются не спеша: пока летят, видно, что это был за кирпич.
   // only — вылетает лишь этот кусок, остальные держатся (addCrack)
   function spawnDebris(k, ivx, ivy, at, only) {
-    if (k.beam) { AK.Pods.scatter(G.mine, k, ivx, ivy); return; } // цепь рассыпается на звенья
+    if (k.beam) { AK.Pods.scatter(G.mine, k, ivx, ivy); if (k.flesh) AK.Flesh.sever(G, k, mineApi); return; } // цепь рассыпается на звенья
     const iv = Math.hypot(ivx, ivy);
     const [hx, hy] = at ? toBrick(k, at.x, at.y) : iv > 1 ? toBrick(k, k.x - (ivx / iv) * k.rad, k.y - (ivy / iv) * k.rad) : [0, 0];
     const { pieces, cuts, gone } = AK.Shards.split(k, hx, hy, G.debris.length > SHARD_CROWD);
@@ -977,7 +979,7 @@
       const shell = b.pierce > 0; // выстрелен из пушки: прошибает ещё столько-то кирпичей
       const keen = b.keen > 0;    // отбит самым краем ракетки: пробивает насквозь два (flow.js)
       const thin = k.kind === 'glass' || k.tissue === 'bubble'; // стекло и пузырь с жижей мяч не останавливают
-      if (!hard && !heart && (flame || shell || keen || thin)) {
+      if (!hard && !heart && k.tissue !== 'cord' && (flame || shell || keen || thin)) { // пуповину насквозь не пробить
         if (shell) { b.pierce--; G.shake = Math.min(G.shake + 2.5, 18); }
         damageBrick(k, 99, px, py, b.vx, b.vy, fireOn || shell || keen ? 700 : Math.hypot(b.vx, b.vy), nx, ny, b);
         if (keen && !thin) b.keen--;
@@ -2068,20 +2070,25 @@
     // ---- Вещи на цепях (pods.js) ----
     // Перебит подвес: скрежет, искры, и вещь накренилась
     groan(x, y, q) {
+      if (q.rope === 'gut') { // живой корабль: не скрежет, а стон
+        sfx('moan', pan(x)); G.shake = Math.min(G.shake + 4, 18); if (!G.demo && !G.mine.told) { G.mine.told = true; AK.UI.banner(AK.T('THE CORD IS TORN'), AK.T('Tear the other, and the whole organ falls into the sea'), 2.8); }
+        return;
+      }
       sfx('groan', pan(x)); G.shake = Math.min(G.shake + 4, 18);
       sparks(x, y, 22, [1, 0.75, 0.4], 420); puff(x, y, [0.7, 0.75, 0.8], 46, 0.35);
       if (G.demo || G.mine.told) return;
       G.mine.told = true; AK.UI.banner(AK.T('ONE CHAIN IS GONE'), AK.T('Cut the other, and it all falls into the sea'), 2.8);
     },
     // Качнулась и задела соседку или стенку
-    clank(x, y, v) { sfx('clank', pan(x), v); sparks(x, y + G.mine.scroll, 4, [1, 0.8, 0.5], 160); },
+    clank(x, y, v) { if (AK.Fleet.KINDS[G.mine.name].live) { sfx('squish', pan(x), 0.5 * v); return; } sfx('clank', pan(x), v); sparks(x, y + G.mine.scroll, 4, [1, 0.8, 0.5], 160); },
     drip(x, y) { if (Wt.on) Wt.splash(x, y, 0.18, 4, false); },
     // Держаться больше не за что. Целая вещь — событие, голый остов — так, мелочь. q.n — какая она по счёту в обвале
     snapped(x, y, q) {
       const full = q.bricks.filter(k => k.alive).length, n = q.n;
-      if (!full) { sfx('chainCreak', pan(x)); return; }
-      sfx('chainSnap', pan(x)); sfx('groan', pan(x)); G.shake = Math.min(G.shake + 6, 18);
-      for (const s of [-1, 1]) sparks(x + s * q.hw * 0.8, y - q.hh, 16, [1, 0.7, 0.35], 460);
+      const gut = q.rope === 'gut';
+      if (!full) { sfx(gut ? 'splat' : 'chainCreak', pan(x), 0.5); return; }
+      sfx(gut ? 'rip' : 'chainSnap', pan(x)); sfx(gut ? 'moan' : 'groan', pan(x)); G.shake = Math.min(G.shake + 6, 18);
+      if (gut) for (const s of [-1, 1]) AK.Flesh.bleed(G, x + s * q.hw * 0.5, y - q.hh, 8, 0.7); else for (const s of [-1, 1]) sparks(x + s * q.hw * 0.8, y - q.hh, 16, [1, 0.7, 0.35], 460);
       G.mine.fallen++;
       if (G.demo) return;
       const pts = 400 * n * n; G.score += pts; popup(x, pts, n, [1, 0.8, 0.45], y);

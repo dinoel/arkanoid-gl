@@ -1910,12 +1910,13 @@ ${AK.FleshGL.LIB}
     face4(); ce0 = ce1 = ce2 = 0;
   };
   const CORNER = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-  R.meatStrip = (m, p, n, ou = 0, e = 0) => {
-    ensure(n * 2); ce2 = e; let way = 0;
+  R.meatStrip = (m, p, n, ou = 0, e = 0, turn = false) => { // turn — узор вдоль жгута, а не поперёк
+    ensure(n * 2); ce2 = e; let way = 0; const own = typeof e === 'object'; // e — число на весь жгут или своё у каждой точки
     for (let i = 0; i < n; i++) {
       const a = Math.max(0, i - 1) * 3, b = Math.min(n - 1, i + 1) * 3, x = p[i * 3], y = p[i * 3 + 1], w = p[i * 3 + 2], dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
       if (i) way += Math.hypot(x - p[i * 3 - 3], y - p[i * 3 - 2]);
-      for (const s of [-1, 1]) { ce0 = nx * s * 1.04; ce1 = ny * s * 1.04; fresh(x + nx * w * s * 1.04, y + ny * w * s * 1.04, ou + s * w, way, m); }
+      if (own) ce2 = e[i];
+      for (const s of [-1, 1]) { ce0 = nx * s * 1.04; ce1 = ny * s * 1.04; fresh(x + nx * w * s * 1.04, y + ny * w * s * 1.04, turn ? ou + way : ou + s * w, turn ? s * w : way, m); }
       if (i) { const k = nv - 4; idx[ni++] = k; idx[ni++] = k + 1; idx[ni++] = k + 2; idx[ni++] = k + 1; idx[ni++] = k + 3; idx[ni++] = k + 2; }
     }
     ce0 = ce1 = ce2 = 0;

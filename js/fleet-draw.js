@@ -6,6 +6,7 @@
   const { R, U, P, Rays, FleshDraw: Meat } = AK, { clamp, TAU, lerp, smooth } = U;
   const Z = AK.FleetDraw = {};
   const ease = u => smooth(clamp(u, 0, 1)), own = (i, k) => U.hash(i, k, 37), mix = (a, b, k) => lerp(a, b, k);
+  const BLOODY = [0.55, 0.06, 0.05];                                 // пуповина живого корабля чуть светится кровью
   const GLASS = [0.55, 0.9, 1], STEEL = [1, 1.05, 1.15], HEMP = [0.86, 0.66, 0.40];
   const AMBER = [1, 0.62, 0.16], RED = [1, 0.2, 0.12], HOT = [1, 0.62, 0.28], ICE = [0.45, 0.95, 1];
   const metal = () => R.lit(R.gi ? 0.9 : 0), shiny = () => R.lit(R.gi ? 0.5 : 0), flat = () => R.lit(0); // shiny — подвесы: в тени корабля их всё равно видно
@@ -106,11 +107,11 @@
   const scale = k => k.ex / (AK.Fleet.BEAM.wide / 2) * 0.96;
   // Подвес целиком: от крюка до петли на вещи. breaking — лопается прямо сейчас
   function rig(q, h, t, show, breaking) {
-    const k = h.beam, u = scale(k) * show, sy = AK.G.mine.scroll, x0 = h.x, y0 = h.y + sy, x1 = q.x + q.dx + h.lx * q.c - h.ly * q.s, y1 = q.y + q.dy + h.lx * q.s + h.ly * q.c + sy, j = q.jit > 0.02 ? q.jit * 1.6 * Math.sin(t * 71 + k.bx) : 0, a = Math.atan2(x0 - x1, y1 - y0);
+    const k = h.beam, gut = q.rope === 'gut', u = (gut ? AK.G.big ? 1.45 : 1 : scale(k)) * show, sy = AK.G.mine.scroll, x0 = h.x, y0 = h.y + sy, x1 = q.x + q.dx + h.lx * q.c - h.ly * q.s, y1 = q.y + q.dy + h.lx * q.s + h.ly * q.c + sy, j = q.jit > 0.02 ? q.jit * 1.6 * Math.sin(t * 71 + k.bx) : 0, a = Math.atan2(x0 - x1, y1 - y0);
     const last = q.held === 1 && q.hooks.length > 1, lamp = AK.Fleet.KINDS[AK.G.mine.name].lamp, e = last || breaking ? RED : lamp, on = breaking ? 1 : last ? 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 10)) ** 2 : 0.55 + 0.2 * Math.sin(t * 2.6 + k.bx * 0.05), mx = (x0 + x1) / 2 + j, my = (y0 + y1) / 2;
+    if (gut) { Meat.cord(q, k, x0, y0, x1 + j, y1, a, u, t, last, breaking); flat(); return; }
     shiny();
     R.color(0.008, 0.011, 0.018, 0.42); R.line(x0 + 4, y0 + 6, x1 + 4, y1 + 6, 6 * u);
-    if (q.rope === 'gut') { Meat.cord(q, x0, y0, x1, y1, a, u, t); Meat.knot(q, mx, my, a, u, e, on, k.hp < k.maxHp || breaking); flat(); return; }
     ROPE[q.rope](q, x0, y0, mx, my, a, u, t); ROPE[q.rope](q, mx, my, x1, y1, a, u, t);
     HEART[q.rope](q, mx, my, a, u, e, on);
     flat(); R.color(e[0], e[1], e[2], 0.24 * on * show, 1); R.soft(mx, my, 24 * u);
@@ -120,13 +121,14 @@
   Z.beam = (k, t, show) => rig(k.pod, k.hook, t, show, false);
   // Крюк на корпусе, петля на вещи и обрывок, если подвеса больше нет
   function hook(q, h, t, a) {
-    const u = scale(h.beam), m = q.metal, sy = AK.G.mine.scroll, x = h.x, y = h.y + sy;
+    const u = q.rope === 'gut' ? AK.G.big ? 1.45 : 1 : scale(h.beam), m = q.metal, sy = AK.G.mine.scroll, x = h.x, y = h.y + sy;
     metal();
     if (q.rope === 'gut') Meat.root(x, y, u, a); else {
       const at = (px, py) => [x + px * u, y - 5 * u + py * u]; R.color(0.02, 0.024, 0.032, a); R.poly(slab((px, py) => at(px + 1.5, py + 2.5), 15, 6.4, 3.5)); R.color(0.16 * m[0] + 0.06, 0.16 * m[1] + 0.065, 0.16 * m[2] + 0.075, a); R.poly(slab(at, 15, 6.4, 3.5)); R.color(0.28 * m[0] + 0.05, 0.28 * m[1] + 0.05, 0.28 * m[2] + 0.06, a); R.poly(slab((px, py) => at(px, py - 1.2), 13.6, 4.2, 2.8));
       for (const d of [-1, 1]) bolt(x + d * 10.5 * u, y - 5 * u, 1.9 * u); loop(x, y + 0.5 * u, 0, 4.4 * u, 4.8 * u, 2.8 * u, m, 0.9);
     }
-    if (q.mode === 'fall' || h.beam.alive || (q.mode === 'creak' && q.last === h)) return;
+    if (h.beam.alive || (q.mode === 'fall' && q.rope !== 'gut') || (q.mode === 'creak' && q.last === h)) return;
+    if (q.rope === 'gut') { Meat.stumps(q, h, x, y, q.x + q.dx + h.lx * q.c - h.ly * q.s, q.y + q.dy + h.lx * q.s + h.ly * q.c + sy, u, t); metal(); return; }
     const w = 0.5 * Math.sin(t * 2.3 + h.x) * Math.exp(-0.2); for (let i = 1; i < 4; i++) PIECE[q.rope](x + Math.sin(w * i * 0.4) * i * 8 * u, y + i * 8.4 * u, -w * 0.4 * i, u, m, i % 2);
   }
   // Звенья, что сыплются в море
@@ -208,7 +210,7 @@
     const m = g.mine;
     const lamp = AK.Fleet.KINDS[m.name].lamp;
     if (AK.Fleet.KINDS[m.name].live) Meat.gi(g, t);
-    for (const q of m.pods) if (q.mode === 'hang') for (const k of q.beams) if (k.alive) { const e = q.held === 1 && q.hooks.length > 1 ? RED : lamp; R.color(0.34 * e[0], 0.34 * e[1], 0.34 * e[2], 1); R.disc(k.x, k.y, 4); }
+    for (const q of m.pods) if (q.mode === 'hang') for (const k of q.beams) if (k.alive) { const e = q.held === 1 && q.hooks.length > 1 ? RED : k.flesh ? BLOODY : lamp; R.color(0.34 * e[0], 0.34 * e[1], 0.34 * e[2], 1); R.disc(k.x, k.y, 4); }
     for (const s of m.guns.shots) if (s.on && !s.over) { const [x, y] = AK.Guns.at(s), c = s.back ? ICE : HOT, v = s.gone ? 7 : s.still ? 3 : 1; R.color(v * c[0], v * c[1], v * c[2], 1); R.disc(x, y + (s.gone ? 0 : s.k.circle), 7); }
   };
 })(window.AK);

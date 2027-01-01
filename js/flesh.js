@@ -2,17 +2,22 @@
 // Живой корабль («Инкубатор», fleet.js live): его кирпичи — плоть. Здесь правила, вид — flesh-draw.js, органы — holds.js.
 //   У каждой клетки своя ткань (k.tissue, её раздаёт fleet.js), и у каждой ткани одно простое правило для мяча:
 //     мышца (muscle), глаз (eye), сердце (heart) — пружинят: мяч отскакивает сразу, как от камня, а на мясе остаётся вмятина и рана;
+//     мякоть (meat) — мяч в ней утопает (press): вошёл целиком, в глубине ранил — и она с чавканьем выталкивает его туда, куда он отскочил бы
+//     от стены; капли показывают это направление, пока он ещё внутри;
 //     кость (bone), зуб (tooth) — твёрдые: сухой стук, кость трескается и держит дольше всех;
 //     слизь (slime) — мышца под слоем слизи: первый удар сбивает слой, и мяч DRAG_T с летит вяло и тянет нити; дальше — голая мышца;
-//     рот (mouth) — засасывает (sink): жуёт и плюёт мяч туда, откуда тот прилетел; куда — видно заранее по каплям (flesh-draw.js);
+//     рот (mouth) — глотает (sink): жуёт и плюёт мяч туда, откуда тот прилетел; куда — видно заранее по каплям (flesh-draw.js);
 //     нерв (nerve) — разряд по ближайшим клеткам органа: каждой по удару;
 //     пузырь (bubble — мешок и яйцо) — лопается, и мяч летит дальше, не меняя пути (game.js).
+//   Висят органы на пуповинах (cord): толстый сосуд, упругий, как мышца. Держит он половину того, что держат все клетки органа вместе (fleet.js),
+//   рвётся постепенно: каждый удар — рана, из ран всё сильнее течёт кровь.
 //   Плоть — желе: от удара трясётся и она, и соседи (jelly).
 //   Из пузыря жижа льётся вниз (spill). Попала на ракетку — та в слизи и какое-то время
 //   вязнет (p.slime, game.js); в море — шипит и пузырится.
 // Кирпич живой, если у него есть k.flesh — его место в органе (holds.js). Состояние корабля — G.mine.flesh.
 (function (AK) {
   const { U } = AK, { clamp, lerp, TAU } = U;
+  const SINK = { in: 0.11, hold: 0.11, out: 0.11, deep: 1.5 };           // мякоть, с: входит, сидит, выходит; на сколько радиусов мяч утопает
   const IN = 0.12, HOLD = 0.40, OUT = 0.10;                              // рот, с: засасывает, жуёт, плюёт
   const STEEP = 0.38, SPIT = 1.12;                                       // рот: не положе этого и во сколько раз быстрее обычного
   const DRAG_T = 1.1, DRAG = 0.5;                                        // слизь: с и какая доля скорости остаётся
@@ -42,6 +47,7 @@
   F.hit = (G, b, k, nx, ny, px, py, dmg, api) => {
     const f = G.mine.flesh, t = k.tissue;
     if (t === 'mouth') { sink(G, b, k, nx, ny, px, py, dmg, api); return true; }
+    if (t === 'meat') { press(G, b, k, nx, ny, px, py, dmg, api); return true; }
     if (F.soft(k)) { dent(k, b, nx, ny, px, py); F.jolt(k, 0.10, nx, ny); ripple(G, k, 0.06); }
     const coat = k.coat;
     api.hurt(k, dmg, px, py, b.vx, b.vy, nx, ny, b);
@@ -62,6 +68,35 @@
     k.spark = 1; api.sfx('nerve', api.pan(k.x)); api.flash(0.4); tell(G, 'nerve', AK.T('A NERVE'), AK.T('Hit it, and everything around takes the blow'), api);
   }
   const tell = (G, key, a, b, api) => { const t = G.mine.flesh.told; if (!t[key]) { t[key] = 1; api.say(a, b); } };
+
+  // ---------- Мякоть ----------
+  // Мяч утопает и вылетает по отскоку: скорость после удара у него уже есть
+  function press(G, b, k, nx, ny, px, py, dmg, api) {
+    const [x, y] = local(k, px, py), c = Math.cos(k.ang), s = Math.sin(k.ang), v = Math.hypot(b.vx, b.vy) || 1, q = { soft: true, b, k, t: 0, x: b.x, y: b.y, lx: x, ly: y, nx: nx * c + ny * s, ny: -nx * s + ny * c, vx: b.vx, vy: b.vy, w: b.w, dmg, hit: false, out: false, cx: px, cy: py, ux: nx, uy: ny, goX: b.vx / v, goY: b.vy / v };
+    G.mine.flesh.sunk.push(q); api.grab(b, q); F.jolt(k, 0.05, nx, ny); api.sfx('squish', api.pan(px), 0.8);
+  }
+  function pressed(G, q, dt, api) {
+    const { b, k } = q, { in: I, hold: L, out: O } = SINK; q.t += dt;
+    if (k.alive) { [q.cx, q.cy] = at(k, q.lx, q.ly); const c = Math.cos(k.ang), s = Math.sin(k.ang); q.ux = q.nx * c - q.ny * s; q.uy = q.nx * s + q.ny * c; }
+    const deep = b.r * SINK.deep, d = q.t < I ? deep * ease(q.t / I) : q.t < I + L ? deep * (1 + 0.06 * Math.sin((q.t - I) / L * Math.PI)) : lerp(deep, -1.5, clamp((q.t - I - L) / O, 0, 1) ** 1.7);
+    if (!q.hit && q.t >= I + L * 0.5) { // в самой глубине
+      q.hit = true; if (k.alive && !k.ghost) { api.hurt(k, q.dmg, q.cx - q.ux * b.r, q.cy - q.uy * b.r, q.vx, q.vy, q.ux, q.uy, b); ripple(G, k, 0.07); }
+      if (!k.alive) q.t = Math.max(q.t, I + L + O * 0.5);
+    }
+    const j = k.jelly; if (j) { j.press = k.alive ? Math.max(0, d) : 0; j.free = false; j.px = q.lx; j.py = q.ly; j.nx = q.nx; j.ny = q.ny; j.br = b.r; }
+    if (!q.out && q.t > I + L) { q.out = true; if (k.alive) { api.sfx('slurp', api.pan(q.cx)); F.jolt(k, 0.13, q.ux, q.uy); stretch(G.mine.flesh, k, b, q.cx, q.cy, 3); } }
+    q.x = q.cx + q.ux * (b.r - d); q.y = q.cy + q.uy * (b.r - d);
+    if (q.t < I + L + O) return false;
+    if (j) j.press = 0;
+    b.x = q.cx + q.ux * (b.r + 2); b.y = q.cy + q.uy * (b.r + 2); api.toss(b, q.vx, q.vy); b.w = q.w; b.slimy = 1.5;
+    return true;
+  }
+
+  // ---------- Пуповина ----------
+  // Кровь: n капель из (x, y)
+  F.bleed = (G, x, y, n, power = 0.5, vx = 0, vy = 0) => F.spill(G, x, y, n, Math.min(0.75, power), vx, vy, 2);
+  // Перебита: рвётся с хлюпаньем, кровь хлещет
+  F.sever = (G, k, api) => { const f = G.mine.flesh; if (!f) return; for (const u of [-0.35, 0, 0.35]) { const [x, y] = at(k, 0, u * 2 * k.ey); F.bleed(G, x, y, 9, 0.75, 0, 60); } api.sfx('rip', api.pan(k.x)); };
 
   // ---------- Рот ----------
   // Засасывает мяч, жуёт и плюёт обратно — туда, откуда тот прилетел: путь до рта игрок уже видел, по нему мяч и вернётся
@@ -109,7 +144,7 @@
         continue;
       }
       const s = api.surfAt(d.x);
-      if (d.y > s) { d.dead = true; if (d.r > 4) { f.fizz.push({ x: d.x, y: s, t: 0, r: d.r }); api.drip(d.x, s); api.sfx('fizz', api.pan(d.x)); } }
+      if (d.y > s) { d.dead = true; if (d.r > 4) { f.fizz.push({ x: d.x, y: s, t: 0, r: d.r, c: d.c }); api.drip(d.x, s); api.sfx('fizz', api.pan(d.x)); } }
     }
     f.goo = f.goo.filter(d => !d.dead && d.y < 1500); if (f.fizz.length > 40) f.fizz.splice(0, f.fizz.length - 40);
     for (const q of f.smears) { q.t += dt; q.y += (26 * Math.exp(-q.t * 0.5) + 5) * dt; q.y0 += 9 * dt; } f.smears = f.smears.filter(q => q.t < 7);
@@ -130,6 +165,10 @@
   // ---------- Ранена, лопнула ----------
   F.hurt = (G, k, x, y, nx, ny, api) => {
     const pan = api.pan(x);
+    if (k.tissue === 'cord') { // рана на сосуде: чем их больше, тем сильнее течёт
+      const [lx, ly] = local(k, x, y), u = 1 - k.hp / k.maxHp; (k.wounds || (k.wounds = [])).push([clamp(lx, -k.ex, k.ex) * 0.72, clamp(ly, -k.ey, k.ey) * 0.86, rand(0.8, 1.25)]); if (k.wounds.length > 9) k.wounds.shift();
+      F.bleed(G, x, y, Math.round(5 + 7 * u), 0.55 + 0.2 * u, nx * 260, ny * 260); api.sfx('gash', pan, 0.6 + 0.5 * u); return;
+    }
     if (k.tissue === 'bone') { api.crack(k, x, y); api.sfx('bone', pan, k.hp); return; }
     if (k.coat) { k.coat = 0; F.spill(G, k.x, k.y, 12, 0.75, nx * 200, ny * 200); api.sfx('squish', pan, 1.1); return; } // слетел только слой слизи
     const [lx, ly] = local(k, x, y); (k.wounds || (k.wounds = [])).push([lx * 0.8, ly * 0.8, rand(5, 8)]); if (k.wounds.length > 4) k.wounds.shift();
@@ -145,11 +184,12 @@
 
   F.step = (G, dt, api) => {
     const m = G.mine, f = m.flesh, K = AK.Fleet.KINDS[m.name], live = !!K.live;
-    if (f.sunk.length) f.sunk = f.sunk.filter(q => { if (q.b.grip !== q) return false; if (!G.balls.includes(q.b)) return false; return !sunk(G, q, dt, api); });
+    if (f.sunk.length) f.sunk = f.sunk.filter(q => { if (q.b.grip !== q) return false; if (!G.balls.includes(q.b)) return false; return !(q.soft ? pressed : sunk)(G, q, dt, api); });
     if (f.goo.length || f.fizz.length || f.smears.length || G.paddle.slime > 0) goo(G, dt, api);
     if (f.threads.length) threads(G, dt);
     for (const b of G.balls) { if (b.slimy > 0) b.slimy -= dt; if (b.gunk > 0) b.gunk -= dt; }
     if (!live) return;
+    for (const q of m.pods) if (q.mode === 'hang' || q.mode === 'creak') for (const k of q.beams) if (k.alive && k.hp < k.maxHp && (k.leak = (k.leak ?? 0.3) - dt) <= 0) { const u = 1 - k.hp / k.maxHp, w = k.wounds && k.wounds[Math.floor(Math.random() * k.wounds.length)]; k.leak = rand(0.5, 1) * lerp(1.5, 0.16, u); if (w && k.y > G.T - 30) { const [x, y] = at(k, w[0], w[1]); F.bleed(G, x, y, 1, 0.3); } } // кровь капает
     for (const k of G.bricks) if (k.jelly && k.alive) { const j = k.jelly; if (j.free && j.press > 0) j.press = Math.max(0, j.press - (12 + 9 * j.press) * dt); if (k.spark > 0) k.spark = Math.max(0, k.spark - 1.6 * dt); j.v += (-j.u * WOB * WOB - 2 * CALM * j.v) * dt; j.u = clamp(j.u + j.v * dt, -0.2, 0.2); }
     // само по себе: где-то забулькало, сердце стучит
     if (!f.brewed && (f.pot = (f.pot || 0) + 1) % 4 === 0) f.brewed = api.brew(); // звуки — по одному, чтобы кадр не дёргался

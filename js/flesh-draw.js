@@ -7,13 +7,13 @@
   const { R, U } = AK, { clamp, TAU, lerp, smooth } = U, M = AK.FleshGL.M;
   const Z = AK.FleshDraw = {};
   const own = (i, k) => U.hash(i, k, 53), fract = x => x - Math.floor(x);
-  const GOO = [0.34, 0.90, 0.13], BILE = [0.78, 0.82, 0.18], MEAT = [0.62, 0.20, 0.30], DEAD = [0.30, 0.10, 0.17], WORM = [0.98, 0.72, 0.52], HORN = [0.085, 0.040, 0.075];
+  const GOO = [0.34, 0.90, 0.13], BILE = [0.78, 0.82, 0.18], BLOOD = [0.74, 0.035, 0.045], MEAT = [0.62, 0.20, 0.30], DEAD = [0.30, 0.10, 0.17], WORM = [0.98, 0.72, 0.52], HORN = [0.085, 0.040, 0.075];
   const on = (k = 0.94, x = 0, y = 0) => { R.meat(true); R.lit(R.gi ? k : 0, x, y, 1); }, flat = () => R.lit(0), off = () => { R.meat(false); flat(); };
   const tint = (c, k, a = 0) => R.tint(c[0] * k, c[1] * k, c[2] * k, a);
   Z.off = off;
 
   // ---------- Слизь ----------
-  const pts = new Float32Array(150);
+  const pts = new Float32Array(360);
   function glob(x, y, r, ux = 0, uy = 1, z = 1, c = GOO, a = 1) { const l = r * Math.sqrt(z), w = r / Math.sqrt(z); tint(c, 1, a); R.meatDisc(M.SLIME, x, y, ux * l, uy * l, -uy * w, ux * w, x, y); }
   // Нить от точки к точке: посередине тоньше, по ней сползает утолщение; drop — капля на конце (во сколько раз толще нити)
   function strand(x0, y0, x1, y1, w, { a = 1, sag = 0, drop = 0, thin = 0.55, c = GOO, seed = 0 } = {}) {
@@ -36,7 +36,7 @@
   };
   // Возвращает, сколько точек; сами они — в V
   function form(k, t, show) {
-    const v = fine(k), n = v.length / 2, j = AK.Flesh.soft(k) ? k.jelly : null, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = !AK.Flesh.soft(k) ? 0 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null;
+    const v = fine(k), n = v.length / 2, j = AK.Flesh.soft(k) ? k.jelly : null, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = !AK.Flesh.soft(k) ? 0 : k.tissue === 'meat' ? 0.045 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null;
     for (let i = 0; i < n; i++) {
       let x = v[i * 2], y = v[i * 2 + 1], q = 1 + b;
       if (u) { const l = Math.hypot(x, y) || 1, e = (x * cd + y * sd) / l; q += u * (2 * e * e - 1); }
@@ -137,30 +137,75 @@
   }
 
   // ---------- Пуповина ----------
-  // Три сосуда свиты жгутом, по ним толчками идёт жижа
-  const TWIST = [[[0.56, 0.17, 0.26], 1], [[0.34, 0.14, 0.44], 0.82], [[0.78, 0.42, 0.40], 0.74]];
-  Z.cord = (q, x0, y0, x1, y1, a, u, t) => {
-    const l = Math.hypot(x1 - x0, y1 - y0), n = Math.max(8, Math.min(26, Math.round(l / (4.4 * u)))), nx = Math.cos(a), ny = Math.sin(a);
-    on();
-    for (const pass of [0, 1]) TWIST.forEach(([c, k], j) => {
-      if ((pass === 0) !== (j > 0)) return;
-      for (let i = 0; i < n; i++) { const v = i / (n - 1), w = Math.sin(Math.PI * v), sw = w * 3.2 * u * Math.sin(v * 5 + q.ph + 0.6 * Math.sin(t * 0.8 + q.ph)), o = sw + (j ? 3.1 : 0.8) * u * Math.sin(v * l * 0.085 / u + j * 2.1 + q.ph), bulge = Math.max(0, Math.sin(v * 9 - t * 3.6 + q.ph + j)) ** 4; pts[i * 3] = lerp(x0, x1, v) + nx * o; pts[i * 3 + 1] = lerp(y0, y1, v) + ny * o; pts[i * 3 + 2] = (3.5 * k + 1.8 * bulge + 2.2 * (1 - w) ** 3) * u; }
-      tint(c, 1); R.meatStrip(M.FLESH, pts, n, j * 77 + q.ph * 40);
-    });
+  // Жгут живых сосудов: две артерии и вена туго обвивают тёмную жилу, на концах расходятся ветками по корпусу и по органу. По ним толчками, в такт
+  // сердцу, идёт кровь. Рвётся по частям: сначала порезы, к двум третям сил лопается первый сосуд, к одной трети — второй; вена держит до конца,
+  // а жила под ней тянется в нитку. last — держит одна, breaking — рвётся сейчас
+  const VESSEL = [[[0.80, 0.105, 0.085], 0.47, 0.67], [[0.33, 0.20, 0.47], 0.54, -1], [[0.62, 0.075, 0.105], 0.42, 0.34]]; // цвет; толщина в долях жгута; при какой доле сил рвётся
+  const HEARTBEAT = TAU / 1.05, glow = new Float32Array(120), surge = (v, t, ph) => Math.max(0, Math.sin(v * 5 - t * HEARTBEAT + ph)) ** 6; // толчок крови бежит вниз
+  const tube = (c, k, n, e) => { tint(c, k); R.meatStrip(M.VEIN, pts, n, 0, e, true); };
+  // Ветка сосуда: из (x, y) под углом a0 толщиной w0 расходится к углу a1 и сходит на нет. Точки пишет в pts с номера s0 шагом dir (+1 или −1);
+  // side — список, куда складывает веточки потоньше
+  const BRANCH = 11, twigs = [];
+  function branch(x, y, a0, a1, w0, len, h, s0, dir, t, seed, sgn) {
+    for (let s = 0, px = x, py = y; s < BRANCH; s++) {
+      const w = (s + 1) / BRANCH, a = lerp(a0, a1, smooth(clamp(w * 1.4, 0, 1))) + 0.55 * Math.sin(w * 7 + h * 9) * w, k = s0 + dir * s; px += Math.cos(a) * len / BRANCH; py += Math.sin(a) * len / BRANCH;
+      pts[k * 3] = px; pts[k * 3 + 1] = py; pts[k * 3 + 2] = w0 * ((1 - w) ** 1.5 * 0.8 + 0.2 * (1 - w)) * (1 + 0.10 * Math.sin(w * 15 + h * 9)) + 0.25; glow[k] = 0.8 * surge(sgn > 0 ? 1 + w * 0.35 : -w * 0.35, t, seed);
+      if (s === 2 || s === 5) twigs.push([px, py, a + (s === 2 ? 0.95 : -0.85) * (h > 0.5 ? 1 : -1), w0 * (s === 2 ? 0.52 : 0.40), len * (s === 2 ? 0.58 : 0.42), h]);
+    }
+  }
+  function sprigs(c, k) { for (const [x, y, a, w, len, h] of twigs) { const m = 8; for (let s = 0, px = x, py = y; s < m; s++) { const v = s / (m - 1), b = a + 0.7 * Math.sin(v * 5 + h * 7) * v; pts[s * 3] = px; pts[s * 3 + 1] = py; pts[s * 3 + 2] = w * (1 - v) ** 0.8 + 0.2; px += Math.cos(b) * len / m; py += Math.sin(b) * len / m; } tube(c, k, m, 0.1); } twigs.length = 0; }
+  // Торец порванного сосуда: тёмное нутро, кровь струйкой вниз
+  function mouthOf(x, y, a, r, c, u, t, p, flow) {
+    const cs = Math.cos(a), sn = Math.sin(a), g = fract(t * (0.45 + 0.3 * p) + p), len = (8 + 22 * flow * (0.5 + 0.5 * p)) * u * (0.5 + 0.5 * g);
+    flat(); R.color(c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 1); R.oval(x, y, -sn * r * 1.05, cs * r * 1.05, cs * r * 0.55, sn * r * 0.55); R.color(0.05, 0.0, 0.004, 1); R.oval(x, y, -sn * r * 0.74, cs * r * 0.74, cs * r * 0.36, sn * r * 0.36); on();
+    strand(x, y + r * 0.2, x + 1.5 * Math.sin(t * 1.3 + p * 7), y + r * 0.2 + len, (1.6 + 1.2 * flow) * u, { c: BLOOD, drop: 0.9 + 0.5 * g, thin: 0.45, seed: p });
+  }
+  // Рваный порез: щель с острыми концами, края вывернуты, из неё течёт
+  function gash(x, y, a, r, w, u, t, p, flow) {
+    const c = Math.cos(a), s = Math.sin(a), m = 9, slit = (k, l, z, tone) => { for (let i = 0; i < m; i++) { const v = i / (m - 1) * 2 - 1, o = k * (0.22 * r * (1 - v * v) + 0.10 * r * Math.sin(v * 9 + p * 20)); pts[i * 3] = x + c * v * l - s * o; pts[i * 3 + 1] = y + s * v * l + c * o; pts[i * 3 + 2] = z * (1 - v * v) ** 0.7 + 0.15; } tint(tone, 1); R.meatStrip(M.FLESH, pts, m, p * 90, 0, true); };
+    slit(1, r * 1.22, w + 2.4 * u, [0.98, 0.36, 0.32]); slit(1, r, w, [0.055, 0.004, 0.006]);
+    const g = fract(t * (0.35 + 0.35 * p) + p); strand(x, y + w * 0.3, x + 1.4 * Math.sin(t + p * 9), y + w * 0.3 + (7 + 20 * flow * (0.4 + 0.6 * p)) * u * (0.55 + 0.45 * g), (1.4 + 1.0 * flow) * u, { c: BLOOD, drop: 0.8 + 0.5 * g, thin: 0.45, seed: p });
+  }
+  Z.cord = (q, k, x0, y0, x1, y1, a, u, t, last, breaking) => {
+    const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, n = Math.round(clamp(l / (2.0 * u), 30, 70)), nx = -dy / l, ny = dx / l, left = breaking ? 0.06 : k.hp / k.maxHp, j = k.jelly ? k.jelly.u : 0, hw = k.ex, ph = q.ph + k.bx, seed = Math.abs(Math.round(k.bx * 3 + q.ph * 10)) % 997;
+    const pinch = v => 1 - 0.62 * (1 - left) * Math.exp(-(((v - 0.5) / 0.17) ** 2)), mid = v => Math.sin(Math.PI * v) * (4.4 * u * Math.sin(v * 4.4 + ph + 0.5 * Math.sin(t * 0.8)) + j * 46 * u + (last || breaking ? 0.9 * u * Math.sin(t * 47 + v * 9) : 0)), at = (v, o) => [x0 + dx * v + nx * (mid(v) + o), y0 + dy * v + ny * (mid(v) + o)];
+    const turn = (v, i) => v * l * 0.118 / u + i * TAU / 3 + ph, orbit = (v, i) => hw * 0.50 * (0.55 + 0.45 * pinch(v)) * Math.sin(turn(v, i));
+    flat(); for (let i = 1; i < 7; i++) { const [x, y] = at(i / 7, 0); R.color(0.006, 0.002, 0.006, 0.36); R.soft(x + 6, y + 9, hw * 1.5); } on();
+    // Сосуд i: ветка на корпусе, сам сосуд от va до vb, ветка на органе. cut — на каком конце порван (1 — нижний, −1 — верхний, 0 — цел): конец отогнут наружу
+    const vessel = (i, va, vb, cut, front) => {
+      const [c, size] = VESSEL[i], m = Math.max(10, Math.round(n * (vb - va))), side = Math.sin(turn(cut < 0 ? va : vb, i)) >= 0 ? 1 : -1, top = front && cut >= 0 ? BRANCH : 0, low = front && cut <= 0 ? BRANCH : 0, h = own(i, seed);
+      for (let s = 0; s < m; s++) {
+        const w = s / (m - 1), v = lerp(va, vb, w), th = turn(v, i), free = cut ? smooth(clamp(((cut > 0 ? w : 1 - w) - 0.55) / 0.45, 0, 1)) : 0, grow = Math.max(free, v < 0.12 && top ? 1 - v / 0.12 : 0, v > 0.88 && low ? (v - 0.88) / 0.12 : 0), z = lerp(Math.cos(th), 1, grow), [x, y] = at(v, lerp(orbit(v, i), side * hw * (0.95 + 0.14 * Math.sin(t * 2.3 + i * 3 + v * 9)), free)), p = surge(v, t, ph + i * 0.5), e = top + s;
+        pts[e * 3] = x; pts[e * 3 + 1] = y; pts[e * 3 + 2] = Math.max(0.03, size * hw * (front ? smooth(clamp(z * 1.7 + 0.62, 0, 1)) : 1) * (0.90 + 0.10 * Math.sin(v * 21 + i * 2) + 0.24 * p) * (1 - 0.18 * free)); glow[e] = (c[2] > 0.3 ? 0.35 : 1) * p * (front ? 1 : 0.3);
+      }
+      const end = (e, d) => { const o = (e + d) * 3; return [pts[e * 3], pts[e * 3 + 1], Math.atan2(pts[e * 3 + 1] - pts[o + 1], pts[e * 3] - pts[o]), pts[e * 3 + 2]]; }, A = end(top, 1), B = end(top + m - 1, -1), near = (x, y) => x + Math.atan2(Math.sin(y - x), Math.cos(y - x));
+      if (top) branch(A[0], A[1], A[2], near(A[2], -Math.PI / 2 - clamp(orbit(0, i) / (hw * 0.5), -1, 1) * 0.95), A[3], (40 + 20 * h) * u, h, BRANCH - 1, -1, t, ph, -1);
+      if (low) branch(B[0], B[1], B[2], near(B[2], Math.PI / 2 + q.a + clamp(orbit(1, i) / (hw * 0.5), -1, 1) * 0.95), B[3], (40 + 20 * h) * u, 1 - h, top + m, 1, t, ph, 1);
+      tube(c, front ? 1.18 : 0.5, top + m + low, glow); if (front) { sprigs(c, 1.05); if (cut) { const E = cut > 0 ? B : A; mouthOf(E[0], E[1], E[2], E[3] * 0.9, c, u, t, fract(i * 0.37 + ph), cut > 0 ? 1 : 0.3); } }
+    };
+    const all = front => VESSEL.forEach(([, , when], i) => { if (left > when && !(breaking && i !== 1)) vessel(i, 0, 1, 0, front); else { const g = 0.07 + 0.10 * (1 - left); vessel(i, 0, 0.5 - g, 1, front); vessel(i, 0.5 + g, 1, -1, front); } });
+    all(false);
+    for (let i = 0; i < n; i++) { const v = i / (n - 1), [x, y] = at(v, 0); pts[i * 3] = x; pts[i * 3 + 1] = y; pts[i * 3 + 2] = hw * (0.50 + 0.10 * Math.sin(v * 13 + ph)) * pinch(v) * smooth(clamp(Math.min(v, 1 - v) * 9 + 0.1, 0, 1)); } const e = 1 + 0.8 * k.flash; R.tint(0.74 * e, 0.25 * e, 0.24 * e, 0); R.meatStrip(M.MUSCLE, pts, n, ph * 60, 0.5, true);
+    all(true);
+    (k.wounds || []).slice(-5).forEach(([wx, wy, z]) => { const v = clamp(0.5 + wy / (2 * k.ey), 0.12, 0.88), p = fract(z * 7.3), [x, y] = at(v, clamp(-wx / k.ex, -1, 1) * hw * 0.42 * pinch(v)), r = (6.2 + 3 * (1 - left)) * u * z; gash(x, y, (p < 0.5 ? -1 : 1) * (0.3 + 0.9 * p), r, r * (0.22 + 0.18 * (1 - left)), u, t, p, 1 - left); });
+    flat(); const hot = last ? 0.14 + 0.18 * Math.sin(t * 8) ** 2 : 0.02 + 0.05 * (1 - left), [cx, cy] = at(0.5, 0); R.color(1, 0.08, 0.05, hot, 1); R.soft(cx, cy, hw * 2.6);
+    if (k.flash > 0) { R.color(1, 0.45, 0.35, 0.26 * k.flash, 1); R.soft(cx, cy, hw * 2.2); }
   };
-  // Слабое место: мясной узел, в нём светится пузырёк
-  Z.knot = (q, x, y, a, u, e, lit, hurt) => {
-    const s = u * (1 + 0.07 * Math.sin(AK.G.time * 3.1 + q.ph)); on();
-    for (const [dx, dy, r] of [[-7.5, 5, 7.5], [7.5, 4, 8], [1, -8.5, 7.5], [-2, 9.5, 7]]) { tint(MEAT, 1.05); R.meatDisc(M.FLESH, x + dx * s, y + dy * s, r * s, 0, 0, r * s * 0.94, q.ph * 60 + dx * 3, dy * 5, 0.5); }
-    tint(DEAD, 0.9); R.meatDisc(M.FLESH, x, y, 9.4 * s, 0, 0, 9.4 * s, q.ph * 31); R.tint(e[0] * 0.95, e[1] * 0.95, e[2] * 0.95, 1); R.meatDisc(M.SLIME, x, y, 6.6 * s, 0, 0, 6.6 * s, 0, 0);
-    flat(); R.color(e[0], e[1], e[2], 0.34 * lit, 1); R.soft(x, y, 15 * s);
-    if (hurt) { on(); for (const d of [-1, 1]) strand(x + d * 6 * s, y + 6 * s, x + d * 8 * s, y + (20 + 6 * Math.sin(AK.G.time * 2 + d)) * s, 2.4, { drop: 1.5, seed: 0.4 + d * 0.2 }); }
+  // Обрывок сосуда с веткой, которой он прирос: висит (d = 1) или торчит (d = −1), качается, из него капает
+  function stub(x, y, a, len, c, w, u, t, p, d) {
+    const m = 9; branch(x, y, a + Math.PI, a + Math.PI - (p - 0.5) * 2.2 * d, w, 30 * u, p, BRANCH - 1, -1, t, p * 9, -d); let px = x, py = y, b = a;
+    for (let s = 0; s < m; s++) { const v = s / (m - 1), e = BRANCH + s; pts[e * 3] = px; pts[e * 3 + 1] = py; pts[e * 3 + 2] = w * (1 - 0.25 * v); glow[e] = 0.15; b += (0.16 * Math.sin(t * 2.1 + p * 9 + v * 3) + 0.10 * (p - 0.5)) * v; px += Math.cos(b) * len / m; py += Math.sin(b) * len / m; }
+    tube(c, 1.1, BRANCH + m, glow); sprigs(c, 1); mouthOf(px, py, b, w * 0.72, c, u, t, p, 1);
+  }
+  // Что осталось от порванной: три обрывка на корпусе и три на органе
+  Z.stumps = (q, h, x0, y0, x1, y1, u, t) => {
+    on(); const s0 = Math.abs(Math.round(h.x * 3)) % 97, hw = h.beam.ex;
+    VESSEL.forEach(([c, size], i) => { const p = own(i, s0); stub(x0 + (i - 1) * hw * 0.42, y0, Math.PI / 2 + (1 - i) * 0.3, (20 + 16 * p) * u, c, size * hw * 0.85, u, t, p, 1); stub(x1 + (i - 1) * hw * 0.42, y1, -Math.PI / 2 + q.a + (i - 1) * 0.8, (12 + 8 * p) * u, c, size * hw * 0.8, u, t, p, -1); }); off();
   };
   Z.gobbet = (x, y, a, u) => { on(); const c = Math.cos(a), s = Math.sin(a); tint(MEAT, 1); R.meatDisc(M.FLESH, x, y, c * 7 * u, s * 7 * u, -s * 4.6 * u, c * 4.6 * u, x - y); };
   // Откуда растёт: мясо корпуса вздулось воротником
   Z.root = (x, y, u, a) => {
-    on(); tint(DEAD, 0.5 + 0.9 * a); R.meatDisc(M.FLESH, x, y - 7 * u, 21 * u, 0, 0, 12 * u, x, y, 0.3);
-    for (let i = 0; i < 5; i++) { const b = (i + 0.5) / 5 * Math.PI, r = (6.4 + 2.2 * own(i, x | 0)) * u; tint(MEAT, 0.66); R.meatDisc(M.FLESH, x - Math.cos(b) * 12 * u, y - 7 * u + Math.sin(b) * 6.5 * u, r, 0, 0, r * 0.86, x + i * 40, y, 0.3); }
+    on(); tint(DEAD, 0.55 + 0.6 * a); R.meatDisc(M.FLESH, x, y - 5 * u, 25 * u, 0, 0, 11 * u, x, y, 0.2); 
   };
 
   // ---------- Плевалка ----------
@@ -228,7 +273,7 @@
   Z.over = (g, t) => {
     const f = g.mine.flesh, live = AK.Fleet.KINDS[g.mine.name].live;
     if (live) nerves(g, t);
-    for (const q of f.fizz) { const a = 1 - q.t / 1.8; flat(); R.color(GOO[0], GOO[1], GOO[2], 0.24 * a, 1); R.soft(q.x, q.y + 8, 20 + 22 * q.t); on(); for (let i = 0; i < 4; i++) { const u = fract(q.t * 1.4 + own(i, 61)); glob(q.x + (own(i, q.r * 99 | 0) - 0.5) * 30, q.y + 16 * (1 - u) + 1, (1.4 + 2.4 * u) * Math.min(1, a * 2), 0, 1, 1, GOO, 0.8 * (1 - u * u)); } }
+    for (const q of f.fizz) { const a = 1 - q.t / 1.8; const c = q.c === 2 ? BLOOD : GOO; flat(); R.color(c[0], c[1], c[2], 0.24 * a, 1); R.soft(q.x, q.y + 8, 20 + 22 * q.t); on(); for (let i = 0; i < 4; i++) { const u = fract(q.t * 1.4 + own(i, 61)); glob(q.x + (own(i, q.r * 99 | 0) - 0.5) * 30, q.y + 16 * (1 - u) + 1, (1.4 + 2.4 * u) * Math.min(1, a * 2), 0, 1, 1, c, 0.8 * (1 - u * u)); } }
     if (f.smears.length || f.threads.length || f.goo.length) on();
     for (const s of f.smears) { const a = clamp((7 - s.t) * 0.7, 0, 1), x = s.x; strand(x, s.y0, x, s.y, s.w, { thin: 0.35, drop: 1.25, a: a * 0.95, seed: s.p }); }
     for (const s of f.threads) {
@@ -236,7 +281,7 @@
       if (!s.snap) strand(s.x, s.y, s.ex, s.ey, s.w * 1.25 * (1 - 0.5 * Math.min(1, l / 130)), { sag: Math.min(18, l * 0.13), thin: 0.6, seed: fract(s.w) }); else { const u = 1 - s.snap / 0.3; if (u > 0) { strand(s.x, s.y, lerp(s.x, s.ex, 0.34 * u), lerp(s.y, s.ey, 0.34 * u) + 10 * (1 - u), s.w, { drop: 1.3, seed: fract(s.w) }); } }
     }
     for (const d of f.goo) {
-      const v = Math.hypot(d.vx, d.vy) || 1, r = d.r * Math.min(1, d.t * 12 + 0.4); glob(d.x, d.y, r, d.vx / v, d.vy / v, 1 + Math.min(1.1, v * 0.0015), d.c ? BILE : GOO);
+      const v = Math.hypot(d.vx, d.vy) || 1, r = d.r * Math.min(1, d.t * 12 + 0.4); glob(d.x, d.y, r, d.vx / v, d.vy / v, 1 + Math.min(1.1, v * 0.0015), d.c ? d.c === 2 ? BLOOD : BILE : GOO);
       if (d.grub) grub(d.x, d.y, t, d.grub);
     }
     flat();
@@ -254,7 +299,7 @@
       const f = k.flesh;
       if (f === 'sac' || f === 'egg') { const q = (f === 'sac' ? 0.66 : 0.34) * (1 + k.flash); R.color(k.color[0] * q, k.color[1] * q, k.color[2] * q, 1); R.disc(k.x, k.y + k.rad * 0.2, k.rad * 0.5); } else if (f === 'heart') { const b = beatOf(k, t); R.color(0.18 + 0.75 * b, 0.03 + 0.06 * b, 0.03, 1); R.disc(k.x, k.y, k.rad * 0.42); } else if (k.tissue === 'nerve') { const b = 0.5 + 0.12 * Math.sin(t * 4 + k.phase) + 1.5 * (k.spark || 0); R.color(0.22 * b, 0.42 * b, b, 1); R.disc(k.x, k.y, k.rad * 0.36); } else if (k.hp < k.maxHp && k.tissue !== 'bone') { R.color(0.13, 0.34, 0.05, 1); R.disc(k.x, k.y, k.rad * 0.22); }
     }
-    for (const d of g.mine.flesh.goo) if (d.r > 4) { R.color(0.22, 0.5, 0.08, 1); R.disc(d.x, d.y, d.r * 0.8); }
+    for (const d of g.mine.flesh.goo) if (d.r > 4 && d.c !== 2) { R.color(0.22, 0.5, 0.08, 1); R.disc(d.x, d.y, d.r * 0.8); }
   };
   // Поверх ракетки: плёнка и потёки
   Z.paddle = (g, t) => {
@@ -267,8 +312,8 @@
   // Поверх мяча: утонул — по краям его держат губы слизи, вылетел — на нём клочья. Сам мяч всегда видно
   Z.film = g => {
     for (const q of g.mine.flesh.sunk) { // во рту: зубы поверх мяча, а капли показывают, куда плюнет
-      if (q.k.alive) maw(g, q.k, g.time, 1, false);
-      const u = clamp((q.t - 0.04) / 0.25, 0, 1); on(); for (let i = 0; i < 6; i++) { const e = fract(i / 6 + g.time * 1.5), d = 20 + 118 * e; glob(q.cx + q.goX * d, q.cy + q.goY * d, 4.6 * u * (1 - 0.55 * e), q.goX, q.goY, 1.9, GOO, Math.min(1, 3 * (1 - e))); }
+      if (q.soft) { const e = clamp((q.k.jelly?.press || 0) / (q.b.r * 1.5), 0, 1), b = q.b; if (q.k.alive && e > 0.1) { on(); tint(q.k.color, 0.9); for (const d of [-1, 1]) R.meatDisc(M.FLESH, q.cx - q.uy * d * b.r * 1.16 - q.ux * 3, q.cy + q.ux * d * b.r * 1.16 - q.uy * 3, -q.uy * 7 * e, q.ux * 7 * e, q.ux * 5 * e, q.uy * 5 * e, d * 40); } } else if (q.k.alive) maw(g, q.k, g.time, 1, false);
+      const u = clamp((q.t - 0.04) / (q.soft ? 0.12 : 0.25), 0, 1); on(); for (let i = 0; i < 6; i++) { const e = fract(i / 6 + g.time * 1.5), d = 20 + 118 * e; glob(q.cx + q.goX * d, q.cy + q.goY * d, 4.6 * u * (1 - 0.55 * e), q.goX, q.goY, 1.9, GOO, Math.min(1, 3 * (1 - e))); }
     }
     for (const b of g.balls) if (b.slimy > 0 && !b.stuck) { const a = Math.min(1, b.slimy), v = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / v, uy = b.vy / v; on(); for (const [d, s, r] of [[-0.75, 0.5, 0.40], [-0.95, -0.35, 0.34], [-1.7, 0.15, 0.24], [0.05, -0.9, 0.24]]) glob(b.x + (ux * d - uy * s) * b.r, b.y + (uy * d + ux * s) * b.r, b.r * r * a, ux, uy, 1.6); }
     off();

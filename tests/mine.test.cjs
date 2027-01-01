@@ -104,7 +104,7 @@ test('nothing on a ship is unbreakable, whatever the ship', () => {
   const { AK, G } = mine(12, false), LG = AK.LevelGen, F = AK.Fleet, decks = new Set(), solid = [];
   for (const big of [false, true]) {
     if (big) LG.size(1.45, 11);
-    for (const name of F.NAMES) for (let i = 0; i < 24; i++) for (const t of F.plan(name, 1000 + i, i)) for (const s of t.bricks) if (G.isFixed(s) || !(s.hp >= 1 && s.hp <= 4)) solid.push(`${name}: ${s.kind} ${s.hp}`);
+    for (const name of F.NAMES) for (let i = 0; i < 24; i++) for (const t of F.plan(name, 1000 + i, i)) for (const s of t.bricks) if (G.isFixed(s) || !(s.hp >= 1 && s.hp <= (s.tissue === 'cord' ? 15 : 4))) solid.push(`${name}: ${s.kind} ${s.hp}`);
     const rng = AK.U.rng(5);
     for (const K of Object.values(F.KINDS)) for (const name of K.decks) { decks.add(name); for (const s of LG.dress(LG.deck(name, rng, 5).specs, 7, 5, 0.1, 0.1)) if (G.isFixed(s)) solid.push(name); }
   }

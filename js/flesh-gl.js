@@ -9,7 +9,7 @@
   const Q = AK.FleshGL = {};
   const FILE = 'art/flesh.webp', N = 1024, P = 720;
   // Материалы: номера — для вершин (renderer.js R.meatPoly, meatDisc, meatStrip)
-  const M = Q.M = { FLESH: 1000, SAC: 1001, EGG: 1002, EYE: 1003, SLIME: 1004, TOOTH: 1005, CLAW: 1006, WEB: 1007, BONE: 1008, MUSCLE: 1009, NERVE: 1010 };
+  const M = Q.M = { FLESH: 1000, SAC: 1001, EGG: 1002, EYE: 1003, SLIME: 1004, TOOTH: 1005, CLAW: 1006, WEB: 1007, BONE: 1008, MUSCLE: 1009, NERVE: 1010, VEIN: 1011 };
   Q.LIB = `
   uniform sampler2D u_ma, u_mb; // краска; наклон по x и y, кровь под кожей, жижа в волдыре
   uniform float u_time;
@@ -131,7 +131,7 @@
     vec2 d = v_edge.xy; float r = length(d), z = sqrt(max(0.0, 1.0 - r * r)); vec3 n = normalize(vec3(d, z + 0.12)), C = v_col.rgb;
     float lens = smoothstep(-0.35, 0.95, dot(d, vec2(0.42, 0.80)) + 0.15 * z), thin = 1.0 - z;
     vec3 c = C * (0.10 + 0.30 * z); float k = cover(r) * v_col.a;
-    c += wet(n, d, v_edge.z > 0.5 ? 0.45 : 1.0); glow = (C * (0.10 + 0.62 * lens * lens) * (1.0 - 0.8 * smoothstep(0.80, 1.0, r)) + vec3(0.95, 1.0, 0.9) * (v_edge.z > 0.5 ? smoothstep(0.050, 0.010, abs(r - 0.80 + 0.05 * sin(v_uv.x * 0.09))) * smoothstep(0.66, 0.95, dot(d / max(r, 1e-3), vec2(-0.55, -0.835))) * 0.55 : smoothstep(0.90, 0.95, dot(n, MID)) * 0.75) + through() * C * 0.6);
+    c += wet(n, d, v_edge.z > 0.5 ? 0.45 : 0.25 + 0.80 * C.g); glow = (C * (0.10 + 0.62 * lens * lens) * (1.0 - 0.8 * smoothstep(0.80, 1.0, r)) + vec3(0.95, 1.0, 0.9) * (v_edge.z > 0.5 ? smoothstep(0.050, 0.010, abs(r - 0.80 + 0.05 * sin(v_uv.x * 0.09))) * smoothstep(0.66, 0.95, dot(d / max(r, 1e-3), vec2(-0.55, -0.835))) * 0.55 : smoothstep(0.90, 0.95, dot(n, MID)) * (0.16 + 0.62 * C.g)) + through() * C * 0.6);
     if (v_edge.z > 0.5) glow += C * (0.10 + 0.34 * r * r * r * (1.0 - smoothstep(0.86, 1.0, r)));
     c *= 1.0 - 0.6 * smoothstep(0.78, 1.0, r); lean = n.xy; glow *= k; hue *= k; shine *= k;
     return vec4(c, 0.72 + 0.28 * thin) * k;
@@ -144,6 +144,16 @@
     c *= 0.30 + 0.75 * sh; c += wet(normalize(vec3(n.xy, 0.95)), d, claw ? 1.25 : 0.9); glow = through() * (claw ? vec3(0.10, 0.03, 0.05) : vec3(0.55, 0.34, 0.16));
     c *= 1.0 - 0.7 * smoothstep(0.80, 1.0, r); float k = cover(r) * v_col.a; lean = n.xy; glow *= k; hue *= k; shine *= k;
     return vec4(c, 1.0) * k;
+  }
+  // ---- Сосуд: мокрая трубка в плёнке, по ней мелкие сосудики и жирок. v_uv.x — вдоль, v_edge.z — толчок крови
+  vec4 vein() {
+    vec2 p = v_uv.xy, d = v_edge.xy, dx = dFdx(p), dy = dFdy(p); float r = length(d), px = max(length(dx), 1e-4); vec4 b = texture(u_mb, p / vec2(210.0, 150.0)); vec3 a = texture(u_ma, p / vec2(210.0, 150.0)).rgb;
+    vec2 g = un(b.rg); g.x += 0.20 * sin(p.x * 0.33 + 5.0 * a.g); g = vec2(dot(g, dx), -dot(g, dy)) / px; // поперечные складки: трубка живая и тянется
+    vec3 n = normalize(vec3(d * (0.55 + 0.55 * r * r) - g * 0.30, 0.66)); float sh = clamp(dot(n, KEY) / KEY.z, 0.05, 1.6), fat = smoothstep(0.56, 0.80, a.g) * (1.0 - 0.6 * r);
+    vec3 c = v_col.rgb * (0.50 + 1.15 * a.g) * (0.22 + 0.84 * sh); c = mix(c, vec3(0.52, 0.33, 0.24) * (0.30 + 0.72 * sh), 0.42 * fat); c = mix(c, vec3(0.30, 0.02, 0.05) * (0.3 + sh), 0.55 * b.b);
+    c += wet(normalize(vec3(d * 0.85 - g * 0.16, 0.85)), d, 0.62); c *= 1.0 - 0.80 * smoothstep(0.52, 1.0, r);
+    glow = v_col.rgb * vec3(1.0, 0.35, 0.35) * (v_edge.z * 0.40 * (1.0 - 0.6 * r) + through() * 0.7);
+    float k = cover(r); lean = n.xy; glow *= k; hue *= k; shine *= k; return vec4(c, 1.0) * k;
   }
   // ---- Кость: снаружи плотная и гладкая, в середине губчатая, вся в порах; сухая — почти не блестит
   vec4 bone() {
@@ -165,7 +175,8 @@
     if (m < 1006.5) return hard(m > 1005.5);
     if (m < 1007.5) return web();
     if (m < 1008.5) return bone();
-    return flesh(m - 1008.0);
+    if (m < 1010.5) return flesh(m - 1008.0);
+    return vein();
   }
   vec4 organ(float m) { vec4 c = piece(m); if (u_gi < 0.5) { c.rgb *= 0.55; glow *= 0.8; } return c; }`;
 

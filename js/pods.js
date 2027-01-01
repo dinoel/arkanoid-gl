@@ -62,7 +62,7 @@
     for (const o of G.mine.pods) {
       if (o === q || (o.mode !== 'hang' && o.mode !== 'creak') || Math.hypot(o.x + o.dx - q.x - q.dx, o.y + o.dy - q.y - q.dy) > q.r + o.r + 160) continue;
       g = Math.min(g, apart(q.poly, o.poly) - CLEAR);
-      if (!q.solo) for (const h of o.hooks) if (h.beam.alive) { const x = o.x + o.dx + h.lx * o.c - h.ly * o.s, y = o.y + o.dy + h.lx * o.s + h.ly * o.c; g = Math.min(g, apart(q.poly, [[h.x - 5, h.y], [h.x + 5, h.y], [x + 5, y], [x - 5, y]]) - 1); }
+      if (!q.solo) for (const h of o.hooks) if (h.beam.alive) { const x = o.x + o.dx + h.lx * o.c - h.ly * o.s, y = o.y + o.dy + h.lx * o.s + h.ly * o.c; g = Math.min(g, apart(q.poly, [[h.x - 5, h.y], [h.x + 5, h.y], [x + 5, y], [x - 5, y]]) - (h.beam.flesh ? h.beam.ex * 0.7 - 4 : 1)); }
     }
     return g;
   }
