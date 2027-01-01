@@ -6,13 +6,13 @@
 //   skill — игра подстраивается под игрока: −1 — новичок, 1 — мастер. Растёт за уровни без потерь, падает за упущенные
 //           мячи; от него немного зависят скорость мяча, отдых рыбки-вратаря, бонусы, злость босса и сколько кирпичей
 //           принесёт море. Нигде не показан.
-// На кораблях есть только третье: оценка живёт один забег и с «Классикой» не смешивается. В головоломках и на фоне меню нет ничего.
+// На кораблях всё то же, только оценка живёт один забег и с «Классикой» не смешивается. В головоломках и на фоне меню нет ничего.
 (function (AK) {
   const { U, P } = AK;
   const { clamp } = U;
 
   const Flow = AK.Flow = { skill: 0, on: true };
-  const active = G => Flow.on && !!G.sea && !G.demo, suits = G => active(G) || (Flow.on && !!G.mine && !G.demo);
+  const active = G => Flow.on && !!(G.sea || G.mine) && !G.demo;
 
   // ---------- Мяч слетал впустую ----------
   // b.idle — сколько раз подряд мяч вернулся на ракетку, ничего не задев. SWING — на сколько его можно отклонить (рад) за
@@ -106,7 +106,7 @@
   const CLEAN = [0.2, 0.3], LOSS = [0.5, 0.32], DUEL = [0.5, 0.2], SAVE = [0.12, 0.08];
   const EARLY = 8, FAST = 60;
   const add = (G, v, sign) => { Flow.skill = clamp(Flow.skill + sign * v[G.level <= EARLY ? 0 : 1], -1, 1); };
-  Flow.lost = G => { if (suits(G)) { add(G, G.boss ? DUEL : LOSS, -1); G.clean = false; } };
+  Flow.lost = G => { if (active(G)) { add(G, G.boss ? DUEL : LOSS, -1); G.clean = false; } };
   Flow.saved = G => { if (active(G) && G.level > 1) add(G, SAVE, -1); };
   // Оценки ещё нет: кто видит игру впервые, начинает полегче, а кто уже дошёл до уровня level — на своём
   Flow.guess = level => clamp(-0.3 + (level - 1) * 0.08, -0.3, 0.5);
@@ -117,7 +117,7 @@
     kept = G.mine ? Flow.skill : null;
   };
   Flow.cleared = G => { // уровень или корабль
-    if (suits(G) && G.clean) add(G, CLEAN, G.level > EARLY && !G.boss && G.levelTime < FAST ? 1.5 : 1);
+    if (active(G) && G.clean) add(G, CLEAN, G.level > EARLY && !G.boss && G.levelTime < FAST ? 1.5 : 1);
     G.clean = true;
   };
   // Осталась одна жизнь, а игра не идёт — в следующем выпавшем бонусе будет жизнь, но не чаще раза в три уровня
@@ -129,5 +129,5 @@
     return true;
   };
   // Во сколько раз: up — у мастера, down — у новичка, посередине — единица
-  Flow.ease = (G, up, down) => { const s = suits(G) ? Flow.skill : 0; return 1 + (s > 0 ? up - 1 : 1 - down) * s; };
+  Flow.ease = (G, up, down) => { const s = active(G) ? Flow.skill : 0; return 1 + (s > 0 ? up - 1 : 1 - down) * s; };
 })(window.AK);

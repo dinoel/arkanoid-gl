@@ -8,7 +8,7 @@
 у исходной 887 точек в высоту, у экрана — 2500. Папка models — из архива realesrgan-ncnn-vulkan-20220424-ubuntu.zip
 со страницы https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0
 
-Пишет в папку art: tide.webp — картину без маленьких кораблей, tide-mask.png — что чем движется, fighter.webp —
+Пишет в папку art: tide.webp — картину без маленьких кораблей, tide-mask.webp — что чем движется, fighter.webp —
 вырезанный корабль. Маска — две картинки одна под другой, R G B: сверху море, пламя, большой корабль; снизу облака,
 сияние, звёзды.
 """
@@ -83,5 +83,5 @@ star=np.where(np.isin(lab,[i for i in range(1,cnt) if stt[i,cv2.CC_STAT_AREA]<=4
 def small(m,sz=(444,222)): return np.clip(cv2.resize(np.clip(m,0,1).astype(np.float32),sz,interpolation=cv2.INTER_AREA),0,1)
 top=np.dstack([small(sea),small(eng),small(shipm)]); bot=np.dstack([small(cloud),small(aur),small(star)*1.6])
 m=(np.clip(np.vstack([top,bot]),0,1)*31+.5).astype(np.uint8)*8.22
-Image.fromarray(np.clip(m,0,255).astype(np.uint8)).save(os.path.join(OUT,'tide-mask.png'),optimize=True)
-for n in ('tide.webp','tide-mask.png','fighter.webp'): print(n, os.path.getsize(os.path.join(OUT,n)))
+Image.fromarray(np.clip(m,0,255).astype(np.uint8)).save(os.path.join(OUT,'tide-mask.webp'),lossless=True,quality=100,method=5,exact=True)
+for n in ('tide.webp','tide-mask.webp','fighter.webp'): print(n, os.path.getsize(os.path.join(OUT,n)))

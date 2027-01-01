@@ -254,15 +254,15 @@
   #overlay .modes { display: grid; justify-items: center; }
   .busy #wrap { pointer-events: none; }
   /* карточка перед уровнем и коллекция рыбок (chart.js) */
-  #chart, #album, #gift {
+  #chart, #album, #gift, #fork {
     font-size: clamp(13px, min(2.1vh, 4vw), 19px); padding: 1.1em 1.2em 1.2em; width: min(94vw, 27em); max-width: 100vw; max-height: 97vh;
     box-sizing: border-box; touch-action: pan-y; color: #f0f9ff; text-align: center; overflow: hidden auto; scrollbar-color: #34688a #071831;
     background: radial-gradient(130% 55% at 50% 0, #14507e, transparent), linear-gradient(170deg, #0c2c50, #06152f 55%, #0b1030);
     border: 1px solid #6beafa85; box-shadow: 0 0 5em #0d7bc343; border-radius: 1em;
   }
-  #chart::backdrop, #gift::backdrop { background: #00091d9c; }
+  #chart::backdrop, #gift::backdrop, #fork::backdrop { background: #00091d9c; }
   #album::backdrop { background: #00091de8; }
-  #chart[open], #gift[open] { animation: rise .32s cubic-bezier(.2,.9,.3,1.15); }
+  #chart[open], #gift[open], #fork[open] { animation: rise .32s cubic-bezier(.2,.9,.3,1.15); }
   @keyframes rise { from { transform: translateY(2.4em) scale(.97); opacity: 0; } }
   #chart :is(p,h2,h3,ol), #album :is(h2,ul) { margin: 0; padding: 0; list-style: none; }
   #chart button, #album button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
@@ -316,7 +316,19 @@
   }
   #chartGo svg { width: 1em; fill: currentColor; } #chart #chartGo:is(:hover,:focus-visible) { filter: brightness(1.14); outline: none; }
   #chart #chartMenu { margin-top: .3em; min-height: 36px; padding: .4em 1.4em; font-size: .9em; font-weight: 600; color: #9cc9e4; }
-  @media (max-width: 345px) { #chart, #gift { width: 98vw; padding-inline: .6em; } }
+  @media (max-width: 345px) { #chart, #gift, #fork { width: 98vw; padding-inline: .6em; } }
+  /* корабли: какой следующий (fork.js) — две карточки с чертежами */
+  #fork { padding-bottom: 1em; } #fork :is(p,h2) { margin: 0; } #fork h2 { font-size: 1.7em; font-style: italic; line-height: 1.15; text-shadow: 0 0 1em #35c5ff88; } #forkAsk { color: #b9dcef; }
+  #forkCards { display: grid; grid-template-columns: 1fr 1fr; gap: .7em; margin-top: .9em; }
+  #fork #forkCards button {
+    display: flex; flex-direction: column; align-items: center; gap: .3em; text-align: center; font: inherit; color: inherit; padding: .7em .6em .8em; border-radius: .9em; cursor: pointer;
+    background: radial-gradient(11em 9em at 50% 22%, color-mix(in srgb, var(--c) 26%, transparent), transparent), linear-gradient(170deg, #10315a, #0a1f42); border: 1px solid color-mix(in srgb, var(--c) 55%, #1b4470); transition: transform .15s, box-shadow .15s;
+  }
+  #fork #forkCards button:is(:hover,:focus-visible) { outline: none; border-color: var(--c); box-shadow: 0 0 1.2em color-mix(in srgb, var(--c) 45%, transparent); transform: translateY(-2px); } #fork #forkCards button:active { transform: scale(.98); }
+  #forkCards canvas { width: 100%; max-width: 11em; height: auto; max-height: 15em; object-fit: contain; }
+  #forkCards b { font-size: 1.12em; font-weight: 850; line-height: 1.15; color: color-mix(in srgb, var(--c) 45%, #fff); } #forkCards .why { color: #b9dcef; font-size: .92em; line-height: 1.25; }
+  #forkCards .guns { display: flex; flex-wrap: wrap; justify-content: center; gap: .28em; min-height: .7em; margin-top: auto; padding-top: .3em; } #forkCards .guns i { width: .62em; height: .62em; border-radius: 50%; background: #ff4a32; box-shadow: 0 0 .5em #ff4a32; }
+  #forkCards .prize { color: #9dffc4; font-weight: 750; line-height: 1.2; }
   /* дары моря (voyage.js): три карточки, на каждой медальон, что даёт и чего стоит */
   #gift { padding-bottom: .7em; } #gift :is(p,h2,ul) { margin: 0; }
   #giftNo { font-size: .85em; font-weight: 700; letter-spacing: .14em; color: #8fd8f5; }
@@ -352,12 +364,13 @@
   #albumList .far { border-color: #47779b66; background: #081a35; }
   #albumList .face { flex: none; width: 6em; } #albumList div { display: flex; flex-direction: column; }
   @media (orientation: landscape) and (max-height: 560px) { /* телефон лежит: слева море, справа рыбки */
-    #chart, #album, #gift { width: 96vw; font-size: clamp(11px, 4vh, 17px); padding: .7em 1.1em; }
+    #chart, #album, #gift, #fork { width: 96vw; font-size: clamp(11px, 4vh, 17px); padding: .7em 1.1em; }
     #chartSwap button { font-size: .72em; }
     #chart[open] { display: grid; grid-template: "no pick" "sea pair" "path pair" "ahead pair" "go swap" "menu swap" / 1fr 1.35fr; gap: 0 1.4em; align-items: center; }
     #chartNo { grid-area: no; } #chart h2 { grid-area: sea; } #chartPath { grid-area: path; } #chartAhead { grid-area: ahead; } #chart h3 { grid-area: pick; margin: 0 0 .3em; }
     #chartPair { grid-area: pair; } #chartSwap { grid-area: swap; } #chart #chartGo { grid-area: go; margin: .4em 0 0; } #chart #chartMenu { grid-area: menu; margin: 0; }
     .tile .face { width: 55%; } #albumList { grid-template-columns: 1fr 1fr; }
+    #fork #forkCards button { display: grid; grid-template: "c b" auto "c why" auto "c guns" 1fr "c prize" auto / 9.5em 1fr; gap: .2em .9em; text-align: left; padding: .5em .8em; } #forkCards canvas { grid-area: c; height: 13.5em; width: auto; max-width: 100%; justify-self: center; } #forkCards { margin-top: .5em; } #forkCards b { grid-area: b; align-self: end; } #forkCards .why { grid-area: why; } #forkCards .guns { grid-area: guns; justify-content: flex-start; align-content: start; margin: 0; } #forkCards .prize { grid-area: prize; }
     #giftCards { grid-template-columns: repeat(3, 1fr); } #gift #giftCards button { grid-template: "i" "b" "own" "price" "em" / 1fr; align-content: start; } #giftCards i { width: 3.4em; height: 3.4em; padding: .55em; margin-bottom: .3em; }
   }
   @media (min-width: 700px) and (min-height: 561px) { #album { width: min(96vw, 46em); } #albumList { grid-template-columns: 1fr 1fr; } }
@@ -899,6 +912,11 @@
     <button id="chartGo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3v26l21-13z"/></svg><span>PLAY</span></button>
     <button id="chartMenu">Menu</button>
   </dialog>
+  <dialog id="fork" aria-labelledby="forkName">
+    <h2 id="forkName">Two ships on the horizon</h2>
+    <p id="forkAsk">Which one do you sail to meet?</p>
+    <div id="forkCards" data-live></div>
+  </dialog>
   <dialog id="gift" aria-labelledby="giftName">
     <p id="giftNo" data-live></p>
     <h2 id="giftName" data-live></h2>
@@ -942,46 +960,47 @@
   <div id="err" data-live></div>
 </div>
 <script src="js/util.js?v=17820cd2"></script>
-<script src="js/i18n.js?v=55c082b2"></script>
+<script src="js/i18n.js?v=086acfde"></script>
 <script src="js/poki.js?v=ebfc2cbe"></script>
 <script src="js/physics.js?v=dd115c35"></script>
 <script src="js/shards.js?v=807683b9"></script>
-<script src="js/sky.js?v=42c74aec"></script>
+<script src="js/sky.js?v=e70989d2"></script>
 <script src="js/blast.js?v=14151dee"></script>
 <script src="js/charge.js?v=f72f98b6"></script>
 <script src="js/shadows.js?v=63816d3c"></script>
-<script src="js/renderer.js?v=9035e3c6"></script>
+<script src="js/renderer.js?v=943e4a84"></script>
 <script src="js/rays.js?v=584d548e"></script>
 <script src="js/gi.js?v=8070a0aa"></script>
 <script src="js/music-bank.js?v=c95de38c"></script>
 <script src="js/score.js?v=df74dbec"></script>
 <script src="js/orchestra.js?v=cf17d466"></script>
 <script src="js/music.js?v=647539e2"></script>
-<script src="js/audio.js?v=545673a8"></script>
+<script src="js/audio.js?v=610422e7"></script>
 <script src="trance/trance.js?v=8480d073"></script>
 <script src="js/badges.js?v=4f795550"></script>
-<script src="js/levelgen.js?v=0d262c27"></script>
+<script src="js/levelgen.js?v=5581a88f"></script>
 <script src="js/puzzle.js?v=7526133b"></script>
 <script src="js/puzzle-draw.js?v=c8dce628"></script>
 <script src="js/wires.js?v=dd548d30"></script>
-<script src="js/echo.js?v=5bc61afc"></script>
+<script src="js/echo.js?v=0e6e3d2c"></script>
 <script src="js/geode-art.js?v=31d8e5d2"></script>
 <script src="js/geode.js?v=080e234d"></script>
-<script src="js/geode-sea.js?v=065552a6"></script>
+<script src="js/geode-sea.js?v=eb4f89a2"></script>
 <script src="js/geode-tricks.js?v=d3dce9bb"></script>
 <script src="js/pump-gl.js?v=25a9dc67"></script>
 <script src="js/geode-gl.js?v=4e85a83a"></script>
 <script src="js/geode-draw.js?v=e4d4c5c6"></script>
 <script src="js/geode-tricks-draw.js?v=ca6b4e94"></script>
-<script src="js/disco.js?v=ffc7e6fb"></script>
+<script src="js/disco.js?v=4cdbf97f"></script>
 <script src="js/disco-guests.js?v=12289b08"></script>
-<script src="js/disco-volley.js?v=202bccc9"></script>
+<script src="js/disco-volley.js?v=2dc90b0e"></script>
 <script src="js/disco-works.js?v=5c36236d"></script>
 <script src="js/disco-mech.js?v=aceec72a"></script>
 <script src="js/disco-gl.js?v=094a9938"></script>
 <script src="js/disco-draw.js?v=f4740168"></script>
 <script src="js/disco-guests-draw.js?v=8f8b642c"></script>
-<script src="js/disco-volley-draw.js?v=8a674329"></script>
+<script src="js/disco-volley-draw.js?v=4a42bf1e"></script>
+<script src="js/fleet-draw.js?v=be6d23dc"></script>
 <script src="js/cavalry.js?v=b090a1ed"></script>
 <script src="js/cavalry-acts.js?v=14746f3d"></script>
 <script src="js/cavalry-net.js?v=a014d74c"></script>
@@ -995,7 +1014,10 @@
 <script src="js/shove.js?v=32bf6b8c"></script>
 <script src="js/shove-draw.js?v=8cbca29a"></script>
 <script src="js/ending.js?v=c06aca51"></script>
-<script src="js/mine.js?v=d7210a93"></script>
+<script src="js/fleet.js?v=3bbaa27c"></script>
+<script src="js/pods.js?v=2440a004"></script>
+<script src="js/guns.js?v=32c69f67"></script>
+<script src="js/mine.js?v=2e1530ec"></script>
 <script src="js/boss.js?v=920d8845"></script>
 <script src="js/hunt.js?v=c0f73163"></script>
 <script src="js/boss-sea.js?v=40618d3f"></script>
@@ -1007,8 +1029,8 @@
 <script src="js/fan.js?v=67f56207"></script>
 <script src="js/bumper.js?v=da6dc237"></script>
 <script src="js/gear-draw.js?v=f662bae1"></script>
-<script src="js/seas.js?v=622aad5c"></script>
-<script src="js/flow.js?v=56407244"></script>
+<script src="js/seas.js?v=d3ec5a5f"></script>
+<script src="js/flow.js?v=07c8095e"></script>
 <script src="js/ufo.js?v=bd487277"></script>
 <script src="js/crew.js?v=79db25ed"></script>
 <script src="js/water.js?v=e883dc10"></script>
@@ -1016,6 +1038,7 @@
 <script src="js/deep.js?v=692a19cb"></script>
 <script src="js/shoal.js?v=1def8bba"></script>
 <script src="js/voyage.js?v=abfdc4ae"></script>
+<script src="js/fork.js?v=f25f9ad2"></script>
 <script src="js/sticky.js?v=d4b809bd"></script>
 <script src="js/splash.js?v=2f46ffed"></script>
 <script src="js/splash-gl.js?v=5dff7f23"></script>
@@ -1029,17 +1052,17 @@
 <script src="js/escort-draw.js?v=9a4b1bcc"></script>
 <script src="js/fish.js?v=0054d6f5"></script>
 <script src="js/fish-top.js?v=87c17322"></script>
-<script src="js/game.js?v=ec23e1ad"></script>
+<script src="js/game.js?v=11858476"></script>
 <script src="js/settings.js?v=a683326b"></script>
 <script src="js/fullscreen.js?v=b62fb1da"></script>
-<script src="js/lamps.js?v=3be95018"></script>
+<script src="js/lamps.js?v=3e8986b6"></script>
 <script src="js/lamps-draw.js?v=1b0c1221"></script>
 <script src="js/lightshow.js?v=3f7825ba"></script>
 <script src="js/looks.js?v=f540beaf"></script>
-<script src="js/draw.js?v=7f7826bb"></script>
+<script src="js/draw.js?v=b7420f39"></script>
 <script src="js/badges-ui.js?v=8c1a2449"></script>
 <script src="js/chart.js?v=e15f1639"></script>
-<script src="js/main.js?v=15f30ad3"></script>
+<script src="js/main.js?v=9cd05a69"></script>
 <script src="debug/recorder.js?v=fa297a59"></script>
 </body>
 </html>

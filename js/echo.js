@@ -141,7 +141,7 @@
     e.quiet = 0;
     for (let i = 0; i < w.n; i++) { w.at[i] = e.t + 0.5 * (w.x[i] / 230 + 1); w.a[i] = 1; w.life[i] = 3.4; }
     ping(G, w.k.x - 190, w.k.y, FAR, LONG * 0.8, 0.8);
-    AK.A.whale?.(0);
+    AK.A.whaleSong?.(0);
   };
   E.fresh = (G, k) => of(G)?.last !== k;
   E.gong = (G, k, api) => {

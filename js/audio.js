@@ -816,7 +816,7 @@
     (heart ? [329.6, 415.3] : [523.3, 659.3]).forEach((f, i) => { tone({ t: t + i * 0.1, f, a: 0.02, d: 0.75, vol: 0.07 * v, pan }); tone({ t: t + i * 0.1 + 0.26, f, a: 0.03, d: 0.6, vol: 0.022 * v, pan: -pan }); });
   };
   // Песня кита: два протяжных стона с дрожью и отзвуками по сторонам
-  A.whale = pan => {
+  A.whaleSong = pan => {
     if (!A.ready) return;
     const t = ctx.currentTime;
     for (const [at, f, f2, g, d, v] of [[0, 92, 208, 0.9, 0.9, 0.17], [1.05, 214, 126, 0.8, 1.2, 0.13], [1.5, 164, 311, 0.7, 0.9, 0.06]])
@@ -1134,8 +1134,8 @@
     noise({ ft: 'lowpass', f: 160, f2: 420, q: 0.6, a: 0.8, d: 1.6, vol: 0.16, pan });
   };
   // Вода вспухает: глухой гул всё выше
-  A.swell = pan => {
-    if (!A.ready || !gate('swell', 0.3)) return;
+  A.seaSwell = pan => {
+    if (!A.ready || !gate('seaSwell', 0.3)) return;
     tone({ f: 44, f2: 96, glide: 0.9, a: 0.5, d: 0.6, vol: 0.34, pan });
     noise({ ft: 'lowpass', f: 130, f2: 620, q: 0.8, a: 0.7, d: 0.4, vol: 0.24, pan });
   };
@@ -1253,8 +1253,8 @@
     tone({ f: 170, f2: 74, glide: 0.08, d: 0.13, vol: 0.26, pan });
   };
   // Шар бросает зеркала (disco-volley.js). Зайчик: how 0 — пополз по воде, 1 — замер
-  A.glint = (pan, how) => {
-    if (!A.ready || !gate('glint' + how, 0.1)) return;
+  A.sight = (pan, how) => {
+    if (!A.ready || !gate('sight' + how, 0.1)) return;
     const t = ctx.currentTime;
     if (!how) { for (const [i, s] of [1, 2, 4].entries()) goblet(A.note(s), 0.05 + 0.012 * i, pan, 0.9, t + i * 0.13); tone({ f: 96, f2: 148, glide: 1.2, a: 0.5, d: 1.1, vol: 0.13, type: 'triangle', lp: 700, pan }); return; }
     goblet(A.note(5), 0.12, pan, 0.6); tone({ f: 196, f2: 150, glide: 0.06, d: 0.12, vol: 0.2, type: 'triangle', lp: 1000, pan });
@@ -1283,6 +1283,23 @@
     noise({ f: 760, f2: 240, q: 1.1, d: 0.16, vol: 0.5, pan }); tone({ f: 190, f2: 58, glide: 0.18, d: 0.4, vol: 0.4, type: 'triangle', lp: 900, pan });
     [0.05, 0.11, 0.2].forEach((at, i) => clack(t + at, 190 - 34 * i, 0.3 - 0.07 * i, pan));
   };
+  // Корабль («Крушение»). Перебита опора: лязг, и сталь стонет под весом отсека
+  A.groan = pan => {
+    if (!A.ready || !gate('groan', 0.25)) return;
+    const t = ctx.currentTime, f = 86 + Math.random() * 18;
+    clack(t, 150, 0.5, pan); noise({ f: 640, f2: 260, q: 1.4, d: 0.16, vol: 0.42, pan });
+    for (const [r, v] of [[1, 0.20], [1.49, 0.13], [2.02, 0.07]]) tone({ t: t + 0.05, f: f * r * 1.25, f2: f * r * 0.8, glide: 0.9, a: 0.12, d: 0.95, vol: v, type: 'sawtooth', lp: 620, lp2: 190, pan });
+    [0.32, 0.55, 0.71].forEach((at, i) => clack(t + at, 128 - 14 * i, 0.24 - 0.05 * i, pan));
+  };
+  // Отсек рухнул в море: удар, толща воды ахнула, и всё осыпается вниз. big — насколько он велик
+  A.founder = (pan, big = 1) => {
+    if (!A.ready || !gate('founder', 0.15)) return;
+    const t = ctx.currentTime;
+    tone({ f: 96, f2: 28, glide: 0.42, a: 0.004, d: 0.95, vol: 0.5 * big, pan }); noise({ ft: 'lowpass', f: 1500, f2: 150, q: 0.7, a: 0.004, d: 0.55, vol: 0.44 * big, pan });
+    noise({ t: t + 0.10, ft: 'lowpass', f: 420, f2: 1300, q: 0.6, a: 0.22, d: 0.95, vol: 0.30 * big, pan }); // стена брызг
+    for (let i = 0; i < 6; i++) clack(t + 0.06 + i * 0.07 + Math.random() * 0.04, 170 - 16 * i, 0.26 - 0.03 * i, pan + (Math.random() - 0.5) * 0.5);
+    tone({ t: t + 0.35, f: 62, f2: 34, glide: 1.0, a: 0.2, d: 1.1, vol: 0.22 * big, type: 'triangle', lp: 300, pan });
+  };
   // Рубильник: щелчок, гул — и прожекторы горят
   A.lightsOn = pan => {
     if (!A.ready || !gate('lightsOn', 0.3)) return;
@@ -1306,8 +1323,8 @@
     noise({ t: ctx.currentTime + 0.3, ft: 'lowpass', f: 140, f2: 420, q: 0.8, a: 0.9, d: 1, vol: 0.16 });
   };
   // Мяч провалился внутрь — и вылетел, как из пращи
-  A.gulp = pan => {
-    if (!A.ready || !gate('gulp', 0.1)) return;
+  A.swallow = pan => {
+    if (!A.ready || !gate('swallow', 0.1)) return;
     tone({ f: 260, f2: 58, glide: 0.34, a: 0.01, d: 0.45, vol: 0.3, pan });
     noise({ ft: 'lowpass', f: 900, f2: 130, q: 0.7, a: 0.02, d: 0.5, vol: 0.2, pan });
   };
@@ -1443,8 +1460,8 @@
     for (let i = 0; i < 9; i++) noise({ t: t + 0.9 + i * 0.17 + Math.random() * 0.08, ft: 'lowpass', f: 900 + Math.random() * 500, f2: 240, q: 0.8, a: 0.01, d: 0.22, vol: 0.12, pan: (Math.random() - 0.5) * 0.9 });
   };
   // Цепь не держит: металл стонет, всё выше и чаще
-  A.creak = pan => {
-    if (!A.ready || !gate('creak', 0.8)) return;
+  A.chainCreak = pan => {
+    if (!A.ready || !gate('chainCreak', 0.8)) return;
     const t = ctx.currentTime;
     for (let i = 0; i < 9; i++) {
       const at = t + 1.0 * (1 - (1 - i / 9) ** 1.5), f = 92 * 1.075 ** i;
@@ -1452,8 +1469,8 @@
     }
   };
   // …лопнула: звенья сыплются, механизм ухает вниз
-  A.snap = pan => {
-    if (!A.ready || !gate('snap', 0.8)) return;
+  A.chainSnap = pan => {
+    if (!A.ready || !gate('chainSnap', 0.8)) return;
     const t = ctx.currentTime;
     noise({ f: 900, f2: 300, q: 1, d: 0.14, vol: 0.55, pan }); clack(t, 320, 0.5, pan); tone({ f: 190, f2: 46, glide: 0.12, d: 0.3, vol: 0.5, pan });
     for (let i = 0; i < 12; i++) clack(t + 0.06 + i * 0.05 + Math.random() * 0.03, 230 + Math.random() * 90, 0.20 - 0.013 * i, pan + (Math.random() - 0.5) * 0.5);

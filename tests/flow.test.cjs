@@ -117,18 +117,19 @@ test('на кораблях игра тоже подстраивается по�
   G.newGame(3, false, 1, 'classic'); assert.equal(F.skill, 0.2, 'на «Классику» это не влияет');
 });
 
-test('остальное — только на обычных уровнях: ни на кораблях, ни в головоломках мяч не доворачивает и краем не пробивает', () => {
+test('на кораблях помощь мячу та же, что на уровнях, а в головоломках её нет', () => {
   for (const [mode, level] of [['mine', 1], ['puzzle', 2]]) {
-    const AK = game(3), G = AK.G;
+    const AK = game(3), G = AK.G, ship = mode === 'mine';
     G.newGame(3, false, level, mode);
-    frames(G, 0.5);
+    frames(G, 0.5); G.state = 'play';
     AK.Flow.skill = 1;
-    const b = G.balls[0];
-    Object.assign(b, { vx: 10, vy: -500, idle: 5 });
+    const b = G.balls[0], p = G.paddle;
+    if (ship) for (const k of G.bricks) if (k.x < 420) k.alive = false; // слева пусто: прямо вверх лететь незачем
+    Object.assign(b, { stuck: false, x: 300, y: p.y - 30, vx: 10, vy: -500, idle: 5 });
     AK.Flow.steer(G, b);
-    assert.equal(b.vx, 10);
-    if (mode === 'puzzle') assert.equal(AK.Flow.ease(G, 2, 0.5), 1);
-    assert.equal(AK.Flow.edge(G, b), false);
+    assert.equal(b.vx !== 10, ship, mode + ': ' + b.vx);
+    assert.equal(AK.Flow.ease(G, 2, 0.5), ship ? 2 : 1);
+    b.x = p.x + p.hw * 0.97; assert.equal(AK.Flow.edge(G, b), ship);
   }
   park(play(1).G);
 });

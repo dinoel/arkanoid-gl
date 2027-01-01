@@ -91,6 +91,8 @@
   // …и &deal=7 — раздача с этим номером (deals.js), &won=3 — такая, будто головоломка уже пройдена три раза
   const pack = ask('deal', 99999);
   if (riddle >= 0 && pack) AK.Deals.set(AK.Levels[riddle].focus.id, pack, ask('won', 99) || 1);
+  // ?ship=ghost — «Корабли» начнутся с этого: freighter, arsenal, ironclad, hive, ghost, liner, swing (fleet.js)
+  AK.Fleet.first = AK.Fleet.NAMES.find(k => k === new URLSearchParams(location.search).get('ship')) || null;
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
@@ -176,6 +178,8 @@
   const report = action => AK.Poki.measure(...stage(), action);
 
   AK.UI = {
+    // Корабли: кто следующий (fork.js). Пока выбирают, игра стоит, а музыка играет
+    fork(list, done) { cancelAim(); letGo(); G.paused = true; AK.Fork.show(list, name => { G.paused = false; done(name); }); },
     // Пока мяч летает, сообщение — мелко и под ракеткой: в середине поля оно закрывало бы мяч
     banner(title, sub, dur) {
       banner.classList.toggle('low', !G.focus && G.state === 'play' && G.balls.some(b => !b.stuck));
@@ -685,7 +689,7 @@
     }, AK.Poki.reward);
   }
   function setPaused(p) {
-    if (!playing || busy || p === G.paused || AK.Chart.open || AK.Voyage.open) return;
+    if (!playing || busy || p === G.paused || AK.Chart.open || AK.Voyage.open || AK.Fork.open) return;
     if (p) {
       cancelAim(); clearTimeout(bannerTimer); banner.style.opacity = 0;
       G.paused = true;
@@ -1098,7 +1102,7 @@
       if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button')) { e.preventDefault(); AK.Chart.play(); }
       return;
     }
-    if (help.open || AK.Voyage.open || $('album').open || AK.Patches.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
+    if (help.open || AK.Voyage.open || AK.Fork.open || $('album').open || AK.Patches.open || (AK.Settings.open && e.code !== 'KeyO' && e.code !== 'Escape')) return;
     if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest?.('button')) return;
     keys[e.code] = true;
     // Удержание повторяет клавишу раз тридцать в секунду, а нужно оно только пробелу

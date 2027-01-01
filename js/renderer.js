@@ -328,6 +328,7 @@
   // спустилось (px), z, w — верх и низ корпуса на экране; u_shipB: z, w — то же у разбитого, уходящего под воду
   // (z > w — его нет); u_shipC: x — высота рубки, y — номер корабля, z — тревога (бой в рубке, 0…1)
   uniform vec4 u_shipA; uniform vec4 u_shipB; uniform vec4 u_shipC;
+  uniform vec3 u_skin; uniform vec3 u_hlamp; // оттенок обшивки и цвет ходовых огней: у каждого корабля свои (fleet.js)
   float lum(vec3 c) { return dot(c, vec3(0.3, 0.5, 0.2)); }
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 p) {
@@ -412,7 +413,7 @@
     vec2 f = pq - cell * vec2(90.0, 60.0);
     vec2 e = min(f, vec2(90.0, 60.0) - f);
     float h = h21(cell + idx * 17.3);
-    vec3 alb = vec3(0.055, 0.116, 0.21) * (0.76 + 0.44 * h);
+    vec3 alb = vec3(0.055, 0.116, 0.21) * (0.76 + 0.44 * h) * u_skin;
     float lo = 1.0 - smoothstep(2.0, 6.0, min(f.x, f.y));
     float hi = 1.0 - smoothstep(2.0, 6.0, min(90.0 - f.x, 60.0 - f.y));
     alb *= 1.0 + 0.45 * lo - 0.35 * hi;
@@ -422,7 +423,7 @@
     float rx = abs(mod(p.x - 120.0, 240.0) - 120.0);
     alb = mix(alb, vec3(0.019, 0.048, 0.088) * (1.0 + 0.7 * (1.0 - rx / 8.0)), 1.0 - smoothstep(7.0, 8.5, rx));
     vec3 em = vec3(0.0);
-    vec3 lampC = mix(vec3(0.09,0.76,1.0), vec3(1.0, 0.12, 0.1), alarm);
+    vec3 lampC = mix(u_hlamp, vec3(1.0, 0.12, 0.1), alarm);
     // ходовые огни
     float ly = mod(q.y, 240.0) - 120.0;
     if (abs(ly) < 5.0) {
@@ -1467,6 +1468,7 @@
     gl.uniform4f(u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
     gl.uniform4f(u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
     gl.uniform4f(u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, 0);
+    if (sh) { gl.uniform3fv(u.u_skin, sh.hull); gl.uniform3fv(u.u_hlamp, sh.lamp); }
     gl.uniform1i(u.u_sky, 6);
     const live = R.skyEvery && liveSky; // остановили — снова сама картина
     gl.uniform4fv(u.u_skyr, live ? SKY_RECT : WHOLE);

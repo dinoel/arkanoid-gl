@@ -190,6 +190,7 @@
     if (g.cav) AK.Cavalry.gi(g, t);
     if (g.geode) AK.GeodeDraw.gi2(g, t);
     if (g.disco) AK.DiscoDraw.gi(g);
+    if (g.mine) AK.FleetDraw.gi(g, t);
     if (g.puzzle) AK.Puzzle.gi(g, t); // порталы, сердца, горящие лампы переключателей
     // осколки светят, как кирпич, от которого откололись
     for (const d of g.debris) {
@@ -367,7 +368,7 @@
   const layers = list => (list.some(k => k.deep && k.alive) ? list.slice().sort((a, b) => (a.deep || 0) - (b.deep || 0)) : list);
   function brick(g, k, t) {
     const s = appear(g, k);
-    if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s))) return; // машину рисует gear-draw.js
+    if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s)) || ((k.beam || k.gun) && AK.FleetDraw.brick(g, k, t, s))) return; // машину рисует gear-draw.js, опору и пушку корабля — fleet-draw.js
     const n = k.n;
     const wo = s !== 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
     const wi = s !== 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;
@@ -1375,7 +1376,7 @@
       if (g.mine) {
         const m = g.mine, [a, b] = AK.Mine.hulls(m);
         shipAlarm += ((m.phase === 'boss' && g.boss && !g.boss.dying ? 1 : 0) - shipAlarm) * 0.05;
-        R.ships({ scroll: m.scroll, a, b, bridge: AK.Mine.BRIDGE_H, n: m.ship, alarm: shipAlarm });
+        R.ships({ scroll: m.scroll, a, b, bridge: AK.Mine.BRIDGE_H, n: m.ship, alarm: shipAlarm, hull: AK.Fleet.KINDS[m.name].hull, lamp: AK.Fleet.KINDS[m.name].lamp });
       } else R.ships(null);
       R.begin(t, sx, sy, g.lv.c1, g.lv.c2);
       if (Wt.on) wetSpots();
@@ -1401,7 +1402,8 @@
       if (g.boss) { if (g.boss.fury > 0.02) furyGlow(g.boss, t); g.boss.under(t); }
       if (g.geode) AK.GeodeDraw.under(g, t); // глыба со всеми кусками и статуей
       else if (g.disco) AK.DiscoDraw.under(g, t);
-      else for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else if (k.strain > 0) AK.PumpDraw.strain(g, k, t, brick); else brick(g, k, t); }
+      else if (g.mine) AK.FleetDraw.under(g, t);
+      if (!g.geode && !g.disco) for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else if (k.strain > 0) AK.PumpDraw.strain(g, k, t, brick); else brick(g, k, t); }
       AK.PumpDraw.beads(t);
       AK.Lamps.rays(g, t, gloom);
       for (const e of g.explQ) if (e.k && !g.geode) armed(g, e, t);
@@ -1409,6 +1411,7 @@
       AK.Gear.over(g, t);
       if (g.geode) AK.GeodeDraw.over(g, t);
       if (g.disco) AK.DiscoDraw.over(g, t);
+      if (g.mine) AK.FleetDraw.over(g, t);
       AK.Events.over(g, t);
       if (g.focus) AK.Focus.markers(g, t);
       R.splash(t); // вода, разбившаяся о кирпичи: обломки видно поверх неё
@@ -1435,6 +1438,7 @@
       if (Wt.on) paddleWater(g);
       if (g.cav) AK.Cavalry.top(g, t);
       if (g.disco) AK.GuestsDraw.top(g, t);
+      if (g.mine) AK.FleetDraw.top(g, t);
       shots(g, t);
       lasers(g, t);
       particles(g);

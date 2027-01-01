@@ -188,7 +188,8 @@
   // Кирпич шахты: на экране он ниже своего места на то, сколько кладка спустилась (G.mine.scroll), и едет вниз
   // вместе с ней; движение отсчитывается от того, когда кусок уложили (его проверяли с этого момента).
   function pose(b, t) {
-    if (b.mine) {
+    if (b.pod) AK.Pods.place(b, G.mine); // кирпич отсека: отсек движется целиком (pods.js)
+    else if (b.mine) {
       if (b.motion) P.pose(b.motion, b.bx, b.by, b.bang, t - b.t0, b);
       else { b.y = b.by; b.vy = 0; }
       b.y += G.mine.scroll; b.vy += G.mine.vNow;
@@ -294,7 +295,7 @@
     tell('level');
     G.tune();
     if (G.tower) AK.Tower.banner(G);
-    else if (G.mine) AK.UI.banner(AK.T('FALLING SHIPS'), AK.T('Break through to the bridge · {0} m', Math.round(AK.Mine.shipLen(0) / AK.Mine.MPX)), 3.4);
+    else if (G.mine) { const K = AK.Fleet.KINDS[G.mine.name]; AK.UI.banner(AK.T('FALLING SHIPS') + ' · ' + AK.T(K.name), AK.T(K.hint) + ' · ' + AK.T('{0} m to the bridge', AK.Mine.toBridge(G)), 3.6); }
     else if (G.boss) AK.UI.banner(AK.T('BOSS · {0}', AK.T(G.boss.name)), bossHint(AK.T('Level {0}', G.level), G.boss), 3.2);
     else if (G.focus) AK.UI.banner(AK.T(lv.title).toUpperCase(), AK.T(lv.hint), 3.2);
     else if (lv.puzzle) AK.UI.banner(AK.T('LEVEL {0}', G.level), AK.T(lv.hint), 4.2);
@@ -598,6 +599,7 @@
   }
   // Призрак: видимость vis по циклу; ghost — мяч проходит сквозь него
   function phaseBrick(k) {
+    if (k.pod && k.pod.mode === 'fall') { k.vis = Math.max(k.vis, 0.5); return; } // рушится вместе с отсеком
     let c = (G.levelTime + k.phOff) % PHASE_T;
     k.vis = c < PHASE_ON ? 1 : (c -= PHASE_ON) < PHASE_FADE ? 1 - c / PHASE_FADE : (c -= PHASE_FADE) < PHASE_OFF ? 0 : (c - PHASE_OFF) / PHASE_FADE;
     const solid = k.vis > 0.5;
@@ -915,7 +917,7 @@
         if (!j) j = P.resolve(b, b.r, hnx, hny, p.vx, p.vy, 1.0, 0.32, 0.4);
         if (j > 0) {
           if (hny < -0.2 && !grab) {
-            if (G.sea) { AK.Flow.steer(G, b); if (AK.Flow.edge(G, b)) tip(b, hpx, hpy); }
+            if (G.sea || G.mine) { AK.Flow.steer(G, b); if (AK.Flow.edge(G, b)) tip(b, hpx, hpy); }
             seek(b, 0);
             const sp = Math.hypot(b.vx, b.vy), minVy = sp * 0.34;
             if (b.vy > -minVy) { b.vy = -minVy; b.vx = U.sign(b.vx) * Math.sqrt(Math.max(sp * sp - minVy * minVy, 0)); }
@@ -1712,6 +1714,15 @@
     }
     G.shots = G.shots.filter(s => !s.dead);
   }
+  // Осколок зеркала (disco-volley.js) или заряд пушки (guns.js) попал в край ракетки: надколол её, и secs секунд она короче
+  function chopPaddle(x, secs) {
+    const p = G.paddle;
+    if (G.state !== 'play') return;
+    p.bit = secs; p.flash = 1; G.shake = Math.min(G.shake + 6, 18);
+    sparks(x, p.y - p.r, 16, [1, 0.55, 0.35], 380);
+    for (let i = 0; i < 12; i++) gearApi.crumb(x + rand(-14, 14), p.y - p.r, i % 3 ? [0.8, 0.86, 0.9] : [0.2, 0.9, 1]);
+    sfx('chip', pan(x));
+  }
   function stunPaddle(s) {
     const p = G.paddle;
     s.dead = true;
@@ -1880,15 +1891,7 @@
   } });
   AK.Geode.init({ ...gearApi, debris: spawnDebris });
   AK.Disco.init({ ...gearApi, grab: bossApi.grab, toss: bossApi.toss, banner: bossApi.banner,
-    // Осколок попал в край ракетки: надколол её, и какое-то время она короче
-    chop(x, secs) {
-      const p = G.paddle;
-      if (G.state !== 'play') return;
-      p.bit = secs; p.flash = 1; G.shake = Math.min(G.shake + 6, 18);
-      sparks(x, p.y - p.r, 16, [1, 0.55, 0.35], 380);
-      for (let i = 0; i < 12; i++) gearApi.crumb(x + rand(-14, 14), p.y - p.r, i % 3 ? [0.8, 0.86, 0.9] : [0.2, 0.9, 1]);
-      sfx('chip', pan(x));
-    } });
+    chop: chopPaddle });
   AK.Sticky.init({ sfx, pan, sparks });
   // Дары моря (voyage.js): второй мяч к первому и волна, которая выносит упущенный
   AK.Voyage.init({
@@ -2026,7 +2029,8 @@
       sparks(k.x, k.y, 6, [1, 0.6, 0.3], 260);
     },
     // Корабль разбит: бонус и жизнь
-    shipDown(n, bonus) {
+    fork(list, done) { if (G.demo || !AK.UI.fork) return false; AK.UI.fork(list, done); return true; },
+    shipDown(n, bonus, prize) {
       G.shake = Math.min(G.shake + 10, 18); G.flash = 0.25;
       G.waves.push({ x: W / 2, y: T + 140, t: 0, max: 1, r: 420 });
       AK.Blast.boom(G, W / 2, T + 140, 1.5);
@@ -2038,14 +2042,69 @@
       tell('ship');
       G.tune();
       G.score += bonus;
-      G.lives = Math.min(G.lives + 1, 6);
-      AK.UI.banner(AK.T('SHIP {0} DESTROYED', n + 1), AK.T('+{0} · +1 life', bonus), 2.6);
+      G.lives = Math.min(G.lives + prize.lives, 6);
+      for (let i = 0; i < prize.gifts; i++) gearApi.drop(null, W / 2 + (i ? 90 : -90), T + 150, 0);
+      AK.UI.banner(AK.T('SHIP {0} DESTROYED', n + 1), '+' + bonus + ' · ' + (prize.lives > 1 ? AK.T('+{0} lives', prize.lives) : AK.T('+1 life')), 2.6);
     },
     // Следующий корабль опустился на место
-    shipIn(n, len) {
+    shipIn(n, len, K) {
       if (G.demo) return;
       G.tune();
-      AK.UI.banner(AK.T('SHIP {0}', n + 1), AK.T('{0} m to the bridge', len), 2.4);
+      AK.UI.banner(AK.T('SHIP {0}', n + 1) + ' · ' + AK.T(K.name), AK.T(K.hint) + ' · ' + AK.T('{0} m to the bridge', len), 3);
+    },
+    say(title, text) { if (!G.demo) AK.UI.banner(title, text, 2.8); },
+    sparks,
+    // ---- Отсеки (pods.js) ----
+    // Перебита опора: скрежет, искры, и отсек накренился
+    groan(x, y, q) {
+      sfx('groan', pan(x)); G.shake = Math.min(G.shake + 4, 18);
+      sparks(x, y, 22, [1, 0.75, 0.4], 420); puff(x, y, [0.7, 0.75, 0.8], 46, 0.35);
+      if (G.demo || G.mine.told) return;
+      G.mine.told = true; AK.UI.banner(AK.T('ONE STRUT IS GONE'), AK.T('Cut the other, and the whole hold falls into the sea'), 2.8);
+    },
+    // Держаться больше не за что. Целый отсек — событие, пустая рама — так, мелочь
+    snapped(x, y, q) {
+      const full = q.bricks.filter(k => k.alive).length, n = q.n;
+      if (!full) { sfx('chainCreak', pan(x)); return; }
+      sfx('chainSnap', pan(x)); sfx('groan', pan(x)); G.shake = Math.min(G.shake + 6, 18);
+      for (const s of [-1, 1]) sparks(x + s * q.hw * 0.8, y - q.hh, 16, [1, 0.7, 0.35], 460);
+      G.mine.fallen += n;
+      if (G.demo) return;
+      const pts = 400 * n * n; G.score += pts; popup(x, pts, n, [1, 0.8, 0.45], y);
+      if (n > 1) AK.UI.banner(AK.T('{0} HOLDS DOWN', n), AK.T('They hung one on another'), 2);
+    },
+    smash(k, vx, vy) { if (k.alive) { k.ghost = false; destroyBrick(k, vx, vy, 500, Math.random() < 0.6); } },
+    drown(k) {
+      k.ghost = false; destroyBrick(k, k.vx * 0.3 + rand(-60, 60), -rand(40, 160), 420, true);
+      if (Wt.on) { Wt.splash(k.x, surfAt(k.x), 0.7, 26); Wt.push(k.x, surfAt(k.x), 1.6, k.rad); }
+    },
+    // Отсек вошёл в воду всем весом
+    plunge(x, q) {
+      const y = surfAt(x), big = clamp(q.hw / 130, 0.6, 1.3);
+      if (Wt.on) for (const d of [-0.9, -0.45, 0, 0.45, 0.9]) Wt.splash(clamp(x + d * q.hw, L + 8, RX - 8), y, 1, 34 * big);
+      if (Wt.on) Wt.push(x, y, 7 * big, q.hw * 0.8);
+      G.waves.push({ x, y, t: 0, max: 0.6, r: 220 * big, cold: true });
+      G.shake = Math.min(G.shake + 11 * big, 18);
+      for (let i = 0; i < 6; i++) puff(x + rand(-q.hw, q.hw), y - rand(0, 30), [0.75, 0.9, 1], rand(40, 80) * big, rand(0.4, 0.7));
+      sfx('founder', pan(x), big);
+    },
+    // Отсек упал на ракетку: оглушило и надкололо
+    podHit(x) {
+      const p = G.paddle;
+      if (G.state !== 'play') return;
+      stunPaddle({ x, y: p.y - p.r, col: [1, 0.6, 0.3] }); p.bit = BITTEN;
+      for (let i = 0; i < 16; i++) gearApi.crumb(x + rand(-40, 40), p.y - p.r, i % 3 ? [0.7, 0.75, 0.8] : [1, 0.5, 0.2]);
+      if (!G.demo) AK.UI.banner(AK.T('IT FELL ON YOU'), AK.T('Get out from under a falling hold'), 2.2);
+    },
+    // ---- Пушки (guns.js) ----
+    pop(x, y) { AK.Blast.boom(G, x, y, 0.55, 'bomb', [0.4, 0.8, 1]); sparks(x, y, 14, [1, 0.8, 0.5], 360); sfx('explode', pan(x)); G.score += 100; popup(x, 100, 1, [1, 0.8, 0.5], y); },
+    parried(x, y) { const p = G.paddle; G.score += 150; popup(x, 150, 1, [0.6, 0.95, 1], y - 26); sparks(x, y, 16, [1, 0.75, 0.4], 440); G.waves.push({ x, y, t: 0, max: 0.5, r: 90, cold: true }); p.vy += 70; sfx('parry', pan(x), 1); },
+    chop(x, secs, g) { chopPaddle(x, secs); if (!g.told.chip && !G.demo) { g.told.chip = 1; AK.UI.banner(AK.T('THE PADDLE IS CHIPPED'), AK.T('It is shorter for a while. Only the middle can take a shard'), 2.4); } },
+    fizzle(x) { const y = surfAt(x); if (Wt.on) Wt.splash(x, y, 0.8, 20); G.waves.push({ x, y, t: 0, max: 0.4, r: 70, cold: true }); puff(x, y, [0.7, 0.9, 1], 44, 0.4); sfx('fling', pan(x), 2); },
+    // Отбитый заряд вернулся в пушку: взрыв, и соседям тоже достаётся
+    blowGun(x, y, k) {
+      if (k) { G.score += 600; popup(x, 600, 1, [1, 0.7, 0.35], y); destroyBrick(k, 0, 120, 600, true); }
+      explode(x, y, 'bomb', [1, 0.6, 0.25]);
     },
     // Кирпич задел ракетку: кирпичи вокруг неё уже рассыпались (mine.js), теперь — жизнь, как за упущенный мяч
     paddleHit(k) {

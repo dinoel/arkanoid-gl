@@ -7,7 +7,7 @@ const { game } = require('./headless.cjs');
 const STEP = 1 / 60;
 function start(seed = 3, { big = false, told = true } = {}) {
   const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, V = D.Volley, said = [], heard = [];
-  for (const n of ['glint', 'fling', 'parry', 'chip', 'mirror', 'gearHit']) AK.A[n] = (p, how) => heard.push(n + (how ?? ''));
+  for (const n of ['sight', 'fling', 'parry', 'chip', 'mirror', 'gearHit']) AK.A[n] = (p, how) => heard.push(n + (how ?? ''));
   AK.UI.banner = s => said.push(s);
   G.big = big; D.from = null;
   G.newGame(seed, false, AK.Puzzle.levelOf(AK.Levels.findIndex(l => l.look === 'disco')), 'puzzle');

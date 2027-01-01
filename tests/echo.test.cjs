@@ -7,7 +7,7 @@ const { game } = require('./headless.cjs');
 const at = 19, secs = (G, t, watch) => { for (let i = 0; i < t * 60; i++) { G.update(1 / 60); if (watch?.()) return true; } return false; };
 function start(seed = 3) {
   const AK = game(seed, { water: false }), G = AK.G, heard = [];
-  for (const n of ['echo', 'gong', 'reply', 'whale']) AK.A[n] = (...a) => heard.push([n, ...a]);
+  for (const n of ['echo', 'gong', 'reply', 'whaleSong']) AK.A[n] = (...a) => heard.push([n, ...a]);
   G.newGame(seed, false, AK.Puzzle.levelOf(at), 'puzzle', at);
   return { AK, G, E: AK.Echo, e: G.puzzle.echo, f: G.focus, heard, gongs: G.bricks.filter(k => k.kind === 'gong') };
 }
@@ -27,11 +27,11 @@ test('темнота есть только на этом уровне; пока 
   assert.equal(E.night(G), 1);
   assert.ok(e.clouds.every(c => c.at.every(t => t < 0)), 'сначала не видно ничего');
   secs(G, 1.2);
-  assert.deepEqual(heard.map(h => h[0]).slice(0, 1), ['whale']);
+  assert.deepEqual(heard.map(h => h[0]).slice(0, 1), ['whaleSong']);
   secs(G, 1);
   assert.ok(e.clouds.some(c => c.at.some(t => t >= 0)), 'песня показала пещеру');
   secs(G, 12);
-  assert.ok(heard.filter(h => h[0] === 'whale').length > 1, 'не подаёшь — споёт ещё раз');
+  assert.ok(heard.filter(h => h[0] === 'whaleSong').length > 1, 'не подаёшь — споёт ещё раз');
   assert.equal(E.reach({ puzzle: null }, null), Infinity, 'без «Эха» луч не укорочен');
 });
 
@@ -101,5 +101,5 @@ test('собрал все сердца — рассвело, а кит прос�
   assert.ok(f.result, 'победа');
   assert.ok(E.night(G) < 0.1, 'темнота ушла: ' + E.night(G));
   assert.ok(e.whale.k.x < x0 - 250, 'кит уплыл');
-  assert.ok(heard.some(h => h[0] === 'whale'));
+  assert.ok(heard.some(h => h[0] === 'whaleSong'));
 });

@@ -61,6 +61,14 @@ test('у каждого моря, босса и режима своя пьеса
   for (let i = 1; i < 10; i++) assert.notEqual(M.compile('sea' + i).lead[0][0].set, M.compile('sea' + (i + 1)).lead[0][0].set);
 });
 
+// Два звука под одним именем — второй молча затирает первый; имя, которого нет, молчит само
+test('у каждого звука своё имя, и всё, что игра просит сыграть, существует', () => {
+  const dir = path.join(__dirname, '..', 'js'), named = [...fs.readFileSync(path.join(dir, 'audio.js'), 'utf8').matchAll(/^  A\.(\w+) = /gm)].map(m => m[1]);
+  assert.deepEqual(named.filter((n, i) => named.indexOf(n) !== i), [], 'одно имя на два звука');
+  const asked = new Set(fs.readdirSync(dir).flatMap(f => [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/\bsfx\('(\w+)'/g)].map(m => m[1])));
+  assert.ok(asked.size > 60); assert.deepEqual([...asked].filter(n => !named.includes(n)), [], 'такого звука нет');
+});
+
 test('игра просит музыку по месту: море и уровень, босс, головоломка, корабли', () => {
   const seen = [];
   GAME.A.scene = (name, o = {}) => seen.push([name, o.stage, o.up, o.next]);

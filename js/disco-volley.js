@@ -87,7 +87,7 @@
     if (!s.on) {
       s.on = true;
       if (!choose(g, s)) { s.over = true; return; }
-      s.x = clamp(p.x + s.side * 230, G.L + 30, G.R - 30); api.sfx('glint', api.pan(s.x), 0);
+      s.x = clamp(p.x + s.side * 230, G.L + 30, G.R - 30); api.sfx('sight', api.pan(s.x), 0);
     }
     if (s.gone) {
       if (u < s.aim + LOCK + FLY) return;
@@ -100,7 +100,7 @@
       const w = half(p), to = clamp(p.x + s.side * EDGE * w, G.L + 0.7 * w, G.R - 0.7 * w);
       s.x += (to - s.x) * (1 - Math.exp(-dt * CHASE)); return;
     }
-    if (!s.still) { s.still = true; api.sfx('glint', api.pan(s.x), 1); }
+    if (!s.still) { s.still = true; api.sfx('sight', api.pan(s.x), 1); }
     if (u < s.aim + LOCK) return;
     [s.x0, s.y0, s.z0] = V.source(g, s); s.gone = true; s.y1 = p.y - p.r;
     api.sparks(s.x0, s.y0, 8, s.gear ? [1, 0.6, 0.28] : [0.86, 0.93, 1], 260);

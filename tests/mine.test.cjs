@@ -1,7 +1,7 @@
 'use strict';
-// node --test tests/mine.test.cjs — the mine (mine.js) in a headless game: pieces of brickwork from the room
-// library, the slow endless descent, a brick on the paddle costs a life, the fish eat bricks that slip into the
-// water, nothing unbreakable on board, pause while serving.
+// node --test tests/mine.test.cjs — the ships (mine.js) in a headless game: the slow descent, a brick on the paddle costs a
+// life, the fish eat bricks that slip into the water, nothing unbreakable on board, pause while serving, the boss in the bridge.
+// What the ships are made of, falling holds and guns — tests/fleet.test.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { game, frames: run } = require('./headless.cjs');
@@ -14,41 +14,6 @@ function mine(seed = 4242, demo = true, opts) {
 }
 const bottom = k => (k.circle ? k.y + k.circle : Math.max(...Array.from(k.world).filter((_, i) => i % 2)));
 
-test('rooms come and go with depth; a piece is the same for the same seed and depth', () => {
-  const { AK } = mine();
-  const LG = AK.LevelGen;
-  for (const name of LG.rooms) {
-    const best = Math.max(...[0, 50, 100, 200, 300, 400, 600, 800].map(d => LG.roomWeight(name, d)));
-    assert.ok(best > 0, `${name} turns up at some depth`);
-  }
-  assert.ok(LG.roomWeight('Plating', 0) > LG.roomWeight('Plating', 400), 'plain plating thins out with depth');
-  assert.equal(LG.roomWeight('Conveyor', 0), 0, 'conveyors only deep down');
-  assert.ok(LG.roomWeight('Conveyor', 600) > 0, 'conveyors deep down');
-
-  const key = c => JSON.stringify(c.bricks.map(s => [s.x, s.y, s.kind, s.hp]));
-  for (const [idx, depth] of [[0, 0], [5, 40], [20, 180], [60, 500]]) {
-    const a = LG.chunk(idx, depth, 77, null), b = LG.chunk(idx, depth, 77, null);
-    assert.equal(key(a), key(b), `piece ${idx} at ${depth} m is reproducible`);
-    assert.ok(a.bricks.length > 0, `piece ${idx} (${a.name}) has bricks`);
-    for (const s of a.bricks) assert.ok(s.y >= a.y0 - 1e-6 && s.y <= a.y1 + 1e-6, `${a.name}: bricks inside the reported span`);
-  }
-  assert.equal(LG.chunk(0, 0, 77, null).name, 'Plating', 'the first piece is always plain plating');
-  assert.notEqual(key(LG.chunk(9, 120, 77, null)), key(LG.chunk(9, 120, 78, null)), 'another seed, another mine');
-});
-
-test('pieces are laid above each other without touching, the first ones fill the screen', () => {
-  const { AK, G } = mine();
-  const m = G.mine;
-  assert.ok(m.idx >= 2, `${m.idx} pieces laid at the start`);
-  assert.ok(m.top + m.scroll <= T, 'brickwork reaches up behind the top wall');
-  const P = AK.P, still = G.bricks.filter(k => k.alive && !k.motion);
-  for (let i = 0; i < still.length; i++) for (let j = i + 1; j < still.length; j++) {
-    const a = still[i], b = still[j];
-    if (a.chunk === b.chunk || Math.abs(a.y - b.y) > a.rad + b.rad) continue;
-    assert.ok(!P.overlap(a.world, b.world, 0), `pieces ${a.chunk} and ${b.chunk} do not overlap`);
-  }
-});
-
 test('the brickwork stands still while the ball waits on the paddle', () => {
   const { G, frames } = mine(5, false);
   frames(5);
@@ -56,19 +21,19 @@ test('the brickwork stands still while the ball waits on the paddle', () => {
   assert.equal(G.mine.scroll, 0, 'no descent before the serve');
 });
 
-test('the demo player digs down: the brickwork moves, new pieces arrive, the mine never ends', () => {
+test('the demo player digs down: the brickwork moves, new tiers arrive, the ships never end', () => {
   const { G, frames } = mine();
   let cleared = false;
-  const m = G.mine, laid = m.idx;
+  const m = G.mine, laid = m.laid;
   frames(90, () => { if (G.state === 'clear') cleared = true; });
   assert.ok(!cleared, 'no "level cleared" in the mine');
   assert.ok(m.depth > 15, `dug down ${m.depth.toFixed(0)} m in 90 s`);
-  assert.ok(m.idx > laid, `${m.idx - laid} new pieces laid`);
+  assert.ok(m.laid > laid || m.ship > 0, `${m.laid - laid} new tiers laid`);
   assert.ok(m.v > 4 && m.v <= 20, `descent sped up to ${m.v.toFixed(1)} px/s`);
   assert.ok(G.level >= 1 && G.level <= 6, 'ball speed grows only a little with depth');
   assert.ok(G.bricks.length < 500, `${G.bricks.length} bricks kept: broken ones are dropped`);
   for (const k of G.bricks) {
-    if (!k.alive || k.motion) continue;
+    if (!k.alive || k.motion || k.pod) continue;
     assert.ok(Math.abs(k.y - (k.by + m.scroll)) < 1e-6, 'a brick sits where the descent has taken it');
   }
   assert.ok(G.balls.length <= 5, 'multiball is capped in the mine');
@@ -135,20 +100,16 @@ test('a brick that slips past the paddle into the water is eaten by the fish', (
   assert.ok(G.fishes.every(f => !f.left), 'pieces of brick do not turn a fish gold');
 });
 
-test('nothing on a ship is unbreakable: neither the plates of any room at any depth nor the boss in the bridge', () => {
-  const { AK, G } = mine(12, false);
-  const LG = AK.LevelGen, seen = new Set(), solid = [];
+test('nothing on a ship is unbreakable, whatever the ship', () => {
+  const { AK, G } = mine(12, false), LG = AK.LevelGen, F = AK.Fleet, decks = new Set(), solid = [];
   for (const big of [false, true]) {
-    if (big) LG.size(1.35, 11);
-    for (let i = 1; i <= 520; i++) {
-      const c = LG.chunk(i, (i * 7) % 620, 1000 + i, null);
-      seen.add(c.name);
-      for (const s of c.bricks) if (G.isFixed(s) || !(s.hp >= 1 && s.hp <= 3)) solid.push(`${c.name}: ${s.kind} ${s.hp}`);
-    }
+    if (big) LG.size(1.45, 11);
+    for (const name of F.NAMES) for (let i = 0; i < 24; i++) for (const t of F.plan(name, 1000 + i, i)) for (const s of t.bricks) if (G.isFixed(s) || !(s.hp >= 1 && s.hp <= 4)) solid.push(`${name}: ${s.kind} ${s.hp}`);
+    const rng = AK.U.rng(5);
+    for (const K of Object.values(F.KINDS)) for (const name of K.decks) { decks.add(name); for (const s of LG.dress(LG.deck(name, rng, 5).specs, 7, 5, 0.1, 0.1)) if (G.isFixed(s)) solid.push(name); }
   }
   LG.size(1, 8);
-  assert.deepEqual(solid, []);
-  assert.equal(seen.size, LG.rooms.length, 'every room was looked at');
+  assert.deepEqual(solid, []); assert.ok(decks.size >= 10, 'decks: ' + decks.size);
 });
 
 test('the last hit ends the run and keeps the depth as the record', () => {
@@ -262,21 +223,21 @@ test('bonuses and fire on a ship are as scarce as on ordinary levels', () => {
   b.heat = b.burn = 0; G.ignite(b, 5, 9); assert.deepEqual([b.heat, b.burn], [5, 0], 'fire is a charge for a few bricks, not for seconds'); assert.ok(G.lit(b));
 });
 
-test('the boss beaten, the ship sinks, and a longer one comes down; the ship is worth a bonus and a life', () => {
+test('the boss beaten, the ship sinks, and the next one comes down; the ship is worth a bonus and a life', () => {
   const { AK, G, frames } = mine(1, false);
   const m = G.mine;
   const music = [];
   AK.A.scene = (name, o) => music.push(name + (o.stage ? ' ' + o.stage : ''));
   G.input.fire = true;
   toBridge(AK, G, frames);
-  const lives = G.lives, len0 = m.bow - m.hullTop, foe = 'boss' + AK.Seas.of(G.boss.kind);
+  const lives = G.lives, first = m.name, worth = AK.Fleet.prize(first).lives, foe = 'boss' + AK.Seas.of(G.boss.kind);
   G.destroyBrick(G.boss.core, 0, 0, 1, false);
   assert.ok(frames(15, () => m.phase === 'sink'), 'the ship goes down');
   assert.equal(G.boss, null, 'the boss is gone');
   assert.ok(!G.bricks.some(k => k.alive && k.mine && k.ship === 0), 'nothing is left of the first ship');
-  assert.equal(G.lives, Math.min(lives + 1, 6), 'a life for the ship');
+  assert.equal(G.lives, Math.min(lives + worth, 6), 'a life for the ship, two for a dangerous one');
   assert.equal(m.ship, 1, 'the second ship is coming');
-  assert.ok(m.bow - m.hullTop > len0, 'and it is longer');
+  assert.notEqual(m.name, first, 'and it is another kind');
   assert.ok(frames(15, () => m.phase === 'ship'), 'it comes down into place');
   assert.ok(G.bricks.some(k => k.alive && k.mine && k.ship === 1), 'with its own plates');
   assert.ok(!m.old || m.old.top + m.scroll > G.H, 'by then the wreck is out of sight');

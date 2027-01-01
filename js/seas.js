@@ -268,7 +268,7 @@
     api.markFood(add);
     for (const d of G.debris) d.still = 0; // осколки, что лежали на кирпичах, поедут дальше
     if (!G.demo) AK.UI.banner(AK.T('SECOND WALL'), '', 1.5);
-    api.sfx('pusher');
+    api.sfx('pressGo', 0);
     G.shake = Math.max(G.shake, 5);
   }
   // Положение второй стены: сначала быстро, под конец мягко садится

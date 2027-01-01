@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { game } = require('./headless.cjs');
 
-const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'cog', 'windup', 'ratchet', 'wound', 'jam', 'powerCut', 'collapse', 'coil', 'gearHit', 'gearOut', 'gearSink', 'clasp', 'heartbeat', 'creak', 'snap', 'caught', 'keyHit', 'sink', 'bloom', 'gold', 'clear', 'unstone'];
+const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'swallow', 'sling', 'cog', 'windup', 'ratchet', 'wound', 'jam', 'powerCut', 'collapse', 'coil', 'gearHit', 'gearOut', 'gearSink', 'clasp', 'heartbeat', 'chainCreak', 'chainSnap', 'caught', 'keyHit', 'sink', 'bloom', 'gold', 'clear', 'unstone'];
 function start(seed = 3, from = null) {
   const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, heard = [], scenes = [], said = [], drag = [];
   for (const n of SOUNDS) AK.A[n] = () => heard.push(n);
@@ -217,7 +217,7 @@ test('скорлупа осыпается пояс за поясом снизу 
   }
   assert.ok(far < 14, 'и не дёргается: ' + far.toFixed(1)); assert.ok(g.phi - phi > 6.2, 'повернулся кругом'); assert.equal(wheel, 0, 'большое колесо до самого рывка на месте');
   assert.equal(g.stage, 'ring'); assert.equal(g.gears.filter(q => q.hp === D.LIFE[q.k]).length, 26, 'все шестерни целы'); assert.equal(g.core, D.CORE); assert.equal(scenes.at(-1), 'disco4');
-  assert.ok(heard.indexOf('creak') > 0 && heard.indexOf('snap') > heard.indexOf('creak') && heard.indexOf('caught') > heard.indexOf('snap'), 'трещит, лопается, ловит'); assert.ok(said.includes('THE SHELL IS GONE') && said.includes('THE CHAIN SNAPPED'));
+  assert.ok(heard.indexOf('chainCreak') > 0 && heard.indexOf('chainSnap') > heard.indexOf('chainCreak') && heard.indexOf('caught') > heard.indexOf('chainSnap'), 'трещит, лопается, ловит'); assert.ok(said.includes('THE SHELL IS GONE') && said.includes('THE CHAIN SNAPPED'));
   // падает, сердце его ловит, и он возвращается на место
   let low = 0, wet = false; const back = [];
   for (let i = 0; i < 420; i++) { G.lives = 3; if (b.grip) G.update(STEP); else { if (!back.length) back.push(b.x, b.y, b.vx, b.vy); Object.assign(b, { x: 40, y: 800, vx: 0, vy: -1 }); G.state = 'play'; G.update(STEP); } low = Math.max(low, D.mid(g)[1] - D.Y); wet = wet || g.loose.some(c => c.wheel && c.wet); }
@@ -382,7 +382,7 @@ test('финал: музыка встала и всё погасло, потом
   for (; t < 20 && !result; t += STEP) { if (G.state === 'serve') G.state = 'play'; G.update(STEP); if (g.wake) { if (g.wake.t < D.T.burst) dark = Math.max(dark, D.N - g.left); else whole = g.left; if (g.wake.key?.held) held = 1; } }
   assert.ok(result, 'победа объявлена'); assert.ok(dark > 100 && whole === D.N, 'зеркала вернулись'); assert.ok(g.gears.every(q => q.hp === D.LIFE[q.k] && q.at === q.i), 'и шестерни'); assert.ok(held, 'ключ на ракетке');
   assert.ok(g.wake.t > D.T.end - 0.2 && t < D.T.end + 3, 'досмотрели: ' + t.toFixed(1));
-  for (const n of ['sink', 'bloom', 'gulp', 'coil']) assert.ok(heard.includes(n), n);
+  for (const n of ['sink', 'bloom', 'swallow', 'coil']) assert.ok(heard.includes(n), n);
   assert.ok(!heard.includes('clear') && !heard.includes('unstone'), 'у шара своя концовка');
   assert.equal(D.done(G), 1); assert.equal(G.focus.result.stars, 3); assert.ok(b.grip, 'мяч остался внутри');
 });

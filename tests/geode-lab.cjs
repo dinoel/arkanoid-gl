@@ -6,7 +6,7 @@ const { game } = require('./headless.cjs');
 const STEP = 1 / 60;
 function start(seed = 3, from = null) {
   const AK = game(seed, { water: true }), G = AK.G, heard = [], said = [], saves = [];
-  for (const n of ['gurgle', 'hiss', 'snap', 'eelSpit', 'inkBurst', 'gush', 'seaWake', 'swell', 'geyser', 'hum', 'rootSnap', 'jolt', 'iceGrow', 'iceBreak', 'slagBreak', 'foal', 'lull', 'heart', 'forgeBreak', 'creak']) AK.A[n] = () => heard.push(n);
+  for (const n of ['gurgle', 'hiss', 'snap', 'eelSpit', 'inkBurst', 'gush', 'seaWake', 'seaSwell', 'geyser', 'hum', 'rootSnap', 'jolt', 'iceGrow', 'iceBreak', 'slagBreak', 'foal', 'lull', 'heart', 'forgeBreak', 'creak']) AK.A[n] = () => heard.push(n);
   AK.UI.banner = s => said.push(s);
   AK.UI.geode = q => saves.push(AK.Geode.save(q));
   AK.Water.on = true;

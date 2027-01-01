@@ -100,15 +100,15 @@ test('крушение: крупная плита, дошедшая до рак�
   frames(G, 0.5);
   const p = G.paddle, over = G.bricks.filter(k => k.alive && k.kind !== 'steel' && Math.abs(k.x - p.x) < p.hw);
   assert.ok(mean(G.bricks.map(k => k.rad)) > 34, 'плиты крупные');
+  const { laid } = G.mine;
   G.mine.scroll += p.y - p.r + 3 - Math.max(...over.map(bottom));
   const lives = G.lives;
   frames(G, 1 / 60);
   assert.equal(G.mine.hits, 1);
   assert.equal(G.lives, lives - 1);
   G.demo = true;
-  const { idx } = G.mine;
   frames(G, 90);
-  assert.ok(G.mine.idx > idx, 'сверху приходят новые плиты');
+  assert.ok(G.mine.laid > laid || G.mine.ship > 0, 'сверху приходят новые ярусы');
 });
 
 test('крупный бонус ловится всем своим размером', () => {

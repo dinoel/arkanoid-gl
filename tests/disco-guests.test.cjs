@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { game } = require('./headless.cjs');
 
-const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'gulp', 'sling', 'choke', 'windup', 'ratchet', 'wound', 'jam', 'cog', 'coil', 'gearHit', 'gearOut', 'gearSink', 'clasp', 'heartbeat', 'powerCut', 'collapse', 'gold', 'ghosts', 'waltz', 'bubble', 'surface', 'scratch', 'jingle', 'crystal', 'crash', 'rootSnap'];
+const STEP = 1 / 60, SOUNDS = ['mirror', 'lightsOn', 'stumble', 'swallow', 'sling', 'choke', 'windup', 'ratchet', 'wound', 'jam', 'cog', 'coil', 'gearHit', 'gearOut', 'gearSink', 'clasp', 'heartbeat', 'powerCut', 'collapse', 'gold', 'ghosts', 'waltz', 'bubble', 'surface', 'scratch', 'jingle', 'crystal', 'crash', 'rootSnap'];
 function start(seed = 3, from = null) {
   const AK = game(seed, { water: false }), G = AK.G, D = AK.Disco, L = D.Guests, heard = [], said = [], drag = [];
   for (const n of SOUNDS) AK.A[n] = () => heard.push(n);

@@ -1069,19 +1069,17 @@
     });
   }
 
-  // ---------- Крушение: куски кладки (mine.js) ----------
-  // Корабль пришельцев собирается из кусков, которые по одному подъезжают сверху. Кусок — отсек из библиотеки ROOMS:
-  // нарисованная строками (12 клеток в ряд), собранная кодом (make) или целая раскладка обычного уровня (gen).
-  // У каждой комнаты кривая веса по глубине w: точки [метры, вес], между ними — линейно, за краями — крайний
-  // вес. Так мелкие комнаты к глубине уходят, а сложные появляются. Знаки строк: # — кирпич, тип которого
-  // решает глубина (как на обычном уровне номер), + обычный, = прочный, % прочный в три удара, * взрывной,
-  // g стекло, c кристалл, a броня, r живой, p призрак, точка — пусто. Стали нет: на корабле бьётся всё. Строка с ~ в конце
-  // качается вбок (соседние такие строки — навстречу). merge — знаки, одинаковые соседи которых сливаются
-  // в один длинный кирпич.
+  // ---------- Крушение: из чего собран корабль (fleet.js) ----------
+  // Палуба — ряды во всю ширину из библиотеки ROOMS: нарисованные строками (12 клеток в ряд) или собранные кодом (make).
+  // Отсек — такой же рисунок, но уже поля. Из тех же комнат складываются и стены «Классики» (seas.js).
+  // Знаки строк: # — кирпич, тип которого решает глубина (как на обычном уровне номер), + обычный, = прочный, % прочный в
+  // три удара, * взрывной, $ обычный с золотом, g стекло, c кристалл, a броня, A броня снизу, r живой, p призрак, точка — пусто.
+  // Стали нет: на корабле бьётся всё. Строка с ~ в конце качается вбок (соседние такие строки — навстречу). merge — знаки,
+  // одинаковые соседи которых сливаются в один длинный кирпич.
   const MCOLS = 12, MROW = 30, MBH = 26, MGAP = 4;
   const SYM = {
     '#': null, '+': ['normal', 1], '=': ['strong', 2], '%': ['strong', 3], '*': ['explosive', 1],
-    g: ['glass', 1], c: ['crystal', 2], a: ['armor', 1], r: ['regen', 2], p: ['phase', 1],
+    g: ['glass', 1], c: ['crystal', 2], a: ['armor', 1], A: ['armor', 1], $: ['normal', 1], r: ['regen', 2], p: ['phase', 1],
   };
   // Из крупных плит (size) в ряд входит только восемь: берём середину рисунка, а качающемуся ряду оставляем
   // место по краям
@@ -1140,40 +1138,23 @@
     return out;
   }
   const ROOMS = [
-    { name: 'Plating', w: [[0, 3], [80, 1], [250, 0.4]], rows: ['############', '############', '############'] },
-    { name: 'Lattice', w: [[0, 1.5], [150, 0.8]], rows: ['#.#.#.#.#.#.', '.#.#.#.#.#.#', '#.#.#.#.#.#.', '.#.#.#.#.#.#'] },
-    { name: 'Nozzle', w: [[0, 1], [200, 0.8]], rows: ['.....##.....', '...######...', '..###**###..', '...######...', '.....##.....'] },
-    { name: 'Charge Belt', w: [[20, 0], [60, 1], [300, 0.7]], rows: ['##*##**##*##', '############'] },
-    { name: 'Walkways', w: [[40, 0], [120, 0.8], [400, 0.6]], merge: '=', rows: ['===.====.===', '#.#.#..#.#.#'] },
-    { name: 'Portholes', w: [[30, 0], [100, 0.9], [400, 0.6]], rows: ['g.g.g.g.g.g.', '.g.g.g.g.g.g', '############'] },
-    { name: 'Shutters', w: [[50, 0], [120, 1], [500, 0.8]], rows: ['.##########.~', '............', '.##########.~'] },
-    { name: 'Racks', w: [[40, 0], [120, 1], [400, 0.7]], merge: '=', rows: ['..cc....cc..', '..==....==..', '====....===='] },
-    { name: 'Frames', w: [[60, 0], [150, 0.9], [400, 0.8]], rows: ['a==a....a==a', 'a##a.##.a##a', 'a##a.##.a##a', 'a##a....a##a'] },
-    { name: 'Armour Belt', w: [[40, 0], [120, 0.8], [500, 0.7]], rows: ['aaaaaaaaaaaa', '############'] },
-    { name: 'Turbines', w: [[80, 0], [200, 1], [600, 0.9]], make: rotors },
-    { name: 'Intake', w: [[120, 0], [250, 0.8]], rows: ['%%%%....%%%%', '.%%%%..%%%%.', '..%%%..%%%..', '...%%..%%...'] },
-    { name: 'Storage', w: [[100, 0], [220, 0.8]],
+    { name: 'Plating', rows: ['############', '############', '############'] },
+    { name: 'Lattice', rows: ['#.#.#.#.#.#.', '.#.#.#.#.#.#', '#.#.#.#.#.#.', '.#.#.#.#.#.#'] },
+    { name: 'Nozzle', rows: ['.....##.....', '...######...', '..###**###..', '...######...', '.....##.....'] },
+    { name: 'Charge Belt', rows: ['##*##**##*##', '############'] },
+    { name: 'Walkways', merge: '=', rows: ['===.====.===', '#.#.#..#.#.#'] },
+    { name: 'Portholes', rows: ['g.g.g.g.g.g.', '.g.g.g.g.g.g', '############'] },
+    { name: 'Shutters', rows: ['.##########.~', '............', '.##########.~'] },
+    { name: 'Racks', merge: '=', rows: ['..cc....cc..', '..==....==..', '====....===='] },
+    { name: 'Frames', rows: ['a==a....a==a', 'a##a.##.a##a', 'a##a.##.a##a', 'a##a....a##a'] },
+    { name: 'Armour Belt', rows: ['aaaaaaaaaaaa', '############'] },
+    { name: 'Turbines', make: rotors },
+    { name: 'Intake', rows: ['%%%%....%%%%', '.%%%%..%%%%.', '..%%%..%%%..', '...%%..%%...'] },
+    { name: 'Storage',
       rows: ['..%%%%%%%%..', '.%........%.', '%...c..c...%', '.%........%.', '..%%%%%%%%..'] },
-    { name: 'Incubator', w: [[150, 0], [300, 0.7]], rows: ['..rr....rr..', '.rrrr..rrrr.', '..rrrrrrrr..', '....rrrr....', '.....rr.....'] },
-    { name: 'Cloak', w: [[200, 0], [350, 0.7]], rows: ['pppppppppppp', '#=#=#=#=#=#='] },
+    { name: 'Incubator', rows: ['..rr....rr..', '.rrrr..rrrr.', '..rrrrrrrr..', '....rrrr....', '.....rr.....'] },
+    { name: 'Cloak', rows: ['pppppppppppp', '#=#=#=#=#=#='] },
   ];
-  // Целые раскладки обычных уровней — отсеки покрупнее, глубже
-  for (const [gen, w] of [
-    ['grid', [[30, 0], [90, 0.5], [400, 0.4]]], ['honeycomb', [[60, 0], [150, 0.4]]], ['triangles', [[80, 0], [180, 0.35]]],
-    ['rings', [[100, 0], [220, 0.4]]], ['spiral', [[150, 0], [300, 0.3]]], ['mosaic', [[60, 0], [160, 0.35]]],
-    ['fortress', [[250, 0], [450, 0.3]]], ['wave', [[60, 0], [160, 0.35]]], ['dartboard', [[150, 0], [300, 0.3]]],
-    ['pixel', [[100, 0], [220, 0.3]]], ['parquet', [[80, 0], [200, 0.3]]], ['mechanism', [[180, 0], [350, 0.45]]],
-    ['pendulums', [[220, 0], [400, 0.45]]], ['conveyor', [[300, 0], [500, 0.4]]],
-  ]) ROOMS.push({ name: NAMES[gen], w, gen });
-
-  function weightAt(curve, m) {
-    if (m <= curve[0][0]) return curve[0][1];
-    for (let i = 1; i < curve.length; i++) {
-      const [m1, w1] = curve[i];
-      if (m <= m1) { const [m0, w0] = curve[i - 1]; return w0 + ((w1 - w0) * (m - m0)) / (m1 - m0); }
-    }
-    return curve[curve.length - 1][1];
-  }
   // Высота, которую кирпич занимает за всё время: подвижный — с тем, что заметает его центр
   function spanY(s) {
     const rad = Math.max(P.radius(s.local), s.circle || 0);
@@ -1184,24 +1165,30 @@
     for (let i = 1; i < w.length; i += 2) { y0 = Math.min(y0, w[i]); y1 = Math.max(y1, w[i]); }
     return [y0, y1];
   }
-  // Кусок номер idx на глубине depth (м): комната, готовые кирпичи (в координатах обычного уровня),
-  // их вертикальный размах [y0, y1] и зазор до предыдущего куска. prev — имя прошлой комнаты: подряд
-  // одна и та же выпадает реже. Первый кусок — всегда простая обшивка.
-  function chunk(idx, depth, seed, prev) {
-    const seedInt = U.seedFrom(seed, 'mine' + idx);
-    const rng = U.rng(seedInt);
-    const d = Math.min(Math.floor(depth / 30), 10);
-    const room = idx === 0 ? ROOMS[0]
-      : rng.weighted(ROOMS.map(r => [r, weightAt(r.w, depth) * (r.name === prev ? 0.25 : 1)]).filter(o => o[1] > 0));
-    const specs = room.gen ? GENS[room.gen](rng, d, U.noise(rng)) : room.make ? room.make(rng, d) : fromRows(room, rng, d);
-    // окраска пород медленно меняется с глубиной
-    const hue = (((0.08 + depth / 700 + rng.range(-0.04, 0.04)) % 1) + 1) % 1;
-    const spread = rng.range(0.1, 0.3) * (rng.chance(0.5) ? 1 : -1);
-    const bricks = finish(settle(specs), seedInt, d, hue, spread, true);
-    let y0 = Infinity, y1 = -Infinity;
-    for (const s of bricks) { const [a, b] = spanY(s); y0 = Math.min(y0, a); y1 = Math.max(y1, b); }
-    return { bricks, y0, y1, name: room.name, hue, gap: idx === 0 ? 0 : rng.range(36, 80) };
+  // Клетки корабля: сколько их в ряду, ширина, шаг рядов и высота кирпича, px; q — во сколько раз всё крупнее исходного
+  const cells = () => { const big = SZ > SZ0, q = SZ / SZ0, n = big ? MID : MCOLS; return { n, q, w: (B.R - B.L) / n, row: MROW * q, h: MBH * q, gap: MGAP, L: B.L, R: B.R }; };
+  // Отсек: рисунок rows, левый край — у клетки c0, верх — y0
+  function hold(rows, c0, y0) {
+    const { w, row, h, L } = cells(), out = [];
+    rows.forEach((line, r) => [...line].forEach((ch, c) => {
+      if (ch === '.') return;
+      const sym = SYM[ch], s = { x: L + w * (c0 + c + 0.5), y: y0 + row * r + h / 2, local: P.rect(w - MGAP, h), ang: 0, key: [c0 + c, r], t: rows.length > 1 ? r / (rows.length - 1) : 0, motion: null };
+      if (sym) { s.kind = sym[0]; s.hp = sym[1]; }
+      if (ch === 'A') s.face = 'down';
+      if (ch === '$') s.food = true;
+      out.push(s);
+    }));
+    return out;
   }
+  // Палуба из комнаты name: кирпичи, их размах [y0, y1]
+  function deck(name, rng, d) {
+    const room = ROOMS.find(r => r.name === name), specs = settle(room.make ? room.make(rng, d) : fromRows(room, rng, d));
+    let y0 = Infinity, y1 = -Infinity;
+    for (const s of specs) { const [a, b] = spanY(s); y0 = Math.min(y0, a); y1 = Math.max(y1, b); }
+    return { specs, y0, y1 };
+  }
+  // Покрасить и раздать типы; стали не будет
+  const dress = (specs, seedInt, d, hue, spread) => finish(specs, seedInt, d, hue, spread, true);
 
   // Заходит ли кирпич — подвижный со всем, что он заметает, — в прямоугольник z, отведённый машине
   function inZone(s, z) {
@@ -1238,7 +1225,7 @@
 
   AK.LevelGen = {
     harden,
-    bounds: B, ROOMS,
+    bounds: B, ROOMS, cells, hold, deck, dress,
     // Во сколько раз кирпичи крупнее обычных и радиус мяча. От стенки (16) раскладка отступает на полтора
     // мяча: в щели поуже он подолгу дребезжит между стенкой и сталью.
     size(brick, ball) {
@@ -1292,8 +1279,5 @@
     gens: Object.keys(GENS),
     colorFor,
     settle,
-    chunk,
-    rooms: ROOMS.map(r => r.name),
-    roomWeight: (name, depth) => weightAt(ROOMS.find(r => r.name === name).w, depth),
   };
 })(window.AK);

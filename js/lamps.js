@@ -112,7 +112,7 @@
     d.t += dt;
     d.flash = Math.max(0, d.flash - dt * 2.6);
     const play = G.state !== 'clear' && G.state !== 'over', few = clamp((G.goal ?? 99) / FEW, 0, 1);
-    const want = !play || d.t < BRIGHT ? 0 : lerp(0.62, 1, few);
+    const want = !play || d.off || d.t < BRIGHT ? 0 : lerp(0.62, 1, few); // off — корабль-призрак остался позади (mine.js)
     d.k += clamp(want - d.k, -dt / 0.9, dt / FADE);
     if (!d.said && d.t >= BRIGHT && play) {
       d.said = true;

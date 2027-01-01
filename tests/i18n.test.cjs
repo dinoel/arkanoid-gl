@@ -24,6 +24,7 @@ function shown() {
   for (const o of Object.values(AK.Shoal.ROLES)) all.add(o.name).add(o.own).add(o.strong);
   for (const o of [...Object.values(AK.Voyage.GIFTS), AK.Voyage.HEART]) all.add(o.name).add(o.own);
   for (const s of Object.values(AK.Voyage.PRICES)) all.add(s);
+  for (const o of Object.values(AK.Fleet.KINDS)) all.add(o.name).add(o.hint); // корабли
   for (const o of AK.Badges.LIST) { all.add(o.name).add(o.how); if (o.tease) all.add(o.tease); }
   for (const s of [...AK.Badges.GROUPS, ...AK.Looks.NAMES]) all.add(s);
   for (const m of read('js/chart.js').matchAll(/\['[a-z]+', '([^']+)'\]/g)) all.add(m[1]); // подписи «что впереди»

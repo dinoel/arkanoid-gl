@@ -528,7 +528,7 @@
     api.grab(b, at);
     const q = { b, at, core, t: 0, T: core ? DRINK : THROUGH, a0, s, a1: a0 + (core ? s * TAU * 1.1 : Math.PI + s * 0.42), r0: D.size(g), cog: 0, way: D.toward(g, a0) };
     g.inside.push(q);
-    if (core) { api.sfx('gulp', 0); if (g.core === 1) api.finale(); return; }
+    if (core) { api.sfx('swallow', 0); if (g.core === 1) api.finale(); return; }
     api.sfx('cog', api.pan(b.x), 0);
     if (g.now?.kind === 'breath' && !g.now.choke && g.now.t > WARN + 0.3 && g.now.t < WARN + LONG) choke(G, a0);
   }
@@ -774,10 +774,10 @@
     for (const q of ROWS) if (past(D.peel(PLATES[q.at]))) { api.sfx('mirror', api.pan(X + 90 * Math.sin(q.b * 2.4)), 1); g.shake = Math.max(g.shake, 0.4); }
     if (g.at > 1.2 && g.at < SHOW.peel[1] + 1.4 && rnd() < dt * 18 && AK.Water.on) { const x = X + rnd.range(-150, 150); AK.Water.splash(x, G.surfAt(x), 0.3, 7); }
     if (past(SHOW.peel[1] + 0.3) && !g.got && !G.demo) api.banner(AK.T('THE GOLD MIRROR IS GONE'), AK.T('One star is lost: it sank with the shell'));
-    if (past(SHOW.creak)) api.sfx('creak', 0);
+    if (past(SHOW.creak)) api.sfx('chainCreak', 0);
     if (past(SHOW.snap)) {
       const y = D.LINK; g.chain = 1e-6; g.shake = 1;
-      api.sfx('snap', 0); api.shake(7); api.sparks(X, y, 26, [1, 0.78, 0.42], 460); api.wave(X, y, 130, false);
+      api.sfx('chainSnap', 0); api.shake(7); api.sparks(X, y, 26, [1, 0.78, 0.42], 460); api.wave(X, y, 130, false);
       for (let i = 0; i < 7; i++) chip(g, X + rnd.range(-5, 5), y + rnd.range(-22, 14), rnd() * TAU, 6);
     }
     if (g.at < FALL) return;

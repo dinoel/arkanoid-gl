@@ -62,7 +62,7 @@
     if (q.phase === 'jet') return jet(G, q, dt, wait, surf);
     if (wait) return false;
     q.p += dt;
-    if (q.phase === 'chase') { if (q.p > CHASE) { q.phase = 'swell'; q.p = 0; api.sfx('swell', api.pan(q.x)); } return false; }
+    if (q.phase === 'chase') { if (q.p > CHASE) { q.phase = 'swell'; q.p = 0; api.sfx('seaSwell', api.pan(q.x)); } return false; }
     const f = q.p / SWELL;
     if (Wt.on) Wt.push(q.x, surf + 5, 1.5 * f, 26 + 16 * f, 0.05 * f);
     if (rnd() < dt * 60 * f) AK.Deep.bubble(q.x + rnd.range(-24, 24), surf + rnd.range(24, 90), rnd.range(1.4, 4));
