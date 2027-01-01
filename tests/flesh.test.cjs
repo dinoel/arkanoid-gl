@@ -7,47 +7,90 @@ const { game } = require('./headless.cjs');
 const STEP = 1 / 60;
 function hive(seed = 6, big = true) {
   const AK = game(seed, { water: true }), G = AK.G, heard = [], said = [];
-  for (const n of ['squish', 'slurp', 'splat', 'sacPop', 'tooth', 'throb', 'breath', 'bowel', 'plip', 'fizz', 'brick', 'brickBreak']) AK.A[n] = () => heard.push(n);
+  for (const n of ['squish', 'slurp', 'splat', 'sacPop', 'tooth', 'bone', 'boneBreak', 'nerve', 'chew', 'throb', 'breath', 'bowel', 'plip', 'fizz', 'brick', 'brickBreak']) AK.A[n] = () => heard.push(n);
   AK.UI.banner = s => said.push(s); AK.Fleet.kind = () => 'hive'; G.big = big; G.newGame(seed, false, 1, 'mine');
   const m = G.mine, b = G.balls[0], p = G.paddle; m.guns.next = 1e9;
   const step = n => { for (let i = 0; i < n; i++) { G.lives = 3; G.state = 'play'; G.dry = 0; G.update(STEP); } };
   const rest = n => { for (let i = 0; i < n; i++) { if (!b.grip) Object.assign(b, { stuck: false, x: 24, y: 760, vx: 0, vy: -1, idle: 0 }); step(1); } };
   // мяч — вплотную к клетке, сбоку, где ему ничего не мешает
   const find = f => m.pods.flatMap(q => q.bricks).filter(k => k.alive && !k.beam && !k.gun && f(k));
-  const hit = (k, speed = 640) => { Object.assign(b, { stuck: false, x: k.x, y: k.y + k.ey + b.r + 2, vx: 30, vy: -speed }); for (let i = 0; i < 20 && !b.grip; i++) step(1); return b.grip; };
-  return { AK, G, m, b, p, step, rest, find, hit, heard, said, F: AK.Flesh };
+  return { AK, G, m, b, p, step, rest, find, heard, said, F: AK.Flesh };
 }
 
 test('у «Инкубатора» всё живое и ни одной ровной клетки, кроме зубов; на других кораблях плоти нет', () => {
   for (const big of [true, false]) for (let seed = 1; seed < 7; seed++) {
     const o = hive(seed, big), list = o.AK.Fleet.plan('hive', seed, 3).flatMap(t => t.bricks);
-    for (const s of list) if (!s.beam && !s.gun) { assert.ok(s.flesh, 'роль органа'); assert.ok(s.flesh === 'tooth' || s.local.length / 2 >= 7, `${s.flesh}: вершин ${s.local.length / 2}`); assert.ok(s.hp >= 1 && s.hp <= 3); }
+    for (const s of list) if (!s.beam && !s.gun) { assert.ok(s.flesh, 'роль органа'); assert.ok(s.flesh === 'tooth' || s.local.length / 2 >= 7, `${s.flesh}: вершин ${s.local.length / 2}`); assert.ok(s.hp >= 1 && s.hp <= 4); }
     assert.ok(list.some(s => s.flesh === 'sac' || s.flesh === 'egg'), 'есть что лопнуть');
   }
   const { AK } = hive(); for (const n of AK.Fleet.NAMES) if (n !== 'hive') for (const t of AK.Fleet.plan(n, 5, 2)) for (const s of t.bricks) assert.ok(!s.flesh, n);
 });
 
-test('мяч утопает в плоти целиком, и только в глубине она ранена; потом чавкает и выплёвывает его с прежней скоростью', () => {
-  const o = hive(), k = o.find(k => o.F.soft(k) && k.hp > 1)[0], hp = k.hp, g = o.hit(k);
-  assert.ok(g && g.k === k, 'увяз'); assert.equal(k.hp, hp, 'пока только коснулся'); assert.ok(o.heard.includes('squish'));
-  const v = Math.hypot(g.vx, g.vy); let deep = 0, t = 0, at = null;
-  while (o.b.grip && t < 60) { o.step(1); t++; deep = Math.max(deep, k.jelly.press); if (at === null && k.hp < hp) at = k.jelly.press; }
-  assert.ok(deep > o.b.r * 1.3, 'глубина ' + deep); assert.ok(at > o.b.r, 'ранена в глубине: ' + at); assert.equal(k.hp, hp - 1);
-  assert.ok(t > 12 && t < 26, 'держала кадров: ' + t); assert.ok(Math.abs(Math.hypot(o.b.vx, o.b.vy) / v - 1) < 0.25, 'скорость та же'); assert.ok(o.b.vy > 0, 'отскочил');
-  assert.ok(o.heard.includes('slurp') && o.heard.includes('splat')); assert.ok(!o.heard.includes('brick'), 'камнем не звенит'); assert.ok(o.m.flesh.threads.length > 0, 'тянутся нити');
+// Корабль, где есть клетка с такой тканью, и чистое место под ней: соседей, что мешают подлететь, убираем
+function with_(tissue, ok = () => true) {
+  for (let seed = 1; seed < 40; seed++) {
+    const o = hive(seed), k = o.find(k => k.tissue === tissue && k.y > 120 && ok(k, o))[0]; if (!k) continue;
+    for (const q of o.G.bricks) if (q !== k && q.alive && q.y > k.y && Math.abs(q.x - k.x) < q.rad + 90) q.alive = false;
+    o.heard.length = 0; return { ...o, k };
+  }
+  assert.fail('нет корабля, где есть ' + tissue);
+}
+// Мяч бьёт клетку снизу с наклоном; ответ — скорость до удара и сразу после, и сколько кадров его держали
+function strike(o, vx = 180) {
+  const { b, k, G } = o; Object.assign(b, { stuck: false, x: k.x - 6, y: k.y + k.ey + b.r + 26, vx, vy: -600, w: 0, keen: 0, volt: 0 }); const hp = k.hp; let was = [b.vx, b.vy], held = 0;
+  for (let i = 0; i < 120; i++) { was = b.grip ? was : [b.vx, b.vy]; o.step(1); if (b.grip) held++; else if (held || k.hp < hp || !k.alive) break; }
+  assert.ok(G.balls.includes(b)); return { was, now: [b.vx, b.vy], held, lost: hp - k.hp };
+}
+const speed = v => Math.hypot(...v);
+
+test('у каждого корабля есть все главные ткани, рот — редкость, и на орган их не больше двух', () => {
+  const n = {}; let all = 0;
+  for (let seed = 1; seed < 20; seed++) { const o = hive(seed); for (const t of o.AK.Fleet.plan('hive', seed, 2)) { for (const p of t.pods) assert.ok(p.list.filter(i => t.bricks[i].tissue === 'mouth').length <= 2, p.name); for (const s of t.bricks) if (s.tissue) { n[s.tissue] = (n[s.tissue] || 0) + 1; all++; } } }
+  assert.ok(n.mouth / all < 0.09 && n.mouth / all > 0.02, 'рты ' + n.mouth / all); assert.ok(n.muscle / all > 0.25 && n.bone / all > 0.1 && n.slime / all > 0.1 && n.nerve > 0 && n.bubble > 0, JSON.stringify(n));
+});
+
+test('мышца пружинит: мяч отскакивает сразу, в понятную сторону и с той же скоростью, а на ней остаются вмятина и рана', () => {
+  const o = with_('muscle'), r = strike(o); assert.equal(r.held, 0, 'не держит'); assert.equal(r.lost, 1); assert.ok(r.now[1] > 0, 'отскочил вниз: ' + [r.was, r.now]); assert.ok(Math.abs(speed(r.now) / speed(r.was) - 1) < 0.25);
+  assert.ok(o.k.jelly.press > 0 && o.k.wounds.length === 1); o.rest(20); assert.equal(o.k.jelly.press, 0, 'вмятина расправилась'); assert.ok(o.heard.includes('splat') && !o.heard.includes('brick'));
+});
+
+test('кость твёрдая: четыре удара, сухой стук и трещины, а не раны', () => {
+  const o = with_('bone'); assert.equal(o.k.hp, 4); const r = strike(o); assert.equal(r.held, 0); assert.equal(r.lost, 1); assert.ok(o.k.cracks.length > 0 && !o.k.wounds); assert.ok(o.heard.includes('bone') && !o.heard.includes('splat')); assert.equal(o.F.soft(o.k), false);
+  for (let i = 0; i < 3; i++) strike(o); assert.ok(!o.k.alive); assert.ok(o.heard.includes('boneBreak'));
+});
+
+test('слизь: первый удар сбивает только её, мяч вязнет на секунду; второй бьёт уже по голому мясу', () => {
+  const o = with_('slime'), full = strike(o); assert.equal(full.held, 0); assert.equal(o.k.coat, 0); assert.ok(!o.k.wounds, 'мясо цело'); assert.ok(speed(full.now) < speed(full.was) * 0.65, 'вязнет: ' + speed(full.now)); assert.ok(o.m.flesh.threads.length >= 3);
+  let t = 0; while (o.b.gunk > 0 && t < 200) { Object.assign(o.b, { x: 360, y: 500 }); o.step(1); t++; } assert.ok(t > 40 && t < 90, 'кадров: ' + t); for (let i = 0; i < 90; i++) { Object.assign(o.b, { x: 360, y: 500 }); o.step(1); } assert.ok(speed([o.b.vx, o.b.vy]) > speed(full.was) * 0.75, 'разогнался');
+  strike(o); assert.ok(o.k.wounds.length === 1, 'теперь ранено мясо'); strike(o); assert.ok(!o.k.alive);
+});
+
+test('рот глотает, жуёт и плюёт мяч туда, откуда тот прилетел', () => {
+  for (const vx of [180, -320, 0]) {
+    const o = with_('mouth', k => k.hp > 1), r = strike(o, vx); assert.ok(r.held > 28 && r.held < 46, 'держал кадров: ' + r.held); assert.equal(r.lost, 1);
+    const cos = -(r.was[0] * r.now[0] + r.was[1] * r.now[1]) / speed(r.was) / speed(r.now); assert.ok(cos > 0.985, `прилетел ${r.was}, плюнул ${r.now}`); assert.ok(r.now[1] > 0);
+    for (const n of ['squish', 'chew', 'slurp']) assert.ok(o.heard.includes(n), n);
+  }
+  // летел почти вбок — плюнет чуть круче, чтобы мяч не застрял между стенками
+  const o = with_('mouth', k => k.hp > 1); Object.assign(o.b, { stuck: false, x: o.k.x - o.k.ex - o.b.r - 20, y: o.k.y, vx: 640, vy: 4, w: 0 }); let was = false; for (let i = 0; i < 90; i++) { o.step(1); if (o.b.grip) was = true; else if (was) break; } if (was) assert.ok(Math.abs(o.b.vy) / speed([o.b.vx, o.b.vy]) > 0.3, [o.b.vx, o.b.vy]);
+});
+
+test('нерв бьёт разрядом по ближайшим клеткам своего органа, а чужих не трогает', () => {
+  const o = with_('nerve'), kin = o.k.pod.bricks.filter(q => q !== o.k && q.alive && q.flesh), sum = l => l.reduce((n, q) => n + Math.max(0, q.hp), 0), others = o.find(q => q.pod !== o.k.pod), before = sum(kin), far = sum(others);
+  const mine = o.F.kin(o.k); assert.ok(mine.length > 0 && mine.length <= o.F.SHOCK);
+  const r = strike(o); assert.equal(r.lost, 1); assert.equal(before - sum(kin), mine.length); assert.equal(sum(others), far); assert.ok(o.heard.includes('nerve') && o.G.arcs.length > 0);
+});
+
+test('пузырь лопается, и мяч летит дальше, не меняя пути', () => {
+  const o = with_('bubble'), { b, k } = o; Object.assign(b, { stuck: false, x: k.x, y: k.y + k.ey + b.r + 12, vx: 60, vy: -620, w: 0, keen: 0 }); for (let i = 0; i < 12 && k.alive; i++) o.step(1); assert.ok(!k.alive); assert.ok(!b.grip && b.vy < -400, 'летит вверх: ' + b.vy);
 });
 
 test('зубы твёрдые: мяч от них отскакивает сразу', () => {
-  for (let seed = 1; seed < 30; seed++) {
-    const o = hive(seed), k = o.find(k => k.flesh === 'tooth')[0]; if (!k) continue;
-    Object.assign(o.b, { stuck: false, x: k.x, y: k.y, vx: 0, vy: -600 }); o.step(1);
-    assert.ok(!k.alive || k.hp < k.maxHp || o.b.grip?.k !== k, 'не увяз'); assert.equal(o.F.soft(k), false); return;
-  }
-  assert.fail('нет корабля с пастью');
+  const o = with_('tooth'); assert.equal(o.F.soft(o.k), false); const r = strike(o); assert.equal(r.held, 0);
 });
 
 test('мешок лопается с одного удара, и жижа льётся; ракетка под ней вязнет, потом обсыхает', () => {
-  const o = hive(), k = o.find(k => k.flesh === 'sac')[0]; assert.equal(k.hp, 1);
+  const o = hive(), k = o.find(k => k.flesh === 'sac')[0]; assert.equal(k.hp, 1); assert.equal(k.tissue, 'bubble');
   o.G.destroyBrick(k, 0, 0, 300); assert.ok(o.m.flesh.goo.length > 15, 'капель ' + o.m.flesh.goo.length); assert.ok(o.heard.includes('sacPop')); assert.ok(o.said.length > 0);
   let wet = 0; for (let i = 0; i < 180; i++) { o.G.input.x = k.x; o.rest(1); wet = Math.max(wet, o.p.slime); } assert.ok(wet > 0.3, 'попало на ракетку: ' + wet); assert.ok(wet <= o.F.SLIME_MAX);
   const run = slime => { o.p.slime = slime; o.p.vx = 0; o.p.x = 200; let top = 0; for (let i = 0; i < 24; i++) { o.G.input.x = 620; o.p.slime = slime; o.m.flesh.goo.length = 0; o.rest(1); top = Math.max(top, Math.abs(o.p.vx)); } return top; };
@@ -60,9 +103,9 @@ test('капли не копятся: жижа уходит в море, со с
   for (let i = 0; i < 60 * 12; i++) { o.G.input.x = 360; o.rest(1); if (o.m.phase !== 'ship') break; } const f = o.m.flesh; assert.ok(f.goo.length < 20 && f.smears.length <= 14 && f.threads.length < 25, JSON.stringify([f.goo.length, f.smears.length, f.threads.length]));
 });
 
-test('вещь рухнула вместе с увязшим мячом — мяч не пропал и не застрял', () => {
-  const o = hive(), k = o.find(k => o.F.soft(k) && k.hp > 1)[0]; assert.ok(o.hit(k));
-  for (const h of k.pod.hooks) if (h.beam.alive) o.G.destroyBrick(h.beam, 0, 0, 300);
+test('вещь рухнула вместе с мячом во рту — мяч не пропал и не застрял', () => {
+  const o = with_('mouth', k => k.hp > 1); Object.assign(o.b, { stuck: false, x: o.k.x, y: o.k.y + o.k.ey + o.b.r + 4, vx: 60, vy: -620 }); for (let i = 0; i < 20 && !o.b.grip; i++) o.step(1); assert.ok(o.b.grip, 'проглотил');
+  for (const h of o.k.pod.hooks) if (h.beam.alive) o.G.destroyBrick(h.beam, 0, 0, 300);
   let free = false; for (let i = 0; i < 120; i++) { o.step(1); if (!o.b.grip) { free = true; break; } } assert.ok(free); assert.ok(Number.isFinite(o.b.x + o.b.y + o.b.vx + o.b.vy)); assert.ok(o.G.balls.includes(o.b));
 });
 

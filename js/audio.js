@@ -1323,6 +1323,7 @@
     sacPop: [2, () => wet(1.5, { thud: [190, 42, 0.10, 1.2], slop: [[0, 0.22, [1000, 1800], [240, 560], 60, 2.2], [0.10, 1.25, [330, 820], [190, 460], 17, 1.5]], bub: [[22, 0, 0.3, 130, 620, 0.6], [46, 0.12, 1.35, 78, 330, 0.62, -0.55], [14, 0.4, 1.4, 300, 800, 0.18]] })],
     bowel: [3, () => wet(1.5, { slop: [[0, 1.3, [170, 420], [240, 560], 9, 0.9]], bub: [[24, 0.05, 1.3, 68, 250, 0.7, 0.35], [6, 0.3, 1.3, 260, 480, 0.22]] })],                          // заурчало в кишках
     breath: [2, () => wet(4.2, { slop: [[0, 1.5, [250, 640], [430, 980], 21, 0.8], [1.7, 4.1, [420, 900], [170, 480], 25, 1.15]], bub: [[16, 1.8, 3.9, 70, 190, 0.20, -0.4], [5, 0.3, 1.4, 180, 340, 0.10]] })],
+    chew: [3, () => wet(0.20, { slop: [[0, 0.15, [300, 880], [520, 1150], 60, 1.6]], bub: [[9, 0, 0.14, 170, 480, 0.4]], thud: [120, 70, 0.03, 0.5] })],                                          // жуёт
     plip: [4, () => wet(0.16, { bub: [[1, 0, 0.001, 420, 760, 1], [2, 0.03, 0.09, 500, 980, 0.35]] })],
   };
   const pots = {};
@@ -1337,6 +1338,12 @@
   A.squish = (pan, v = 1) => { if (A.ready && gate('squish', 0.06)) ladle('squish', pan, 0.32 * v); };                 // мяч входит в плоть
   A.slurp = pan => { if (A.ready && gate('slurp', 0.06)) ladle('slurp', pan, 0.32); };                                // …и выплёвывается
   A.splat = (pan, v = 1) => { if (A.ready && gate('splat', 0.05)) ladle('splat', pan, 0.46 * v, { rate: 1.15 - 0.2 * v }); }; // рана, клетка лопнула
+  A.chew = pan => { if (A.ready && gate('chew', 0.08)) ladle('chew', pan, 0.30); };
+  // Кость: сухой стук, чем ближе к концу, тем ниже; сломалась — хруст
+  A.bone = (pan, left = 2) => { if (!A.ready || !gate('bone', 0.05)) return; const t = ctx.currentTime, f = 250 + 45 * left; clack(t, f, 0.50, pan); tone({ f: f * 1.72, f2: f * 1.6, glide: 0.05, d: 0.07, vol: 0.13, type: 'triangle', lp: 1500, pan }); noise({ t: t + 0.02, f: 900, f2: 520, q: 2, d: 0.05, vol: 0.10, pan }); };
+  A.boneBreak = pan => { if (!A.ready || !gate('boneBreak', 0.06)) return; const t = ctx.currentTime; for (let i = 0; i < 7; i++) clack(t + i * 0.022 + 0.02 * Math.random(), 190 + 210 * Math.random(), 0.30 * (1 - i * 0.09), pan); tone({ f: 130, f2: 62, glide: 0.1, d: 0.16, vol: 0.26, pan }); noise({ ft: 'lowpass', f: 1500, f2: 300, q: 0.8, d: 0.16, vol: 0.20, pan }); };
+  // Нерв: глухой разряд, дрожит и гаснет
+  A.nerve = pan => { if (!A.ready || !gate('nerve', 0.1)) return; const t = ctx.currentTime; for (let i = 0; i < 9; i++) { const at = t + i * 0.026 + 0.012 * Math.random(), v = 0.17 * (1 - i / 10); noise({ t: at, f: 620 + 500 * Math.random(), q: 3, d: 0.022, vol: v, pan: (pan || 0) + 0.3 * (Math.random() - 0.5) }); } tone({ f: 92, f2: 54, glide: 0.25, a: 0.004, d: 0.30, vol: 0.20, type: 'sawtooth', lp: 520, pan }); tone({ f: 300, f2: 190, glide: 0.2, d: 0.2, vol: 0.07, type: 'square', lp: 900, pan }); };
   A.sacPop = pan => { if (!A.ready || !gate('sacPop', 0.08)) return; ladle('sacPop', pan, 0.74); press(ctx.currentTime, 0.3); };   // мешок: хлопок, и жижа вываливается, булькая
   A.bowel = pan => { if (A.ready && gate('bowel', 0.8)) ladle('bowel', pan, 0.13, { top: 1100 }); };
   A.breath = pan => { if (A.ready && gate('breath', 3)) ladle('breath', pan, 0.18, { top: 1300 }); };                 // корабль вздохнул

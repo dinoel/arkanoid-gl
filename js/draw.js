@@ -1271,9 +1271,8 @@
     const d = g.mine.danger;
     if (d <= 0) return;
     const p = g.paddle, pulse = 0.5 + 0.5 * Math.sin(t * (4 + 10 * d));
-    const w = p.hw + p.r + 30, top = p.y - p.r - 210;
-    R.color(1, 0.15, 0.2, 0, 1); R.color2(1, 0.15, 0.2, 0.28 * d * (0.6 + 0.4 * pulse), 1);
-    R.rectV(p.x - w, top, w * 2, p.y - p.r - top);
+    const w = p.hw + p.r + 30;
+    for (let i = 0; i < 7; i++) { const u = i / 6; R.color(1, 0.15, 0.2, 0.20 * d * (0.6 + 0.4 * pulse) * (1 - u) ** 0.8, 1); R.soft(p.x + 5 * Math.sin(t * 2 + i), p.y - p.r - 185 * u, w * (1.15 - 0.45 * u)); } // без ровных краёв
     R.color(1, 0.3, 0.3, 0.35 * d * pulse, 1); R.soft(p.x, p.y - p.r, w * 0.8);
   }
 

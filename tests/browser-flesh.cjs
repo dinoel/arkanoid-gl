@@ -23,10 +23,11 @@ withBrowser('flesh', '/index.html', async ({ tab, evaluate, ready, sleep }) => {
     await until('AK.R.fleshReady || (AK.Draw.frame(AK.G.time), false)', 'плоть приехала');
     const hull = await evaluate('(() => { const m = AK.G.mine; return look(60, m.bow + m.scroll - 120, 600, 90); })()'); assert.equal(hull.error, 0, graphics);
     assert.ok(hull.r > hull.b * 1.25 && hull.r > hull.g * 1.25, graphics + ', корпус — мясо: ' + JSON.stringify(hull)); assert.ok(hull.dev > 12, graphics + ', у него есть рельеф: ' + JSON.stringify(hull));
-    // мяч утонул — его всё равно видно
-    const at = await evaluate(`(() => { const G = AK.G, b = G.balls[0], k = G.mine.pods.flatMap(q => q.bricks).filter(k => k.alive && AK.Flesh.soft(k) && k.hp > 1 && k.y > 150).sort((a, b) => b.y - a.y)[0]; window.fly = true; Object.assign(b, { stuck: false, x: k.x, y: k.y + k.ey + b.r + 2, vx: 20, vy: -640 });
-      for (let i = 0; i < 40 && !(k.jelly && k.jelly.press > b.r); i++) step(1); return { in: !!b.grip, x: b.x, y: b.y, r: b.r }; })()`); assert.ok(at.in, 'увяз');
-    const ball = await evaluate(`look(${at.x - at.r}, ${at.y - at.r}, ${at.r * 2}, ${at.r * 2})`); assert.equal(ball.error, 0); assert.ok(ball.max > 600, graphics + ', мяч в плоти светится: ' + JSON.stringify(ball));
+    // мяч у рта в зубах — его всё равно видно
+    const at = await evaluate(`(() => { const G = AK.G, b = G.balls[0], all = () => G.mine.pods.flatMap(q => q.bricks).filter(k => k.alive && k.tissue === 'mouth'); for (let i = 0; i < 60 && !all().length; i++) { G.mine.scroll += 60; step(2); } const k = all()[0]; G.mine.scroll += 330 - k.y; step(1); window.fly = true;
+      for (const q of G.bricks) if (q !== k && q.y > k.y && Math.abs(q.x - k.x) < q.rad + 60) q.alive = false; Object.assign(b, { stuck: false, x: k.x, y: k.y + k.ey + b.r + 2, vx: 20, vy: -640 });
+      for (let i = 0; i < 40 && !(b.grip && b.grip.t > 0.3); i++) step(1); return { in: !!b.grip, x: b.x, y: b.y, r: b.r }; })()`); assert.ok(at.in, 'проглотил');
+    const ball = await evaluate(`look(${at.x - at.r}, ${at.y - at.r}, ${at.r * 2}, ${at.r * 2})`); assert.equal(ball.error, 0); assert.ok(ball.max > 600, graphics + ', мяч во рту светится: ' + JSON.stringify(ball));
     // лопнул мешок, ракетка в слизи, пушка плюёт
     await evaluate("(() => { const G = AK.G, k = G.bricks.find(k => k.alive && (k.flesh === 'sac' || k.flesh === 'egg')); G.destroyBrick(k, 0, 0, 300); G.paddle.slime = 2; G.paddle.drips = [{ u: 0, l: 9, t: 0 }]; step(6); })()"); assert.equal((await evaluate('look(100, 200, 400, 400)')).error, 0);
     // бой: вместо глаза рубки — глазница

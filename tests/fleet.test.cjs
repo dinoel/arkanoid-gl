@@ -73,7 +73,8 @@ test('чертёж любого корабля на любом экране: в�
 
 test('у каждого корабля свои вещи и свой груз', () => {
   const { AK, F } = ship(), tally = name => { const n = {}; let all = 0; for (let i = 0; i < 12; i++) for (const t of F.plan(name, i, i)) if (!t.deck) for (const s of t.bricks) if (!s.beam && !s.gun) { all++; n[s.kind] = (n[s.kind] || 0) + 1; if (s.food) n.gold = (n.gold || 0) + 1; if (s.armor) n.plated = (n.plated || 0) + 1; } return k => (n[k] || 0) / all; }, guns = name => { let n = 0; for (let i = 0; i < 12; i++) for (const t of F.plan(name, i, i)) n += t.bricks.filter(s => s.gun).length; return n; };
-  assert.ok(tally('freighter')('gold') > 0.1); assert.ok(tally('arsenal')('explosive') > 0.09); assert.ok(tally('ironclad')('plated') > 0.12); assert.ok(tally('hive')('regen') > 0.35); assert.ok(tally('ghost')('phase') > 0.2); assert.ok(tally('liner')('glass') > 0.3);
+  assert.ok(tally('freighter')('gold') > 0.1); assert.ok(tally('arsenal')('explosive') > 0.09); assert.ok(tally('ironclad')('plated') > 0.12); assert.ok(tally('hive')('regen') > 0.25); // заживает мясо, а кость, слизь и нерв — нет
+  assert.ok(tally('ghost')('phase') > 0.2); assert.ok(tally('liner')('glass') > 0.3);
   for (const n of F.NAMES) if (n !== 'liner') assert.ok(guns('liner') > guns(n), 'на лайнере пушек больше всего');
   const sets = F.NAMES.map(n => [...new Set(F.KINDS[n].set)].sort().join()); assert.equal(new Set(sets).size, F.NAMES.length); for (const n of F.NAMES) for (const t of [...F.KINDS[n].set, F.KINDS[n].star]) assert.ok(AK.Holds.THINGS[t], t);
   for (const t of AK.Holds.NAMES) assert.ok(F.NAMES.some(n => F.KINDS[n].set.includes(t) || F.KINDS[n].star === t), 'ничья вещь ' + t);

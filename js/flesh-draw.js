@@ -36,7 +36,7 @@
   };
   // Возвращает, сколько точек; сами они — в V
   function form(k, t, show) {
-    const v = fine(k), n = v.length / 2, j = k.jelly, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = k.flesh === 'tooth' ? 0 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null;
+    const v = fine(k), n = v.length / 2, j = AK.Flesh.soft(k) ? k.jelly : null, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = !AK.Flesh.soft(k) ? 0 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null;
     for (let i = 0; i < n; i++) {
       let x = v[i * 2], y = v[i * 2 + 1], q = 1 + b;
       if (u) { const l = Math.hypot(x, y) || 1, e = (x * cd + y * sd) / l; q += u * (2 * e * e - 1); }
@@ -60,16 +60,54 @@
       R.tint(fract(k.phase * 0.37 + k.bx * 0.013), 0.5 + 0.5 * sw, f === 'egg' ? 0.16 : 0.42, Math.max(k.flash, 0.5 * press));
       R.meatPoly(f === 'egg' ? M.EGG : M.SAC, V, n, null, k.x, k.y, 0, 0, k.rad * 0.93);
     } else if (f === 'eye') look(g, k, V, n, k.x, k.y, k.rad * 0.95, t, Math.max(press, k.flash > 0.3 ? 1 : 0), hurt);
-    else if (f === 'tooth') { tint(k.color, 0.92, 1); R.meatPoly(M.TOOTH, V, n, fine(k), k.x, k.y, k.phase * 83, k.phase * 137, 0); } else {
-      const w = k.wounds && k.wounds[k.wounds.length - 1]; let x = 0, y = 0;
-      if (w && hurt > 0) { [x, y] = AK.Flesh.at(k, w[0], w[1]); x = (x - k.x) / k.rad; y = (y - k.y) / k.rad; const l = Math.hypot(x, y); if (l > 0.45) { x *= 0.45 / l; y *= 0.45 / l; } }
-      const b = beatOf(k, t), c = k.color, e = 1 + 0.9 * k.flash; on(0.94, x * 7, y * 7); R.tint(c[0] * e, c[1] * e, c[2] * e, hurt > 0 ? 0.62 + 0.55 * hurt : 0);
-      R.meatPoly(M.FLESH, V, n, fine(k), k.x, k.y, k.phase * 83, k.phase * 137, f === 'heart' ? 1.6 * b + 0.3 : b);
-      if (hurt > 0) { const px = k.x + x * k.rad, py = k.y + y * k.rad, l = 15 + 10 * Math.sin(t * 0.8 + k.phase * 5); on(); strand(px, py + 3, px, py + l, 3, { drop: 1.5, seed: fract(k.phase) }); } // рана сочится
-      if (f === 'heart') { flat(); R.color(1, 0.13, 0.07, 0.10 + 0.26 * b, 1); R.soft(k.x, k.y, k.rad * 1.5); }
+    else if (f === 'tooth') { tint(k.color, 0.92, 1); R.meatPoly(M.TOOTH, V, n, fine(k), k.x, k.y, k.phase * 83, k.phase * 137, 0); } else if (k.tissue === 'bone') {
+      const e = 1 + 0.7 * k.flash; tint(k.color, e); R.meatPoly(M.BONE, V, n, fine(k), k.x, k.y, k.phase * 83, k.phase * 137, 0); if (k.cracks.length) { off(); R.lit(R.gi ? 0.9 : 0, 0, 0, 1); AK.HurtDraw.fissures(k, show); flat(); }
+    } else {
+      const T = k.tissue, w = k.wounds && k.wounds[k.wounds.length - 1], torn = T === 'slime' ? Math.max(0, 1 - k.hp / (k.maxHp - 1)) : hurt; let x = 0, y = 0;
+      if (w && torn > 0) { [x, y] = AK.Flesh.at(k, w[0], w[1]); x = (x - k.x) / k.rad; y = (y - k.y) / k.rad; const l = Math.hypot(x, y); if (l > 0.45) { x *= 0.45 / l; y *= 0.45 / l; } }
+      const b = beatOf(k, t), c = k.color, e = 1 + 0.9 * k.flash; on(0.94, x * 7, y * 7); R.tint(c[0] * e, c[1] * e, c[2] * e, torn > 0 && T !== 'mouth' ? 0.62 + 0.55 * torn : 0);
+      R.meatPoly(T === 'nerve' ? M.NERVE : T === 'muscle' || T === 'heart' ? M.MUSCLE : M.FLESH, V, n, T === 'muscle' || T === 'heart' ? along(k) : fine(k), k.x, k.y, k.phase * 83, k.phase * 137, T === 'nerve' ? k.spark || 0 : f === 'heart' ? 1.6 * b + 0.3 : b);
+      if (T === 'mouth') maw(g, k, t, show, true);
+      if (k.coat) coat(k, n, t);
+      if (torn > 0) { const px = k.x + x * k.rad, py = k.y + y * k.rad, l = 15 + 10 * Math.sin(t * 0.8 + k.phase * 5); on(); strand(px, py + 3, px, py + l, 3, { drop: 1.5, seed: fract(k.phase) }); } // рана сочится
+      if (T === 'heart') { flat(); R.color(1, 0.13, 0.07, 0.10 + 0.26 * b, 1); R.soft(k.x, k.y, k.rad * 1.5); }
+      if (T === 'nerve') { flat(); R.color(0.30, 0.55, 1, 0.20 + 0.10 * Math.sin(t * 4 + k.phase) + 0.5 * (k.spark || 0), 1); R.soft(k.x, k.y, k.rad * 1.5); }
     }
     return true;
   };
+  // Слой слизи поверх клетки: толстый, снизу набухает и капает
+  function coat(k, n, t) {
+    on(); for (let i = 0; i < n; i++) { const x = V[i * 2] - k.x, y = V[i * 2 + 1] - k.y, q = 1.07 + 0.03 * Math.sin(t * 1.3 + x * 0.08 + k.phase); V[i * 2] = k.x + x * q; V[i * 2 + 1] = k.y + y * q + Math.max(0, y) * 0.10 * (1 + 0.5 * Math.sin(x * 0.13 + k.phase * 4 + t * 0.5)); }
+    R.tint(GOO[0], GOO[1], GOO[2], 0.66); R.meatPoly(M.SLIME, V, n, null, k.x, k.y, 0, 0, 1);
+    for (const d of [-0.42, 0.30]) { const p = fract(k.phase * 0.7 + d + 1), [x, y] = AK.Flesh.at(k, d * k.ex, k.ey * 0.80); drip(x, y, 12 + 16 * p, 3, p, t); }
+  }
+  // ---------- Рот ----------
+  // Щель с зубами вдоль клетки. Мяч близко — раскрывается, проглотил — жуёт. back — тёмное нутро и губы; потом поверх мяча — зубы
+  const axis = k => { // вдоль чего клетка длиннее: угол, половина длины и ширины
+    if (k.axis) return k.axis; const v = k.local; let xx = 0, xy = 0, yy = 0; for (let i = 0; i < v.length; i += 2) { xx += v[i] * v[i]; xy += v[i] * v[i + 1]; yy += v[i + 1] * v[i + 1]; }
+    const a = 0.5 * Math.atan2(2 * xy, xx - yy), c = Math.cos(a), s = Math.sin(a); let l = 0, w = 0; for (let i = 0; i < v.length; i += 2) { l = Math.max(l, Math.abs(v[i] * c + v[i + 1] * s)); w = Math.max(w, Math.abs(-v[i] * s + v[i + 1] * c)); } return (k.axis = [a, l, w]);
+  };
+  // Точки клетки вдоль её длины: так ложатся волокна мышцы
+  const along = k => { if (k.along) return k.along; const v = fine(k), a = axis(k)[0] + 0.5 * (own(k.phase * 999 | 0, 77) - 0.5), c = Math.cos(a), s = Math.sin(a), o = new Float32Array(v.length); for (let i = 0; i < v.length; i += 2) { o[i] = v[i] * c + v[i + 1] * s; o[i + 1] = -v[i] * s + v[i + 1] * c; } return (k.along = o); };
+  function maw(g, k, t, show, back) {
+    const [a0, l, w] = axis(k), a = a0 + k.ang, c = Math.cos(a), s = Math.sin(a), F = AK.Flesh, q = g.mine.flesh.sunk.find(q => q.k === k); let open = 0.30 + 0.05 * Math.sin(t * 2.1 + k.phase);
+    if (q) open = q.t < F.IN ? 1 : q.out ? 1.05 : 0.50 + 0.30 * Math.cos((q.t - F.IN) / 0.17 * TAU); else for (const b of g.balls) if (!b.stuck) open = Math.max(open, 0.30 + 0.68 * smooth(clamp(1 - (Math.hypot(b.x - k.x, b.y - k.y) - 46) / 120, 0, 1)));
+    if (back) k.gape = (k.gape ?? open) + (open - (k.gape ?? open)) * 0.35;
+    const L = l * 0.74 * show, H = Math.min(w * 0.66, L) * k.gape * show, at = (u, v) => [k.x + (u * c - v * s), k.y + (u * s + v * c)];
+    if (back) {
+      flat(); R.color(0.022, 0.003, 0.008, 1); R.oval(k.x, k.y, c * L, s * L, -s * H, c * H); R.color(0.55, 0.05, 0.05, 0.35 + 0.15 * Math.sin(t * 3 + k.phase), 1); R.soft(k.x, k.y, Math.min(L, H * 1.6));
+      on(); const n = 29; for (let i = 0; i < n; i++) { const b = i / (n - 1) * TAU, [x, y] = at((L + 2) * Math.cos(b), (H + 2) * Math.sin(b)); pts[i * 3] = x; pts[i * 3 + 1] = y; pts[i * 3 + 2] = (3.4 + 1.1 * Math.sin(b * 5 + k.phase)) * show; } tint([0.86, 0.34, 0.36], 1); R.meatStrip(M.FLESH, pts, n, k.phase * 40);
+    }
+    on(); const m = Math.max(4, Math.round(L / 7.5)), tooth = new Float32Array(8);
+    for (const d of [-1, 1]) for (let i = 0; i < m; i++) { // два ряда зубов, вразбежку
+      const u = ((i + 0.5 + (d > 0 ? 0.25 : -0.25)) / m * 2 - 1) * 0.90, e = H * Math.sqrt(1 - u * u), h = Math.min(11, 4 + w * 0.22) * (0.75 + 0.45 * own(i, d + 60)) * show, b = L / m * 0.62; if (e < 1.5) continue;
+      const p = [at(u * L - b, d * (e + 1.5)), at(u * L, d * (e + 2.5)), at(u * L + b, d * (e + 1.5)), at(u * L + 1.5 * Math.sin(i * 3), d * (e - h))]; p.forEach(([x, y], j) => { tooth[j * 2] = x; tooth[j * 2 + 1] = y; });
+      R.tint(0.95, 0.90, 0.74, 1); const [mx, my] = at(u * L, d * (e - h * 0.3)); R.meatPoly(M.TOOTH, tooth, 4, null, mx, my, i * 31, d * 17, 0);
+    }
+  }
+  // Нити нерва к тем, кому достанется
+  function kin(k) { const now = k.pod ? k.pod.bricks.reduce((n, q) => n + (q.alive ? 1 : 0), 0) : 0; if (!k.kin || k.kinN !== now) { k.kinN = now; k.kin = AK.Flesh.kin(k); } return k.kin; }
+  function nerves(g, t) { for (const k of g.bricks) if (k.alive && k.tissue === 'nerve') { on(); kin(k).forEach((q, i) => { const c = [0.32, 0.58, 1], u = fract(t * 0.7 + i * 0.27), dx = q.x - k.x, dy = q.y - k.y, l = Math.hypot(dx, dy) || 1, ax = k.x + dx / l * k.rad * 0.55, ay = k.y + dy / l * k.rad * 0.55, bx = q.x - dx / l * q.rad * 0.15, by = q.y - dy / l * q.rad * 0.15; strand(ax, ay, bx, by, 2 + 2 * (k.spark || 0), { c, thin: 0.3, sag: 15 * Math.sin(i * 2 + 1), seed: i * 0.23 }); glob(lerp(ax, bx, u), lerp(ay, by, u) + 15 * Math.sin(i * 2 + 1) * Math.sin(Math.PI * u), 3.4 * Math.sin(Math.PI * u), dx / l, dy / l, 1.6, [0.6, 0.82, 1]); }); } }
   // Глаз: следит за мячом, моргает. shut — зажмурился
   function look(g, k, v, n, x, y, r, t, shut, hurt) {
     const b = g.balls[0] || g.paddle, dx = b.x - x, dy = b.y - y, l = Math.hypot(dx, dy) || 1, m = Math.min(0.92, l / 260), e = k.look || (k.look = [0, 0, 0.14]), id = k.phase || 1;
@@ -189,6 +227,7 @@
   // ---------- Жижа, нити, шипение ----------
   Z.over = (g, t) => {
     const f = g.mine.flesh, live = AK.Fleet.KINDS[g.mine.name].live;
+    if (live) nerves(g, t);
     for (const q of f.fizz) { const a = 1 - q.t / 1.8; flat(); R.color(GOO[0], GOO[1], GOO[2], 0.24 * a, 1); R.soft(q.x, q.y + 8, 20 + 22 * q.t); on(); for (let i = 0; i < 4; i++) { const u = fract(q.t * 1.4 + own(i, 61)); glob(q.x + (own(i, q.r * 99 | 0) - 0.5) * 30, q.y + 16 * (1 - u) + 1, (1.4 + 2.4 * u) * Math.min(1, a * 2), 0, 1, 1, GOO, 0.8 * (1 - u * u)); } }
     if (f.smears.length || f.threads.length || f.goo.length) on();
     for (const s of f.smears) { const a = clamp((7 - s.t) * 0.7, 0, 1), x = s.x; strand(x, s.y0, x, s.y, s.w, { thin: 0.35, drop: 1.25, a: a * 0.95, seed: s.p }); }
@@ -213,7 +252,7 @@
     for (const k of g.bricks) {
       if (!k.alive || !k.flesh) continue;
       const f = k.flesh;
-      if (f === 'sac' || f === 'egg') { const q = (f === 'sac' ? 0.66 : 0.34) * (1 + k.flash); R.color(k.color[0] * q, k.color[1] * q, k.color[2] * q, 1); R.disc(k.x, k.y + k.rad * 0.2, k.rad * 0.5); } else if (f === 'heart') { const b = beatOf(k, t); R.color(0.18 + 0.75 * b, 0.03 + 0.06 * b, 0.03, 1); R.disc(k.x, k.y, k.rad * 0.42); } else if (k.hp < k.maxHp) { R.color(0.13, 0.34, 0.05, 1); R.disc(k.x, k.y, k.rad * 0.22); }
+      if (f === 'sac' || f === 'egg') { const q = (f === 'sac' ? 0.66 : 0.34) * (1 + k.flash); R.color(k.color[0] * q, k.color[1] * q, k.color[2] * q, 1); R.disc(k.x, k.y + k.rad * 0.2, k.rad * 0.5); } else if (f === 'heart') { const b = beatOf(k, t); R.color(0.18 + 0.75 * b, 0.03 + 0.06 * b, 0.03, 1); R.disc(k.x, k.y, k.rad * 0.42); } else if (k.tissue === 'nerve') { const b = 0.5 + 0.12 * Math.sin(t * 4 + k.phase) + 1.5 * (k.spark || 0); R.color(0.22 * b, 0.42 * b, b, 1); R.disc(k.x, k.y, k.rad * 0.36); } else if (k.hp < k.maxHp && k.tissue !== 'bone') { R.color(0.13, 0.34, 0.05, 1); R.disc(k.x, k.y, k.rad * 0.22); }
     }
     for (const d of g.mine.flesh.goo) if (d.r > 4) { R.color(0.22, 0.5, 0.08, 1); R.disc(d.x, d.y, d.r * 0.8); }
   };
@@ -227,12 +266,15 @@
   };
   // Поверх мяча: утонул — по краям его держат губы слизи, вылетел — на нём клочья. Сам мяч всегда видно
   Z.film = g => {
-    for (const q of g.mine.flesh.sunk) { const b = q.b, k = q.k; if (!k.alive || !k.jelly || k.jelly.press < 3) continue; const u = clamp(k.jelly.press / (b.r * 1.5), 0, 1); on(); tint(k.color, 0.85); for (const d of [-1, 1]) R.meatDisc(M.FLESH, q.cx - q.uy * d * b.r * 1.16 - q.ux * 3, q.cy + q.ux * d * b.r * 1.16 - q.uy * 3, -q.uy * 7 * u, q.ux * 7 * u, q.ux * 5 * u, q.uy * 5 * u, d * 40); for (const [d, s] of [[-0.9, 3.4], [0.9, 3], [-0.35, 2.2], [0.45, 2.4]]) glob(q.cx - q.uy * d * b.r - q.ux * 1.5, q.cy + q.ux * d * b.r - q.uy * 1.5, s * u, -q.uy, q.ux, 1.7); }
+    for (const q of g.mine.flesh.sunk) { // во рту: зубы поверх мяча, а капли показывают, куда плюнет
+      if (q.k.alive) maw(g, q.k, g.time, 1, false);
+      const u = clamp((q.t - 0.04) / 0.25, 0, 1); on(); for (let i = 0; i < 6; i++) { const e = fract(i / 6 + g.time * 1.5), d = 20 + 118 * e; glob(q.cx + q.goX * d, q.cy + q.goY * d, 4.6 * u * (1 - 0.55 * e), q.goX, q.goY, 1.9, GOO, Math.min(1, 3 * (1 - e))); }
+    }
     for (const b of g.balls) if (b.slimy > 0 && !b.stuck) { const a = Math.min(1, b.slimy), v = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / v, uy = b.vy / v; on(); for (const [d, s, r] of [[-0.75, 0.5, 0.40], [-0.95, -0.35, 0.34], [-1.7, 0.15, 0.24], [0.05, -0.9, 0.24]]) glob(b.x + (ux * d - uy * s) * b.r, b.y + (uy * d + ux * s) * b.r, b.r * r * a, ux, uy, 1.6); }
     off();
   };
   // Ошмёток
-  Z.chunk = (d, film) => { const c = d.k.color, r = d.r * 1.15, x = Math.cos(d.a), y = Math.sin(d.a), sac = d.k.flesh === 'sac' || d.k.flesh === 'egg', k = 1 - film * 0.7; on(1, 1.5, 1);
+  Z.chunk = (d, film) => { const c = d.k.color, h = own(d.r * 991 | 0, 13), r = d.r * (0.95 + 0.4 * h), z = 1.05 + 0.75 * own(d.r * 991 | 0, 14), x = Math.cos(d.a), y = Math.sin(d.a), sac = d.k.flesh === 'sac' || d.k.flesh === 'egg', k = 1 - film * 0.7; on(1, 1.5, 1);
     if (sac) { const q = Math.min(r, 15) * 0.9; R.tint(0.62 * k, 0.24 * k, 0.28 * k, 0.5); R.meatDisc(M.FLESH, d.x, d.y, x * q * 1.5, y * q * 1.5, -y * q * 0.5, x * q * 0.5, d.r * 77, d.r * 31); glob(d.x + y * q * 0.3, d.y - x * q * 0.3, q * 0.34, x, y, 1.5, d.k.flesh === 'egg' ? BILE : GOO, k); return; } // обрывок плёнки
-    R.tint(c[0] * k, c[1] * k, c[2] * k, 0.85); R.meatDisc(d.k.flesh === 'tooth' ? M.TOOTH : M.FLESH, d.x, d.y, x * r * 1.28, y * r * 1.28, -y * r * 0.84, x * r * 0.84, d.r * 77, d.r * 31); };
+    R.tint(c[0] * k, c[1] * k, c[2] * k, h < 0.3 ? 0.75 : 0); R.meatDisc(d.k.flesh === 'tooth' ? M.TOOTH : d.k.tissue === 'bone' ? M.BONE : M.FLESH, d.x, d.y, x * r * z, y * r * z, -y * r * 0.84, x * r * 0.84, d.r * 77, d.r * 31); };
 })(window.AK);

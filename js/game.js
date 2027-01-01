@@ -144,7 +144,7 @@
       pz: s.pz ? Object.assign({}, s.pz) : null, // механизм головоломки (puzzle.js)
       gear: s.gear ? Object.assign({}, s.gear) : null, melt: 0, // машина или её кирпич (gear.js); насколько оплавлен лавой
       esc: null, // кирпич из свиты босса (escort.js)
-      flesh: s.flesh || null, // живая плоть: роль в органе (flesh.js)
+      flesh: s.flesh || null, tissue: s.tissue || null, coat: s.tissue === 'slime' ? 1 : 0, // живая плоть: роль в органе, ткань и слизь на ней (flesh.js)
     };
     const area = s.circle ? Math.PI * s.circle * s.circle : Math.abs(P.signedArea(local));
     b.mass = b.mass0 = area * (s.density || (TOUGH[s.kind] ? 0.8 + 0.5 * (s.hp - b.plus) : DENSITY[s.kind]));
@@ -374,7 +374,7 @@
   function regulate(b, dt, fall2) {
     if (b.pierce > 0) return; // снаряд пушки летит прямо и не тормозит
     const sp = Math.hypot(b.vx, b.vy) || 1;
-    const base = targetSpeed() * AK.Flow.up(G, b), tgt = fall2 ? base * (1 + WELL_BOOST * (1 - base * base / fall2)) : base;
+    const base = targetSpeed() * AK.Flow.up(G, b) * (b.gunk > 0 ? AK.Flesh.drag(b) : 1), tgt = fall2 ? base * (1 + WELL_BOOST * (1 - base * base / fall2)) : base;
     // Лишнюю скорость (толчок взрыва, удар подвижного кирпича) гасим быстрее, чем добираем недостающую:
     // разгон после удара выглядит естественно, а долгое торможение в полёте — нет.
     const ns = sp + (tgt - sp) * (1 - Math.exp(-dt * (sp > tgt ? 5 : 1.8)));
@@ -976,11 +976,12 @@
       const heart = k.boss === 'core', flame = fireOn && !k.boss && !k.esc;
       const shell = b.pierce > 0; // выстрелен из пушки: прошибает ещё столько-то кирпичей
       const keen = b.keen > 0;    // отбит самым краем ракетки: пробивает насквозь два (flow.js)
-      if (!hard && !heart && (flame || shell || keen || k.kind === 'glass')) {
+      const thin = k.kind === 'glass' || k.tissue === 'bubble'; // стекло и пузырь с жижей мяч не останавливают
+      if (!hard && !heart && (flame || shell || keen || thin)) {
         if (shell) { b.pierce--; G.shake = Math.min(G.shake + 2.5, 18); }
         damageBrick(k, 99, px, py, b.vx, b.vy, fireOn || shell || keen ? 700 : Math.hypot(b.vx, b.vy), nx, ny, b);
-        if (keen && k.kind !== 'glass') b.keen--;
-        else if (fireOn && !shell && k.kind !== 'glass') fireOn = cool(b);
+        if (keen && !thin) b.keen--;
+        else if (fireOn && !shell && !thin) fireOn = cool(b);
         continue;
       }
       b.pierce = 0;
@@ -1002,8 +1003,8 @@
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); if (k.gear) AK.Gear.hit(G, k, b); }
         else {
           const dmg = fireOn && !heart ? 99 : (b.precise || (heart && (fireOn || keen)) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0) + AK.Voyage.heavy(G, k);
-          if (G.mine && AK.Flesh.soft(k)) { AK.Flesh.sink(G, b, k, nx, ny, px, py, dmg, mineApi); if (b.volt > 0) AK.Bumper.zap(G, b, k); b.precise = false; return; } // увяз в плоти: удар — когда дойдёт до глубины
-          damageBrick(k, dmg, px, py, b.vx, b.vy, j, nx, ny, b);
+          if (G.mine && k.flesh && AK.Flesh.hit(G, b, k, nx, ny, px, py, dmg, mineApi)) return; // рот проглотил: вернёт сам (flesh.js)
+          if (!(G.mine && k.flesh)) damageBrick(k, dmg, px, py, b.vx, b.vy, j, nx, ny, b);
           if (heart && keen) b.keen = 0; else if (fireOn && !hard) fireOn = cool(b);
           if (b.volt > 0 && !G.puzzle) AK.Bumper.zap(G, b, k); // заряд от бампера: молния по соседям
         }
@@ -2111,6 +2112,8 @@
     },
     // ---- Живая плоть (flesh.js) ----
     brew: () => !AK.A.brew || AK.A.brew(),
+    speed: () => targetSpeed(), arc: (x0, y0, x1, y1, col) => AK.Bumper.arc(G, x0, y0, x1, y1, col), flash: k => AK.Lamps.flash(G, k),
+    crack(k, x, y) { const [hx, hy] = toBrick(k, x, y), had = k.cracks.length; AK.Shards.crack(k, hx, hy, G.debris.length > SHARD_CROWD); crumbs(k, k.cracks.slice(had), 2, (k.x - x) * 2, 0); puff(x, y, k.color, 13, 0.4, 2); },
     grab(b, at) { at.hand = at; b.grip = at; b.pass = null; if (b.sure) b.sure = b.straight = false; },
     toss(b, vx, vy) { b.grip = null; b.vx = vx; b.vy = vy; b.trail.length = 0; },
     hurt: (k, dmg, x, y, vx, vy, nx, ny, b) => damageBrick(k, dmg, x, y, vx, vy, 500, nx, ny, b),

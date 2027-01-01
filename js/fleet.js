@@ -26,7 +26,7 @@
     ironclad: { risk: 3, name: 'Ironclad', hint: 'Armoured from below. Cut the chains', hue: 0.58, spread: 0.06, hull: [0.82, 0.92, 1.05], lamp: [0.75, 0.9, 1], guns: 6, rest: 8, decks: ['Armour Belt', 'Frames', 'Shutters'],
       set: ['shield', 'helm', 'gear', 'shield', 'anchor'], star: 'anchor', rope: 'chain', hues: [0.58, 0.62, 0.54, 0.98], metal: [0.80, 0.84, 0.92],
       fill: (r, p) => (r === 'low' ? 'A' : r === 'heart' ? 'c' : r === 'eye' ? '*' : r === 'core' ? (p < 0.5 ? '%' : '=') : '=') },
-    hive: { risk: 2, name: 'Incubator', hint: 'It is alive. The ball sinks into it', hue: 0.92, spread: 0.1, hull: [1.0, 0.66, 0.80], lamp: [0.55, 1, 0.22], guns: 5, rest: 7.5, decks: [], live: true,
+    hive: { risk: 2, name: 'Incubator', hint: 'It is alive. Flesh, bone and mouths', hue: 0.92, spread: 0.1, hull: [1.0, 0.66, 0.80], lamp: [0.55, 1, 0.22], guns: 5, rest: 7.5, decks: [], live: true,
       set: ['maw', 'eye', 'stomach', 'brain', 'cocoon', 'clutch'], star: 'heart', rope: 'gut', hues: [0.93, 0.88, 0.97, 0.80], metal: [0.80, 0.36, 0.52],
       fill: (r, p) => (r === 'core' || r === 'heart' || p < 0.3 ? 'r' : '+') },
     ghost: { risk: 2, name: 'Ghost Ship', hint: 'It comes and goes in the dark', hue: 0.72, spread: 0.1, hull: [0.85, 0.72, 1.3], lamp: [0.65, 0.45, 1], guns: 4, rest: 9, decks: ['Cloak', 'Portholes'], dark: true,
@@ -45,7 +45,15 @@
 
   // Живой корабль (flesh.js): цвет органа по роли и сколько ударов он держит
   const skin = (role, h, rng) => (role === 'sac' ? [0.50, 0.95, 0.22] : role === 'egg' ? [0.72, 0.92, 0.36] : role === 'tooth' ? [0.93, 0.89, 0.74] : role === 'eye' ? [0.93, 0.90, 0.70] : role === 'heart' ? [0.74, 0.13, 0.11] : role === 'mark' ? hsl(0.79, 0.42, 0.46) : hsl((h + rng.range(-0.03, 0.03) + 1) % 1, 0.46, role === 'low' ? 0.38 : role === 'core' ? 0.56 : 0.47));
-  const HP = { sac: 1, egg: 1, tooth: 1, heart: 3 };
+  // Ткань клетки — что она сделает с мячом (flesh.js). Чем покрыты края и нутро органа, решают доли: [мышца, кость, слизь, рот]
+  const MIX = { cocoon: [4, 3, 2, 1], maw: [5, 2, 2, 0], eye: [5, 2, 3, 0], stomach: [3, 1, 4, 2], brain: [3, 2, 5, 0], clutch: [1, 1, 5, 1], heart: [6, 3, 1, 0] }, TISSUES = ['muscle', 'bone', 'slime', 'mouth'];
+  const HP = { bubble: 1, tooth: 1, bone: 4, heart: 4, eye: 2 }, MOUTHS = 2; // остальные — по три удара (у слизи первый сбивает слой); ртов на орган
+  function tissue(organ, role, rng, was) {
+    const fix = { sac: 'bubble', egg: 'bubble', tooth: 'tooth', eye: 'eye', heart: { brain: 'nerve', maw: 'mouth' }[organ] || 'heart' }[role]; if (fix) return fix;
+    const mix = role === 'mark' ? [1, 0, 0, 2] : MIX[organ] || MIX.cocoon; let u = rng() * mix.reduce((a, b) => a + b, 0), i = 0; while (i < 3 && (u -= mix[i]) >= 0) i++;
+    return TISSUES[i] === 'mouth' && was.filter(t => t === 'mouth').length >= MOUTHS ? 'muscle' : TISSUES[i];
+  }
+  const flesh = (organ, s, hue, rng, was) => { const t = tissue(organ, s.role, rng, was); was.push(t); return { flesh: s.role, tissue: t, hp: HP[t] || 3, kind: t === 'muscle' || t === 'heart' ? 'regen' : 'strong', col: t === 'bone' ? [0.90, 0.85, 0.70] : t === 'nerve' ? [0.26, 0.44, 0.98] : t === 'mouth' ? [0.60, 0.17, 0.22] : skin(s.role, hue, rng) }; };
   const TIERS = 3, MORE = 2, MOST = 5;                                  // ярусов у первого корабля; через сколько кораблей прибавляется ещё один; предел
 
   // Какой корабль идёт i-м. Первый — из понятных (или тот, что в ссылке: first), дальше все по разу, потом по новому кругу. skip — какого не брать
@@ -95,9 +103,9 @@
       const pods = [], specs = []; let h = 0;
       for (const [c, T] of load(K, C, rng, bag, t === star, !t).entries()) {
         const drop = BEAM.gap * q * (K.solo ? 1.25 : 1) * (1 + 0.85 * rng()), hue = rng.pick(K.hues), at = (x, y) => [T.x + x, drop + y], pod = { name: T.name, x0: T.x - T.w / 2, x1: T.x + T.w / 2, y0: drop, y1: drop + T.h, hull: T.hull.map(([x, y]) => at(x, y)), hooks: [], list: [], beams: [], solo: !!K.solo };
-        for (const [j, s] of T.bricks.entries()) {
+        const was = []; for (const [j, s] of T.bricks.entries()) {
           const sign = K.fill(s.role, rng()), [kind, hp] = LG.SYM[sign], [x, y] = at(s.x, s.y); pod.list.push(specs.length);
-          specs.push({ x, y, local: s.local, circle: s.circle || 0, ang: 0, key: [j, 40 + c], t: clamp(s.y / T.h, 0, 1), motion: null, kind, hp, role: s.role, col: K.live ? skin(s.role, hue, rng) : tone(K, s.role, hue), ...(K.live ? { flesh: s.role, hp: HP[s.role] || 2 } : {}), ...(sign === 'A' ? { face: 'down' } : sign === '$' ? { food: true } : {}) });
+          specs.push({ x, y, local: s.local, circle: s.circle || 0, ang: 0, key: [j, 40 + c], t: clamp(s.y / T.h, 0, 1), motion: null, kind, hp, role: s.role, col: tone(K, s.role, hue), ...(K.live ? flesh(T.name, s, hue, rng, was) : {}), ...(sign === 'A' ? { face: 'down' } : sign === '$' ? { food: true } : {}) });
         }
         const lugs = K.solo ? [[0, T.edge(0, -1) ?? T.lugs[0][1]]] : T.lugs;
         for (const [lx, ly] of lugs) { const [x, y] = at(lx, ly), y0 = 3; pod.hooks.push([x, y0, x, y]); pod.beams.push(specs.length); specs.push({ beam: true, x, y: (y0 + y) / 2, local: P.rect(BEAM.wide * q, y - y0 - 2), ang: 0, key: [90 + pod.beams.length, c], t: 0, motion: null, kind: 'strong', hp: (i ? BEAM.hp : 1) + (lugs.length < 2 && !K.solo ? 1 : 0), plus: 0 }); } // на первом корабле подвес — в один удар: сперва понять, как это
