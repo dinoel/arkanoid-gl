@@ -1,6 +1,6 @@
 'use strict';
 // Какой корабль идёт следующим («Крушение», mine.js): после босса на горизонте два силуэта, и плыть навстречу можно только одному.
-// Рисунок на карточке — настоящий чертёж (fleet.js): те же отсеки, опоры и пушки, что потом опустятся с неба. За тот, что опаснее,
+// Рисунок на карточке — настоящий чертёж (fleet.js): те же вещи, цепи и пушки, что потом опустятся с неба. За тот, что опаснее,
 // и награда больше. Пока окно открыто, игра стоит; закрыл его, не выбрав («Назад» на телефоне, Escape), — плывём к спокойному.
 // Разметка — в index.html (#fork).
 (function (AK) {
@@ -10,7 +10,7 @@
   let then = null, calm = null;
   Object.defineProperty(Fork, 'open', { get: () => box.open });
 
-  // Силуэт: корпус с рубкой, на нём отсеки на опорах, под ними пушки
+  // Силуэт: корпус с рубкой, на нём вещи на цепях, под ними пушки
   function draw(cv, o) {
     const K = Fleet.KINDS[o.name], C = AK.LevelGen.cells(), q = Math.min(3, window.devicePixelRatio || 1), W = cv.width = 300 * q / 2, top = 150, all = o.tiers.reduce((h, t) => h + t.h, 0), tall = all + top + 60, k = W / 720, H = cv.height = Math.round(tall * k), g = cv.getContext('2d'), lamp = css(K.lamp);
     g.scale(k, k);
@@ -23,11 +23,12 @@
     let y = tall - 52;
     for (const t of o.tiers) {
       y -= t.h;
-      for (const p of t.pods) { g.fillStyle = '#05080f'; g.fillRect(p.x0 - 6, y + p.y0 - 6, p.x1 - p.x0 + 12, p.y1 - p.y0 + 12); }
+      const trace = (s, d) => { g.beginPath(); const v = d ? AK.P.inset(s.local, -d) : s.local; for (let i = 0; i < v.length; i += 2) g[i ? 'lineTo' : 'moveTo'](s.x + v[i], y + s.y + v[i + 1]); g.closePath(); };
+      for (const p of t.pods) { g.fillStyle = '#05080f'; for (const n of p.list) { trace(t.bricks[n], 7); g.fill(); } g.lineWidth = 7; g.strokeStyle = css(K.metal, 0.9); for (const [x0, y0, x1, y1] of p.hooks) { g.beginPath(); g.moveTo(x0, y + y0); g.lineTo(x1, y + y1); g.stroke(); } }
       for (const s of t.bricks) {
-        const v = s.local; let w = 0, h = 0; for (let i = 0; i < v.length; i += 2) { w = Math.max(w, Math.abs(v[i])); h = Math.max(h, Math.abs(v[i + 1])); }
-        if (s.gun) { g.fillStyle = '#ff4a32'; g.shadowColor = '#ff4a32'; g.shadowBlur = 20 * k * 2; g.beginPath(); g.arc(s.x, y + s.y, w * 1.25, 0, 7); g.fill(); g.shadowBlur = 0; continue; }
-        g.fillStyle = s.beam ? '#c9d3e2' : s.food ? '#ffc83a' : css(s.color.map(c => c * 0.95 + 0.03)); g.fillRect(s.x - w, y + s.y - h, 2 * w, 2 * h);
+        if (s.beam) continue;
+        if (s.gun) { g.fillStyle = '#ff4a32'; g.shadowColor = '#ff4a32'; g.shadowBlur = 20 * k * 2; g.beginPath(); g.arc(s.x, y + s.y, s.circle * 1.25, 0, 7); g.fill(); g.shadowBlur = 0; continue; }
+        g.fillStyle = s.food ? '#ffc83a' : css(s.color.map(c => c * 0.95 + 0.03)); trace(s, 0); g.fill();
       }
     }
   }

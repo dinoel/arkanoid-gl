@@ -116,7 +116,7 @@ test('the last hit ends the run and keeps the depth as the record', () => {
   const { AK, G, frames } = mine(13, false);
   let over = null;
   AK.UI.gameOver = (score, level, record) => { over = { depth: Math.floor(G.mine.depth), record }; };
-  park(G, 360, frames);
+  park(G, G.bricks.filter(k => k.alive).reduce((a, k) => (bottom(k) > bottom(a) ? k : a)).x, frames); // right under the lowest plate
   G.lives = 1;
   G.mine.scroll += 400; // some depth
   const m = G.mine, p = G.paddle;
@@ -141,7 +141,7 @@ test('the water under a ship rises gently however much falls in, seeps away in p
   const Wt = AK.Water, y0 = Wt.level;
   Wt.add(120); // as if half the ship fell in at once
   frames(3);
-  assert.ok(y0 - Wt.level > 8 && y0 - Wt.level < 20, `${(y0 - Wt.level).toFixed(0)} px in three seconds`);
+  assert.ok(y0 - Wt.level > 12 && y0 - Wt.level < 30, `${(y0 - Wt.level).toFixed(0)} px in three seconds`);
   const lv = Wt.levelT; G.mine.phase = 'fork'; G.mine.wait = 99; frames(4);
   assert.ok(Wt.levelT > lv + 25, `between ships it ebbs: from ${lv.toFixed(0)} to ${Wt.levelT.toFixed(0)}`);
 });

@@ -1,19 +1,25 @@
 'use strict';
 // node tools/poki-build.cjs — чистая сборка для Poki: папка dist/poki и архив dist/brick-tide.zip, который
 // загружают в Poki for Developers. В ней только то, что нужно игроку: страница, один сжатый скрипт, картинки и звуки.
-// Скрипты сжимает esbuild; его на время ставит npx, в самом проекте зависимостей по-прежнему нет.
+// Скрипты сжимают esbuild и terser; их на время ставит npx, в самом проекте зависимостей по-прежнему нет.
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { execFileSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'dist', 'poki'), ZIP = path.join(ROOT, 'dist', 'brick-tide.zip');
-const ESBUILD = 'esbuild@0.28.2', TARGET = 'es2020';
+const ESBUILD = 'esbuild@0.28.2', TERSER = 'terser@5.44.1', TARGET = 'es2020';
 const SCRIPT = /<script src="((?:js|trance)\/[\w-]+\.js)(?:\?v=\w*)?"><\/script>\n?/g;
 
 function minify(code, how = ['--target=' + TARGET]) {
   const windows = process.platform === 'win32';
   return execFileSync(windows ? 'npx.cmd' : 'npx', ['--yes', ESBUILD, '--minify', ...how, '--charset=utf8', '--legal-comments=none'],
+    { input: code, encoding: 'utf8', maxBuffer: 1 << 26, shell: windows, stdio: ['pipe', 'pipe', 'inherit'] });
+}
+// Второй проход: terser сворачивает то, что esbuild оставляет как есть, — скрипт легче ещё на 6 %
+function squeeze(code) {
+  const windows = process.platform === 'win32';
+  return execFileSync(windows ? 'npx.cmd' : 'npx', ['--yes', TERSER, '--ecma', '2020', '--compress', 'passes=2', '--mangle', '--format', 'ascii_only=false,comments=false'],
     { input: code, encoding: 'utf8', maxBuffer: 1 << 26, shell: windows, stdio: ['pipe', 'pipe', 'inherit'] });
 }
 function files(dir) {
@@ -73,7 +79,7 @@ function build() {
   const sounds = files(path.join(ROOT, 'audio')).filter(f => f.endsWith('.mp3')).map(f => path.relative(ROOT, f).split(path.sep).join('/'));
   const list = [
     ['index.html', Buffer.from(html)],
-    ['game.js', Buffer.from(minify(code))],
+    ['game.js', Buffer.from(squeeze(minify(code)))],
     ['tracks.js', Buffer.from(minify(tracks))],
     ...[...assets, ...patches].map(f => [f, fs.readFileSync(path.join(ROOT, f))]),
     ...sounds.map(f => [f, untag(fs.readFileSync(path.join(ROOT, f)))]),

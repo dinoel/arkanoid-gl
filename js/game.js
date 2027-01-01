@@ -74,9 +74,9 @@
   // и бонусы тонут медленно, их можно догнать. Пойманный осколок забирает WATER_CATCH px, а выловленный из воды —
   // ещё и свой объём. Взрыв выпаривает WATER_BOIL px.
   const PADDLE_DRAFT = 0, PADDLE_SINK = 14, PADDLE_KICK = 0.06, FLOAT_K = 70, FLOAT_C = 4.2;
-  // На кораблях море поднимают только кирпичи, которые игрок разбил сам: рухнувший отсек и плиты, осыпавшиеся от рёва босса, уходят на
-  // дно (k.sunk) и дают лишь SUNK_VOL своего — иначе каждый обвал разом поднимал бы ракетку под самые плиты.
-  const SHARD_VOL = 0.28, POOL_VOL = 0.35, WATER_CATCH = 0.5, WATER_BOIL = 8, SUNK_VOL = 0.12;
+  // На кораблях море поднимают прежде всего кирпичи, которые игрок разбил сам (SHIP_VOL): рухнувшая вещь и плиты, осыпавшиеся от рёва
+  // босса, уходят на дно (k.sunk) и дают SUNK_VOL — иначе каждый обвал разом поднимал бы ракетку под самые плиты.
+  const SHARD_VOL = 0.28, POOL_VOL = 0.35, WATER_CATCH = 0.5, WATER_BOIL = 8, SHIP_VOL = 1.35, SUNK_VOL = 0.4;
   const SHARD_G_WET = 110, SHARD_DRAG_WET = 6, SHARD_DIVE = 0.4; // SHARD_DIVE — какую долю скорости оставляет удар о воду
   // Боссы (boss.js) стреляют в ракетку. Мяч и лазер снаряд сбивают (SHOT_PTS очков), вода гасит, а попавший
   // в ракетку оглушает её на STUN с: она еле ползёт за курсором (пружина STUN_K вместо обычной), и мяч легко
@@ -190,7 +190,7 @@
   // Кирпич шахты: на экране он ниже своего места на то, сколько кладка спустилась (G.mine.scroll), и едет вниз
   // вместе с ней; движение отсчитывается от того, когда кусок уложили (его проверяли с этого момента).
   function pose(b, t) {
-    if (b.pod) AK.Pods.place(b, G.mine); // кирпич отсека: отсек движется целиком (pods.js)
+    if (b.pod) AK.Pods.place(b, G.mine); // кирпич вещи на цепях: она движется целиком (pods.js)
     else if (b.mine) {
       if (b.motion) P.pose(b.motion, b.bx, b.by, b.bang, t - b.t0, b);
       else { b.y = b.by; b.vy = 0; }
@@ -520,6 +520,7 @@
   }
 
   function damageBrick(k, dmg, px, py, ivx, ivy, power, nx, ny, ball) {
+    if (k.pod) AK.Pods.bump(k, px, py, ivx, ivy); // вещь на цепях качнулась
     if (k.guard && AK.Crew.cover(G, k, dmg, px, py, ivx, ivy)) return; // закрыт панцирником
     if (G.tower && (k.mini || k.pz?.treat) && AK.Tower.hit(G, k, ball, px, py)) return; // заводная игрушка или её приманка
     k.flash = 1;
@@ -601,7 +602,7 @@
   }
   // Призрак: видимость vis по циклу; ghost — мяч проходит сквозь него
   function phaseBrick(k) {
-    if (k.pod && k.pod.mode === 'fall') { k.vis = Math.max(k.vis, 0.5); return; } // рушится вместе с отсеком
+    if (k.pod && k.pod.mode === 'fall') { k.vis = Math.max(k.vis, 0.5); return; } // рушится вместе со всей вещью
     let c = (G.levelTime + k.phOff) % PHASE_T;
     k.vis = c < PHASE_ON ? 1 : (c -= PHASE_ON) < PHASE_FADE ? 1 - c / PHASE_FADE : (c -= PHASE_FADE) < PHASE_OFF ? 0 : (c - PHASE_OFF) / PHASE_FADE;
     const solid = k.vis > 0.5;
@@ -615,6 +616,7 @@
   // раздвинутая мозаика, и поворачиваются не спеша: пока летят, видно, что это был за кирпич.
   // only — вылетает лишь этот кусок, остальные держатся (addCrack)
   function spawnDebris(k, ivx, ivy, at, only) {
+    if (k.beam) { AK.Pods.scatter(G.mine, k, ivx, ivy); return; } // цепь рассыпается на звенья
     const iv = Math.hypot(ivx, ivy);
     const [hx, hy] = at ? toBrick(k, at.x, at.y) : iv > 1 ? toBrick(k, k.x - (ivx / iv) * k.rad, k.y - (ivy / iv) * k.rad) : [0, 0];
     const { pieces, cuts, gone } = AK.Shards.split(k, hx, hy, G.debris.length > SHARD_CROWD);
@@ -634,7 +636,7 @@
         hold: 0.05 * Math.min(1, el / (2 * k.rad)), hvx: bvx, hvy: bvy,
         a: k.ang, w: k.w + fx.range(-2.6, 2.6), r: Math.max(3, Math.sqrt(q.area / Math.PI) * 0.95), rad: q.rad,
         color: k.color, kind: k.kind, pts: Math.max(1, Math.round((SHARD_PTS[k.kind] || 10) * share)), share,
-        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * (G.puzzle ? POOL_VOL : SHARD_VOL)) / 100, 4) * AK.Voyage.tide(G) * (k.sunk ? SUNK_VOL : 1),
+        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * (G.puzzle ? POOL_VOL : SHARD_VOL)) / 100, 4) * AK.Voyage.tide(G) * (!G.mine ? 1 : k.sunk ? SUNK_VOL : SHIP_VOL),
       });
     }
     for (let i = 0, n = G.debris.length - SHARD_MAX; i < n; i++) { G.debris[i].loose = true; G.debris[i].still = 0; }
@@ -2056,32 +2058,35 @@
     },
     say(title, text) { if (!G.demo) AK.UI.banner(title, text, 2.8); },
     sparks,
-    // ---- Отсеки (pods.js) ----
-    // Перебита опора: скрежет, искры, и отсек накренился
+    // ---- Вещи на цепях (pods.js) ----
+    // Перебит подвес: скрежет, искры, и вещь накренилась
     groan(x, y, q) {
       sfx('groan', pan(x)); G.shake = Math.min(G.shake + 4, 18);
       sparks(x, y, 22, [1, 0.75, 0.4], 420); puff(x, y, [0.7, 0.75, 0.8], 46, 0.35);
       if (G.demo || G.mine.told) return;
-      G.mine.told = true; AK.UI.banner(AK.T('ONE STRUT IS GONE'), AK.T('Cut the other, and the whole hold falls into the sea'), 2.8);
+      G.mine.told = true; AK.UI.banner(AK.T('ONE CHAIN IS GONE'), AK.T('Cut the other, and it all falls into the sea'), 2.8);
     },
-    // Держаться больше не за что. Целый отсек — событие, пустая рама — так, мелочь
+    // Качнулась и задела соседку или стенку
+    clank(x, y, v) { sfx('clank', pan(x), v); sparks(x, y + G.mine.scroll, 4, [1, 0.8, 0.5], 160); },
+    drip(x, y) { if (Wt.on) Wt.splash(x, y, 0.18, 4, false); },
+    // Держаться больше не за что. Целая вещь — событие, голый остов — так, мелочь. q.n — какая она по счёту в обвале
     snapped(x, y, q) {
       const full = q.bricks.filter(k => k.alive).length, n = q.n;
       if (!full) { sfx('chainCreak', pan(x)); return; }
       sfx('chainSnap', pan(x)); sfx('groan', pan(x)); G.shake = Math.min(G.shake + 6, 18);
       for (const s of [-1, 1]) sparks(x + s * q.hw * 0.8, y - q.hh, 16, [1, 0.7, 0.35], 460);
-      G.mine.fallen += n;
+      G.mine.fallen++;
       if (G.demo) return;
       const pts = 400 * n * n; G.score += pts; popup(x, pts, n, [1, 0.8, 0.45], y);
-      if (n > 1) AK.UI.banner(AK.T('{0} HOLDS DOWN', n), AK.T('They hung one on another'), 2);
+      if (n > 1) AK.UI.banner(AK.T('{0} HOLDS DOWN', n), AK.T('One brought down another'), 2);
     },
     smash(k, vx, vy) { if (k.alive) { k.ghost = false; k.sunk = true; destroyBrick(k, vx, vy, 500, Math.random() < 0.6); } },
     drown(k) {
       k.ghost = false; k.sunk = true; destroyBrick(k, k.vx * 0.3 + rand(-60, 60), -rand(40, 160), 420, true);
       if (Wt.on) { Wt.splash(k.x, surfAt(k.x), 0.7, 26); Wt.push(k.x, surfAt(k.x), 1.6, k.rad); }
     },
-    // Отсек вошёл в воду всем весом
-    plunge(x, q) {
+    // Вещь вошла в воду всем весом
+    founder(x, q) {
       const y = surfAt(x), big = clamp(q.hw / 130, 0.6, 1.3);
       if (Wt.on) for (const d of [-0.9, -0.45, 0, 0.45, 0.9]) Wt.splash(clamp(x + d * q.hw, L + 8, RX - 8), y, 1, 34 * big);
       if (Wt.on) Wt.push(x, y, 7 * big, q.hw * 0.8);
@@ -2090,7 +2095,7 @@
       for (let i = 0; i < 6; i++) puff(x + rand(-q.hw, q.hw), y - rand(0, 30), [0.75, 0.9, 1], rand(40, 80) * big, rand(0.4, 0.7));
       sfx('founder', pan(x), big);
     },
-    // Отсек упал на ракетку: оглушило и надкололо
+    // Вещь упала на ракетку: оглушило и надкололо
     podHit(x) {
       const p = G.paddle;
       if (G.state !== 'play') return;

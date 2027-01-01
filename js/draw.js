@@ -368,7 +368,7 @@
   const layers = list => (list.some(k => k.deep && k.alive) ? list.slice().sort((a, b) => (a.deep || 0) - (b.deep || 0)) : list);
   function brick(g, k, t) {
     const s = appear(g, k);
-    if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s)) || ((k.beam || k.gun) && AK.FleetDraw.brick(g, k, t, s))) return; // машину рисует gear-draw.js, опору и пушку корабля — fleet-draw.js
+    if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s)) || ((k.beam || k.gun) && AK.FleetDraw.brick(g, k, t, s))) return; // машину рисует gear-draw.js, подвес и пушку корабля — fleet-draw.js
     const n = k.n;
     const wo = s !== 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
     const wi = s !== 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;

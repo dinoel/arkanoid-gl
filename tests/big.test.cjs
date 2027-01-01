@@ -99,7 +99,8 @@ test('крушение: крупная плита, дошедшая до рак�
   G.input.x = 360;
   frames(G, 0.5);
   const p = G.paddle, over = G.bricks.filter(k => k.alive && k.kind !== 'steel' && Math.abs(k.x - p.x) < p.hw);
-  assert.ok(mean(G.bricks.map(k => k.rad)) > 34, 'плиты крупные');
+  const size = H => mean(H.bricks.filter(k => !k.beam && !k.gun).map(k => k.rad)), small = game(13).G; small.newGame(13, false, 1, 'mine');
+  assert.ok(size(G) > size(small) * 1.2, `плиты крупные: ${size(G)} против ${size(small)}`);
   const { laid } = G.mine;
   G.mine.scroll += p.y - p.r + 3 - Math.max(...over.map(bottom));
   const lives = G.lives;

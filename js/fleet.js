@@ -1,43 +1,49 @@
 'use strict';
-// Корабли пришельцев («Крушение», mine.js): у каждого свой характер и свой груз. Корабль — ярусы снизу вверх. Чаще всего в ярусе
-// два-три отсека, и каждый — цельный блок: висит на опорах под тем, что выше, а между отсеками — шахта, по которой мяч
-// взлетает к опорам. Перебил опоры — отсек рушится в море (pods.js). Раз за корабль встречается палуба — ряды во всю ширину
-// (levelgen.js ROOMS), её проламывают. Под отсеками — пушки (guns.js).
-// Здесь только чертёж: какие кирпичи, опоры и пушки где стоят. По одному сиду корабль всегда тот же.
+// Корабли пришельцев («Крушение», mine.js): у каждого свой характер и свой груз. Корабль — ярусы снизу вверх. В ярусе на цепях и
+// канатах висят вещи (holds.js): бочки, бомбы, черепа, якоря — у каждого корабля своя коллекция, а посреди корабля одна огромная,
+// ради которой он и плывёт. Размеры, места и длина подвесов каждый раз другие, но между вещами всегда пролезет мяч. Перебил подвесы —
+// вещь рушится в море (pods.js). Раз за корабль бывает палуба — ряды во всю ширину (levelgen.js ROOMS). Под вещами — пушки (guns.js).
+// Здесь только чертёж: что где висит и из каких оно кирпичей. По одному сиду корабль всегда тот же.
 (function (AK) {
-  const { U, P, LevelGen: LG } = AK;
-  const BEAM = { gap: 46, wide: 16, inset: 14, hp: 2 }, GUN = 12.5;   // опора: сколько места над отсеком, толщина, от края отсека; пушка: радиус (px исходного размера, × q)
-  const edge = (c, r, w, h) => c === 0 || r === 0 || c === w - 1 || r === h - 1;
+  const { U, P, LevelGen: LG } = AK, { clamp } = U;
+  const { Holds } = AK;
+  const BEAM = { gap: 46, wide: 11, hp: 2 }, GUN = 12.5;               // подвес: самый короткий, толщина, прочность; пушка: радиус (px исходного размера, × q)
+  const FEW = 3, SHAFT = [44, 54], EDGE = 6, SLIT = 40;                         // вещь не мельче стольких кирпичей; px: между вещами — на компьютере и на телефоне; до стенки; уже такого щель у стенки не оставляем
+  const { hsl } = U;
 
-  // risk — насколько опасен, 1…3: от этого награда (prize); fill(c, r, w, h, pick) — знак кирпича в клетке отсека (знаки — levelgen.js); decks — какие палубы; guns — на скольких отсеках из десяти стоят
-  // пушки, rest — как часто стреляют, с; salvo — сколько сразу; solo — отсек висит на одной опоре и качается; dark — внутри темно; hue, spread — краски плит; hull — оттенок корпуса; lamp — его огней
+  // risk — насколько опасен, 1…3: от этого награда (prize); set — что на нём висит, star — крупная вещь посреди корабля; rope — на чём
+  // висит: chain, rope, vine, brass (fleet-draw.js); hues — краски вещей, metal — цвет оковки; fill(role, pick) — что за кирпич на этом
+  // месте (роли — holds.js, знаки — levelgen.js); decks — какие палубы; guns — под сколькими вещами из десяти стоят пушки, rest — как часто
+  // стреляют, с; salvo — сколько сразу; solo — всё висит на одной цепи и качается; dark — внутри темно; hue, spread — краски палуб; hull —
+  // оттенок корпуса; lamp — его огней
   const KINDS = {
     freighter: { risk: 1, name: 'Freighter', hint: 'The holds are full of gold', hue: 0.07, spread: 0.1, hull: [1.35, 1.05, 0.72], lamp: [1, 0.72, 0.25], guns: 4, rest: 9, decks: ['Racks', 'Storage', 'Walkways'],
-      fill: (c, r, w, h, pick) => (edge(c, r, w, h) ? (w < 3 && r === 1 ? '$' : '+') : pick < 0.5 ? '$' : pick < 0.8 ? 'c' : '=') },
-    arsenal: { risk: 2, name: 'Arsenal', hint: 'Powder in every hold: one spark is enough', hue: 0.0, spread: 0.08, hull: [1.5, 0.78, 0.66], lamp: [1, 0.3, 0.15], guns: 7, rest: 6.5, decks: ['Charge Belt', 'Nozzle', 'Turbines'],
-      fill: (c, r, w, h, pick) => (edge(c, r, w, h) ? (w < 3 && r === 1 && c === 0 ? '*' : '+') : (c + r) % 2 ? '*' : pick < 0.5 ? '*' : '=') },
-    ironclad: { risk: 3, name: 'Ironclad', hint: 'Armoured from below. Cut the struts', hue: 0.58, spread: 0.06, hull: [0.82, 0.92, 1.05], lamp: [0.75, 0.9, 1], guns: 6, rest: 8, decks: ['Armour Belt', 'Frames', 'Shutters'],
-      fill: (c, r, w, h) => (r === h - 1 ? 'A' : r === 0 ? '=' : '%') },
+      set: ['barrel', 'chest', 'vase', 'crate', 'barrel'], star: 'chest', rope: 'rope', hues: [0.065, 0.03, 0.095, 0.50], metal: [0.95, 0.72, 0.30],
+      fill: (r, p) => (r === 'heart' ? '$' : r === 'mark' ? '$' : r === 'core' ? (p < 0.42 ? '$' : p < 0.58 ? 'c' : '+') : r === 'top' ? '=' : '+') },
+    arsenal: { risk: 2, name: 'Arsenal', hint: 'Powder in every hold: one spark is enough', hue: 0.0, spread: 0.08, hull: [1.5, 0.78, 0.66], lamp: [1, 0.3, 0.15], guns: 6, rest: 6.5, decks: ['Charge Belt', 'Nozzle', 'Turbines'],
+      set: ['bomb', 'torpedo', 'mine', 'bomb', 'torpedo'], star: 'mine', rope: 'chain', hues: [0.0, 0.97, 0.09, 0.60], metal: [0.62, 0.66, 0.74],
+      fill: (r, p) => (r === 'heart' ? '*' : r === 'core' ? (p < 0.3 ? '*' : '=') : r === 'mark' ? '+' : r === 'rim' && p < 0.16 ? '*' : '+') },
+    ironclad: { risk: 3, name: 'Ironclad', hint: 'Armoured from below. Cut the chains', hue: 0.58, spread: 0.06, hull: [0.82, 0.92, 1.05], lamp: [0.75, 0.9, 1], guns: 6, rest: 8, decks: ['Armour Belt', 'Frames', 'Shutters'],
+      set: ['shield', 'helm', 'gear', 'shield', 'anchor'], star: 'anchor', rope: 'chain', hues: [0.58, 0.62, 0.54, 0.98], metal: [0.80, 0.84, 0.92],
+      fill: (r, p) => (r === 'low' ? 'A' : r === 'heart' ? 'c' : r === 'eye' ? '*' : r === 'core' ? (p < 0.5 ? '%' : '=') : '=') },
     hive: { risk: 2, name: 'Incubator', hint: 'Its wounds close. Drop it whole', hue: 0.3, spread: 0.12, hull: [0.72, 1.3, 0.85], lamp: [0.4, 1, 0.35], guns: 4, rest: 8.5, decks: ['Incubator', 'Lattice'],
-      fill: (c, r, w, h, pick) => (edge(c, r, w, h) ? (pick < 0.45 ? 'r' : '+') : 'r') },
+      set: ['comb', 'egg', 'flower', 'comb'], star: 'comb', rope: 'vine', hues: [0.30, 0.22, 0.13, 0.84], metal: [0.62, 0.95, 0.40],
+      fill: (r, p) => (r === 'heart' ? 'c' : r === 'core' ? 'r' : p < 0.4 ? 'r' : '+') },
     ghost: { risk: 2, name: 'Ghost Ship', hint: 'It comes and goes in the dark', hue: 0.72, spread: 0.1, hull: [0.85, 0.72, 1.3], lamp: [0.65, 0.45, 1], guns: 4, rest: 9, decks: ['Cloak', 'Portholes'], dark: true,
-      fill: (c, r, w, h, pick) => ((c + r) % 2 ? 'p' : pick < 0.6 ? '+' : '=') },
+      set: ['skull', 'lantern', 'wheel', 'bell'], star: 'skull', rope: 'rope', hues: [0.72, 0.52, 0.66, 0.80], metal: [0.66, 0.60, 0.86], bone: true,
+      fill: (r, p) => (r === 'eye' || r === 'heart' ? 'c' : r === 'tooth' ? '+' : p < 0.34 ? 'p' : p < 0.8 ? '+' : '=') },
     liner: { risk: 3, name: 'Glass Liner', hint: 'Brittle, but it bristles with guns', hue: 0.5, spread: 0.14, hull: [0.9, 1.15, 1.25], lamp: [0.5, 1, 1], guns: 10, rest: 5, salvo: 2, decks: ['Portholes', 'Racks'],
-      fill: (c, r, w, h, pick) => (edge(c, r, w, h) ? (pick < 0.5 ? 'g' : '+') : pick < 0.7 ? 'g' : 'c') },
+      set: ['gem', 'vase', 'lustre', 'hourglass', 'gem'], star: 'lustre', rope: 'brass', hues: [0.50, 0.56, 0.44, 0.90], metal: [0.96, 0.78, 0.40],
+      fill: (r, p) => (r === 'heart' ? 'c' : r === 'mark' ? '+' : r === 'core' ? (p < 0.75 ? 'g' : 'c') : p < 0.5 ? 'g' : '+') },
     swing: { risk: 1, name: 'Pendulum', hint: 'One chain holds each hold. Catch it in the swing', hue: 0.12, spread: 0.2, hull: [1.1, 1.1, 0.8], lamp: [1, 0.9, 0.4], guns: 5, rest: 8, decks: ['Turbines', 'Shutters'], solo: true,
-      fill: (c, r, w, h, pick) => (edge(c, r, w, h) ? '=' : pick < 0.4 ? '*' : '#') },
+      set: ['moon', 'star', 'bell', 'hourglass', 'gear'], star: 'clock', rope: 'brass', hues: [0.12, 0.60, 0.08, 0.68], metal: [0.96, 0.80, 0.42],
+      fill: (r, p) => (r === 'heart' ? (p < 0.5 ? '*' : 'c') : r === 'core' ? (p < 0.25 ? '*' : '+') : r === 'mark' ? '+' : '=') },
   };
   const NAMES = Object.keys(KINDS), EASY = ['freighter', 'arsenal', 'liner'];
+  // Цвет кирпича по его месту в вещи: h — краска вещи
+  const tone = (K, role, h) => (role === 'mark' ? K.metal : role === 'tooth' || (K.bone && (role === 'top' || role === 'core')) ? [0.86, 0.84, 0.92] : role === 'core' ? hsl((h + 0.045) % 1, 0.78, 0.60) : role === 'top' ? hsl(h, 0.66, 0.52) : role === 'low' ? hsl((h + 0.975) % 1, 0.74, 0.40) : hsl(h, 0.72, 0.46));
 
-  // Как отсеки стоят в ярусе: [с какой клетки, сколько клеток]; на телефоне в ряду восемь клеток, на компьютере — двенадцать
-  const LAYOUT = {
-    pair: [[[0, 3], [5, 3]], [[0, 5], [7, 5]]],
-    core: [[[2, 4]], [[3, 6]]],
-    trio: [[[0, 2], [3, 2], [6, 2]], [[0, 3], [4, 4], [9, 3]]],
-    left: [[[0, 4], [5, 3]], [[0, 6], [8, 4]]],
-    right: [[[0, 3], [4, 4]], [[0, 4], [6, 6]]],
-  };
-  const TIERS = 4, MORE = 2, MOST = 6;                                  // ярусов у первого корабля; через сколько кораблей прибавляется ещё один; предел
+  const TIERS = 3, MORE = 2, MOST = 5;                                  // ярусов у первого корабля; через сколько кораблей прибавляется ещё один; предел
 
   // Какой корабль идёт i-м. Первый — из понятных (или тот, что в ссылке: first), дальше все по разу, потом по новому кругу. skip — какого не брать
   function kind(seed, i, skip) {
@@ -49,32 +55,57 @@
     return at === skip ? list[(i + 1) % list.length] : at;
   }
 
-  // Чертёж корабля номер i: ярусы снизу вверх. h — высота яруса, px; bricks — кирпичи (y — от верха яруса), pods — отсеки:
-  // { x0, x1, y0, y1, beams: [номера опор], list: [номера кирпичей] }
+  // Расставить вещи по ширине: между ними — шахты не уже SHAFT, остальное — как выпадет; щелей у стенок не оставляем
+  function spread(list, A, B, min, rng) {
+    const free = B - A - list.reduce((w, t) => w + t.w, 0) - min * (list.length - 1); if (free < 0) return false;
+    const part = Array.from({ length: list.length + 1 }, (_, i) => (0.25 + rng()) * (i && i < list.length ? 1.5 : 1)), sum = part.reduce((a, b) => a + b, 0), gap = part.map((p, i) => p / sum * free + (i && i < list.length ? min : 0)), n = list.length;
+    for (const [i, j] of [[0, 1], [n, n - 1]]) if (gap[i] < SLIT && n > 1) { gap[j] += gap[i]; gap[i] = 0; }
+    let x = A + gap[0]; list.forEach((t, i) => { t.x = x + t.w / 2; x += t.w + gap[i + 1]; });
+    return true;
+  }
+  // Что висит в ярусе: две-три вещи из мешка bag (пока не выпадут все, ни одна не повторится) или одна огромная и мелочь по бокам
+  function load(K, C, rng, bag, star, first) {
+    const A = C.L + EDGE, B = C.R - EDGE, small = C.n > 8, min = SHAFT[small ? 0 : 1], s = small ? 0.94 : 1, next = () => { if (!bag.length) { bag.push(...K.set); for (let j = bag.length - 1; j > 0; j--) { const k = rng.int(0, j); [bag[j], bag[k]] = [bag[k], bag[j]]; } } return bag.pop(); };
+    if (star) {
+      const big = Holds.make(K.star, C, s * (K.star === 'clock' ? 1.3 : 1.55), rng), room = (B - A - big.w) / 2 - min, list = [big];
+      for (const d of [-1, 1]) { const name = next(), t = Holds.make(name, C, s, rng), z = Math.min(0.95, (room - 4) / t.w); if (z > 0.55) { const q = Holds.make(name, C, s * z, rng); if (q.w < room && q.bricks.length > FEW) d < 0 ? list.unshift(q) : list.push(q); } }
+      if (spread(list, A, B, min, rng)) return list;
+      big.x = (A + B) / 2; return [big];
+    }
+    const n = first ? 2 : rng.chance(0.5) ? 3 : 2, names = Array.from({ length: n }, next); if (first) for (let i = 0; i < n; i++) for (let j = 0; j < 9 && Holds.THINGS[names[i]].lugs.length < 2 && K.set.some(k => Holds.THINGS[k].lugs.length > 1); j++) names[i] = next(); // внизу первого — то, что висит на двух: сперва понять, как это
+    for (let list = names; list.length; list = list.slice(1)) for (let z = list.length > 2 ? rng.range(0.84, 1) : rng.range(1.12, 1.42); z > 0.6; z -= 0.07) { const t = list.map(k => Holds.make(k, C, s * z * (0.94 + 0.12 * rng()), rng)); if (t.every(q => q.bricks.length > FEW) && spread(t, A, B, min, rng)) return t; }
+    return [];
+  }
+
+  // Чертёж корабля номер i: ярусы снизу вверх. h — высота яруса, px; bricks — кирпичи (y — от верха яруса), pods — вещи:
+  // { name, x0, x1, y0, y1, hull: оболочка, hooks: [[x крюка, y, x петли, y]], beams: [номера подвесов], list: [номера кирпичей] }
   function plan(name, seed, i) {
-    const K = KINDS[name], seedInt = U.seedFrom(seed, 'ship' + i + name), rng = U.rng(seedInt), C = LG.cells(), small = C.n > 8 ? 1 : 0, q = C.q, d = Math.min(1 + i, 10);
-    const n = Math.min(TIERS + Math.floor(i / MORE), MOST), hole = n > 4 || i ? 2 + rng.int(0, n - 4) : -1, tiers = [];
-    let prev = null;
+    const K = KINDS[name], seedInt = U.seedFrom(seed, 'ship' + i + name), rng = U.rng(seedInt), C = LG.cells(), q = C.q, d = Math.min(1 + i, 10), bag = [];
+    const n = Math.min(TIERS + Math.floor(i / MORE), MOST), star = n > 3 ? 2 : 1, hole = i && rng.chance(0.6) ? (star + 1 + rng.int(0, Math.max(0, n - star - 2))) : -1, tiers = [];
     for (let t = 0; t < n; t++) {
-      const hue = (K.hue + rng.range(-0.025, 0.025) + 1) % 1, spread = K.spread * (rng.chance(0.5) ? 1 : -1);
       if (t === hole) { // палуба
-        const D = LG.deck(rng.pick(K.decks), rng, d), pad = 26 * q;
+        const hue = (K.hue + rng.range(-0.025, 0.025) + 1) % 1, D = LG.deck(rng.pick(K.decks), rng, d), pad = 26 * q;
         for (const s of D.specs) { const dy = pad - D.y0; s.y += dy; if (s.motion) { const m = s.motion = { ...s.motion }; if (m.type === 'orbit') m.cy += dy; } }
-        tiers.push({ deck: true, h: D.y1 - D.y0 + pad, bricks: LG.harden(LG.dress(D.specs, seedInt + t, d, hue, spread)), pods: [] });
-        prev = null; continue;
+        tiers.push({ deck: true, h: D.y1 - D.y0 + pad, bricks: LG.harden(LG.dress(D.specs, seedInt + t, d, hue, K.spread * (rng.chance(0.5) ? 1 : -1))), pods: [] });
+        continue;
       }
-      const forms = ['pair', 'trio', 'left', 'right', 'core'].filter(f => f !== prev), form = prev = t ? rng.pick(forms) : 'pair';
-      const rows = (small ? 4 : 3) - (form === 'trio' && rng.chance(0.5) ? 1 : 0) + (K.solo && !small ? -1 : 0), gap = (K.solo ? 1.35 : 1) * BEAM.gap * q, h = gap + C.row * rows - (C.row - C.h), pods = [], specs = [];
-      for (const [c0, w] of LAYOUT[form][small]) {
-        const pick = Array.from({ length: rows * w }, () => rng()), sheet = Array.from({ length: rows }, (_, r) => Array.from({ length: w }, (_, c) => K.fill(c, r, w, rows, pick[r * w + c])).join(''));
-        const x0 = C.L + C.w * c0, x1 = C.L + C.w * (c0 + w), pod = { x0, x1, y0: gap, y1: h, gap, list: [], beams: [], solo: !!K.solo };
-        for (const s of LG.hold(sheet, c0, gap)) { pod.list.push(specs.length); specs.push(s); }
-        const at = K.solo ? [(x0 + x1) / 2] : [x0 + BEAM.inset * q, x1 - BEAM.inset * q];
-        for (const x of at) { pod.beams.push(specs.length); specs.push({ beam: true, x, y: gap / 2 + 1, local: P.rect(BEAM.wide * q, gap - 5), ang: 0, key: [90 + pod.beams.length, c0], t: 0, motion: null, kind: 'strong', hp: i ? BEAM.hp : 1, plus: 0 }); } // на первом корабле опора — в один удар: сперва понять, как это
-        if (rng() * 10 < K.guns) { pod.list.push(specs.length); specs.push({ gun: true, x: (x0 + x1) / 2, y: h + (GUN + 4) * q, circle: GUN * q, local: P.ngon(16, GUN * q), ang: 0, key: [80, c0], t: 1, motion: null, kind: 'strong', hp: 2, plus: 0 }); }
-        pods.push(pod);
+      const pods = [], specs = []; let h = 0;
+      for (const [c, T] of load(K, C, rng, bag, t === star, !t).entries()) {
+        const drop = BEAM.gap * q * (K.solo ? 1.25 : 1) * (1 + 0.85 * rng()), hue = rng.pick(K.hues), at = (x, y) => [T.x + x, drop + y], pod = { name: T.name, x0: T.x - T.w / 2, x1: T.x + T.w / 2, y0: drop, y1: drop + T.h, hull: T.hull.map(([x, y]) => at(x, y)), hooks: [], list: [], beams: [], solo: !!K.solo };
+        for (const [j, s] of T.bricks.entries()) {
+          const sign = K.fill(s.role, rng()), [kind, hp] = LG.SYM[sign], [x, y] = at(s.x, s.y); pod.list.push(specs.length);
+          specs.push({ x, y, local: s.local, circle: s.circle || 0, ang: 0, key: [j, 40 + c], t: clamp(s.y / T.h, 0, 1), motion: null, kind, hp, role: s.role, col: tone(K, s.role, hue), ...(sign === 'A' ? { face: 'down' } : sign === '$' ? { food: true } : {}) });
+        }
+        const lugs = K.solo ? [[0, T.edge(0, -1) ?? T.lugs[0][1]]] : T.lugs;
+        for (const [lx, ly] of lugs) { const [x, y] = at(lx, ly), y0 = 3; pod.hooks.push([x, y0, x, y]); pod.beams.push(specs.length); specs.push({ beam: true, x, y: (y0 + y) / 2, local: P.rect(BEAM.wide * q, y - y0 - 2), ang: 0, key: [90 + pod.beams.length, c], t: 0, motion: null, kind: 'strong', hp: (i ? BEAM.hp : 1) + (lugs.length < 2 && !K.solo ? 1 : 0), plus: 0 }); } // на первом корабле подвес — в один удар: сперва понять, как это
+        let low = drop + T.h;
+        if (rng() * 10 < K.guns && !Holds.THINGS[T.name].bare) for (const u of Holds.THINGS[T.name].guns || [0]) {
+          const x = T.x + u * T.w / 2, y = drop + T.edge(u * T.w / 2, 1) + (GUN + 2) * q; pod.list.push(specs.length); low = Math.max(low, y + GUN * q);
+          pod.hull = Holds.hull([...pod.hull, [x - GUN * q, y + GUN * 0.7 * q], [x + GUN * q, y + GUN * 0.7 * q], [x, y + GUN * q]]); specs.push({ gun: true, x, y, circle: GUN * q, local: P.ngon(16, GUN * q), ang: 0, key: [80 + u, c], t: 1, motion: null, kind: 'strong', hp: 2, plus: 0 });
+        }
+        h = Math.max(h, low + 8 * q); pods.push(pod);
       }
-      const bricks = LG.dress(specs, seedInt + t, d, hue, spread);
+      const bricks = LG.dress(specs, seedInt + t, d, K.hue, K.spread);
       LG.harden(bricks.filter(s => !s.beam && !s.gun));
       tiers.push({ h, bricks, pods });
     }
@@ -89,5 +120,5 @@
     return [a, b].sort((p, q) => KINDS[p].risk - KINDS[q].risk).map(name => { const tiers = plan(name, seed, i); return { name, tiers, guns: tiers.reduce((n, t) => n + t.bricks.filter(s => s.gun).length, 0), ...prize(name) }; });
   }
 
-  AK.Fleet = { first: null, prize, fork, KINDS, NAMES, EASY, LAYOUT, BEAM, GUN, kind, plan };
+  AK.Fleet = { first: null, prize, fork, KINDS, NAMES, EASY, BEAM, GUN, SHAFT, kind, plan };
 })(window.AK);

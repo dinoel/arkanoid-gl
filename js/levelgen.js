@@ -1071,7 +1071,7 @@
 
   // ---------- Крушение: из чего собран корабль (fleet.js) ----------
   // Палуба — ряды во всю ширину из библиотеки ROOMS: нарисованные строками (12 клеток в ряд) или собранные кодом (make).
-  // Отсек — такой же рисунок, но уже поля. Из тех же комнат складываются и стены «Классики» (seas.js).
+  // Из тех же комнат складываются и стены «Классики» (seas.js); вещи на цепях — из holds.js.
   // Знаки строк: # — кирпич, тип которого решает глубина (как на обычном уровне номер), + обычный, = прочный, % прочный в
   // три удара, * взрывной, $ обычный с золотом, g стекло, c кристалл, a броня, A броня снизу, r живой, p призрак, точка — пусто.
   // Стали нет: на корабле бьётся всё. Строка с ~ в конце качается вбок (соседние такие строки — навстречу). merge — знаки,
@@ -1167,19 +1167,6 @@
   }
   // Клетки корабля: сколько их в ряду, ширина, шаг рядов и высота кирпича, px; q — во сколько раз всё крупнее исходного
   const cells = () => { const big = SZ > SZ0, q = SZ / SZ0, n = big ? MID : MCOLS; return { n, q, w: (B.R - B.L) / n, row: MROW * q, h: MBH * q, gap: MGAP, L: B.L, R: B.R }; };
-  // Отсек: рисунок rows, левый край — у клетки c0, верх — y0
-  function hold(rows, c0, y0) {
-    const { w, row, h, L } = cells(), out = [];
-    rows.forEach((line, r) => [...line].forEach((ch, c) => {
-      if (ch === '.') return;
-      const sym = SYM[ch], s = { x: L + w * (c0 + c + 0.5), y: y0 + row * r + h / 2, local: P.rect(w - MGAP, h), ang: 0, key: [c0 + c, r], t: rows.length > 1 ? r / (rows.length - 1) : 0, motion: null };
-      if (sym) { s.kind = sym[0]; s.hp = sym[1]; }
-      if (ch === 'A') s.face = 'down';
-      if (ch === '$') s.food = true;
-      out.push(s);
-    }));
-    return out;
-  }
   // Палуба из комнаты name: кирпичи, их размах [y0, y1]
   function deck(name, rng, d) {
     const room = ROOMS.find(r => r.name === name), specs = settle(room.make ? room.make(rng, d) : fromRows(room, rng, d));
@@ -1225,7 +1212,7 @@
 
   AK.LevelGen = {
     harden,
-    bounds: B, ROOMS, cells, hold, deck, dress,
+    bounds: B, ROOMS, SYM, cells, deck, dress,
     // Во сколько раз кирпичи крупнее обычных и радиус мяча. От стенки (16) раскладка отступает на полтора
     // мяча: в щели поуже он подолгу дребезжит между стенкой и сталью.
     size(brick, ball) {

@@ -1,7 +1,7 @@
 'use strict';
 // Крушение — бесконечный режим (в коде — «шахта», G.mine). С неба в море один за другим опускаются корабли
 // пришельцев, а ракетка — лодка на воде под ними. Корпус (фон, renderer.js) и плиты едут вниз вместе.
-// Какие бывают корабли и из чего собраны — fleet.js; отсеки висят на опорах и рушатся целиком — pods.js; пушки — guns.js.
+// Какие бывают корабли — fleet.js, из каких вещей — holds.js; вещи висят на цепях и рушатся целиком — pods.js; пушки — guns.js.
 // Спуск медленно ускоряется со временем; когда низ поля пустеет, корабль подтягивается быстрее.
 // Он спускается до самой ракетки: кирпич, задевший её, — минус жизнь, и кирпичи вокруг неё рассыпаются; ушедший мимо неё в воду
 // съедают рыбки: он крошится на куски, и они к ним сплываются. Неразрушимых кирпичей на кораблях нет.
@@ -45,7 +45,7 @@
   const SPAWN_PAD = 30;            // новый ярус укладывается, когда верх плит опускается до T − SPAWN_PAD
   const PRUNE_T = 0.5;             // с между чистками списка кирпичей
   const PRUNE_Y = 1460;            // разбитые подвижные кирпичи, ушедшие так низко, из списка убираются
-  const DRAIN = 0.2, EBB = 9;      // px/s: вода понемногу уходит, а пока тонет разбитый корабль — быстрее: следующий встречаем почти при тихой воде
+  const DRAIN = 0.35, EBB = 9;     // px/s: вода понемногу уходит, а пока тонет разбитый корабль — быстрее: следующий встречаем почти при тихой воде
   const BEST_KEY = 'brick-tide.mineBest';
 
   function loadBest() {
@@ -56,7 +56,7 @@
   function ship(m, i, bow, name = AK.Fleet.kind(m.seed, i, m.name)) {
     m.ship = i; m.name = name; m.tiers = AK.Fleet.plan(name, m.seed, i); m.laid = 0;
     m.bow = bow; m.top = bow - BOW_PAD; m.hullTop = m.top - m.tiers.reduce((h, t) => h + t.h, 0) - TOP_PAD - BRIDGE_H;
-    m.pods = []; m.guns = AK.Guns.fresh();
+    m.pods = []; m.links = []; m.guns = AK.Guns.fresh();
   }
   // Состояние забега — G.mine; phase: ship — спуск, boss — бой у рубки, wreck — босса не стало, fork — выбор следующего,
   // sink — разбитый уходит под воду, следующий опускается
@@ -70,7 +70,7 @@
     return m;
   }
 
-  // Следующий ярус ложится на уложенные: его движения и место — в координатах корабля. Отсеки прежнего повисают на нём
+  // Следующий ярус ложится на уложенные: его движения и место — в координатах корабля
   function spawn(G, api) {
     const m = G.mine, tier = m.tiers[m.laid++], top = m.top - tier.h, fresh = [];
     for (const s of tier.bricks) {
@@ -83,19 +83,18 @@
       s.mine = true; s.t0 = G.levelTime;
       const k = api.makeBrick(s);
       k.tier = m.laid - 1; k.ship = m.ship; k.gun = !!s.gun;
+      if (s.role === 'eye') k.phase = 1.9; // глаза — одинаковые
       G.bricks.push(k);
       fresh.push(k);
     }
     api.markFood(fresh.filter(k => !k.gun && !tier.bricks[fresh.indexOf(k)].beam));
-    const pods = tier.pods.map(p => AK.Pods.make(m, p, fresh, top));
-    AK.Pods.link(m, pods);
+    for (const p of tier.pods) AK.Pods.make(m, p, fresh, top);
     m.top = top;
   }
 
   function fill(G, api) {
     const m = G.mine;
     while (m.laid < m.tiers.length && m.top + m.scroll > G.T - SPAWN_PAD) spawn(G, api);
-    if (m.laid >= m.tiers.length && m.pods.some(q => q.up === undefined)) AK.Pods.link(m, []); // выше — только корпус
   }
 
   // Плиты корабля осыпаются одна за другой, от рубки вниз

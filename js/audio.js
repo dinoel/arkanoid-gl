@@ -1283,7 +1283,7 @@
     noise({ f: 760, f2: 240, q: 1.1, d: 0.16, vol: 0.5, pan }); tone({ f: 190, f2: 58, glide: 0.18, d: 0.4, vol: 0.4, type: 'triangle', lp: 900, pan });
     [0.05, 0.11, 0.2].forEach((at, i) => clack(t + at, 190 - 34 * i, 0.3 - 0.07 * i, pan));
   };
-  // Корабль («Крушение»). Перебита опора: лязг, и сталь стонет под весом отсека
+  // Корабль («Крушение»). Перебит подвес: лязг, и сталь стонет под весом вещи
   A.groan = pan => {
     if (!A.ready || !gate('groan', 0.25)) return;
     const t = ctx.currentTime, f = 86 + Math.random() * 18;
@@ -1291,7 +1291,13 @@
     for (const [r, v] of [[1, 0.20], [1.49, 0.13], [2.02, 0.07]]) tone({ t: t + 0.05, f: f * r * 1.25, f2: f * r * 0.8, glide: 0.9, a: 0.12, d: 0.95, vol: v, type: 'sawtooth', lp: 620, lp2: 190, pan });
     [0.32, 0.55, 0.71].forEach((at, i) => clack(t + at, 128 - 14 * i, 0.24 - 0.05 * i, pan));
   };
-  // Отсек рухнул в море: удар, толща воды ахнула, и всё осыпается вниз. big — насколько он велик
+  // Вещь на цепях задела соседку: глухой звяк. v — насколько сильно
+  A.clank = (pan, v = 0.5) => {
+    if (!A.ready || !gate('clank', 0.12)) return;
+    const t = ctx.currentTime, f = 150 + Math.random() * 50;
+    clack(t, f, 0.16 + 0.34 * v, pan); tone({ f: f * 2.6, f2: f * 2.4, glide: 0.3, a: 0.003, d: 0.34, vol: 0.05 + 0.08 * v, type: 'triangle', lp: 1100, pan }); clack(t + 0.05 + 0.03 * Math.random(), f * 0.8, 0.1 + 0.14 * v, pan);
+  };
+  // Вещь рухнула в море: удар, толща воды ахнула, и всё осыпается вниз. big — насколько он велик
   A.founder = (pan, big = 1) => {
     if (!A.ready || !gate('founder', 0.15)) return;
     const t = ctx.currentTime;
