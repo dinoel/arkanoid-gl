@@ -440,7 +440,7 @@ ${AK.FleshGL.LIB}
     float ly = mod(q.y, 240.0) - 120.0;
     if (abs(ly) < 5.0) {
       float li = floor(p.x / 30.0), lx = mod(p.x, 30.0) - 15.0;
-      float run = pow(0.5 + 0.5 * sin(li * 0.7 - t * (4.0 + 6.0 * alarm) + floor(q.y / 240.0) * 1.3), 6.0);
+      float run = pow(0.501 + 0.499 * sin(li * 0.7 - t * (4.0 + 6.0 * alarm) + floor(q.y / 240.0) * 1.3), 6.0);
       float lamp = 1.0 - smoothstep(1.8, 3.2, length(vec2(lx, ly)));
       alb *= 0.55;
       em += lampC * lamp * (0.12 + 0.9 * run) * alive;
@@ -718,7 +718,7 @@ ${AK.FleshGL.LIB}
   void main() {
     vec3 c = texture(u_tex, v_uv + u_texel * vec2(-0.5, -0.5)).rgb + texture(u_tex, v_uv + u_texel * vec2(0.5, -0.5)).rgb
            + texture(u_tex, v_uv + u_texel * vec2(-0.5, 0.5)).rgb + texture(u_tex, v_uv + u_texel * vec2(0.5, 0.5)).rgb;
-    c *= 0.25;
+    c = clamp(c * 0.25, 0.0, 60.0); // «не число» в одной точке размытие разнесло бы на весь экран
     float l = max(c.r, max(c.g, c.b));
     float k = u_thr < 0.0 ? 1.0 : smoothstep(u_thr, u_thr + 0.35, l);
     o = vec4(c * k, 1.0);

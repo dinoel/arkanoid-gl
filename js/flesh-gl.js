@@ -14,6 +14,7 @@
   uniform sampler2D u_ma, u_mb; // краска; наклон по x и y, кровь под кожей, жижа в волдыре
   uniform float u_time;
   const vec3 GOO = vec3(0.34, 0.95, 0.12), KEY = vec3(-0.447, -0.745, 0.496), MID = vec3(-0.258, -0.431, 0.864); // свет сверху слева и середина между ним и глазом
+  float pw(float x, float y) { return pow(max(x, 1e-5), y); } // синус на телефоне бывает чуть меньше −1, а степень от отрицательного — не число: оно расползлось бы чёрным на весь экран
   vec2 lean = vec2(0.0); // куда наклонена поверхность: с той стороны и берём свет
   vec2 un(vec2 v) { v = v * 2.0 - 1.0; return v / sqrt(max(1.0 - v * v, 0.03)); }
   float hm(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -26,7 +27,7 @@
   }
   // Мокрая плёнка: в ней отражаются небо, лампы, мяч и всё, что светится. f — её нормаль, k — насколько мокро
   vec3 wet(vec3 f, vec2 dome, float k) {
-    float e = 1.0 - f.z, s = max(dot(f, MID), 0.0), b = pow(s, 22.0), h = pow(s, 150.0);
+    float e = 1.0 - f.z, s = max(dot(f, MID), 0.0), b = pw(s, 22.0), h = pw(s, 150.0);
     if (u_gloss > 0.0) { nrm = f; hue = vec3(0.92, 1.0, 0.94) * k; shine = hue * mirror(dome, f.xy * 84.0) * 0.9; }
     return (mix(vec3(0.05, 0.08, 0.05), vec3(0.30, 0.38, 0.46), smoothstep(-0.25, 0.8, -f.y)) * e * e * 1.5 + vec3(0.62, 0.70, 0.62) * b * 0.13 + vec3(0.95, 1.0, 0.95) * h * 0.75) * k;
   }
@@ -47,7 +48,7 @@
     vec3 c = mix(vec3(dot(a, vec3(0.4, 0.4, 0.2))) * 1.25, a, 0.62) * v_col.rgb * 2.1;
     c *= 0.26 + 0.80 * sh;
     c = mix(c, c * 0.35 + vec3(0.16, 0.20, 0.035), b.a * 0.8);                                     // прыщи с жижей
-    c = mix(vec3(dot(c, vec3(0.35, 0.45, 0.20))), c, 0.84) + v_col.rgb * vec3(0.9, 0.36, 0.42) * pow(r, 5.0) * 0.26;                                   // тонкий край просвечивает
+    c = mix(vec3(dot(c, vec3(0.35, 0.45, 0.20))), c, 0.84) + v_col.rgb * vec3(0.9, 0.36, 0.42) * pw(r, 5.0) * 0.26;                                   // тонкий край просвечивает
     c = mix(c, c * 1.25 + vec3(0.13, 0.07, 0.07), lip); c = mix(c, vec3(0.085, 0.010, 0.022) * (0.5 + sh), hole);
     glow = through() * (v_col.rgb * vec3(1.15, 0.9, 0.8) + 0.05) * (1.0 - 0.72 * b.b) * (1.0 - 0.35 * r) + vec3(0.55, 0.05, 0.04) * b.b * v_edge.z * 0.30 + GOO * b.a * 0.14
       + GOO * smoothstep(0.03, 0.34, open) * step(0.001, hurt) * (0.50 + 0.18 * sin(t * 3.0 + p.x * 0.1));
@@ -76,8 +77,8 @@
     }
     vec3 lit = vec3(0.0);
     if (egg) { // зародыш: свернулся, вздрагивает, просвечивает по краю
-      float tw = 0.30 * pow(max(0.0, sin(t * 0.9 + id * 20.0)), 24.0) * sin(t * 24.0), w = id * 6.28 + 0.22 * sin(t * 0.5 + id * 9.0) + tw, cs = cos(w), sn = sin(w); vec2 e = mat2(cs, sn, -sn, cs) * (q / R - vec2(0.0, 0.10)) * 1.12;
-      float th = atan(e.y, e.x), u = clamp((th + 2.7) / 4.7, 0.0, 1.0), rc = 0.33 + 0.02 * sin(th * 3.0 + t * 2.2), wd = mix(0.02, 0.155, smoothstep(0.0, 0.85, u)) * (1.0 + 0.10 * sin(th * 26.0));
+      float tw = 0.30 * pw(max(0.0, sin(t * 0.9 + id * 20.0)), 24.0) * sin(t * 24.0), w = id * 6.28 + 0.22 * sin(t * 0.5 + id * 9.0) + tw, cs = cos(w), sn = sin(w); vec2 e = mat2(cs, sn, -sn, cs) * (q / R - vec2(0.0, 0.10)) * 1.12;
+      float th = atan(e.y, e.x + 1e-5), u = clamp((th + 2.7) / 4.7, 0.0, 1.0), rc = 0.33 + 0.02 * sin(th * 3.0 + t * 2.2), wd = mix(0.02, 0.155, smoothstep(0.0, 0.85, u)) * (1.0 + 0.10 * sin(th * 26.0));
       float sd = max(abs(length(e) - rc) - wd, th < -2.7 ? 0.1 : th - 2.05); vec2 hd = e - 0.34 * vec2(cos(2.05), sin(2.05)); sd = min(sd, length(hd * vec2(1.0, 0.86)) - 0.205);
       float body = smoothstep(0.03, -0.05, sd); liq = mix(liq, vec3(0.070, 0.022, 0.018) + liq * 0.16, body); lit = (vec3(0.75, 0.22, 0.05) * smoothstep(-0.14, 0.0, sd) * 0.34 + vec3(0.5, 0.05, 0.03) * exp(-abs(abs(length(e) - rc)) * 40.0) * 0.22 * (0.6 + 0.4 * sin(t * 5.0))) * body;
       lit += vec3(1.0, 0.42, 0.06) * smoothstep(0.060, 0.030, length(hd - vec2(0.06, 0.03))) * (0.65 + 0.35 * sin(t * 1.7 + id * 5.0));
@@ -103,9 +104,9 @@
     float q = length(e), sh = clamp(dot(n, KEY) / KEY.z, 0.08, 1.5), vn = clamp(b.b * 1.5, 0.0, 1.0) * smoothstep(0.30, 0.95, r);
     vec3 c = mix(vec3(0.82, 0.76, 0.50), vec3(0.60, 0.36, 0.20), smoothstep(0.35, 1.0, r)) * (0.85 + 0.3 * a.g); c = mix(c, vec3(0.50, 0.035, 0.045), clamp(vn * (0.85 + hurt) + 0.30 * smoothstep(0.72, 1.0, r) + 0.28 * hurt, 0.0, 0.9)); c *= 0.28 + 0.72 * sh;
     // радужка лежит глубже роговицы: при взгляде вбок сдвигается
-    vec2 f = e + n.xy * 0.045; float qf = length(f), an = atan(f.y, f.x) / 6.2831853, fib = 0.5 + 0.5 * clamp(un(texture(u_mb, vec2(an * 3.0, qf * 0.42 + 0.2)).rg).x * 1.2, -1.0, 1.0), ir = smoothstep(0.47, 0.445, q);
+    vec2 f = e + n.xy * 0.045; float qf = length(f), an = atan(f.y, f.x + 1e-5) / 6.2831853, fib = 0.5 + 0.5 * clamp(un(texture(u_mb, vec2(an * 3.0, qf * 0.42 + 0.2)).rg).x * 1.2, -1.0, 1.0), ir = smoothstep(0.47, 0.445, q);
     vec3 io = mix(vec3(1.0, 0.66, 0.08), vec3(0.42, 0.52, 0.04), smoothstep(0.16, 0.44, qf)) * (0.22 + 0.95 * fib) * (1.0 - 0.75 * smoothstep(0.37, 0.46, qf)) * (0.75 + 0.5 * smoothstep(-0.3, 0.4, f.y));
-    float pw = (0.055 + 0.022 * sin(t * 0.8) + 0.02 * hurt) * sqrt(max(0.0, 1.0 - f.y * f.y / 0.13)), pu = smoothstep(pw + 0.012, pw - 0.008, abs(f.x) + 0.012 * sin(f.y * 40.0) * step(0.02, pw));
+    float wide = (0.055 + 0.022 * sin(t * 0.8) + 0.02 * hurt) * sqrt(max(0.0, 1.0 - f.y * f.y / 0.13)), pu = smoothstep(wide + 0.012, wide - 0.008, abs(f.x) + 0.012 * sin(f.y * 40.0) * step(0.02, wide));
     io *= 1.0 - pu; c = mix(c, io * 0.75, ir); glow = io * ir * 0.38 + through() * vec3(0.55, 0.26, 0.14) * (1.0 - ir);
     c = mix(c, vec3(0.05, 0.02, 0.02), smoothstep(0.055, 0.0, abs(q - 0.465)) * 0.65);
     vec3 cor = normalize(vec3(d * 0.35 + e * smoothstep(0.62, 0.30, q) * 1.1, 1.0)); // роговица выпуклая
@@ -134,7 +135,7 @@
   vec4 hard(bool claw) {
     vec2 p = v_uv.xy, d = v_edge.xy; float r = length(d), root = v_edge.z; vec2 g = un(texture(u_mb, p / 420.0).rg); float a = texture(u_ma, p / 200.0).g;
     vec3 n = normalize(vec3(d * (0.35 + 0.9 * r * r) - g * (claw ? 0.18 : 0.10), 0.85)); float sh = clamp(dot(n, KEY) / KEY.z, 0.10, 1.5);
-    vec3 c = claw ? mix(v_col.rgb, v_col.rgb * vec3(3.2, 1.7, 2.6) + 0.02, pow(r, 3.0)) * (0.55 + 0.9 * a) : mix(v_col.rgb, vec3(0.34, 0.20, 0.07), clamp(0.55 * r * r + 0.9 * (0.52 - a) + root * 0.5, 0.0, 0.85));
+    vec3 c = claw ? mix(v_col.rgb, v_col.rgb * vec3(3.2, 1.7, 2.6) + 0.02, pw(r, 3.0)) * (0.55 + 0.9 * a) : mix(v_col.rgb, vec3(0.34, 0.20, 0.07), clamp(0.55 * r * r + 0.9 * (0.52 - a) + root * 0.5, 0.0, 0.85));
     c *= 0.30 + 0.75 * sh; c += wet(normalize(vec3(n.xy, 0.95)), d, claw ? 1.25 : 0.9); glow = through() * (claw ? vec3(0.10, 0.03, 0.05) : vec3(0.55, 0.34, 0.16));
     c *= 1.0 - 0.7 * smoothstep(0.80, 1.0, r); float k = cover(r) * v_col.a; lean = n.xy; glow *= k; hue *= k; shine *= k;
     return vec4(c, 1.0) * k;
@@ -167,12 +168,13 @@
   float lum(vec3 c) { return dot(c, vec3(0.3, 0.5, 0.2)); }
   float hm(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   vec2 un(vec2 v) { v = v * 2.0 - 1.0; return v / sqrt(max(1.0 - v * v, 0.03)); }
+  float pw(float x, float y) { return pow(max(x, 1e-5), y); } // синус на телефоне бывает чуть меньше −1, а степень от отрицательного — не число: оно расползлось бы чёрным на весь экран
   float shoreN(int i) { i = clamp(i, 0, 63); return u_shore[i >> 2][i & 3]; }
   float shoreAt(float x) { float f = clamp((x - 16.0) / 688.0, 0.0, 1.0) * 63.0; int i = int(f); return mix(shoreN(i), shoreN(i + 1), smoothstep(0.0, 1.0, f - float(i))); }
   void main() {
     vec2 p = v_p, q = vec2(p.x, p.y - u_ship.x); float t = u_time, live = u_ship.w, alarm = u_pulse.x, br = u_pulse.z;
     // край: наплывы мяса, сверху и снизу
-    float lob = 0.55 * sin(p.x * 0.031 + 1.0) + 0.34 * sin(p.x * 0.077 + 0.4) + 0.10 * sin(p.x * 0.17 + 2.0) + 0.5 * pow(0.5 + 0.5 * sin(p.x * 0.021 + 2.2), 6.0), low = u_ship.z - 12.0 + 9.0 * lob + 2.0 * br * sin(p.x * 0.02 + t * 0.4), top = u_ship.y + 46.0 * smoothstep(120.0, 250.0, abs(p.x - 360.0)) + 9.0 * lob, db = low - p.y, dt = p.y - top;
+    float lob = 0.55 * sin(p.x * 0.031 + 1.0) + 0.34 * sin(p.x * 0.077 + 0.4) + 0.10 * sin(p.x * 0.17 + 2.0) + 0.5 * pw(0.5 + 0.5 * sin(p.x * 0.021 + 2.2), 6.0), low = u_ship.z - 12.0 + 9.0 * lob + 2.0 * br * sin(p.x * 0.02 + t * 0.4), top = u_ship.y + 46.0 * smoothstep(120.0, 250.0, abs(p.x - 360.0)) + 9.0 * lob, db = low - p.y, dt = p.y - top;
     float cut = clamp(0.5 + db / max(fwidth(db), 1e-3), 0.0, 1.0) * clamp(0.5 + dt / max(fwidth(dt), 1e-3), 0.0, 1.0);
     if (cut <= 0.0) discard;
     vec2 uv = q / ${P}.0 + 0.0050 * vec2(sin(q.y * 0.013 + t * 0.55) + 0.5 * sin(q.y * 0.031 - t * 0.9), cos(q.x * 0.015 + t * 0.65)) + 0.0035 * br * sin(vec2(q.y, q.x) * 0.024); // ткань ходит
@@ -184,7 +186,7 @@
     vec3 alb = a * a * u_skin * (0.34 + 0.72 * sh), em = vec3(0.0), C = mix(GOO, vec3(1.0, 0.16, 0.08), alarm * (0.5 + 0.5 * sin(t * 7.0)));
     alb *= 0.95 + 0.20 * sin(q.x * 0.0071 + 2.0 * sin(q.y * 0.0043)) * sin(q.y * 0.0062 + 1.3);
     // кровь толчками бежит по сосудам
-    float run = pow(0.5 + 0.5 * sin(q.y * 0.030 + 2.2 * sin(q.x * 0.011) - t * (2.0 + 3.0 * alarm)), 7.0);
+    float run = pw(0.5 + 0.5 * sin(q.y * 0.030 + 2.2 * sin(q.x * 0.011) - t * (2.0 + 3.0 * alarm)), 7.0);
     em += (vec3(0.60, 0.05, 0.05) * (0.10 + 0.60 * u_pulse.y) + C * 0.42 * run) * vn * (1.0 - step(0.02, goo)) * 0.55 * live;
     // волдырь: внутри кипит
     if (goo > 0.015) {
@@ -206,13 +208,13 @@
     col = alb * L * 1.05;
     // мокрая плёнка: отражает лампы, мяч, жижу и небо у нижнего края
     float fe = 1.0 - f.z, sp = max(dot(f, MID), 0.0), wl = 0.35 + 0.65 * min(lum(L), 1.0);
-    col += (vec3(0.20, 0.25, 0.27) * fe * fe * smoothstep(-0.3, 0.8, -f.y) + vec3(0.50, 0.58, 0.50) * pow(sp, 26.0) * 0.045 + vec3(0.9, 1.0, 0.9) * pow(sp, 140.0) * 0.26) * wl;
-    if (u_gloss > 0.0) { vec3 m = texture(u_glow, gl_FragCoord.xy / u_res + vec2(f.x * 120.0 / 720.0, -f.y * 120.0 / (960.0 * u_vy.x))).rgb; col += m * smoothstep(0.5, 1.6, max(m.r, max(m.g, m.b))) * (0.10 + 2.2 * fe) * 0.55; }
+    col += (vec3(0.20, 0.25, 0.27) * fe * fe * smoothstep(-0.3, 0.8, -f.y) + vec3(0.50, 0.58, 0.50) * pw(sp, 26.0) * 0.045 + vec3(0.9, 1.0, 0.9) * pw(sp, 140.0) * 0.26) * wl;
+    if (u_gloss > 0.0) { vec3 m = texture(u_glow, gl_FragCoord.xy / u_res + vec2(f.x * 120.0 / 720.0, -f.y * 120.0 / (960.0 * u_vy.x))).rgb; m = m * smoothstep(0.5, 1.6, max(m.r, max(m.g, m.b))) * (0.10 + 2.2 * fe) * 0.55; col += m / (1.0 + lum(m)); } // отражает прошлый кадр: без предела разгоралось бы само от себя
     col += vec3(0.10, 0.20, 0.30) * e0 * e0 * smoothstep(0.35, 1.0, f.y) * 0.9; // снизу подсвечивает море
     col *= 1.0 - 0.55 * smoothstep(7.0, 0.0, db); col *= mix(0.55, 1.0, live) * (1.0 - 0.55 * u_dark);
     col += em;
     if (u_won > 0.5) { float d = p.y - shoreAt(p.x); if (d > -1.0) { float k = smoothstep(-1.0, 1.0, d); col = mix(col, col * exp(-vec3(0.020, 0.008, 0.006) * d) * vec3(0.5, 0.8, 0.9), k); cut *= 1.0 - k * (0.35 + 0.65 * smoothstep(0.0, 260.0, d)); } }
-    o = vec4(col, 1.0) * cut;
+    o = vec4(clamp(col, 0.0, 30.0), 1.0) * cut;
   }`;
 
   // Четыре четверти файла → два листа с мипмапами: краска; наклон, кровь, жижа
