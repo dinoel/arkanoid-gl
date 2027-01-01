@@ -76,7 +76,7 @@
       const inside = (x, y) => edge.every(([a, b], i) => { const [c, d] = edge[(i + 1) % edge.length]; return ((c - a) * (y - b) - (d - b) * (x - a)) * o >= 0; });
       let seeds = []; for (let i = 0; seeds.length < n && i < 900; i++) { const x = lerp(x0, x1, g()), y = lerp(y0, y1, g()); if (inside(x, y)) seeds.push([x, y]); }
       const cell = i => { let v = edge; for (const [j, q] of seeds.entries()) if (j !== i) { const p = seeds[i], nx = q[0] - p[0], ny = q[1] - p[1], c = (nx * (p[0] + q[0]) + ny * (p[1] + q[1])) / 2; v = clip(v, nx, ny, c); } return v; };
-      for (let k = 0; k < 7; k++) seeds = seeds.map((_, i) => { const v = cell(i); return v.length > 2 ? P.centroid(v.flat()) : seeds[i]; });
+      for (let k = 0; k < 3; k++) seeds = seeds.map((_, i) => { const v = cell(i); return v.length > 2 ? P.centroid(v.flat()) : seeds[i]; });
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, mid = seeds.map(([x, y], i) => [Math.hypot((x - cx) / (x1 - x0), (y - cy) / (y1 - y0)), i]).sort((a, b) => a[0] - b[0])[0][1];
       seeds.forEach(([x, y], i) => { const v = (y - y0) / (y1 - y0), e = Math.hypot((x - cx) / (x1 - x0), (y - cy) / (y1 - y0)); S.blob(cell(i), typeof role === 'function' ? role(i === mid, v, x) : role || (v > 0.74 ? 'low' : v < 0.24 ? 'top' : e > 0.27 ? 'rim' : 'core')); });
     };
@@ -129,7 +129,7 @@
     // глаз: веки и яблоко, которое следит за мячом
     eye: { lugs: TWO, cut: (S, z, g) => { const r = 74 * z, q = 42 * z; S.sac(0, r, q * 0.93, q * 0.93, g, 'eye'); S.collar(S.oval(0, r, q, q, g, 0.01), S.oval(0, r, r * 1.16, r * 0.94, g, 0.07), S.fine ? 9 : 6, g); } },
     // мозг: два полушария и ствол
-    brain: { lugs: [-0.5, 0.5], cut: (S, z, g) => { const w = 54 * z, h = 58 * z, n = Math.max(3, Math.round(3.14 * w * h / (S.C.w * S.C.row * 0.95))); for (const d of [-1, 1]) S.cells(S.oval(d * (w + 1), h, w, h * (0.94 + 0.1 * g()), g, 0.03), n, g, (mid, v) => (mid ? 'heart' : v > 0.7 ? 'low' : v < 0.3 ? 'top' : 'core')); S.sac(2 * z, 2 * h + 17 * z, 20 * z, 21 * z, g, 'rim'); } },
+    brain: { lugs: [-0.5, 0.5], cut: (S, z, g) => { const w = 54 * z, h = 58 * z, n = Math.max(5, Math.round(3.14 * w * h / (S.C.w * S.C.row * 0.95))); for (const d of [-1, 1]) S.cells(S.oval(d * (w + 1), h, w, h * (0.94 + 0.1 * g()), g, 0.03), n, g, (mid, v) => (mid ? 'heart' : v > 0.7 ? 'low' : v < 0.3 ? 'top' : 'core')); S.sac(2 * z, 2 * h + 17 * z, 20 * z, 21 * z, g, 'rim'); } },
     // желудок: прозрачный мешок, под ним кишка
     stomach: { lugs: [-0.34, 0.3], cut: (S, z, g, d) => { const rx = 62 * z, ry = 46 * z, y = ry + 30 * z, n = S.fine || z > 1.3 ? 7 : 5; S.sac(0, y, rx * 0.95, ry * 0.95, g); for (const u of [-1, 1]) S.sac(u * 27 * z * (1 + 0.2 * g()), 15 * z, 19 * z, 16 * z, g, 'top'); S.collar(S.oval(0, y, rx, ry, g, 0), S.oval(0, y, rx + 34 * z, ry + 32 * z, g, 0.02), n * 2, g, a => (Math.sin(a + 0.25 * d) > -0.18 ? (Math.sin(a) > 0.6 ? 'low' : 'rim') : 'none')); } },
     // кладка: яйца разной величины, слепленные слизью

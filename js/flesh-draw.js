@@ -28,6 +28,10 @@
   const V = new Float32Array(160), fine = k => {
     if (k.fine) return k.fine;
     const v = k.local, o = []; for (let i = 0; i < v.length; i += 2) { const x = v[i], y = v[i + 1], u = v[(i + 2) % v.length], w = v[(i + 3) % v.length], n = Math.max(1, Math.min(3, Math.round(Math.hypot(u - x, w - y) / 9))); for (let j = 0; j < n; j++) o.push(lerp(x, u, j / n), lerp(y, w, j / n)); }
+    if (k.flesh !== 'tooth' && k.flesh !== 'eye') { // край бугристый: ни одной прямой
+      let way = 0; for (let i = 0; i < v.length; i += 2) way += Math.hypot(v[(i + 2) % v.length] - v[i], v[(i + 3) % v.length] - v[i + 1]);
+      const a = Math.max(3, Math.round(way / 52)), b = Math.max(5, Math.round(way / 27)), p = k.phase; for (let i = 0; i < o.length; i += 2) { const q = Math.atan2(o[i + 1], o[i]), l = Math.hypot(o[i], o[i + 1]) || 1, d = 1 + (1.5 * Math.sin(a * q + p * 3) + 1.1 * Math.sin(b * q + p * 7) - 0.3) / l; o[i] *= d; o[i + 1] *= d; }
+    }
     return (k.fine = Float32Array.from(o.slice(0, 156)));
   };
   // Возвращает, сколько точек; сами они — в V
@@ -173,7 +177,7 @@
     on();
     for (let j = Math.floor((g.T - 60 - m.scroll) / CH), e = Math.floor((bow - 50 - m.scroll) / CH); j <= e; j++) for (let i = 0; i < 5; i++) {
       const h = own(i + 7, j + 900); if (h > 0.42) continue;
-      const x = (i + 0.2 + 0.6 * own(i, j + 300)) * CW, y = (j + 0.2 + 0.6 * own(i, j + 400)) * CH + m.scroll; if (y < top + 190 || y > bow - 85) continue;
+      const x = (i + 0.2 + 0.6 * own(i, j + 300)) * CW, y = (j + 0.2 + 0.6 * own(i, j + 400)) * CH + m.scroll; if (y < top + 190 || y > bow - 85 || y > AK.VolleyDraw.waterline(g, x) - 60) continue;
       let out = smooth(clamp(1.1 * Math.sin(t * 0.42 + h * 60) + 0.55, 0, 1)); for (const b of g.balls) out *= smooth(clamp((Math.hypot(b.x - x, b.y - y) - 62) / 90, 0, 1));
       if (out < 0.04) continue;
       const a0 = own(i, j + 500) * TAU;
