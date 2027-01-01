@@ -53,7 +53,7 @@ test('чертёж любого корабля на любом экране: в�
   for (const big of [true, false]) {
     const { AK, G, F } = ship(null, 3, { big }), ball = big ? 11 : 8;
     for (const name of F.NAMES) for (let i = 0; i < 8; i++) {
-      const tiers = F.plan(name, 50 + i, i), things = new Set(); assert.ok(tiers.length >= 3 && tiers.length <= 5, name + ' ' + tiers.length);
+      const tiers = F.plan(name, 50 + i, i), things = new Set(); assert.ok(tiers.length >= 3 && tiers.length <= (F.KINDS[name].tour?.length || 5), name + ' ' + tiers.length);
       assert.ok(tiers.filter(t => t.deck).length <= 1); assert.equal(tiers[0].pods.length, 2, 'внизу — две вещи и шахта между ними'); assert.ok(tiers.some(t => t.pods.some(q => q.name === F.KINDS[name].star)), 'крупная вещь на месте');
       for (const t of tiers) {
         for (const s of t.bricks) { const q = box(s); assert.ok(q.x0 > G.L && q.x1 < G.R, name + ': за стенкой'); if (!s.motion) assert.ok(q.y0 > -1 && q.y1 < t.h + 1, name + ': вылез из яруса'); }
@@ -76,8 +76,9 @@ test('у каждого корабля свои вещи и свой груз', 
   assert.ok(tally('freighter')('gold') > 0.1); assert.ok(tally('arsenal')('explosive') > 0.09); assert.ok(tally('ironclad')('plated') > 0.12); assert.ok(tally('hive')('regen') > 0.25); // заживает мясо, а кость, слизь и нерв — нет
   assert.ok(tally('ghost')('phase') > 0.2); assert.ok(tally('liner')('glass') > 0.3);
   for (const n of F.NAMES) if (n !== 'liner') assert.ok(guns('liner') > guns(n), 'на лайнере пушек больше всего');
-  const sets = F.NAMES.map(n => [...new Set(F.KINDS[n].set)].sort().join()); assert.equal(new Set(sets).size, F.NAMES.length); for (const n of F.NAMES) for (const t of [...F.KINDS[n].set, F.KINDS[n].star]) assert.ok(AK.Holds.THINGS[t], t);
-  for (const t of AK.Holds.NAMES) assert.ok(F.NAMES.some(n => F.KINDS[n].set.includes(t) || F.KINDS[n].star === t), 'ничья вещь ' + t);
+  const has = n => [...F.KINDS[n].set, F.KINDS[n].star, ...(F.KINDS[n].tour || []).flatMap(z => [...(z.set || []), ...(z.side || []), z.star || []].flat())]; // всё, что бывает на корабле
+  const sets = F.NAMES.map(n => [...new Set(F.KINDS[n].set)].sort().join()); assert.equal(new Set(sets).size, F.NAMES.length); for (const n of F.NAMES) for (const t of has(n)) assert.ok(AK.Holds.THINGS[t], t);
+  for (const t of AK.Holds.NAMES) assert.ok(F.NAMES.some(n => has(n).includes(t)), 'ничья вещь ' + t);
 });
 
 test('перебил один подвес — вещь кренится на другом, и все её кирпичи вместе с ней; перебил оба — рушится в море', () => {

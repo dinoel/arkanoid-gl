@@ -87,7 +87,7 @@
   const touch = (k, x, y, r) => (k.circle ? P.circleVsCircle(x, y, r, k.x, k.y, k.circle) : P.circleVsPoly(x, y, r, k.world, k.orient));
   const probe = { x: 0, y: 0, vx: 0, vy: 0 }, near = [];
   Sticky.trace = (G, b, out) => {
-    const a = Sticky.angle(G, b), r = b.r, dt = G.STEP, q = probe, ahead = G.boss ? 1 : AHEAD, wind = AK.Fan.rehearse(G);
+    const a = Sticky.angle(G, b), r = b.r, dt = G.STEP, q = probe, ahead = G.boss ? 1 : AHEAD, wind = AK.Fan.rehearse(G), breath = !(b.pierce > 0) && AK.Body.windy(G); // breath — лёгкие «Инкубатора»
     const x0 = G.L + r, x1 = G.R - r, y0 = G.T + r, end = G.paddle.y - G.paddle.r - r;
     const gone = [], sky = AK.Ufo.about(G), chest = G.event?.kind === 'chest' ? AK.Events.targets(G)[0] : null;
     const path = out.path ||= [], joints = out.joints ||= [];
@@ -106,9 +106,10 @@
           if (Math.abs(k.x - q.x) < z && Math.abs(k.y - q.y) < z && k.alive && !k.ghost) near.push(k);
         }
       }
+      if (breath || wind) { const s = v + (G.targetSpeed() * AK.Flow.up(G, b) - v) * (1 - Math.exp(-dt * 1.8)); q.vx *= s / v; q.vy *= s / v; v = s; } // мяч разгоняется (game.js regulate): чем он быстрее, тем меньше его гнёт
       const n = Math.max(1, Math.ceil(v * dt / (r * 0.45))), h = dt / n, t = Math.min(i * dt, ahead);
       for (let j = 0; j < n; j++) {
-        const bent = wind && !(b.pierce > 0) && AK.Fan.turn(G, q, h);
+        let bent = wind && !(b.pierce > 0) && AK.Fan.turn(G, q, h); if (breath && AK.Body.turn(G, q, h, (i + 1) * dt)) bent = true;
         q.x += q.vx * h; q.y += q.vy * h;
         if (bent && Math.hypot(q.x - px, q.y - py) > BEND) cut();
         const side = q.x < x0 || q.x > x1, top = q.y < y0;

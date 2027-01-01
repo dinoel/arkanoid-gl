@@ -7,12 +7,13 @@
 // Части идут за кораблём: кожа → кишки → сердце (тема целиком) → сердце сорвано: вдох и пустота → нервы → глаз открывается → бой → смерть.
 const HIVE = (() => {
   const BPM = 114, STEP = 15 / BPM, KEY = 5;
-  const SECS = [['womb', 8], ['skin', 16], ['gut', 24], ['heart', 24], ['gasp', 2], ['nerve', 24], ['hold', 8], ['fight', 16], ['rage', 16], ['panic', 16], ['death', 8]];
+  const SECS = [['womb', 8], ['skin', 16], ['gut', 24], ['brood', 16], ['lungs', 16], ['heart', 24], ['gasp', 2], ['nerve', 24], ['hold', 8], ['fight', 16], ['rage', 16], ['panic', 16], ['death', 8]];
   // аккорд: тоника, звуки, лад для колокольчиков кирпичей, голоса пэда и хора, бас
   const CH = {
     Fm: [5, [5, 8, 0], [5, 7, 8, 10, 0, 1, 3], [53, 60, 65, 68], 29], Gb: [6, [6, 10, 1], [6, 8, 10, 0, 1, 3, 5], [54, 61, 66, 70], 30], 'C#m': [1, [1, 4, 8], [1, 3, 4, 6, 8, 9, 11], [52, 61, 64, 68], 37],
     Am: [9, [9, 0, 4], [9, 11, 0, 2, 4, 5, 7], [52, 60, 64, 69], 33], C7: [0, [0, 4, 7, 10], [0, 1, 4, 5, 7, 8, 10], [52, 58, 64, 67], 36], Bdim: [11, [11, 2, 5, 8], [11, 0, 2, 3, 5, 6, 8], [53, 59, 62, 68], 35],
   };
+  const LULL = [0, 1, 0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7]; // кладка: мать поёт два такта колыбельной — яйца повторяют
   const STILL = ['Fm', 'Fm', 'Fm', 'Gb', 'Fm', 'Fm', 'C#m', 'Gb'], SONG = ['Fm', 'Fm', 'C#m', 'C#m', 'Fm', 'Gb', 'Am', 'C7'], DREAD = ['Fm', 'Fm', 'C#m', 'Bdim', 'Fm', 'Gb', 'Bdim', 'C7'];
   // Колыбельная: [шаг, длина, нота, гласная]. «Баю-баю» качается 6 + 2 + 4 + 4; в третьем такте тот же напев, но фа стало ми
   const THEME = [
@@ -42,11 +43,11 @@ const HIVE = (() => {
     // напев такта i темы на такте b: v — сила, o — октава, low — второй голос снизу, grit — хрип
     const sing = (b, i, v, { o = 0, low = 0, grit = 0, vow } = {}) => { for (const [s, d, m, w] of THEME[i % 8]) { add('lead', b, { s, d, m: m + o, w: vow || w, v, grit }); if (low) add('lead', b, { s, d, m: near(harm[b], m + o, -1), w: vow || w, v: v * low, grit, h: 1 }); } };
     for (const sec of secs) for (let i = 0; i < sec.n; i++) {
-      const b = sec.at + i, q = i % 8, odd = i & 1, last = i === sec.n - 1, t = sec.type; let ch = (t === 'heart' || t === 'rage' || t === 'panic' ? SONG : t === 'nerve' || t === 'hold' || t === 'fight' ? DREAD : STILL)[q]; if (t === 'womb' || t === 'gasp') ch = 'Fm'; if (t === 'death') ch = ['Fm', 'C#m', 'Fm', 'Gb', 'Fm', 'Fm', 'Fm', 'Fm'][i];
+      const b = sec.at + i, q = i % 8, odd = i & 1, last = i === sec.n - 1, t = sec.type; let ch = (t === 'heart' || t === 'rage' || t === 'panic' ? SONG : t === 'nerve' || t === 'hold' || t === 'fight' ? DREAD : STILL)[q]; if (t === 'brood') ch = SONG[LULL[i]]; if (t === 'lungs') ch = ['Fm', 'Fm', 'C#m', 'C#m', 'Fm', 'Fm', 'Gb', 'Gb'][q]; if (t === 'womb' || t === 'gasp') ch = 'Fm'; if (t === 'death') ch = ['Fm', 'C#m', 'Fm', 'Gb', 'Fm', 'Fm', 'Fm', 'Fm'][i];
       harm.push(ch); const [, , , vox, B] = CH[ch], g = (s, d, k, v = 0.85, w = 'ou', x) => add('bass', b, { s, d, m: B + k, v, w, ...(x ? { to: 1 } : {}) });
       const lub = (s, v = 1) => beat(b, s, 'lub', v), dub = (s, v = 0.62) => beat(b, s, 'dub', v), slow = k => { lub(0, k); dub(3, 0.62 * k); lub(8, 0.92 * k); dub(11, 0.58 * k); }, fast = k => { for (const s of [0, 4, 8, 12]) { lub(s, k * (s % 8 ? 0.84 : 1)); dub(s + 2, 0.46 * k); } };
       // дыхание: такт вдох, такт выдох
-      if (!odd && !(t === 'gasp')) hold(b, 'pad', 'lung', { ns: vox, v: t === 'womb' || t === 'death' ? 0.9 : t === 'heart' ? 1 : 0.8 }, 32);
+      if (!odd && !(t === 'gasp')) hold(b, 'pad', 'lung', { ns: vox, v: t === 'lungs' ? 0.95 : t === 'womb' || t === 'death' ? 0.9 : t === 'heart' ? 1 : 0.8 }, 32);
       switch (t) {
         case 'womb':
           slow(0.9); if (i % 4 === 2) add('pluck', b, { s: 6, m: 84, v: 0.5 }); if (i % 4 === 3) add('pluck', b, { s: 3, m: 80, v: 0.42 }); if (i === 5) add('ohat', b, { s: 9, v: 0.5, i: 1 });
@@ -66,6 +67,22 @@ const HIVE = (() => {
           if (i > 15) { for (const [n, s] of [0, 3, 6, 10, 13].entries()) add('arp', b, { s, m: lad(ch, [0, 2, 4, 3, 5][n]) + 12, v: n % 2 ? 0.5 : 0.8 }); if (q === 0) add('lead', b, { s: 0, d: 16, m: 73, w: 'o', v: 0.5 }); if (q === 1) add('lead', b, { s: 0, d: 12, m: 72, w: 'u', v: 0.5 }); if (q === 4) add('lead', b, { s: 0, d: 16, m: 77, w: 'o', v: 0.5 }); if (q === 5) add('lead', b, { s: 0, d: 12, m: 76, w: 'u', v: 0.46 }); }
           if (r() < 0.45) add('ohat', b, { s: 1 + Math.floor(r() * 13), v: 0.5 + 0.3 * r(), i: Math.floor(r() * 4) });
           if (q === 0) hold(b, 'str', 'shiver', { ns: [72, 73, 77], d: 64 }, 64); if (q === 4) hold(b, 'str', 'shiver', { ns: [72, 73, 78], d: 64 }, 64); if (i % 8 === 7) hold(b, 'fx', 'gulp', { d: 16 }, 16, 0.8);
+          break;
+        }
+        case 'brood': { // кладка: два такта поёт мать, два — яйца за ней, тонко и вразнобой; стрекочут, кто-то уже скребётся
+          const k = LULL[i], kids = i % 4 > 1, late = i > 7; slow(0.95);
+          if (!kids) sing(b, k, 0.62, { vow: odd ? 'm' : 'o' });
+          else for (const [j, [s, d, m, w]] of THEME[k].entries()) { add('lead', b, { s, d: Math.max(1.2, d * 0.62), m: m + 12, w: w === 'm' ? 'u' : w, v: 0.34, kid: 1 }); if (late || j % 2 === 0) add('lead', b, { s: Math.min(15, s + 1), d: Math.max(1, d * 0.45), m: m + 12, w: 'u', v: 0.24, kid: 1, h: 1 }); }
+          if (!odd) { g(0, 5, 0, 0.72, 'uo'); g(10, 3, 0, 0.6, 'oa', 1); } else { g(0, 4, 0, 0.7, 'ou'); g(11, 4, 7, 0.6, 'ao', 1); } digits('hat', b, SQUISH.skin[odd], kids ? 1 : 0.7);
+          if (kids) for (const [s, v] of [[2, 0.45], [9, 0.6], ...(late ? [[13, 0.5]] : [])]) add('ohat', b, { s: s + Math.floor(r() * 2), v, i: Math.floor(r() * 4) }); if (late) { bones(b, BONES.heart[odd], 0.65); if (odd) add('clap', b, { s: 8, v: 0.5 }); }
+          add('pluck', b, { s: 7, m: lad(ch, 1 + q % 4) + 12, v: 0.34 }, { s: 13, m: lad(ch, 3 - q % 3) + 12, v: 0.26 }); if (q === 0) hold(b, 'str', 'shiver', { ns: [72, 77], d: 64 }, 64); if (q === 7) hold(b, 'fx', 'gulp', { d: 16 }, 16, 0.8);
+          break;
+        }
+        case 'lungs': { // лёгкие: темно и пусто. Огромное дыхание, сердце глухо и издалека, капли с эхом, шёпот, что не решается запеть
+          slow(0.56); if (!odd) g(0, 15, 0, 0.5, 'uo'); else if (q % 4 === 3) g(8, 7, 1, 0.42, 'ou', 1); const [x] = THEME[q]; for (const [n, v] of [0.52, 0.30, 0.17, 0.09].entries()) add('pluck', b, { s: (odd ? 2 : 4) + 3 * n, m: x[2] + (odd ? 0 : 12), v });
+          if (!odd) for (const [n, s] of [1, 3.5, 6, 8.5, 11, 13.5].entries()) add('arp', b, { s, m: lad(ch, n + (q >> 1)) + 12, v: 0.16 + 0.05 * n }); // пылинки летят на вдох
+          if (i % 8 === 4) sing(b, 0, 0.36, { vow: 'm' }); if (i % 8 === 5) sing(b, 1, 0.30, { vow: 'u' }); if (i > 7 && q === 1) add('lead', b, { s: 4, d: 12, m: 77, w: 'u', v: 0.26, fall: 1 });
+          if (i % 4 === 1) hold(b, 'fx', 'exhale', { d: 30 }, 30, 0.34); if (q === 2) hold(b, 'str', 'shiver', { ns: [64, 68, 73], d: 32 }, 32, 0.7); if (i === 11) add('ohat', b, { s: 6, v: 0.4, i: 2 }); if (last) hold(b, 'fx', 'gulp', { d: 16 }, 16, 0.8);
           break;
         }
         case 'heart': { // сердце: колыбельная целиком, трижды — одна, с голосом снизу, с хором
@@ -115,7 +132,8 @@ const HIVE = (() => {
   // Ход фильтров и громкости по частям: lead, pad, arp — насколько раскрыты, acid, bas — яркость, wet — сколько зала, lvl — общая громкость
   const AUTO = {
     womb: f => ({ lead: 0.5, pad: 0.34, arp: 0.3, acid: 0.1, bas: 0.3, wet: 1, lvl: 0.92 }), skin: f => ({ lead: 0.5, pad: 0.36, arp: 0.3, acid: 0.1, bas: 0.3 + 0.2 * f, wet: 0.8, lvl: 0.94 }),
-    gut: f => ({ lead: 0.56, pad: 0.4, arp: 0.5, acid: 0.10 + 0.42 * f, bas: 0.5 + 0.2 * f, wet: 0.4, lvl: 0.93 }), heart: f => ({ lead: 0.66 + 0.06 * f, pad: 0.46 + 0.12 * f, arp: 0.5, acid: 0.3, bas: 0.42, wet: 0.5, lvl: 0.96 }), gasp: () => ({ lead: 0.6, pad: 0.4, arp: 0.3, acid: 0.1, bas: 0.3, wet: 1, lvl: 1 }),
+    gut: f => ({ lead: 0.56, pad: 0.4, arp: 0.5, acid: 0.10 + 0.42 * f, bas: 0.5 + 0.2 * f, wet: 0.4, lvl: 0.93 }), brood: f => ({ lead: 0.56, pad: 0.38, arp: 0.4, acid: 0.1, bas: 0.34 + 0.1 * f, wet: 0.66, lvl: 0.95 }), lungs: f => ({ lead: 0.48, pad: 0.46 + 0.06 * Math.sin(f * 50), arp: 0.34, acid: 0, bas: 0.20, wet: 1, lvl: 0.80 }),
+    heart: f => ({ lead: 0.66 + 0.06 * f, pad: 0.46 + 0.12 * f, arp: 0.5, acid: 0.3, bas: 0.42, wet: 0.5, lvl: 0.96 }), gasp: () => ({ lead: 0.6, pad: 0.4, arp: 0.3, acid: 0.1, bas: 0.3, wet: 1, lvl: 1 }),
     nerve: f => ({ lead: 0.64, pad: 0.44, arp: 0.55 + 0.25 * f, acid: 0.22 + 0.4 * f, bas: 0.5 + 0.25 * f, wet: 0.35, lvl: 0.92 }), hold: f => ({ lead: 0.5 + 0.22 * f, pad: 0.4 + 0.3 * f, arp: 0.5 + 0.35 * f, acid: 0.5, bas: 0.5, wet: 0.7 - 0.3 * f, lvl: 0.84 + 0.14 * f, hp: Math.max(0, f * 1.3 - 0.5) }),
     fight: f => ({ lead: 0.7, pad: 0.5, arp: 0.7, acid: 0.36 + 0.26 * f, bas: 0.72, wet: 0.1, lvl: 1 }), rage: f => ({ lead: 0.72, pad: 0.5, arp: 0.75, acid: 0.48 + 0.2 * f, bas: 0.76, wet: 0.1, lvl: 1 }), panic: f => ({ lead: 0.74, pad: 0.55, arp: 0.85, acid: 0.62 + 0.2 * f, bas: 0.85, wet: 0, lvl: 1 }), death: f => ({ lead: 0.56 - 0.2 * f, pad: 0.4 - 0.2 * f, arp: 0.3, acid: 0, bas: 0.3, wet: 1, lvl: 0.95 }),
   };
@@ -198,13 +216,14 @@ const HIVE = (() => {
         for (const h of [0, 1]) {
           const ns = c.notes.filter(x => !!x.h === !!h); if (!ns.length) continue; const at = ns.map(x => len(x.s * c.st)), off = ns.map(x => len((x.s + x.d) * c.st));
           for (const [who, det, form, late, pan] of h ? [[2, -4, 1.08, 0.010, 0.35]] : [[0, 0, 1, 0, -0.10], [1, 9, 0.94, 0.019, 0.22]]) {
+            const kid = ns[0].kid ? 1.30 : 1; // детский рот меньше — и звук его тоньше
             const r = rng(31 + who), L = len(late), y = A(N), F = [0, 1, 2].map(() => A((N >> 5) + 1)), Gs = [0, 1, 2].map(() => A((N >> 5) + 1)), am = A(N); let k = -1, t0 = 0, cur = (!h && c.from) || ns[0].m - 1.5, a = 0, p = r(), vp = r() * 6, lp = 0, s2 = 0;
             for (let i = 0; i < N - L; i++) {
               while (k + 1 < ns.length && i >= at[k + 1]) { k++; t0 = i; } const x = ns[Math.max(0, k)], on = k >= 0 && i < off[k], t = (i - t0) / sr, u = cl(t / (x.d * c.st));
               if (!(i & 15)) { cur += (x.m - (x.fall ? 7 * u * u : 0) - cur) * (1 - Math.exp(-16 / (0.034 * sr))); vp += TAU * 5.1 * 16 / sr; } const wob = cl((t - 0.22) / 0.4) * 0.20 * Math.sin(vp + who), f = hz(cur + wob + det / 100) * (1 + 0.0018 * Math.sin(i / sr * 9 + who * 2)), dt = f / sr; p += dt; if (p >= 1) { p -= 1; s2 ^= 1; }
               a += ((on ? x.v * (0.78 + 0.22 * Math.sin(Math.PI * u ** 0.7)) : 0) - a) * (1 - Math.exp(-1 / ((on ? 0.030 : 0.11) * sr))); am[i + L] = a;
               const g = x.grit || 0, src = saw(p, dt) * (1 - g * 0.55 * s2) + (r() * 2 - 1) * (0.10 + 0.25 * g); lp += 0.24 * (src - lp); y[i + L] = lp;
-              if (!(i & 31)) { const V = VOW[x.w], W = ns[k + 1] ? VOW[ns[k + 1].w] : VOW[x.w === 'm' ? 'm' : 'u'], z = ease(cl((u - 0.55) / 0.45)) * 0.6, e = (i + L) >> 5; for (let q = 0; q < 3; q++) { F[q][e] = Math.max(mix(V[q], W[q], z) * form, q ? 0 : f * 1.02); Gs[q][e] = mix(V[q + 3], W[q + 3], z); } }
+              if (!(i & 31)) { const V = VOW[x.w], W = ns[k + 1] ? VOW[ns[k + 1].w] : VOW[x.w === 'm' ? 'm' : 'u'], z = ease(cl((u - 0.55) / 0.45)) * 0.6, e = (i + L) >> 5; for (let q = 0; q < 3; q++) { F[q][e] = Math.max(mix(V[q], W[q], z) * form * kid, q ? 0 : f * 1.02); Gs[q][e] = mix(V[q + 3], W[q + 3], z); } }
             }
             const out = A(N), last = (N >> 5); for (let q = 0; q < 3; q++) { const b = y.slice(); svf(b, 'bp', t => F[q][Math.min(last, t * sr >> 5)] || 500, [7, 9, 11][q]); for (let i = 0; i < N; i++) out[i] += b[i] * Gs[q][Math.min(last, i >> 5)]; } for (let i = 0; i < N; i++) out[i] = Math.tanh((out[i] * 1.5 + y[i] * 0.10) * am[i] * 1.5); put(o, out, 0, h ? 0.62 : who ? 0.42 : 0.72, pan);
           }

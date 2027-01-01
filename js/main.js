@@ -93,6 +93,8 @@
   if (riddle >= 0 && pack) AK.Deals.set(AK.Levels[riddle].focus.id, pack, ask('won', 99) || 1);
   // ?ship=ghost — «Корабли» начнутся с этого: freighter, arsenal, ironclad, hive, ghost, liner, swing (fleet.js)
   AK.Fleet.first = AK.Fleet.NAMES.find(k => k === new URLSearchParams(location.search).get('ship')) || null;
+  // ?ship=hive&zone=lungs — живой корабль сразу с этой части тела: stomach, brood, lungs, heart, brain (body.js)
+  const organ = AK.Body.ZONES.find(k => k === new URLSearchParams(location.search).get('zone')) || null, inside = organ && organ !== 'skin' ? { ship: 'hive', zone: organ } : null;
   // ?event=whale — уровень, где вот-вот случится это событие моря (events.js)
   const event = AK.Events.KINDS.find(k => k === new URLSearchParams(location.search).get('event'));
   if (event) AK.Events.only = event;
@@ -248,9 +250,10 @@
       if (G.disco) { if (result) save('disco' + LEFT, globe = null); AK.Disco.from = globe; } // тот же шар
       const hewn = !result && (G.geode ? rock : G.disco && globe);
       if (G.cav) AK.Cavalry.from = act; // ещё раз — с того же выхода
+      const part = AK.Body.from = AK.Body.saved(m); // живой корабль — с той же части тела
       if (result && G.cav) save('wave', wave = 0);
-      $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor || act || hewn ? 'CONTINUE' : 'TRY AGAIN');
-      $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : act ? T('Wave {0}', act + 1) : hewn ? T('Opened {0} %', Math.round(hewn.done * 100)) : m || G.challenge ? '' : T('Level {0}', level);
+      $('againText').textContent = T(next ? 'NEXT PUZZLE' : floor || act || hewn || part ? 'CONTINUE' : 'TRY AGAIN');
+      $('againLevel').textContent = floor ? T('Floor {0}', floor.floor + 1) : act ? T('Wave {0}', act + 1) : hewn ? T('Opened {0} %', Math.round(hewn.done * 100)) : part ? AK.Body.title(part.zone) : m || G.challenge ? '' : T('Level {0}', level);
       afterWin = next;
       $('fresh').hidden = !result?.par; // ту же головоломку — уже в новой раздаче
       // Вторая попытка за рекламу — раз за игру и только если реклама вообще бывает
@@ -956,7 +959,7 @@
   $('options').addEventListener('click', () => showSettings());
   $('goClassic').addEventListener('click', () => start('classic'));
   $('newGame').addEventListener('click', () => start('classic', null));
-  $('goMine').addEventListener('click', () => start('mine'));
+  $('goMine').addEventListener('click', () => { AK.Body.from = inside; start('mine'); });
   $('again').addEventListener('click', () => { if (!tooSoon()) again(); });
   $('fresh').addEventListener('click', () => { if (!tooSoon()) again(true); });
   $('revive').addEventListener('click', () => { if (!tooSoon()) revive(); });

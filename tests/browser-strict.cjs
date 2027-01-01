@@ -1,5 +1,5 @@
 'use strict';
-// node tests/browser-strict.cjs — вся игра (PART=ships, seas или puzzles — часть) на «строгой» видеокарте. Здесь рисует процессор: синус у него точный, а степень и корень от чуть
+// node tests/browser-strict.cjs — вся игра (PART=ships, body, seas или puzzles — часть) на «строгой» видеокарте. Здесь рисует процессор: синус у него точный, а степень и корень от чуть
 // отрицательного числа сходят с рук. У телефонов не так: синус бывает −1,0005, pow от отрицательного — «не число» (NaN), и одна такая точка
 // через свечение заливала чёрным весь экран (так было с «Инкубатором»). Тест подменяет sin, cos, pow и sqrt в каждом шейдере на телефонные,
 // а «не число» красит пурпуром — и ищет пурпур на холсте: во всех морях, боях, головоломках и на всех кораблях.
@@ -45,6 +45,11 @@ withBrowser('strict' + PART, '/index.html', async ({ tab, evaluate, ready, sleep
     if (name === 'hive') await hive();
     await check('корабль ' + name, 6, 4); await evaluate('AK.G.mine.scroll = AK.G.T - 60 - AK.G.mine.hullTop'); await check('рубка ' + name, 1); await evaluate('AK.G.mine.scroll = AK.G.T + 10 - AK.G.mine.hullTop'); await check('бой ' + name, 3);
   }
+  // части тела «Инкубатора»: свои стены, спазм, личинка на ране, лёгкие на вдохе и после удара (js/body.js)
+  if (part('ships') || PART === 'body') { await hive(); for (let k = 0; k < 150 && !await evaluate('see(0.02, 1), AK.R.bodyWalls()'); k++) await sleep(100); assert.ok(await evaluate('AK.R.bodyWalls()'), 'стены тела приехали'); for (const zone of await evaluate("AK.Body.ZONES.slice(1)")) {
+    await evaluate(`AK.Body.from = { ship: 'hive', zone: '${zone}' }; AK.play('mine', { seed: 4, level: 1, score: 0, lives: 3 }); AK.G.mine.scroll += 110`);
+    await evaluate("(() => { const G = AK.G, o = G.mine.body; o.cramp.wait = 0; o.cramp.t = 1; for (const k of G.bricks) { if (k.alive && k.flesh && k.maxHp > 1) { AK.Flesh.hurt(G, k, k.x, k.y, 0, 1, { pan: () => 0, sfx() {}, crack() {} }); k.hp = k.maxHp - 1; } k.due = 0.4; k.healed = 1; } })()"); await check('тело: ' + zone, 5, 3); }
+    await evaluate('AK.Body.from = null'); }
   if (part('seas')) for (let level = 1; level < 41; level += 3) { await evaluate(`AK.play('classic', { seed: 7, level: ${level}, score: 0, lives: 3 })`); await check('уровень ' + level, 3); }
   if (part('seas')) for (const kind of await evaluate('Object.keys(AK.Boss.KINDS)')) { await evaluate(`AK.Boss.only = '${kind}'; AK.play('classic', { seed: 7, level: 4, score: 0, lives: 3 })`); await check('босс ' + kind, 9); }
   await evaluate('AK.Boss.only = null');

@@ -1326,6 +1326,13 @@
     chew: [3, () => wet(0.20, { slop: [[0, 0.15, [300, 880], [520, 1150], 60, 1.6]], bub: [[9, 0, 0.14, 170, 480, 0.4]], thud: [120, 70, 0.03, 0.5] })],                                          // жуёт
     rip: [2, () => wet(0.95, { thud: [150, 44, 0.08, 1], slop: [[0, 0.30, [1000, 1800], [420, 900], 85, 2.1], [0.10, 0.80, [480, 900], [190, 460], 30, 1.3]], bub: [[20, 0.05, 0.85, 110, 560, 0.5, -0.4]] })],                // пуповина рвётся
     moan: [2, () => wet(1.9, { thud: [84, 50, 0.30, 0.7], slop: [[0, 1.8, [230, 560], [118, 350], 13, 1.4]], bub: [[14, 0.3, 1.7, 66, 170, 0.35, -0.5]] })],                                                         // орган стонет
+    // путешествие внутрь тела (body.js)
+    cramp: [2, () => wet(2.4, { thud: [62, 40, 0.5, 0.5], slop: [[0, 1.5, [150, 360], [300, 760], 12, 1.3], [1.35, 2.3, [700, 1300], [200, 520], 26, 2.0]], bub: [[26, 0.1, 1.5, 58, 210, 0.55, 0.7], [18, 1.4, 2.2, 120, 420, 0.4, -0.6]] })],  // желудок сводит: нарастает и отпускает
+    squelch: [2, () => wet(0.9, { thud: [130, 46, 0.11, 1], slop: [[0, 0.5, [480, 1150], [190, 520], 40, 2.2]], bub: [[26, 0, 0.7, 90, 420, 0.6, -0.5]] })],                                                    // стенка надавила
+    hatch: [3, () => wet(0.7, { thud: [210, 90, 0.03, 0.5], slop: [[0, 0.16, [1100, 1900], [500, 1000], 90, 1.8], [0.14, 0.62, [520, 1000], [300, 760], 34, 1.1]], bub: [[14, 0.05, 0.6, 260, 760, 0.5, 0.3]] })],                      // яйцо лопнуло, вылезает
+    squash: [3, () => wet(0.34, { thud: [190, 70, 0.04, 0.8], slop: [[0, 0.20, [1000, 1900], [360, 820], 80, 2.2]], bub: [[12, 0, 0.22, 240, 820, 0.5, -0.6]] })],                                                        // раздавили личинку
+    knit: [3, () => wet(0.42, { slop: [[0, 0.36, [620, 1300], [820, 1500], 60, 0.7]], bub: [[11, 0, 0.34, 420, 900, 0.5, 0.8]] })],                                                                                        // штопает рану
+    wheeze: [3, () => wet(0.9, { slop: [[0, 0.8, [680, 1500], [320, 820], 24, 1.7]], bub: [[9, 0.05, 0.6, 180, 420, 0.25, -0.5]] })],                                                                                      // лёгкое проткнули
     plip: [4, () => wet(0.16, { bub: [[1, 0, 0.001, 420, 760, 1], [2, 0.03, 0.09, 500, 980, 0.35]] })],
   };
   const pots = {};
@@ -1343,6 +1350,15 @@
   A.rip = pan => { if (!A.ready || !gate('rip', 0.15)) return; ladle('rip', pan, 0.62); press(ctx.currentTime, 0.25); };
   A.moan = pan => { if (A.ready && gate('moan', 0.5)) ladle('moan', pan, 0.34, { top: 1100 }); };
   A.gash = (pan, v = 1) => { if (A.ready && gate('gash', 0.05)) ladle('splat', pan, 0.40 * v, { rate: 0.82 }); };                 // рана на сосуде
+  A.cramp = pan => { if (A.ready && gate('cramp', 1)) ladle('cramp', pan, 0.50, { top: 1500 }); };
+  A.squelch = pan => { if (A.ready && gate('squelch', 0.3)) ladle('squelch', pan, 0.52); };
+  A.hatch = pan => { if (A.ready && gate('hatch', 0.2)) ladle('hatch', pan, 0.42); };
+  A.squash = pan => { if (A.ready && gate('squash', 0.05)) ladle('squash', pan, 0.46); };
+  A.knit = pan => { if (A.ready && gate('knit', 0.2)) ladle('knit', pan, 0.16, { top: 1800 }); };
+  A.wheeze = pan => { if (A.ready && gate('wheeze', 0.06)) { ladle('wheeze', pan, 0.30); ladle('splat', pan, 0.16, { rate: 1.1 }); } };
+  A.gullet = pan => { if (!A.ready || !gate('gullet', 1)) return; for (let i = 0; i < 5; i++) ladle('slurp', pan, 0.16 + 0.03 * i, { rate: 0.95 - 0.11 * i, t: i * 0.11, top: 1400 }); };                    // корабль сглотнул: дальше — другая часть тела
+  A.bellows = (pan, inhale) => { if (A.ready && gate('bellows', 1)) noise({ f: inhale ? 380 : 760, f2: inhale ? 900 : 260, q: 1.1, a: 0.7, d: 1.3, vol: 0.10, pan }); };                                           // вдох и выдох, когда музыка выключена
+  A.peep = (pan, v = 1) => { if (!A.ready || !gate('peep', 0.15)) return; const t = ctx.currentTime; for (let i = 0; i < 3; i++) tone({ t: t + i * 0.07 + 0.02 * Math.random(), f: 720 + 160 * Math.random(), f2: 980, glide: 0.04, d: 0.05, vol: 0.05 * v, type: 'triangle', lp: 1500, pan }); }; // зародыш пищит
   A.chew = pan => { if (A.ready && gate('chew', 0.08)) ladle('chew', pan, 0.30); };
   // Кость: сухой стук, чем ближе к концу, тем ниже; сломалась — хруст
   A.bone = (pan, left = 2) => { if (!A.ready || !gate('bone', 0.05)) return; const t = ctx.currentTime, f = 250 + 45 * left; clack(t, f, 0.50, pan); tone({ f: f * 1.72, f2: f * 1.6, glide: 0.05, d: 0.07, vol: 0.13, type: 'triangle', lp: 1500, pan }); noise({ t: t + 0.02, f: 900, f2: 520, q: 2, d: 0.05, vol: 0.10, pan }); };

@@ -7,10 +7,11 @@
   const { R, U } = AK, { clamp, TAU, lerp, smooth } = U, M = AK.FleshGL.M;
   const Z = AK.FleshDraw = {};
   const own = (i, k) => U.hash(i, k, 53), fract = x => x - Math.floor(x);
-  const GOO = [0.34, 0.90, 0.13], BILE = [0.78, 0.82, 0.18], BLOOD = [0.74, 0.035, 0.045], MEAT = [0.62, 0.20, 0.30], DEAD = [0.30, 0.10, 0.17], WORM = [0.98, 0.72, 0.52], HORN = [0.085, 0.040, 0.075];
+  const GOO = [0.34, 0.90, 0.13], BILE = [0.78, 0.82, 0.18], BLOOD = [0.74, 0.035, 0.045], MEAT = [0.62, 0.20, 0.30], DEAD = [0.30, 0.10, 0.17], WORM = [1.0, 0.92, 0.80], PUS = [0.92, 0.90, 0.62], HORN = [0.085, 0.040, 0.075];
   const on = (k = 0.94, x = 0, y = 0) => { R.meat(true); R.lit(R.gi ? k : 0, x, y, 1); }, flat = () => R.lit(0), off = () => { R.meat(false); flat(); };
   const tint = (c, k, a = 0) => R.tint(c[0] * k, c[1] * k, c[2] * k, a);
   Z.off = off;
+  Z.kit = { on, flat, off, tint, own, fract, WORM, get strand() { return strand; }, get glob() { return glob; } }; // для body-draw.js
 
   // ---------- Слизь ----------
   const pts = new Float32Array(360);
@@ -36,7 +37,7 @@
   };
   // Возвращает, сколько точек; сами они — в V
   function form(k, t, show) {
-    const v = fine(k), n = v.length / 2, j = AK.Flesh.soft(k) ? k.jelly : null, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = !AK.Flesh.soft(k) ? 0 : k.tissue === 'meat' ? 0.045 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null;
+    const v = fine(k), n = v.length / 2, j = AK.Flesh.soft(k) ? k.jelly : null, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = !AK.Flesh.soft(k) ? 0 : k.tissue === 'air' ? 0.055 * (k.air || 0) : k.tissue === 'meat' ? 0.045 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null;
     for (let i = 0; i < n; i++) {
       let x = v[i * 2], y = v[i * 2 + 1], q = 1 + b;
       if (u) { const l = Math.hypot(x, y) || 1, e = (x * cd + y * sd) / l; q += u * (2 * e * e - 1); }
@@ -57,12 +58,14 @@
     on();
     if (f === 'sac' || f === 'egg') {
       const q = k.pod, sw = clamp(-(q ? q.vx : 0) * 0.004 + (j ? j.v * 0.05 : 0), -0.4, 0.4) + 0.05 * Math.sin(t * 2.1 + k.phase);
-      R.tint(fract(k.phase * 0.37 + k.bx * 0.013), 0.5 + 0.5 * sw, f === 'egg' ? 0.16 : 0.42, Math.max(k.flash, 0.5 * press));
-      R.meatPoly(f === 'egg' ? M.EGG : M.SAC, V, n, null, k.x, k.y, 0, 0, k.rad * 0.93);
+      R.tint(fract(k.phase * 0.37 + k.bx * 0.013), 0.5 + 0.5 * sw, f === 'egg' ? 0.16 + 0.84 * (k.ripe || 0) : 0.42, Math.max(k.flash, 0.5 * press));
+      R.meatPoly(f === 'egg' ? M.EGG : M.SAC, V, n, null, k.x, k.y, 0, 0, k.rad * (0.93 - 0.16 * hurt));
+      if (hurt > 0) for (const d of [-0.34, 0.06, 0.40]) { const [x, y] = AK.Flesh.at(k, d * k.ex, k.ey * 0.72); strand(x, y, x + 2 * Math.sin(t + d * 9), y + 20 + 9 * Math.sin(t * 1.3 + d * 20), 3.2, { drop: 1.6, seed: fract(k.phase + d + 1), c: BILE }); } // помята и течёт
     } else if (f === 'eye') look(g, k, V, n, k.x, k.y, k.rad * 0.95, t, Math.max(press, k.flash > 0.3 ? 1 : 0), hurt);
     else if (f === 'tooth') { tint(k.color, 0.92, 1); R.meatPoly(M.TOOTH, V, n, fine(k), k.x, k.y, k.phase * 83, k.phase * 137, 0); } else if (k.tissue === 'bone') {
       const e = 1 + 0.7 * k.flash; tint(k.color, e); R.meatPoly(M.BONE, V, n, fine(k), k.x, k.y, k.phase * 83, k.phase * 137, 0); if (k.cracks.length) { off(); R.lit(R.gi ? 0.9 : 0, 0, 0, 1); AK.HurtDraw.fissures(k, show); flat(); }
     } else {
+      if (k.tissue === 'air') { lobe(k, n, hurt); return true; }
       const T = k.tissue, w = k.wounds && k.wounds[k.wounds.length - 1], torn = T === 'slime' ? Math.max(0, 1 - k.hp / (k.maxHp - 1)) : hurt; let x = 0, y = 0;
       if (w && torn > 0) { [x, y] = AK.Flesh.at(k, w[0], w[1]); x = (x - k.x) / k.rad; y = (y - k.y) / k.rad; const l = Math.hypot(x, y); if (l > 0.45) { x *= 0.45 / l; y *= 0.45 / l; } }
       const b = beatOf(k, t), c = k.color, e = 1 + 0.9 * k.flash; on(0.94, x * 7, y * 7); R.tint(c[0] * e, c[1] * e, c[2] * e, torn > 0 && T !== 'mouth' ? 0.62 + 0.55 * torn : 0);
@@ -75,6 +78,12 @@
     }
     return true;
   };
+  // Доля лёгкого: на вдохе раздувается и светится, от удара вспыхивает
+  function lobe(k, n, hurt) {
+    const w = k.wounds && k.wounds.at(-1), lit = Math.min(1.1, 0.46 * (k.air || 0) ** 1.4 + 1.0 * (k.lamp || 0) ** 2); let x = 0, y = 0; if (w && hurt > 0) { [x, y] = AK.Flesh.at(k, w[0], w[1]); x = clamp((x - k.x) / k.rad, -0.5, 0.5); y = clamp((y - k.y) / k.rad, -0.5, 0.5); }
+    on(0.94, x * 7, y * 7); const e = 1 + 0.8 * k.flash; R.tint(1.04 * e, 0.68 * e, 0.76 * e, hurt > 0 ? 0.5 + 0.6 * hurt : 0); R.meatPoly(M.LUNG, V, n, fine(k), k.x, k.y, k.phase * 83, k.phase * 137, lit);
+    if (lit > 0.05) { flat(); R.color(0.12, 0.60, 1, 0.11 * lit, 1); R.soft(k.x, k.y, k.rad * 1.6); }
+  }
   // Слой слизи поверх клетки: толстый, снизу набухает и капает
   function coat(k, n, t) {
     on(); for (let i = 0; i < n; i++) { const x = V[i * 2] - k.x, y = V[i * 2 + 1] - k.y, q = 1.07 + 0.03 * Math.sin(t * 1.3 + x * 0.08 + k.phase); V[i * 2] = k.x + x * q; V[i * 2 + 1] = k.y + y * q + Math.max(0, y) * 0.10 * (1 + 0.5 * Math.sin(x * 0.13 + k.phase * 4 + t * 0.5)); }
@@ -237,9 +246,10 @@
     const m = g.mine, K = AK.Fleet.KINDS[m.name], heart = m.pods.find(q => q.beat !== undefined && q.mode !== 'over'), P = AK.Flesh.pulse, beat = (heart ? 1 : 0.7) * Math.exp(-P.since * 4.5), alarm = m.phase === 'boss' ? 1 : 0;
     calm += (alarm - calm) * 0.05; balls.fill(0);
     g.balls.slice(0, 3).forEach((b, i) => { if (!b.grip?.hide) balls.set([b.x, b.y, g.ablaze(b) ? 1.5 : 1], i * 3); });
-    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: P.breath * 0.95, skin: K.hull, balls }); });
+    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: P.breath * 0.95, skin: K.hull, balls, zones: AK.BodyDraw.zones(i ? m.old : m.body), cramp: AK.BodyDraw.cramp(i ? null : m.body) }); });
     const top = m.hullTop + m.scroll, bow = m.bow + m.scroll;
     if (bow < -40) return;
+    AK.BodyDraw.under(g, t);
     worms(g, m, t, top, bow);
     // огромный глаз вместо рубки
     const ey = top + AK.Mine.BRIDGE_H / 2; if (ey > -140 && m.phase !== 'sink') { on(); if (m.phase === 'ship') look(g, eyeOf, null, 0, 360, ey, 104, t, 0, 0); else socket(360, ey, t); }
@@ -272,8 +282,8 @@
   // ---------- Жижа, нити, шипение ----------
   Z.over = (g, t) => {
     const f = g.mine.flesh, live = AK.Fleet.KINDS[g.mine.name].live;
-    if (live) nerves(g, t);
-    for (const q of f.fizz) { const a = 1 - q.t / 1.8; const c = q.c === 2 ? BLOOD : GOO; flat(); R.color(c[0], c[1], c[2], 0.24 * a, 1); R.soft(q.x, q.y + 8, 20 + 22 * q.t); on(); for (let i = 0; i < 4; i++) { const u = fract(q.t * 1.4 + own(i, 61)); glob(q.x + (own(i, q.r * 99 | 0) - 0.5) * 30, q.y + 16 * (1 - u) + 1, (1.4 + 2.4 * u) * Math.min(1, a * 2), 0, 1, 1, c, 0.8 * (1 - u * u)); } }
+    if (live) { nerves(g, t); AK.BodyDraw.over(g, t); }
+    for (const q of f.fizz) { const a = 1 - q.t / 1.8; const c = q.c === 2 ? BLOOD : q.c === 3 ? PUS : GOO; flat(); R.color(c[0], c[1], c[2], 0.24 * a, 1); R.soft(q.x, q.y + 8, 20 + 22 * q.t); on(); for (let i = 0; i < 4; i++) { const u = fract(q.t * 1.4 + own(i, 61)); glob(q.x + (own(i, q.r * 99 | 0) - 0.5) * 30, q.y + 16 * (1 - u) + 1, (1.4 + 2.4 * u) * Math.min(1, a * 2), 0, 1, 1, c, 0.8 * (1 - u * u)); } }
     if (f.smears.length || f.threads.length || f.goo.length) on();
     for (const s of f.smears) { const a = clamp((7 - s.t) * 0.7, 0, 1), x = s.x; strand(x, s.y0, x, s.y, s.w, { thin: 0.35, drop: 1.25, a: a * 0.95, seed: s.p }); }
     for (const s of f.threads) {
@@ -281,7 +291,7 @@
       if (!s.snap) strand(s.x, s.y, s.ex, s.ey, s.w * 1.25 * (1 - 0.5 * Math.min(1, l / 130)), { sag: Math.min(18, l * 0.13), thin: 0.6, seed: fract(s.w) }); else { const u = 1 - s.snap / 0.3; if (u > 0) { strand(s.x, s.y, lerp(s.x, s.ex, 0.34 * u), lerp(s.y, s.ey, 0.34 * u) + 10 * (1 - u), s.w, { drop: 1.3, seed: fract(s.w) }); } }
     }
     for (const d of f.goo) {
-      const v = Math.hypot(d.vx, d.vy) || 1, r = d.r * Math.min(1, d.t * 12 + 0.4); glob(d.x, d.y, r, d.vx / v, d.vy / v, 1 + Math.min(1.1, v * 0.0015), d.c ? d.c === 2 ? BLOOD : BILE : GOO);
+      const v = Math.hypot(d.vx, d.vy) || 1, r = d.r * Math.min(1, d.t * 12 + 0.4); glob(d.x, d.y, r, d.vx / v, d.vy / v, 1 + Math.min(1.1, v * 0.0015), [GOO, BILE, BLOOD, PUS, [0.45, 0.72, 0.95]][d.c | 0]);
       if (d.grub) grub(d.x, d.y, t, d.grub);
     }
     flat();
@@ -291,15 +301,16 @@
     off();
   };
   // Личинка из яйца: извивается
-  function grub(x, y, t, p) { const n = 7, a = p * TAU + 2.2 * Math.sin(t * 3 + p * 9); let b = a, px = x - 11 * Math.cos(a), py = y - 11 * Math.sin(a); for (let i = 0; i < n; i++) { const u = i / (n - 1); pts[i * 3] = px; pts[i * 3 + 1] = py; pts[i * 3 + 2] = (2 + 3.4 * Math.sin(Math.PI * (0.18 + 0.72 * u))) * (1 + 0.12 * (i % 2)); b = a + 1.2 * Math.sin(t * 13 + i * 0.9 + p * 9); px += 3.8 * Math.cos(b); py += 3.8 * Math.sin(b); } tint(WORM, 1.05); R.meatStrip(M.FLESH, pts, n, p * 200); }
+  function grub(x, y, t, p) { const n = 7, a = p * TAU + 2.2 * Math.sin(t * 3 + p * 9); let b = a, px = x - 11 * Math.cos(a), py = y - 11 * Math.sin(a); for (let i = 0; i < n; i++) { const u = i / (n - 1); pts[i * 3] = px; pts[i * 3 + 1] = py; pts[i * 3 + 2] = (2 + 3.4 * Math.sin(Math.PI * (0.18 + 0.72 * u))) * (1 + 0.12 * (i % 2)); b = a + 1.2 * Math.sin(t * 13 + i * 0.9 + p * 9); px += 3.8 * Math.cos(b); py += 3.8 * Math.sin(b); } tint(WORM, 1); R.meatStrip(M.WORM, pts, n, 0, 4.5, true); }
   // Светятся мешки, раны, сердце, глаза и капли — живое видно и в тени
   Z.gi = (g, t) => {
     for (const k of g.bricks) {
       if (!k.alive || !k.flesh) continue;
       const f = k.flesh;
-      if (f === 'sac' || f === 'egg') { const q = (f === 'sac' ? 0.66 : 0.34) * (1 + k.flash); R.color(k.color[0] * q, k.color[1] * q, k.color[2] * q, 1); R.disc(k.x, k.y + k.rad * 0.2, k.rad * 0.5); } else if (f === 'heart') { const b = beatOf(k, t); R.color(0.18 + 0.75 * b, 0.03 + 0.06 * b, 0.03, 1); R.disc(k.x, k.y, k.rad * 0.42); } else if (k.tissue === 'nerve') { const b = 0.5 + 0.12 * Math.sin(t * 4 + k.phase) + 1.5 * (k.spark || 0); R.color(0.22 * b, 0.42 * b, b, 1); R.disc(k.x, k.y, k.rad * 0.36); } else if (k.hp < k.maxHp && k.tissue !== 'bone') { R.color(0.13, 0.34, 0.05, 1); R.disc(k.x, k.y, k.rad * 0.22); }
+      if (f === 'sac' || f === 'egg') { const q = (f === 'sac' ? 0.66 : 0.34) * (1 + k.flash); R.color(k.color[0] * q, k.color[1] * q, k.color[2] * q, 1); R.disc(k.x, k.y + k.rad * 0.2, k.rad * 0.5); } else if (f === 'heart') { const b = beatOf(k, t); R.color(0.18 + 0.75 * b, 0.03 + 0.06 * b, 0.03, 1); R.disc(k.x, k.y, k.rad * 0.42); } else if (k.tissue === 'nerve') { const b = 0.5 + 0.12 * Math.sin(t * 4 + k.phase) + 1.5 * (k.spark || 0); R.color(0.22 * b, 0.42 * b, b, 1); R.disc(k.x, k.y, k.rad * 0.36); } else if (k.tissue === 'air') { const e = 0.10 + 0.55 * (k.air || 0) ** 1.4 + 1.3 * (k.lamp || 0) ** 2; R.color(0.12 * e, 0.48 * e, 0.85 * e, 1); R.disc(k.x, k.y, k.rad * 0.6); } else if (k.hp < k.maxHp && k.tissue !== 'bone') { R.color(0.13, 0.34, 0.05, 1); R.disc(k.x, k.y, k.rad * 0.22); }
     }
-    for (const d of g.mine.flesh.goo) if (d.r > 4 && d.c !== 2) { R.color(0.22, 0.5, 0.08, 1); R.disc(d.x, d.y, d.r * 0.8); }
+    AK.BodyDraw.gi(g, t);
+    for (const d of g.mine.flesh.goo) if (d.r > 4 && !(d.c > 1)) { R.color(0.22, 0.5, 0.08, 1); R.disc(d.x, d.y, d.r * 0.8); }
   };
   // Поверх ракетки: плёнка и потёки
   Z.paddle = (g, t) => {

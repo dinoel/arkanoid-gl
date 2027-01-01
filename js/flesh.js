@@ -169,6 +169,7 @@
       const [lx, ly] = local(k, x, y), u = 1 - k.hp / k.maxHp; (k.wounds || (k.wounds = [])).push([clamp(lx, -k.ex, k.ex) * 0.72, clamp(ly, -k.ey, k.ey) * 0.86, rand(0.8, 1.25)]); if (k.wounds.length > 9) k.wounds.shift();
       F.bleed(G, x, y, Math.round(5 + 7 * u), 0.55 + 0.2 * u, nx * 260, ny * 260); api.sfx('gash', pan, 0.6 + 0.5 * u); return;
     }
+    if (k.tissue === 'air') { k.lamp = 1; (k.wounds || (k.wounds = [])).push([...local(k, x, y).map(v => v * 0.8), rand(5, 8)]); if (k.wounds.length > 4) k.wounds.shift(); F.spill(G, x, y, 3, 0.35, nx * 260, ny * 260, 4); api.sfx('wheeze', pan); return; } // лёгкое вспыхнуло и зашипело
     if (k.tissue === 'bone') { api.crack(k, x, y); api.sfx('bone', pan, k.hp); return; }
     if (k.coat) { k.coat = 0; F.spill(G, k.x, k.y, 12, 0.75, nx * 200, ny * 200); api.sfx('squish', pan, 1.1); return; } // слетел только слой слизи
     const [lx, ly] = local(k, x, y); (k.wounds || (k.wounds = [])).push([lx * 0.8, ly * 0.8, rand(5, 8)]); if (k.wounds.length > 4) k.wounds.shift();
@@ -177,18 +178,18 @@
   F.burst = (G, k, vx, vy, quiet, api) => {
     const f = G.mine && G.mine.flesh; if (!f) return;
     const sac = k.tissue === 'bubble', dry = k.tissue === 'bone' || k.tissue === 'tooth', size = clamp(k.rad / 50, 0.5, 1.8);
-    F.spill(G, k.x, k.y, Math.round((sac ? 26 : dry ? 2 : 6) * size), sac ? 1 : 0.6, vx, vy, k.flesh === 'egg' ? 1 : 0); if (k.flesh === 'egg') f.goo[f.goo.length - 1].grub = 0.1 + 0.9 * Math.random(); ripple(G, k, sac ? 0.16 : 0.1);
+    F.spill(G, k.x, k.y, k.hatched ? 7 : Math.round((sac ? 26 : dry ? 2 : 6) * size), k.hatched ? 0.5 : sac ? 1 : 0.6, vx, vy, k.flesh === 'egg' ? 1 : k.tissue === 'air' ? 4 : 0); if (k.flesh === 'egg' && !k.hatched) f.goo[f.goo.length - 1].grub = 0.1 + 0.9 * Math.random(); ripple(G, k, sac ? 0.16 : 0.1);
     if (!quiet) api.sfx(k.tissue === 'bone' ? 'boneBreak' : dry ? 'tooth' : sac ? 'sacPop' : 'splat', api.pan(k.x), 1);
-    if (sac) tell(G, 'sac', AK.T('SOMETHING SPILLED'), AK.T('Keep the paddle out of the slime'), api);
+    if (sac && !k.hatched) tell(G, 'sac', AK.T('SOMETHING SPILLED'), AK.T('Keep the paddle out of the slime'), api);
   };
 
   // Пульс и дыхание корабля: ведёт их музыка (trance.js), а выключена она — сами, раз в 1,05 с и раз в 4,2 с. phase — где толчок крови,
-  // since — сколько секунд назад ударило сердце, breath — от −1 (выдохнул) до 1 (вдохнул). Возвращает, ударило ли сейчас
+  // since — сколько секунд назад ударило сердце, breath — от −1 (выдохнул) до 1 (вдохнул), at — 0…1 вдох, 1…2 выдох. Возвращает, ударило ли сейчас
   F.pulse = { phase: 0, since: 9, breath: 0, every: 1.05, n: -1, own: 0 };
   function beat(dt) {
     const p = F.pulse, A = AK.A, m = A.ready && A.playing && A.musicOn ? AK.Trance?.pulse?.() : null; let hit = false;
-    if (m) { hit = m.n !== p.n && m.age < 0.25; p.n = m.n; p.every = clamp(m.every, 0.25, 2); p.since = m.age; p.breath = -Math.cos(Math.PI * m.breath); } else {
-      p.own += dt; p.since += dt; p.every = 1.05; if (p.since >= 1.05) { p.since %= 1.05; hit = true; } p.breath = -Math.cos(TAU * p.own / 4.2);
+    if (m) { hit = m.n !== p.n && m.age < 0.25; p.n = m.n; p.every = clamp(m.every, 0.25, 2); p.since = m.age; p.at = m.breath; p.breath = -Math.cos(Math.PI * m.breath); } else {
+      p.own += dt; p.since += dt; p.every = 1.05; if (p.since >= 1.05) { p.since %= 1.05; hit = true; } p.at = p.own / 2.105 % 2; p.breath = -Math.cos(Math.PI * p.at);
     }
     p.phase += TAU * dt / p.every; if (hit) { const off = p.phase - Math.round(p.phase / TAU) * TAU; p.phase -= off * 0.6; }
     p.sung = !!m; return hit;

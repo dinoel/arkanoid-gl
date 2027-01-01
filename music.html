@@ -65,8 +65,8 @@
 <script src="js/score.js?v=df74dbec"></script>
 <script src="js/orchestra.js?v=cf17d466"></script>
 <script src="js/music.js?v=647539e2"></script>
-<script src="js/audio.js?v=eb2589dc"></script>
-<script src="trance/trance.js?v=34b5fa67"></script>
+<script src="js/audio.js?v=4f21a082"></script>
+<script src="trance/trance.js?v=5d655549"></script>
 <script>
 'use strict';
 (function () {
@@ -77,8 +77,8 @@
     ['Ночной океан', '«Последний рассвет»', 'аплифтинг, си минор']];
   const BOSSES = ['Огненный змей', 'Корабль-призрак', 'Лунная медуза', 'Штормовой скат', 'Лавовый феникс', 'Железный колосс', 'Заводной наутилус', 'Пушечная горгона', 'Глубинный удильщик', 'Чёрное солнце'];
   const OTHER = [['menu', 'Меню', 'главная тема'], ['puzzle', 'Головоломки', 'спокойно, думается'], ['ships', 'Падающие корабли', 'матросская песня'], ['geode', 'Спящий в камне', 'растёт с каждым уровнем'], ['awake', 'Конёк проснулся', 'играет один раз'], ['disco', 'Последний танец', 'призрачный вальс со старой пластинки, растёт вместе с дырой'], ['dawn', 'Лайнер всплыл', 'играет один раз'], ['win', 'Босс побеждён', 'играет один раз'], ['over', 'Конец игры', 'играет один раз']];
-  const HIVE = [['all', 'Целиком', 'от кожи до смерти, пять с половиной минут'], ['skin', 'Кожа и кишки', 'сердце, капли, урчит живот'], ['heart', 'Сердце', 'колыбельная целиком'], ['nerve', 'Нервы', 'сердце сорвано: вдох, пустота и паника'], ['boss', 'Глаз и бой', 'пульс учащается — и крик'], ['death', 'Смерть', 'сердце сбивается и встаёт']];
-  const PART = { womb: 'утроба', skin: 'кожа', gut: 'кишки', heart: 'сердце', gasp: 'вдох', nerve: 'нервы', hold: 'глаз открывается', fight: 'бой', rage: 'ярость', panic: 'паника', death: 'смерть', intro: 'вступление', groove: 'грув', break: 'брейкдаун', build: 'подъём', drop: 'дроп', peak: 'кульминация' };
+  const HIVE = [['all', 'Целиком', 'от кожи до смерти, шесть с половиной минут'], ['skin', 'Кожа', 'сердце, капли'], ['stomach', 'Желудок', 'урчит, хлюпает, капает кислота'], ['brood', 'Кладка', 'мать поёт — яйца повторяют'], ['lungs', 'Лёгкие', 'темно, вдох и выдох, шёпот'], ['heart', 'Сердце', 'колыбельная целиком'], ['nerve', 'Нервы', 'сердце сорвано: вдох, пустота и паника'], ['boss', 'Глаз и бой', 'пульс учащается — и крик'], ['death', 'Смерть', 'сердце сбивается и встаёт']];
+  const PART = { womb: 'утроба', skin: 'кожа', gut: 'желудок', brood: 'кладка', lungs: 'лёгкие', heart: 'сердце', gasp: 'вдох', nerve: 'нервы', hold: 'глаз открывается', fight: 'бой', rage: 'ярость', panic: 'паника', death: 'смерть', intro: 'вступление', groove: 'грув', break: 'брейкдаун', build: 'подъём', drop: 'дроп', peak: 'кульминация' };
   const LAYER = { kick: 'бочка', clap: 'хлопок', hat: 'хэт', ohat: 'открытый хэт', ride: 'райд', perc: 'перкуссия', snare: 'дробь', bass: 'бас', acid: 'кислотная линия', arp: 'арпеджио', pluck: 'щипок', piano: 'рояль',
     lead: 'главный голос', gate: 'рубленые аккорды', pad: 'пэд', str: 'струнные', choir: 'хор' };
   const FLESH = { kick: 'сердце', clap: 'шлепки', hat: 'хлюпанье', ohat: 'личинки', perc: 'кости', snare: 'дробь', bass: 'живот', acid: 'кислота', arp: 'нервы', pluck: 'капли', lead: 'голос матери', gate: 'выкрики', pad: 'лёгкие', str: 'дрожь', choir: 'хор' };
@@ -111,7 +111,7 @@
   }
   setInterval(() => {
     const s = tour && playing ? M.state() : null; if (!s || s.piece !== 'hive' || s.waiting) return; const end = s.bar >= s.len - 1 && s.step > 9;
-    if (s.section === 'gut' && end) { seen.organ = 'heart'; seen.heart = true; } else if (s.section === 'heart' && end) { seen.organ = 'nerve'; seen.heart = false; } else if (s.section === 'nerve' && end) seen.organ = 'hold';
+    const next = { skin: 'stomach', gut: 'brood', brood: 'lungs', lungs: 'heart' }[s.section]; if (next && end) { seen.organ = next; seen.heart = next === 'heart'; } else if (s.section === 'heart' && end) { seen.organ = 'nerve'; seen.heart = false; } else if (s.section === 'nerve' && end) seen.organ = 'hold';
     else if (s.section === 'hold' && s.bar === 5 && s.step > 12) { seen.t = 0; M.scene('hive', { boss: true }); seen.t = 9; } else if (s.section === 'fight' && end) seen.act = 2; else if (s.section === 'rage' && end) seen.act = 3; else if (s.section === 'panic' && end) { tour = false; M.event('bossdie'); }
   }, 60);
 

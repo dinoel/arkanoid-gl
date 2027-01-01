@@ -1236,7 +1236,8 @@ ${AK.FleshGL.LIB}
     flesh.painter.hang(pr.u);
   };
   R.view = () => Array.from(view); // для тестов: где на холсте точка поля
-  R.meatHull = e => { if (!R.fleshReady || !setFrame) return; flush(); e.time = setFrame.time; flesh.painter.hull(e, view, frameShake, u => { setFrame(u); waterUniforms(u); }); gl.useProgram(pMain.p); };
+  R.bodyWalls = () => !!flesh.painter?.walled(); // приехали ли стены желудка, кладки и лёгких
+  R.meatHull = e => { if (!R.fleshReady || !setFrame) return; flesh.painter.walls(); flush(); e.time = setFrame.time; flesh.painter.hull(e, view, frameShake, u => { setFrame(u); waterUniforms(u); }); gl.useProgram(pMain.p); };
 
   R.resize = function (pw, ph) {
     if (!R.ok) return;

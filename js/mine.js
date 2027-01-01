@@ -55,8 +55,9 @@
   // Корабль номер i, низ корпуса — в bow (координаты корабля). name — какой (fleet.js); не сказано — по сиду
   function ship(m, i, bow, name = AK.Fleet.kind(m.seed, i, m.name)) {
     m.ship = i; m.name = name; m.tiers = AK.Fleet.plan(name, m.seed, i); m.laid = 0;
+    if (!i && AK.Body.from) { const at = m.tiers.findIndex(t => t.zone === AK.Body.from.zone); if (at > 0) m.tiers.splice(0, at); } // ещё раз — с той части тела, где проиграл
     m.bow = bow; m.top = bow - BOW_PAD; m.hullTop = m.top - m.tiers.reduce((h, t) => h + t.h, 0) - TOP_PAD - BRIDGE_H;
-    m.pods = []; m.links = []; m.flesh = AK.Flesh.fresh(); m.guns = AK.Guns.fresh();
+    m.pods = []; m.links = []; m.flesh = AK.Flesh.fresh(); m.guns = AK.Guns.fresh(); AK.Body.start(m);
   }
   // Состояние забега — G.mine; phase: ship — спуск, boss — бой у рубки, wreck — босса не стало, fork — выбор следующего,
   // sink — разбитый уходит под воду, следующий опускается
@@ -88,7 +89,7 @@
       fresh.push(k);
     }
     api.markFood(fresh.filter(k => !k.gun && !tier.bricks[fresh.indexOf(k)].beam));
-    for (const p of tier.pods) AK.Pods.make(m, p, fresh, top);
+    for (const p of tier.pods) Object.assign(AK.Pods.make(m, p, fresh, top), { zone: tier.zone, tier: m.laid - 1 });
     m.top = top;
   }
 
@@ -127,8 +128,8 @@
 
   // На корабле-призраке темно: кирпичи помнят свет мяча (lamps.js). Босс и следующий корабль — снова при свете
   function dusk(G) {
-    const m = G.mine, want = m.phase === 'ship' && AK.Fleet.KINDS[m.name].dark && !G.demo;
-    if (want && !G.dark) G.dark = { kind: 'glow', k: 0, flash: 0, t: 0, said: false, off: false };
+    const m = G.mine, want = ((m.phase === 'ship' && AK.Fleet.KINDS[m.name].dark) || AK.Body.dark(m)) && !G.demo;
+    if (want && !G.dark) G.dark = { kind: 'glow', k: 0, flash: 0, t: 0, said: !!m.body, off: false };
     if (G.dark) { G.dark.off = !want; if (!want && G.dark.k <= 0) G.dark = null; }
   }
   // Нижний край кирпича на экране
@@ -214,7 +215,7 @@
         if ((m.wait -= dt) <= 0 && !m.asked && (calm || m.wait < -PATIENCE)) { m.asked = true; if (!api.fork(AK.Fleet.fork(m.seed, m.ship + 1, m.name), name => { m.next = name; })) m.next = AK.Fleet.kind(m.seed, m.ship + 1, m.name); }
         if (m.next) {
           // следующий корабль — над разбитым, через полосу неба; разбитый уходит под воду
-          m.old = { top: m.hullTop, bow: m.bow };
+          m.old = { top: m.hullTop, bow: m.bow, zones: m.body?.zones };
           ship(m, m.ship + 1, m.hullTop - SKY_GAP - m.up, m.next);
           m.phase = 'sink'; if (AK.Fleet.KINDS[m.name].live) AK.Trance?.soon('hive');
         }
@@ -242,6 +243,7 @@
       AK.Pods.step(G, dt, api);
       AK.Guns.step(G, dt, api);
       AK.Flesh.step(G, dt, api);
+      AK.Body.step(G, dt, api);
       dusk(G);
       if ((m.pruneT -= dt) <= 0) { m.pruneT = PRUNE_T; prune(G); }
     },

@@ -135,7 +135,7 @@ self.onmessage = e => {
     if (!S) S = SYN(sr = d.sr);
     let p;
     if (d.code === 'HIVE') {
-      if (typeof HIVE === 'undefined') try { importScripts('../trance/hive.js?v=b74169d4'); } catch (e) { postMessage({ track: d.track, lost: true }); return; } // ноты живого корабля едут, только когда он прилетел
+      if (typeof HIVE === 'undefined') try { importScripts('../trance/hive.js?v=08a541e6'); } catch (e) { postMessage({ track: d.track, lost: true }); return; } // ноты живого корабля едут, только когда он прилетел
       organs ||= HIVE.organs(sr, S); ({ plan: p, jobs } = HIVE.plan(HIVE.compose())); jobs.body = true;
     } else { T = compose(d.code); jobs = []; p = plan(); } // собирает и таблицу кусков
     book.set(d.track, jobs);

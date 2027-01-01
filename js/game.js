@@ -1083,6 +1083,7 @@
       }
       b.vx += ax * h; b.vy += ay * h;
       if (windy && !(b.pierce > 0)) AK.Fan.turn(G, b, h, G.puzzle && !b.precise);
+      if (G.mine?.body && !b.grip) AK.Body.turn(G, b, h);
       if (bends) AK.GeodeTricks.turn(G, b, h);
       if (pit) AK.Disco.turn(G, b, h);
       if (G.magnet > 0.01) magnetTurn(b, h);
@@ -2003,6 +2004,7 @@
     makeBrick,
     markFood,
     sfx, pan,
+    reward(x, y, pts) { if (G.demo) return; G.score += pts; popup(x, pts, 1, [1, 0.95, 0.7], y); },
     crush: k => { crush(k, 400); sparks(k.x, k.y, 8, [1, 0.55, 0.25], 240); },
     surfAt,
     // Кирпич ушёл мимо ракетки в воду: крошится на куски, рыбкам на корм (из золотого — ещё и самородки).

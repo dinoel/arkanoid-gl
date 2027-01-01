@@ -129,9 +129,18 @@
     // глаз: веки и яблоко, которое следит за мячом
     eye: { lugs: TWO, cut: (S, z, g) => { const r = 74 * z, q = 42 * z; S.sac(0, r, q * 0.93, q * 0.93, g, 'eye'); S.collar(S.oval(0, r, q, q, g, 0.01), S.oval(0, r, r * 1.16, r * 0.94, g, 0.07), S.fine ? 9 : 6, g); } },
     // мозг: два полушария и ствол
-    brain: { lugs: [-0.5, 0.5], cut: (S, z, g) => { const w = 54 * z, h = 58 * z, n = Math.max(5, Math.round(3.14 * w * h / (S.C.w * S.C.row * 0.95))); for (const d of [-1, 1]) S.cells(S.oval(d * (w + 1), h, w, h * (0.94 + 0.1 * g()), g, 0.03), n, g, (mid, v) => (mid ? 'heart' : v > 0.7 ? 'low' : v < 0.3 ? 'top' : 'core')); S.sac(2 * z, 2 * h + 17 * z, 20 * z, 21 * z, g, 'rim'); } },
+    // цельный купол с бороздой посередине, внутри несколько нервных узлов; снизу — позвонки ствола, уходят вбок
+    brain: { lugs: [-0.42, 0.42], cut: (S, z, g, d) => { const w = 98 * z, h = 62 * z, n = Math.max(8, Math.round(3.14 * w * h / (S.C.w * S.C.row * 0.92))), lobe = 0.03 * g(); let knots = 2; S.cells(a => { const c = Math.cos(a), s = Math.sin(a), dent = Math.exp(-((c / 0.20) ** 2)) * (s < 0 ? 0.16 : 0.10); return [w * c * (1 + lobe * Math.sin(5 * a)), h + h * s * (1 - dent) * (1 + 0.05 * Math.sin(4 * a + 1))]; }, n, g, (mid, v) => (mid || (v > 0.25 && v < 0.75 && g() < 0.4 && knots-- > 0) ? 'heart' : v > 0.7 ? 'low' : v < 0.3 ? 'top' : 'core'));
+      for (const [x, y, r] of [[4, 131, 21], [16, 158, 18], [34, 181, 15]]) S.sac(x * z * d, y * z, r * z, r * 0.72 * z, g, 'pipe'); } },
     // желудок: прозрачный мешок, под ним кишка
     stomach: { lugs: [-0.34, 0.3], cut: (S, z, g, d) => { const rx = 62 * z, ry = 46 * z, y = ry + 30 * z, n = S.fine || z > 1.3 ? 7 : 5; S.sac(0, y, rx * 0.95, ry * 0.95, g); for (const u of [-1, 1]) S.sac(u * 27 * z * (1 + 0.2 * g()), 15 * z, 19 * z, 16 * z, g, 'top'); S.collar(S.oval(0, y, rx, ry, g, 0), S.oval(0, y, rx + 34 * z, ry + 32 * z, g, 0.02), n * 2, g, a => (Math.sin(a + 0.25 * d) > -0.18 ? (Math.sin(a) > 0.6 ? 'low' : 'rim') : 'none')); } },
+    // большой желудок: сверху пищевод, снизу сбоку — выпуклость, где выход; в середине — мешок с желчью
+    belly: { lugs: [-0.46, 0.40], cut: (S, z, g, d) => { const rx = 88 * z, ry = 62 * z, y = ry + 62 * z, way = d > 0 ? 0.95 : Math.PI - 0.95; S.sac(0, y, rx * 0.88, ry * 0.88, g); for (const [x, v, r, q] of [[-35, 15, 19, 14], [0, 12, 14, 12], [33, 15, 17, 14]]) S.sac(x * z * d, v * z, r * z, q * z, g, 'top');
+      const out = S.oval(0, y, rx + 38 * z, ry + 30 * z, g, 0.02); S.collar(S.oval(0, y, rx, ry, g, 0), a => { const [x, v] = out(a), e = 1 + 0.22 * Math.max(0, Math.cos(a - way)) ** 6; return [x * e, y + (v - y) * e]; }, 11, g); } },
+    // лёгкие: хрящевая трахея сверху, две доли — узкие сверху, широкие снизу, — между ними развилка
+    lungs: { bare: true, lugs: [-0.34, 0.34], cut: (S, z, g) => { const w = 50 * z, h = 84 * z, y = h + 46 * z, x = w + 17 * z, n = Math.max(5, Math.round(3.14 * w * h / (S.C.w * S.C.row * 0.86)));
+      for (let i = 0; i < 3; i++) S.sac(0, (14 + 27 * i) * z, (34 - 3.5 * i) * z, 13 * z, g, 'pipe'); for (const d of [-1, 1]) { S.sac(d * 21 * z, 97 * z, 17 * z, 15 * z, g, 'pipe');
+        S.cells(a => { const c = Math.cos(a), s = Math.sin(a), out = c * d, v = (s + 1) / 2, wide = w * (0.56 + 0.84 * v ** 0.8); return [d * (x - 6 * z + 14 * z * v + out * wide * (out > 0 ? 1.10 : 0.62)), y + h * s * (s > 0 ? 1 - 0.13 * (1 - out) : 1) * (1 + 0.03 * Math.sin(3 * a + d))]; }, n, g, (mid, v) => (mid ? 'heart' : v > 0.8 ? 'low' : v < 0.2 ? 'top' : 'core')); } } },
     // кладка: яйца разной величины, слепленные слизью
     clutch: { lugs: ONE, cut: (S, z, g) => {
       const n = S.fine || z > 1.3 ? 8 : 6, e = Array.from({ length: n }, (_, i) => ({ r: (i ? 24 + 15 * g() : 38) * z * (S.fine ? 0.9 : 1), x: (g() - 0.5) * 60 * z, y: (i ? 40 + 110 * g() : 20) * z }));

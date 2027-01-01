@@ -50,15 +50,19 @@
     win: { parts: [[124, 136], [48, 56]], back: 1 },
   };
   const BARE = { 1: { parts: [[64, 72], [72, 104]], back: 1 }, 2: { parts: [[64, 72], [144, 160], [88, 104]], back: 1 }, 3: { parts: [[64, 72], [160, 176]], back: 1 } };
-  // Части «Инкубатора» (такты — SECS в hive.js). Чего нет в списке stage(), то наступает само: за кожей — кишки, за вдохом — нервы
+  // Части «Инкубатора»: сколько тактов в каждой — как SECS в hive.js (сверяет tests/hive.test.cjs); ниже маршруты — их именами
+  const PARTS = { womb: 8, skin: 16, gut: 24, brood: 16, lungs: 16, heart: 24, gasp: 2, nerve: 24, hold: 8, fight: 16, rage: 16, panic: 16, death: 8 }, FROM = {};
+  { let at = 0; for (const k in PARTS) { FROM[k] = at; at += PARTS[k]; } }
+  const P = (k, a = 0, b = PARTS[k]) => [FROM[k] + a, FROM[k] + b], DROP = FROM.fight * 16; // такты части k с a по b; первый такт боя
   const BODY = {
-    womb: { parts: [[0, 8]], back: 0 }, skin: { parts: [[8, 24], [24, 48]], back: 1 }, heart: { parts: [[48, 72]], back: 0 }, nerve: { parts: [[72, 74], [74, 98]], back: 1 }, hold: { parts: [[98, 104]], back: 0 },
-    act1: { parts: [[98, 106], [106, 122]], back: 1 }, act2: { parts: [[122, 138]], back: 0 }, act3: { parts: [[138, 154]], back: 0 }, death: { parts: [[154, 162], [161, 162]], back: 1 }, // сердце встало — и тишина, пока не придёт следующий корабль
-    bare1: { parts: [[101, 106], [106, 122]], back: 1 }, bare2: { parts: [[101, 106], [122, 138]], back: 1 }, bare3: { parts: [[101, 106], [138, 154]], back: 1 },
+    womb: { parts: [P('womb')], back: 0 }, skin: { parts: [P('skin'), P('gut', 0, 8), P('skin', 8)], back: 1 }, stomach: { parts: [P('gut'), P('gut', 8)], back: 1 }, brood: { parts: [P('brood'), P('brood', 4)], back: 1 }, lungs: { parts: [P('lungs')], back: 0 },
+    heart: { parts: [P('heart')], back: 0 }, nerve: { parts: [P('gasp'), P('nerve')], back: 1 }, hold: { parts: [P('hold')], back: 0 },
+    act1: { parts: [[FROM.hold, FROM.fight + 2], P('fight')], back: 1 }, act2: { parts: [P('rage')], back: 0 }, act3: { parts: [P('panic')], back: 0 }, death: { parts: [P('death'), P('death', 7)], back: 1 }, // сердце встало — и тишина, пока не придёт следующий корабль
+    bare1: { parts: [[FROM.hold + 3, FROM.fight + 2], P('fight')], back: 1 }, bare2: { parts: [[FROM.hold + 3, FROM.fight + 2], P('rage')], back: 1 }, bare3: { parts: [[FROM.hold + 3, FROM.fight + 2], P('panic')], back: 1 },
   };
-  const WAY = ['skin', 'heart', 'nerve', 'hold'];                         // порядок: назад музыка корабля не идёт
+  const WAY = ['skin', 'stomach', 'brood', 'lungs', 'heart', 'nerve', 'hold']; // порядок: назад музыка корабля не идёт
   const EVEN = { break: [0.7, 0.54], build: [0.54, 0.95] }; // тихие части тише громких: на телефоне бочки и баса почти не слышно, и рояль забивал бы дроп
-  const HEAT = { intro: 0.4, groove: 0.6, break: 0.3, build: 0.78, drop: 0.92, peak: 1, outro: 0.4, womb: 0.16, skin: 0.4, gut: 0.6, heart: 0.72, gasp: 0.1, nerve: 0.72, hold: 0.6, fight: 0.92, rage: 0.96, panic: 1, death: 0.2 }; // накал для цветомузыки
+  const HEAT = { intro: 0.4, groove: 0.6, break: 0.3, build: 0.78, drop: 0.92, peak: 1, outro: 0.4, womb: 0.16, skin: 0.4, gut: 0.6, brood: 0.5, lungs: 0.2, heart: 0.72, gasp: 0.1, nerve: 0.72, hold: 0.6, fight: 0.92, rage: 0.96, panic: 1, death: 0.2 }; // накал для цветомузыки
 
   const LAYERS = ['kick', 'clap', 'hat', 'ohat', 'ride', 'perc', 'snare', 'fx', 'bass', 'acid', 'arp', 'pluck', 'piano', 'lead', 'gate', 'pad', 'str', 'choir'];
   const DRUMS = /^(kick|clap|hat|ohat|ride|perc|snare|fx)$/;
@@ -131,7 +135,7 @@
   function hire() {
     const n = (navigator.hardwareConcurrency || 4) > 3 ? 2 : 1;
     for (let i = 0; i < n; i++) {
-      const w = { w: new Worker(new URL('../trance/worker.js?v=18bf0d7a', HERE)), n: 0 };
+      const w = { w: new Worker(new URL('../trance/worker.js?v=3e7a26b2', HERE)), n: 0 };
       w.w.onmessage = e => {
         if (e.data.lost) { lose(); return; }
         if (e.data.id === undefined) { composed(e.data.track, e.data.plan); return; }
@@ -325,7 +329,7 @@
   const at = (r, bar = r.parts[0][0]) => [r, bar * 16];
   function standby() {
     const boss = [ROUTE.boss, 72 * 16 - 24];
-    if (body()) { const i = WAY.indexOf(organ), on = [...WAY.slice(i + 1, i + 3).map(w => at(BODY[w])), ...(i > 0 && mode === 'level' ? [[BODY.act1, 106 * 16 - 20]] : [])]; return !active ? [at(BODY[Tr.look().organ] || BODY.skin)] : mode === 'boss' ? [at(BODY['bare' + Math.max(1, act)]), at(act < 2 ? BODY.act2 : BODY.act3), at(BODY.death)] : mode === 'level' ? on : []; }
+    if (body()) { const i = WAY.indexOf(organ), on = [...WAY.slice(i + 1, i + 3).map(w => at(BODY[w])), ...(i >= WAY.indexOf('heart') && mode === 'level' ? [[BODY.act1, DROP - 20]] : [])]; return !active ? [at(BODY[Tr.look().organ] || BODY.skin)] : mode === 'boss' ? [at(BODY['bare' + Math.max(1, act)]), at(act < 2 ? BODY.act2 : BODY.act3), at(BODY.death)] : mode === 'level' ? on : []; }
     if (!active) return /^boss/.test(next) ? [boss, at(ROUTE.act2)] : [at(ROUTE[AK.G?.sea?.stage || 1] || ROUTE[1])];
     if (mode === 'boss') return [at(BARE[1]), at(act < 2 ? ROUTE.act2 : ROUTE.act3), at(ROUTE.win)];
     if (mode === 'card') return level < 3 ? [at(ROUTE[level + 1])] : level === 3 ? [boss] : [];
@@ -343,14 +347,12 @@
     if (cur === HIVE) Object.assign(seen, stage(G));
     return { ...seen, serve: G.state === 'serve', goal: G.goal, act: b && b.born ? e ? e.act : b.mad ? 3 : 1 : 0, bare: !!(e && e.bare && !(b && b.dying)), t: b ? b.t : 0, dying: !!(b && b.dying) };
   };
-  // Где мы в теле корабля: пока висят нижние органы — кожа и кишки; осталось сердце — колыбельная; сердца больше нет — нервы;
-  // последние клетки — глаз вот-вот откроется. heart — сердце на виду, fear — насколько низко нависло
+  // Где мы в теле корабля — body.js; последние клетки — глаз вот-вот откроется. heart — сердце на виду, fear — насколько низко нависло
   const seen = {};
   function stage(G) {
-    const m = G.mine; if (!m) return { organ: 'skin', heart: false, fear: 0 };
-    const hang = m.pods.filter(q => (q.mode === 'hang' || q.mode === 'creak') && q.bricks.some(k => k.alive)), h = hang.find(q => q.name === 'heart'), heart = m.tiers.slice(0, m.laid).some(t => t.pods.some(p => p.name === 'heart')); // сердце уже опустилось
-    const low = h && hang.every(q => q === h || q.y + q.dy < h.y + h.dy + 60);
-    return { organ: m.phase === 'ship' && m.laid >= m.tiers.length && m.left <= 4 ? 'hold' : heart && !h ? 'nerve' : low ? 'heart' : 'skin', heart: !!(h && h.y + h.dy + m.scroll > G.T), fear: m.danger || 0 };
+    const m = G.mine; if (!m || !m.body) return { organ: 'skin', heart: false, fear: 0 };
+    const h = m.pods.find(q => q.name === 'heart' && (q.mode === 'hang' || q.mode === 'creak') && q.bricks.some(k => k.alive));
+    return { organ: m.phase === 'ship' && m.laid >= m.tiers.length && m.left <= 4 ? 'hold' : m.body.zone === 'brain' ? 'nerve' : m.body.zone, heart: !!(h && h.y + h.dy + m.scroll > G.T), fear: m.danger || 0 };
   }
   // Номер трека пьесы: seaN и bossN — трек N, на втором круге (up) — N + 10
   const mine = (name, up) => { if (name === 'hive') return failed || mute ? 0 : HIVE; const m = !failed && /^(sea|boss)(\d+)$/.exec(name || ''); return m ? +m[2] + (up ? 10 : 0) : 0; };
@@ -390,7 +392,7 @@
   // Босс собирается из кирпичей: дробь и тишина приходятся ровно перед рёвом, дроп — в рёв
   function overture() {
     const now = clockNow(), left = BORN - Tr.look().t, n = Math.floor((left - 0.08) / plan.step), t0 = now + left - n * plan.step;
-    begin = 0; const [r, drop] = body() ? [BODY.act1, 106 * 16] : [ROUTE.boss, 72 * 16];
+    begin = 0; const [r, drop] = body() ? [BODY.act1, DROP] : [ROUTE.boss, 72 * 16];
     if (n > 4 && n < 128) jump(r, t0, drop - n); else start(r, drop);
   }
   function leave(sec) {
@@ -486,7 +488,7 @@
       }
     }
     // корабль: орган сорван, тело пройдено — следующая часть с начала такта. Сердце — сразу: вдох и пустота
-    if (body() && mode === 'level' && WAY.indexOf(g.organ) > WAY.indexOf(organ)) { const k = g.organ, i = WAY.indexOf(organ); organ = k; const r = BODY[k]; jump(r, beatAfter(now + 0.05, k === 'nerve' && i < 2 ? 4 : 16), r.parts[0][0] * 16, 0.02); mood(true); }
+    if (body() && mode === 'level' && WAY.indexOf(g.organ) > WAY.indexOf(organ)) { const k = g.organ, i = WAY.indexOf(organ); organ = k; const r = BODY[k]; jump(r, beatAfter(now + 0.05, k === 'nerve' && i < WAY.indexOf('nerve') ? 4 : 16), r.parts[0][0] * 16, 0.02); mood(true); }
     if (mode === 'boss') {
       const A2 = body() ? BODY : ROUTE, B2 = body() ? [0, 1, 2, 3].map(i => BODY['bare' + i]) : BARE;
       if (g.act > act) { if (act) jump(g.act === 2 ? A2.act2 : A2.act3, beatAfter(now + 0.03)); act = g.act; bare = false; }
@@ -513,7 +515,7 @@
       else if (deck && (deck.dead || nextT < now - 0.25)) { const b = step - (step % 16); jump(route, now + 0.08, b); part = Math.max(0, route.parts.findIndex(p => b >= p[0] * 16 && b < p[1] * 16)); } // после паузы — с начала такта
     }
     if (!on) { if (deck && !deck.dead && now - off > 0.25) { cut(deck, now); deck.g = {}; } return; }
-    if (!route && body()) { if (mode === 'boss') start(BODY.act1, 106 * 16); else if (mode === 'level') { start(BODY[organ], BODY[organ].parts[0][0] * 16); mood(true); } else return; }
+    if (!route && body()) { if (mode === 'boss') start(BODY.act1, DROP); else if (mode === 'level') { start(BODY[organ], BODY[organ].parts[0][0] * 16); mood(true); } else return; }
     if (!route) { if (mode === 'boss') { route = ROUTE.boss; start(ROUTE.boss, 72 * 16); } else if (mode === 'level') { route = ROUTE[level]; start(route, route.parts[0][0] * 16); mood(true); } else return; }
     if (begin) { if (!ready() && now < begin) { if (++beats % 10 === 0) prepare(); return; } begin = 0; const [r, s] = [route, step]; jump(r, now + 0.1, s); mood(true); }
     follow(now);

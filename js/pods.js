@@ -109,6 +109,11 @@
     api.snapped(q.x + q.dx, q.y + q.dy + G.mine.scroll, q);
   }
   V.drop = (G, q, api) => release(G, q, 0, 1, api);
+  // Сдвинуть вещь вместе с крюками на dx: стенка поехала (body.js). Не пускают соседи или борт — false
+  V.slide = (G, q, dx) => {
+    const list = live(q); if (q.mode !== 'hang' || !list.length) return false; for (const h of q.hooks) h.x += dx; hangAt(q, list, q.f, q.a);
+    if (room(G, q) >= 0) return true; for (const h of q.hooks) h.x -= dx; hangAt(q, list, q.f, q.a); return false;
+  };
   function creak(G, q, dt, api) {
     q.t += dt; q.jit = 1; q.w *= Math.exp(-dt * 2); q.vx = q.vy = 0;
     if (q.w) move(G, q, [q.last], q.f, q.a + q.w * dt);

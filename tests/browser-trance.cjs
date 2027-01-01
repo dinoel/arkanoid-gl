@@ -19,8 +19,8 @@ const SCENES = [
 ];
 // Колыбельная «Инкубатора»: части идут за органами, сорванное сердце обрывает удар, дроп приходится на рёв, а корабль умирает сам
 const BODY = [
-  ['ship', { sec: 58, name: 'hive', plot: [serve(0, true), serve(3, false), [8, 'see', { fear: 0.8 }], [12, 'event', 'lose'], serve(12.05, true), serve(14.5, false), [20, 'see', { organ: 'heart', heart: true }], [34, 'see', { organ: 'nerve', heart: false }], [48, 'see', { organ: 'hold' }]] },
-    ['skin dry', 'skin', 'skin dry', 'skin', 'heart', 'gasp', 'nerve', 'hold']],
+  ['ship', { sec: 70, name: 'hive', plot: [serve(0, true), serve(3, false), [8, 'see', { fear: 0.8 }], [12, 'event', 'lose'], serve(12.05, true), serve(14.5, false), [20, 'see', { organ: 'brood' }], [30, 'see', { organ: 'lungs' }], [40, 'see', { organ: 'heart', heart: true }], [50, 'see', { organ: 'nerve', heart: false }], [60, 'see', { organ: 'hold' }]] },
+    ['skin dry', 'skin', 'skin dry', 'skin', 'brood', 'lungs', 'heart', 'gasp', 'nerve', 'hold']],
   ['bridge', { sec: 62, name: 'hive', boss: true, x: 0.8, plot: [serve(0, true), [2.4, 'see', { act: 1 }], serve(5, false), [10, 'see', { bare: true }], [15, 'see', { bare: false, act: 2 }], [22, 'see', { bare: true }], [26, 'see', { act: 3, bare: false }], [36, 'event', 'bossdie'], [38, 'event', 'clear']] },
     ['hold', 'fight', 'hold', 'rage', 'hold', 'panic', 'death']],
 ];
@@ -29,8 +29,8 @@ const body = () => withBrowser('trance-body', '/tests/audio-render.html', async 
   await listen(BODY, evaluate, out);
   // в бою громче, чем на коже, и всё вровень с морем
   const loud = {};
-  for (const [name, o] of [['skin', { route: [16, 24] }], ['heart', { route: [56, 64] }], ['fight', { route: [114, 122] }], ['sea', { name: 'sea1', stage: 2, route: [90, 104] }]]) { const r = await evaluate(`renderTrance(${JSON.stringify({ sec: 10, name: 'hive', x: 0.6, rate: 32000, from: 1, ...o })})`); loud[name] = r.loud; assert.ok(r.treble < -9.5, name + ' treble ' + r.treble); }
-  assert.ok(loud.fight > loud.skin + 2 && Math.abs(loud.fight - loud.sea) < 2 && loud.heart < loud.fight + 1.5, JSON.stringify(loud));
+  for (const [name, o] of [['skin', { route: [16, 24] }], ['brood', { route: [52, 60] }], ['lungs', { route: [66, 74] }], ['heart', { route: [88, 96] }], ['fight', { route: [146, 154] }], ['sea', { name: 'sea1', stage: 2, route: [90, 104] }]]) { const r = await evaluate(`renderTrance(${JSON.stringify({ sec: 10, name: 'hive', x: 0.6, rate: 32000, from: 1, ...o })})`); loud[name] = r.loud; assert.ok(r.treble < -9.5, name + ' treble ' + r.treble); }
+  assert.ok(loud.fight > loud.skin + 2 && Math.abs(loud.fight - loud.sea) < 2 && loud.heart < loud.fight + 1.5, JSON.stringify(loud)); assert.ok(loud.brood > loud.skin - 2 && loud.lungs > loud.skin - 6 && loud.lungs < loud.heart - 2, 'в лёгких тихо, но слышно: ' + JSON.stringify(loud));
   console.log('Body:', JSON.stringify(loud));
 });
 const sound = () => withBrowser('trance-sound', '/tests/audio-render.html', async ({ evaluate, ready, out }) => {
