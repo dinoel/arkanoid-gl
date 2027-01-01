@@ -141,7 +141,7 @@
   // сердцу, идёт кровь. Рвётся по частям: сначала порезы, к двум третям сил лопается первый сосуд, к одной трети — второй; вена держит до конца,
   // а жила под ней тянется в нитку. last — держит одна, breaking — рвётся сейчас
   const VESSEL = [[[0.80, 0.105, 0.085], 0.47, 0.67], [[0.33, 0.20, 0.47], 0.54, -1], [[0.62, 0.075, 0.105], 0.42, 0.34]]; // цвет; толщина в долях жгута; при какой доле сил рвётся
-  const HEARTBEAT = TAU / 1.05, glow = new Float32Array(120), surge = (v, t, ph) => Math.max(0, Math.sin(v * 5 - t * HEARTBEAT + ph)) ** 6; // толчок крови бежит вниз
+  const glow = new Float32Array(120), surge = (v, t, ph) => Math.max(0, Math.cos(v * 5 - AK.Flesh.pulse.phase + 0.35 * Math.sin(ph))) ** 6; // толчок крови бежит вниз с ударом сердца
   const tube = (c, k, n, e) => { tint(c, k); R.meatStrip(M.VEIN, pts, n, 0, e, true); };
   // Ветка сосуда: из (x, y) под углом a0 толщиной w0 расходится к углу a1 и сходит на нет. Точки пишет в pts с номера s0 шагом dir (+1 или −1);
   // side — список, куда складывает веточки потоньше
@@ -234,10 +234,10 @@
   // ---------- Корпус ----------
   const eyeOf = { look: null, phase: 2.3 }, balls = new Float32Array(9); let calm = 0;
   Z.hull = (g, t) => {
-    const m = g.mine, K = AK.Fleet.KINDS[m.name], heart = m.pods.find(q => q.beat !== undefined && q.mode !== 'over'), beat = heart ? Math.exp(-heart.beat * 4.5) : 0.35 + 0.35 * Math.sin(t * 1.9), alarm = m.phase === 'boss' ? 1 : 0;
+    const m = g.mine, K = AK.Fleet.KINDS[m.name], heart = m.pods.find(q => q.beat !== undefined && q.mode !== 'over'), P = AK.Flesh.pulse, beat = (heart ? 1 : 0.7) * Math.exp(-P.since * 4.5), alarm = m.phase === 'boss' ? 1 : 0;
     calm += (alarm - calm) * 0.05; balls.fill(0);
     g.balls.slice(0, 3).forEach((b, i) => { if (!b.grip?.hide) balls.set([b.x, b.y, g.ablaze(b) ? 1.5 : 1], i * 3); });
-    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: Math.sin(t * 1.05) * (0.8 + 0.2 * Math.sin(t * 0.31)), skin: K.hull, balls }); });
+    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: P.breath * 0.95, skin: K.hull, balls }); });
     const top = m.hullTop + m.scroll, bow = m.bow + m.scroll;
     if (bow < -40) return;
     worms(g, m, t, top, bow);

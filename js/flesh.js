@@ -27,7 +27,7 @@
   const SLIME = 0.42, SLIME_MAX = 3;                                     // с: насколько вязнет ракетка от капли; предел
   const F = AK.Flesh = { IN, HOLD, OUT, DRAG_T, SHOCK, SLIME_MAX };
   const rand = (a, b) => a + (b - a) * Math.random();
-  F.fresh = () => ({ sunk: [], goo: [], threads: [], fizz: [], smears: [], idle: 2, air: 1, beat: 0, brewed: false, told: {} });
+  F.fresh = () => ({ sunk: [], goo: [], threads: [], fizz: [], smears: [], idle: 2, air: 1, brewed: false, told: {} });
   F.soft = k => !!k.flesh && k.tissue !== 'tooth' && k.tissue !== 'bone';
   F.drag = b => 1 - (1 - DRAG) * U.smooth(Math.min(1, b.gunk / 0.5));
   F.grip = p => (p.slime > 0 ? U.smooth(Math.min(1, p.slime / 0.8)) : 0);
@@ -182,6 +182,17 @@
     if (sac) tell(G, 'sac', AK.T('SOMETHING SPILLED'), AK.T('Keep the paddle out of the slime'), api);
   };
 
+  // Пульс и дыхание корабля: ведёт их музыка (trance.js), а выключена она — сами, раз в 1,05 с и раз в 4,2 с. phase — где толчок крови,
+  // since — сколько секунд назад ударило сердце, breath — от −1 (выдохнул) до 1 (вдохнул). Возвращает, ударило ли сейчас
+  F.pulse = { phase: 0, since: 9, breath: 0, every: 1.05, n: -1, own: 0 };
+  function beat(dt) {
+    const p = F.pulse, A = AK.A, m = A.ready && A.playing && A.musicOn ? AK.Trance?.pulse?.() : null; let hit = false;
+    if (m) { hit = m.n !== p.n && m.age < 0.25; p.n = m.n; p.every = clamp(m.every, 0.25, 2); p.since = m.age; p.breath = -Math.cos(Math.PI * m.breath); } else {
+      p.own += dt; p.since += dt; p.every = 1.05; if (p.since >= 1.05) { p.since %= 1.05; hit = true; } p.breath = -Math.cos(TAU * p.own / 4.2);
+    }
+    p.phase += TAU * dt / p.every; if (hit) { const off = p.phase - Math.round(p.phase / TAU) * TAU; p.phase -= off * 0.6; }
+    p.sung = !!m; return hit;
+  }
   F.step = (G, dt, api) => {
     const m = G.mine, f = m.flesh, K = AK.Fleet.KINDS[m.name], live = !!K.live;
     if (f.sunk.length) f.sunk = f.sunk.filter(q => { if (q.b.grip !== q) return false; if (!G.balls.includes(q.b)) return false; return !(q.soft ? pressed : sunk)(G, q, dt, api); });
@@ -189,14 +200,15 @@
     if (f.threads.length) threads(G, dt);
     for (const b of G.balls) { if (b.slimy > 0) b.slimy -= dt; if (b.gunk > 0) b.gunk -= dt; }
     if (!live) return;
+    const thump = beat(dt);
     for (const q of m.pods) if (q.mode === 'hang' || q.mode === 'creak') for (const k of q.beams) if (k.alive && k.hp < k.maxHp && (k.leak = (k.leak ?? 0.3) - dt) <= 0) { const u = 1 - k.hp / k.maxHp, w = k.wounds && k.wounds[Math.floor(Math.random() * k.wounds.length)]; k.leak = rand(0.5, 1) * lerp(1.5, 0.16, u); if (w && k.y > G.T - 30) { const [x, y] = at(k, w[0], w[1]); F.bleed(G, x, y, 1, 0.3); } } // кровь капает
     for (const k of G.bricks) if (k.jelly && k.alive) { const j = k.jelly; if (j.free && j.press > 0) j.press = Math.max(0, j.press - (12 + 9 * j.press) * dt); if (k.spark > 0) k.spark = Math.max(0, k.spark - 1.6 * dt); j.v += (-j.u * WOB * WOB - 2 * CALM * j.v) * dt; j.u = clamp(j.u + j.v * dt, -0.2, 0.2); }
     // само по себе: где-то забулькало, сердце стучит
     if (!f.brewed && (f.pot = (f.pot || 0) + 1) % 4 === 0) f.brewed = api.brew(); // звуки — по одному, чтобы кадр не дёргался
     if (m.phase !== 'ship' || G.state === 'over') return;
-    if ((f.air -= dt) <= 0) { f.air = rand(5.2, 7); api.sfx('breath', 0.3 * Math.sin(G.levelTime)); } // дышит весь корабль
+    if (!F.pulse.sung && (f.air -= dt) <= 0) { f.air = rand(5.2, 7); api.sfx('breath', 0.3 * Math.sin(G.levelTime)); } // дышит весь корабль
     const seen = m.pods.filter(q => q.mode === 'hang' && q.y + q.dy + m.scroll > G.T - 40), heart = seen.find(q => q.name === 'heart');
-    if (heart && (f.beat -= dt) <= 0) { f.beat = 1.05; heart.beat = 0; api.sfx('throb', api.pan(heart.x)); for (const k of heart.bricks) if (k.alive) F.jolt(k, 0.035, k.x - heart.x, k.y - heart.y - m.scroll); }
+    if (heart && thump) { heart.beat = 0; if (!F.pulse.sung) api.sfx('throb', api.pan(heart.x)); for (const k of heart.bricks) if (k.alive) F.jolt(k, 0.035, k.x - heart.x, k.y - heart.y - m.scroll); }
     for (const q of seen) if (q.beat !== undefined) q.beat += dt;
     if ((f.idle -= dt) <= 0) { f.idle = rand(2.2, 5); const q = seen[Math.floor(Math.random() * seen.length)]; if (q) { const k = q.bricks[Math.floor(Math.random() * q.bricks.length)]; if (k.alive && k.flesh) { F.jolt(k, 0.09, rand(-1, 1), rand(-1, 1)); api.sfx(Math.random() < 0.65 ? 'bowel' : 'plip', api.pan(q.x)); } } }
   };

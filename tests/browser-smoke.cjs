@@ -25,7 +25,10 @@ withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, r
 
   // страница, где музыку слушают отдельно от игры
   await tab.send('Page.navigate', { url: base + '/music.html' }); await ready('/music.html');
-  assert.equal(await evaluate("document.querySelectorAll('[data-piece]').length"), 29);
+  assert.equal(await evaluate("document.querySelectorAll('[data-piece]').length"), 35);
+  await evaluate("document.querySelector('[data-piece=hive-heart]').click()");
+  for (let i = 0; i < 100 && await evaluate('!AK.Music.clock(AK.A.now())'); i++) await sleep(100);
+  assert.equal(await evaluate("AK.Music.state().piece + ' ' + AK.Music.state().section"), 'hive heart', 'колыбельная живого корабля');
   await evaluate("document.querySelector('[data-piece=sea1]').click()");
   for (let i = 0; i < 100 && await evaluate('!AK.Music.clock(AK.A.now())'); i++) await sleep(100);
   assert.equal(await evaluate('AK.A.ctx.state'), 'running');

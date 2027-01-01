@@ -14,5 +14,5 @@ module.exports = [{ ignores: ['trance/compose.js', 'trance/theme.js', 'trance/sy
     'no-unreachable', 'no-self-assign', 'no-obj-calls', 'no-unsafe-negation', 'valid-typeof', 'use-isnan'].map(n => [n, 'error'])),
 }, { // транс и его фоновый поток
   files: ['trance/*.js'],
-  languageOptions: { globals: Object.fromEntries(['Worker', 'AudioBuffer', 'AudioParam', 'history', 'self', 'importScripts', 'postMessage', 'compose', 'autom', 'SYN'].map(n => [n, 'readonly'])) },
+  languageOptions: { globals: Object.fromEntries(['Worker', 'AudioBuffer', 'AudioParam', 'history', 'self', 'importScripts', 'postMessage', 'compose', 'autom', 'SYN', 'HIVE'].map(n => [n, 'readonly'])) },
 }];

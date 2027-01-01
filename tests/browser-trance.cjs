@@ -1,5 +1,5 @@
 'use strict';
-// node tests/browser-trance.cjs [sound | seas | game] — музыка морей (trance/): как она сведена, что слышно в каждой части
+// node tests/browser-trance.cjs [sound | body | seas | game] — музыка морей (trance/): как она сведена, что слышно в каждой части
 // уровня, все десять треков, и живая игра с первого уровня до гибели босса и второго моря.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,9 +17,28 @@ const SCENES = [
   ['boss', { sec: 40, name: 'boss1', x: 0.8, plot: [serve(0, true), [2.4, 'see', { act: 1 }], serve(5, false), [9, 'see', { bare: true }], [13, 'see', { bare: false, act: 2 }], [20, 'see', { bare: true }], [23, 'see', { act: 3, bare: false }], [30, 'event', 'bossdie'], [33, 'event', 'clear']] },
     ['build', 'drop', 'build', 'drop', 'build', 'peak', 'break']],
 ];
+// Колыбельная «Инкубатора»: части идут за органами, сорванное сердце обрывает удар, дроп приходится на рёв, а корабль умирает сам
+const BODY = [
+  ['ship', { sec: 58, name: 'hive', plot: [serve(0, true), serve(3, false), [8, 'see', { fear: 0.8 }], [12, 'event', 'lose'], serve(12.05, true), serve(14.5, false), [20, 'see', { organ: 'heart', heart: true }], [34, 'see', { organ: 'nerve', heart: false }], [48, 'see', { organ: 'hold' }]] },
+    ['skin dry', 'skin', 'skin dry', 'skin', 'heart', 'gasp', 'nerve', 'hold']],
+  ['bridge', { sec: 62, name: 'hive', boss: true, x: 0.8, plot: [serve(0, true), [2.4, 'see', { act: 1 }], serve(5, false), [10, 'see', { bare: true }], [15, 'see', { bare: false, act: 2 }], [22, 'see', { bare: true }], [26, 'see', { act: 3, bare: false }], [36, 'event', 'bossdie'], [38, 'event', 'clear']] },
+    ['hold', 'fight', 'hold', 'rage', 'hold', 'panic', 'death']],
+];
+const body = () => withBrowser('trance-body', '/tests/audio-render.html', async ({ evaluate, ready, out }) => {
+  await ready('/tests/audio-render.html');
+  await listen(BODY, evaluate, out);
+  // в бою громче, чем на коже, и всё вровень с морем
+  const loud = {};
+  for (const [name, o] of [['skin', { route: [16, 24] }], ['heart', { route: [56, 64] }], ['fight', { route: [114, 122] }], ['sea', { name: 'sea1', stage: 2, route: [90, 104] }]]) { const r = await evaluate(`renderTrance(${JSON.stringify({ sec: 10, name: 'hive', x: 0.6, rate: 32000, from: 1, ...o })})`); loud[name] = r.loud; assert.ok(r.treble < -9.5, name + ' treble ' + r.treble); }
+  assert.ok(loud.fight > loud.skin + 2 && Math.abs(loud.fight - loud.sea) < 2 && loud.heart < loud.fight + 1.5, JSON.stringify(loud));
+  console.log('Body:', JSON.stringify(loud));
+});
 const sound = () => withBrowser('trance-sound', '/tests/audio-render.html', async ({ evaluate, ready, out }) => {
   await ready('/tests/audio-render.html');
-  for (const [title, o, want] of SCENES) {
+  await listen(SCENES, evaluate, out);
+});
+async function listen(scenes, evaluate, out) {
+  for (const [title, o, want] of scenes) {
     const r = await evaluate(`renderTrance(${JSON.stringify(Object.assign({ wav: true }, o))})`);
     fs.writeFileSync(path.join(out, `trance-${title.replace(' ', '-')}.wav`), Buffer.from(r.wav, 'base64'));
     const said = r.log.map(x => x[1]).filter(s => s !== 'silence'), seen = said.filter((s, i) => s !== said[i - 1]);
@@ -34,7 +53,7 @@ const sound = () => withBrowser('trance-sound', '/tests/audio-render.html', asyn
     assert.ok(r.size < 75e6, `${title} keeps ${(r.size / 1e6).toFixed(0)} MB`);
     console.log('Trance:', title, 'treble', r.treble.toFixed(1), 'loud', r.loud.toFixed(1), 'peak', r.peak.toFixed(2), '|', r.log.map(x => `${x[0]} ${x[1]}`).join(', '));
   }
-});
+}
 
 // Все десять треков: вровень по громкости и не острее первого; начало следующего моря готово ещё до конца боя
 const seas = () => withBrowser('trance-seas', '/tests/audio-render.html', async ({ evaluate, ready }) => {
@@ -142,4 +161,4 @@ const game = () => withBrowser('trance-game', '/index.html', async ({ base, tab,
   assert.deepEqual(tab.events, []);
 });
 
-(async () => { for (const [name, run] of Object.entries({ sound, seas, game })) if (!only || only === name) await run(); })().then(() => { if (!process.exitCode) console.log('PASS: music of the seas' + (only ? ', ' + only : '')); }, e => { console.error('FAIL:', e); process.exitCode = 1; });
+(async () => { for (const [name, run] of Object.entries({ sound, body, seas, game })) if (!only || only === name) await run(); })().then(() => { if (!process.exitCode) console.log('PASS: music of the seas' + (only ? ', ' + only : '')); }, e => { console.error('FAIL:', e); process.exitCode = 1; });

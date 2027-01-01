@@ -50,6 +50,7 @@
   </header>
   <h2>Моря</h2><div class="list" id="seas"></div>
   <h2>Боссы</h2><div class="list" id="bosses"></div>
+  <h2>Живой корабль «Инкубатор»</h2><p class="hint">Колыбельная, которую корабль поёт своим яйцам. Вместо бочки бьётся сердце. В игре части идут за органами: сорвёшь сердце — удар пропадёт.</p><div class="list" id="hive"></div>
   <h2>Остальное</h2><div class="list" id="other"></div>
 </main>
 <div id="desk"><div>
@@ -65,7 +66,7 @@
 <script src="js/orchestra.js?v=cf17d466"></script>
 <script src="js/music.js?v=647539e2"></script>
 <script src="js/audio.js?v=eb2589dc"></script>
-<script src="trance/trance.js?v=8480d073"></script>
+<script src="trance/trance.js?v=34b5fa67"></script>
 <script>
 'use strict';
 (function () {
@@ -76,9 +77,11 @@
     ['Ночной океан', '«Последний рассвет»', 'аплифтинг, си минор']];
   const BOSSES = ['Огненный змей', 'Корабль-призрак', 'Лунная медуза', 'Штормовой скат', 'Лавовый феникс', 'Железный колосс', 'Заводной наутилус', 'Пушечная горгона', 'Глубинный удильщик', 'Чёрное солнце'];
   const OTHER = [['menu', 'Меню', 'главная тема'], ['puzzle', 'Головоломки', 'спокойно, думается'], ['ships', 'Падающие корабли', 'матросская песня'], ['geode', 'Спящий в камне', 'растёт с каждым уровнем'], ['awake', 'Конёк проснулся', 'играет один раз'], ['disco', 'Последний танец', 'призрачный вальс со старой пластинки, растёт вместе с дырой'], ['dawn', 'Лайнер всплыл', 'играет один раз'], ['win', 'Босс побеждён', 'играет один раз'], ['over', 'Конец игры', 'играет один раз']];
-  const PART = { intro: 'вступление', groove: 'грув', break: 'брейкдаун', build: 'подъём', drop: 'дроп', peak: 'кульминация' };
+  const HIVE = [['all', 'Целиком', 'от кожи до смерти, пять с половиной минут'], ['skin', 'Кожа и кишки', 'сердце, капли, урчит живот'], ['heart', 'Сердце', 'колыбельная целиком'], ['nerve', 'Нервы', 'сердце сорвано: вдох, пустота и паника'], ['boss', 'Глаз и бой', 'пульс учащается — и крик'], ['death', 'Смерть', 'сердце сбивается и встаёт']];
+  const PART = { womb: 'утроба', skin: 'кожа', gut: 'кишки', heart: 'сердце', gasp: 'вдох', nerve: 'нервы', hold: 'глаз открывается', fight: 'бой', rage: 'ярость', panic: 'паника', death: 'смерть', intro: 'вступление', groove: 'грув', break: 'брейкдаун', build: 'подъём', drop: 'дроп', peak: 'кульминация' };
   const LAYER = { kick: 'бочка', clap: 'хлопок', hat: 'хэт', ohat: 'открытый хэт', ride: 'райд', perc: 'перкуссия', snare: 'дробь', bass: 'бас', acid: 'кислотная линия', arp: 'арпеджио', pluck: 'щипок', piano: 'рояль',
     lead: 'главный голос', gate: 'рубленые аккорды', pad: 'пэд', str: 'струнные', choir: 'хор' };
+  const FLESH = { kick: 'сердце', clap: 'шлепки', hat: 'хлюпанье', ohat: 'личинки', perc: 'кости', snare: 'дробь', bass: 'живот', acid: 'кислота', arp: 'нервы', pluck: 'капли', lead: 'голос матери', gate: 'выкрики', pad: 'лёгкие', str: 'дрожь', choir: 'хор' };
   const WHO = { strings: 'струнные', trem: 'дрожащие струнные', violin: 'скрипка', horn: 'валторна', brass: 'трубы и тромбоны', flute: 'флейта', oboe: 'гобой', clarinet: 'кларнет', harmonica: 'губная гармоника',
     glass: 'стеклянная гармоника', organ: 'орган', bowed: 'смычок по металлу', harp: 'арфа', glock: 'колокольчики', chimes: 'музыка ветра', tubular: 'колокола', pizz: 'щипки струнных', spic: 'острые струнные',
     bass: 'контрабас', timpani: 'литавры', harpsi: 'клавесин', piano: 'рояль', marimba: 'маримба', kalimba: 'калимба', choir: 'хор', pad: 'тёплый фон', low: 'глубокий бас', syn: 'синтезатор',
@@ -86,7 +89,7 @@
     log: 'деревянный барабан', wood: 'коробочка', ratchet: 'трещотка', shk: 'шейкер', tamb: 'тамбурин', tri: 'треугольник' };
   let piece = null, title = '', stage = 1, hot = false, playing = false;
   // моря и боссов играет транс (trance/): что происходит в игре, он смотрит здесь
-  const seen = { serve: false, goal: 40, act: 1, bare: false, t: 9, dying: false };
+  const seen = { serve: false, goal: 40, act: 1, bare: false, t: 9, dying: false, organ: 'skin', heart: false, fear: 0.5 };
   AK.Trance.look = () => seen;
 
   function add(box, id, name, sub) {
@@ -99,16 +102,28 @@
   SEAS.forEach(([n, track, how], i) => add('seas', 'sea' + (i + 1), `${i + 1}. ${n}`, track + '<br>' + how));
   BOSSES.forEach((n, i) => add('bosses', 'boss' + (i + 1), `${i + 1}. ${n}`, SEAS[i][1]));
   OTHER.forEach(([id, n, s]) => add('other', id, n, s));
+  HIVE.forEach(([id, n, s]) => { add('hive', 'hive-' + id, n, s); });
+  // «Инкубатор»: что на поле, решает страница. all — все части подряд, как в игре, где ничего не сорвали раньше времени
+  let tour = false;
+  function ship(part) {
+    tour = part === 'all'; Object.assign(seen, { organ: tour || part === 'boss' || part === 'death' ? 'skin' : part, act: 1, t: 0, heart: part === 'heart' });
+    M.scene('menu', {}); M.scene('hive', { boss: part === 'boss' || part === 'death' }); seen.t = 9; if (part === 'death') setTimeout(() => M.event('bossdie'), 2600);
+  }
+  setInterval(() => {
+    const s = tour && playing ? M.state() : null; if (!s || s.piece !== 'hive' || s.waiting) return; const end = s.bar >= s.len - 1 && s.step > 9;
+    if (s.section === 'gut' && end) { seen.organ = 'heart'; seen.heart = true; } else if (s.section === 'heart' && end) { seen.organ = 'nerve'; seen.heart = false; } else if (s.section === 'nerve' && end) seen.organ = 'hold';
+    else if (s.section === 'hold' && s.bar === 5 && s.step > 12) { seen.t = 0; M.scene('hive', { boss: true }); seen.t = 9; } else if (s.section === 'fight' && end) seen.act = 2; else if (s.section === 'rage' && end) seen.act = 3; else if (s.section === 'panic' && end) { tour = false; M.event('bossdie'); }
+  }, 60);
 
   function go(restart) {
     A.init();
     playing = A.playing = true; seen.act = 1;
-    M.scene(piece, { stage, restart });
+    tour = false; if (/^hive/.test(piece)) ship(piece.slice(5)); else M.scene(piece, { stage, restart });
     $('rage').classList.remove('on'); $('card').classList.remove('on');
     paint();
   }
   function paint() {
-    const boss = /^boss/.test(piece || ''), once = piece && AK.Score[piece].once, grows = piece && AK.Score[piece].grow, sea = /^(sea|ships)/.test(piece || '');
+    const boss = /^boss/.test(piece || ''), P = AK.Score[piece] || {}, hive = /^hive/.test(piece || ''), once = P.once || hive, grows = P.grow, sea = /^(sea|ships)/.test(piece || '');
     document.querySelectorAll('[data-piece]').forEach(b => b.classList.toggle('on', b.dataset.piece === piece));
     document.querySelectorAll('[data-stage]').forEach(b => { b.classList.toggle('on', +b.dataset.stage === stage); b.disabled = !sea && !grows; if (b.dataset.stage === '4') b.hidden = !grows; });
     $('rage').disabled = !boss; $('card').disabled = !piece || once; $('hot').disabled = once; $('lose').disabled = !piece || once; $('clear').disabled = !sea && !boss;
@@ -134,7 +149,7 @@
     const s = playing ? M.state() : null;
     let html = '';
     if (s && s.waiting) html = 'готовлю инструменты…';
-    else if (s && s.section && !s.lead) html = `<i>${PART[s.section]}</i>, ${s.bpm} ударов в минуту: ` + AK.Trance.layers().map(x => LAYER[x]).join(', ');
+    else if (s && s.section && !s.lead) html = `<i>${PART[s.section]}</i>, ${s.bpm} ударов в минуту: ` + AK.Trance.layers().map(x => (s.piece === 'hive' ? FLESH : LAYER)[x]).join(', ');
     else if (s) {
       const lead = s.lead.map(x => `<i>${WHO[x]}</i>`), rest = s.band.filter(x => !s.lead.includes(x)).map(x => WHO[x]);
       html = [...lead, ...rest].join(', ');

@@ -11,7 +11,7 @@ const LOWCUT = { clap: 300, hat: 3000, ohat: 2500, ride: 1800, snare: 150, perc:
 const SOFT = { kick: -6, lead: -3, arp: -3, gate: -4, pluck: -4, snare: -8, clap: -7, hat: -2, ohat: -3, ride: -4, perc: -4, fx: -6, str: -3, piano: -2 }; // дБ выше 3 кГц
 const PLACE = { hat: 0.10, ohat: -0.12, ride: 0.16, perc: -0.22, acid: -0.26, lead: 0.06, pluck: 0.22, piano: 0.04, arp: 0.24, gate: -0.16, str: -0.10, choir: 0.06 };
 
-let S = null, T = null, sr = 0, jobs = [];
+let S = null, T = null, sr = 0, jobs = [], organs = null; // organs — инструменты «Инкубатора» (hive.js): у него своя пьеса, своё сведение
 const book = new Map(); // номер трека → таблица его кусков
 
 // ---------- Обработка готового куска ----------
@@ -26,7 +26,8 @@ function biquad(x, type, f, q, dB) {
   let z1 = 0, z2 = 0;
   for (let i = 0; i < x.length; i++) { const v = x[i], y = b0 * v + z1; z1 = b1 * v - a1 * y + z2; z2 = b2 * v - a2 * y; x[i] = y; }
 }
-function season(l, ch) {
+const SEA = { LEVEL, LOWCUT, SOFT, PLACE };
+function season(l, ch, { LEVEL, LOWCUT, SOFT, PLACE } = SEA) {
   const g = LEVEL[l] ?? 1, p = PLACE[l] || 0;
   for (const x of ch) {
     if (LOWCUT[l]) biquad(x, 'hp', LOWCUT[l], 0.7, 0);
@@ -132,8 +133,11 @@ self.onmessage = e => {
   const d = e.data;
   if (d.code) {
     if (!S) S = SYN(sr = d.sr);
-    T = compose(d.code); jobs = [];
-    const p = plan(); // собирает и таблицу кусков
+    let p;
+    if (d.code === 'HIVE') {
+      if (typeof HIVE === 'undefined') try { importScripts('../trance/hive.js?v=b74169d4'); } catch (e) { postMessage({ track: d.track, lost: true }); return; } // ноты живого корабля едут, только когда он прилетел
+      organs ||= HIVE.organs(sr, S); ({ plan: p, jobs } = HIVE.plan(HIVE.compose())); jobs.body = true;
+    } else { T = compose(d.code); jobs = []; p = plan(); } // собирает и таблицу кусков
     book.set(d.track, jobs);
     if (book.size > 3) book.delete(book.keys().next().value);
     postMessage({ track: d.track, plan: d.first ? p : null });
@@ -141,8 +145,8 @@ self.onmessage = e => {
   }
   // эхо зала — в частоте самого звука: другую Convolver не примет
   if (d.k === 'ir') { const r = SYN(d.sr).run('ir', []); postMessage({ id: d.id, r }, r.map(c => c.buffer)); return; }
-  const j = d.k ? { l: d.k === 'kick' ? 'kick' : 'fx', k: d.k, a: d.a } : book.get(d.track)?.[d.n];
+  const j = d.k ? { l: /^(kick|lub|dub)$/.test(d.k) ? 'kick' : 'fx', k: d.k, a: d.a } : book.get(d.track)?.[d.n], body = d.k ? /^.ub$/.test(d.k) : book.get(d.track)?.body;
   if (!j) { postMessage({ id: d.id, r: null }); return; } // трек уже забыт: бывает, лишь если игрок скачет по ссылкам и меню
-  const r = season(j.l, S.run(j.k, j.a));
+  const r = body ? season(j.l, organs.run(j.k, j.a), HIVE.TUNE) : season(j.l, S.run(j.k, j.a));
   postMessage({ id: d.id, r }, r.map(c => c.buffer));
 };

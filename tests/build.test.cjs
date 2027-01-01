@@ -11,7 +11,7 @@ test('сборка для Poki: состав, адреса, имя, размер
   const text = name => list.find(f => f[0] === name)[1].toString('utf8');
   const html = text('index.html'), code = text('game.js');
   assert.equal(names[0], 'index.html');
-  for (const n of names) assert.match(n, /^(index\.html|(game|tracks)\.js|art\/((patch|geode|disco)\/)?[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
+  for (const n of names) assert.match(n, /^(index\.html|(game|tracks|hive)\.js|art\/((patch|geode|disco)\/)?[\w-]+\.(svg|webp|png)|audio\/\w+\.mp3)$/, 'лишний файл');
   const outside = [...(html + code).matchAll(/https?:\/\/[^"'`\s)]+/g)].map(m => m[0]).filter(u => !u.startsWith('http://www.w3.org/'));
   assert.deepEqual(outside, ['https://game-cdn.poki.com/scripts/v2/poki-sdk.js'], 'наружу — только SDK');
   assert.doesNotMatch(html + code, /arkanoid/i);
@@ -19,7 +19,9 @@ test('сборка для Poki: состав, адреса, имя, размер
   assert.doesNotMatch(html, /[А-Яа-яЁё]/, 'страница на английском');
   // музыка морей: фоновый поток лежит рядом, и в нём есть всё, что он раньше подгружал
   assert.match(code, /["'`]tracks\.js["'`]/);
-  assert.ok(!/importScripts|\.\.\/trance/.test(code + text('tracks.js')) && /function compose/.test(text('tracks.js')) && /function SYN/.test(text('tracks.js')));
+  // ноты живого корабля — отдельно: поток берёт их, только когда он прилетел
+  assert.deepEqual([...(code + text('tracks.js')).matchAll(/importScripts\((.*?)\)/g)].map(m => m[1].slice(1, -1)), ['hive.js']); assert.ok(names.includes('hive.js') && /колыбельная/i.test(text('hive.js')));
+  assert.ok(!/\.\.\/trance/.test(code + text('tracks.js')) && /function compose/.test(text('tracks.js')) && /function SYN/.test(text('tracks.js')));
   // всё, на что ссылается страница и чем играет музыка, лежит в сборке
   for (const m of html.matchAll(/(?:(?:src|href)="|url\()([^"#:)]+)[")]/g)) assert.ok(names.includes(m[1]), m[1]);
   assert.ok(names.includes('art/fish.webp') && names.includes('art/reef.webp'), 'картины из стилей и из кода');
@@ -50,8 +52,8 @@ test('сборка для Poki: состав, адреса, имя, размер
   require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'score.js'), 'utf8'), { window, AK: window.AK });
   const score = window.AK.Score; assert.ok(score.sea1 && score.puzzle);
   for (const name in score) if (!/^(sea|boss)\d/.test(name)) assert.ok(!spare.some(t => new RegExp('["+@]' + t + '\\b').test(JSON.stringify(score[name]))), 'запись из пьесы ' + name + ' уже не запасная');
-  const later = patches + stones + rooms + meat + lamps.reduce((n, f) => n + f[1].length, 0) + list.filter(f => spare.some(t => f[0] === `audio/${t}.mp3`)).reduce((n, f) => n + f[1].length, 0);
-  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы, зала, плоти и запасных записей меньше 5 МБ, а он ' + (size - later));
+  const song = list.find(f => f[0] === 'hive.js')[1].length, later = song + patches + stones + rooms + meat + lamps.reduce((n, f) => n + f[1].length, 0) + list.filter(f => spare.some(t => f[0] === `audio/${t}.mp3`)).reduce((n, f) => n + f[1].length, 0);
+  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы, зала, плоти, её песни и запасных записей меньше 5 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });
 

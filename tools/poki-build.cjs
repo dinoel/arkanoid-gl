@@ -68,8 +68,9 @@ function build() {
   const code = scripts.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/(^|\s)\/\/ [^\n`]*[А-Яа-яЁё][^\n`]*/g, '$1').replace(/^[ \t]+/gm, '')).map(tight).join('\n;\n')
     .replace(/'\.\.\/trance\/worker\.js[^']*'/, "'tracks.js'");
   // Фоновый поток музыки морей — отдельный файл: в нём сразу и сочинитель, и синтез
-  const crew = fs.readFileSync(path.join(ROOT, 'trance', 'worker.js'), 'utf8'), band = [...crew.matchAll(/'\.\.\/(trance\/\w+\.js)/g)].map(m => fs.readFileSync(path.join(ROOT, m[1]), 'utf8'));
-  const tracks = [...band, crew.replace(/^importScripts.*$/m, '')].join('\n;\n');
+  const crew = fs.readFileSync(path.join(ROOT, 'trance', 'worker.js'), 'utf8'), parts = [...crew.matchAll(/'\.\.\/(trance\/\w+\.js)/g)].map(m => m[1]), LATER = 'trance/hive.js', read = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), band = parts.filter(f => f !== LATER).map(read);
+  // пьесу живого корабля поток подгрузит сам, когда тот прилетит: она — отдельно
+  const tracks = [...band, crew.replace(/^importScripts.*$/m, '').replace(/'\.\.\/trance\/hive\.js[^']*'/, "'hive.js'")].join('\n;\n');
   const html = page.replace(SCRIPT, '').replace('</body>', '<script src="game.js"></script>\n</body>')
     .replace(/(<style>)([\s\S]*?)(<\/style>)/, (all, open, css, close) => open + minify(css, ['--loader=css']).trim() + close)
     .replace(/^\s+/gm, '');
@@ -80,7 +81,7 @@ function build() {
   const list = [
     ['index.html', Buffer.from(html)],
     ['game.js', Buffer.from(squeeze(minify(code)))],
-    ['tracks.js', Buffer.from(minify(tracks))],
+    ['tracks.js', Buffer.from(minify(tracks))], ['hive.js', Buffer.from(minify(read(LATER)))],
     ...[...assets, ...patches].map(f => [f, fs.readFileSync(path.join(ROOT, f))]),
     ...sounds.map(f => [f, untag(fs.readFileSync(path.join(ROOT, f)))]),
   ];

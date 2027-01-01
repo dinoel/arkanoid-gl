@@ -318,6 +318,7 @@
     const s = G.sea, up = s?.lap ? 2 : 0;
     if (G.tower && G.tower.floors[G.tower.n].rule !== 'sun') A.scene('puzzle'); // в башне музыка боя — только у мастера
     else if (G.cav) A.scene('cavalry');
+    else if (G.mine && AK.Fleet.KINDS[G.mine.name].live && AK.Trance?.has('hive')) { if (!/wreck|fork/.test(G.mine.phase)) A.scene('hive', { boss: !!G.boss }); } // живой корабль поёт сам — и в бою, и умирая
     else if (G.boss) { const n = AK.Seas.of(G.boss.kind); A.scene('boss' + n, { up, next: G.mine ? 'ships' : 'sea' + (s ? AK.Seas.at(G.level + 1).sea : n % 10 + 1) }); }
     else if (G.mine) A.scene('ships', { stage: 1 + Math.min(G.mine.ship, 2), after: true });
     else if (s) A.scene('sea' + s.sea, { stage: s.stage, up, next: s.stage === AK.Seas.STAGES - 1 ? 'boss' + s.sea : null });

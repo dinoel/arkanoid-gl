@@ -216,7 +216,7 @@
           // следующий корабль — над разбитым, через полосу неба; разбитый уходит под воду
           m.old = { top: m.hullTop, bow: m.bow };
           ship(m, m.ship + 1, m.hullTop - SKY_GAP - m.up, m.next);
-          m.phase = 'sink';
+          m.phase = 'sink'; if (AK.Fleet.KINDS[m.name].live) AK.Trance?.soon('hive');
         }
       } else if (m.phase === 'sink') {
         m.vNow = SINK_V;
