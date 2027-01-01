@@ -84,6 +84,7 @@
   const STUN = 1.1, STUN_K = 90, SHOT_PTS = 25, CORE_HIT = 2;
   const BITTEN = 6, BIT_K = 0.68; // надкушенная удильщиком ракетка: сколько с она короче и во сколько раз
   // Под застывшей лавой (gear.js) ракетка движется не быстрее CRUST_V px/s; пока корка тонкая — ещё на CRUST_EASE быстрее
+  const SLIME_V = 520;      // px/s: быстрее ракетка в слизи живого корабля не едет
   const CRUST_V = 190, CRUST_EASE = 1100;
   // Взгляд Горгоны обращает ракетку в камень на STONE с: она стоит как вкопанная (мяч от неё отскакивает),
   // не стреляет и не тянет магнитом, а в воде сидит на STONE_DRAFT px глубже. Каменеет она не сразу: взгляд
@@ -143,6 +144,7 @@
       pz: s.pz ? Object.assign({}, s.pz) : null, // механизм головоломки (puzzle.js)
       gear: s.gear ? Object.assign({}, s.gear) : null, melt: 0, // машина или её кирпич (gear.js); насколько оплавлен лавой
       esc: null, // кирпич из свиты босса (escort.js)
+      flesh: s.flesh || null, // живая плоть: роль в органе (flesh.js)
     };
     const area = s.circle ? Math.PI * s.circle * s.circle : Math.abs(P.signedArea(local));
     b.mass = b.mass0 = area * (s.density || (TOUGH[s.kind] ? 0.8 + 0.5 * (s.hp - b.plus) : DENSITY[s.kind]));
@@ -203,7 +205,7 @@
     P.transform(b.inset, b.x, b.y, b.ang, b.worldIn);
   }
 
-  function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: G.size.hw, r: G.size.r, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE, crust: 0, bit: 0 }; }
+  function newPaddle() { return { x: W / 2, y: PADDLE_Y, vx: 0, vy: 0, hw: G.size.hw, r: G.size.r, cool: 0, flash: 0, stun: 0, stone: 0, stone0: STONE, stoneImm: 0, stare: 0, stareMax: STARE, crust: 0, slime: 0, bit: 0 }; }
   function newBall(x, y, vx, vy) { return { x, y, vx, vy, w: 0, ang: 0, r: G.lv.puzzle ? NORMAL.ball : G.size.ball, stuck: false, off: 0, trail: [], tt: 0, dead: false, flame: 0, burn: 0, pierce: 0 }; }
   // Где бонусы скупые: в «Классике», на кораблях и в «Жеоде» кирпичи бьёт игрок, а не они
   const scarce = () => !!(G.sea || G.mine || G.geode);
@@ -550,7 +552,7 @@
     G.combo++;
     const note = Math.min(k.note + Math.floor(G.combo / 2), 14);
     if (k.hp <= 0) destroyBrick(k, ivx, ivy, power, false, note, { x: px, y: py });
-    else {
+    else if (k.flesh && G.mine) { G.score += 10; AK.Flesh.hurt(G, k, px, py, nx, ny, mineApi); } else {
       addCrack(k, px, py);
       G.score += 10;
       if (k.pz?.geo != null) AK.Geode.hurt(G, k); else sfx('brick', note, power, pan(px), k.hp);
@@ -572,12 +574,13 @@
     if (k.kind === 'explosive') { arm(k, at); if (G.puzzle) AK.Puzzle.destroyed(G, k, pzApi); return; } // рассыплется, когда рванёт
     if (k.armor) strip(k, 0, 0); // разбит с открытой стороны — пластины разлетаются вместе с осколками
     spawnDebris(k, ivx, ivy, at);
+    if (k.flesh && G.mine) AK.Flesh.burst(G, k, ivx, ivy, quiet, mineApi); // плоть не пылит, а брызжет
     // вспышка короткая: видно должно быть, как кирпич разваливается
-    sparks(k.x, k.y, 5, k.color, 260);
-    if (!k.soaked) AK.Blast.dust(G, k.x, k.y, 26 + k.rad * 1.5, k.color, 0.8);
+    else sparks(k.x, k.y, 5, k.color, 260);
+    if (!k.soaked && !k.flesh) AK.Blast.dust(G, k.x, k.y, 26 + k.rad * 1.5, k.color, 0.8);
     if (k.kind === 'glass') sparks(k.x, k.y, 16, [0.9, 0.97, 1], 340);
     if (k.kind === 'crystal') { sparks(k.x, k.y, 22, U.hsl(G.time * 0.3, 0.9, 0.7), 420); puff(k.x, k.y, [1, 1, 1], k.rad * 3, 0.35); }
-    if (!quiet && k.pz?.geo == null) {
+    if (!quiet && k.pz?.geo == null && !k.flesh) {
       if (k.kind === 'glass') sfx('glass', power, pan(k.x));
       else sfx('brickBreak', note != null ? note : k.note, power, pan(k.x), k.maxHp - k.plus > 1);
       if (k.kind === 'crystal') sfx('chime', pan(k.x));
@@ -792,6 +795,7 @@
     const k = p.stun > 0 ? STUN_K : 2200, c = 2 * Math.sqrt(k);
     if (p.stone > 0) p.vx = 0;
     else p.vx += (k * (target - p.x) - c * p.vx) * dt;
+    if (p.slime > 0) { const v = SLIME_V + 1500 * (1 - AK.Flesh.grip(p)); p.vx = clamp(p.vx, -v, v); } // в слизи живого корабля вязнет (flesh.js)
     if (p.crust > 0) { const v = CRUST_V + CRUST_EASE * (1 - AK.Gear.grip(p)); p.vx = clamp(p.vx, -v, v); } // под коркой лавы еле ползёт
     if (AK.Pump.heavy(G) < Math.abs(p.vx)) p.vx = U.sign(p.vx) * AK.Pump.heavy(G); // держать столб тяжело
     // Плавучесть: кромка под ракеткой — среднее по её длине, так что качается она вместе с волнами, но плавно
@@ -997,7 +1001,9 @@
       if (j > 0) {
         if (hard && k.kind !== 'steel') { armorHit(k, px, py, j, nx, ny, b); if (k.pz && G.puzzle) AK.Puzzle.hit(G, k, pzApi, b); if (k.gear) AK.Gear.hit(G, k, b); }
         else {
-          damageBrick(k, fireOn && !heart ? 99 : (b.precise || (heart && (fireOn || keen)) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0) + AK.Voyage.heavy(G, k), px, py, b.vx, b.vy, j, nx, ny, b);
+          const dmg = fireOn && !heart ? 99 : (b.precise || (heart && (fireOn || keen)) ? CORE_HIT : 1) + (b.volt > 0 && !G.puzzle ? 1 : 0) + AK.Voyage.heavy(G, k);
+          if (G.mine && AK.Flesh.soft(k)) { AK.Flesh.sink(G, b, k, nx, ny, px, py, dmg, mineApi); if (b.volt > 0) AK.Bumper.zap(G, b, k); b.precise = false; return; } // увяз в плоти: удар — когда дойдёт до глубины
+          damageBrick(k, dmg, px, py, b.vx, b.vy, j, nx, ny, b);
           if (heart && keen) b.keen = 0; else if (fireOn && !hard) fireOn = cool(b);
           if (b.volt > 0 && !G.puzzle) AK.Bumper.zap(G, b, k); // заряд от бампера: молния по соседям
         }
@@ -1459,7 +1465,7 @@
   const FOOD_MINE = 24;
   function markFood(list = G.bricks) {
     if (G.tower) return; // заводные боссы пустые внутри
-    const gild = k => { const v = rand(0.85, 1.1); k.food = true; k.color = ROCK.map(c => c * v); }; // осколки и пыль от него — каменные
+    const gild = k => { const v = rand(0.85, 1.1); k.food = true; if (!k.flesh) k.color = ROCK.map(c => c * v); }; // осколки и пыль от него — каменные
     const own = list.filter(k => k.food); // на нарисованных уровнях золото на своих местах
     own.forEach(gild);
     const more = AK.Voyage.gold(G); // дар «Золотая жила»
@@ -1975,7 +1981,7 @@
     sfx('lose');
     resetPowers(); AK.Pump.stop(G);
     G.powerups = []; G.lasers = []; G.shots = [];
-    G.paddle.stone = G.paddle.stare = G.paddle.crust = G.paddle.bit = 0;
+    G.paddle.stone = G.paddle.stare = G.paddle.crust = G.paddle.slime = G.paddle.bit = 0;
     if (G.lives <= 0) { gameOver(why); return; }
     if (G.cav) return; // подавать нечего
     serve();
@@ -2103,6 +2109,11 @@
       for (let i = 0; i < 16; i++) gearApi.crumb(x + rand(-40, 40), p.y - p.r, i % 3 ? [0.7, 0.75, 0.8] : [1, 0.5, 0.2]);
       if (!G.demo) AK.UI.banner(AK.T('IT FELL ON YOU'), AK.T('Get out from under a falling hold'), 2.2);
     },
+    // ---- Живая плоть (flesh.js) ----
+    brew: () => !AK.A.brew || AK.A.brew(),
+    grab(b, at) { at.hand = at; b.grip = at; b.pass = null; if (b.sure) b.sure = b.straight = false; },
+    toss(b, vx, vy) { b.grip = null; b.vx = vx; b.vy = vy; b.trail.length = 0; },
+    hurt: (k, dmg, x, y, vx, vy, nx, ny, b) => damageBrick(k, dmg, x, y, vx, vy, 500, nx, ny, b),
     // ---- Пушки (guns.js) ----
     pop(x, y) { AK.Blast.boom(G, x, y, 0.55, 'bomb', [0.4, 0.8, 1]); sparks(x, y, 14, [1, 0.8, 0.5], 360); sfx('explode', pan(x)); G.score += 100; popup(x, 100, 1, [1, 0.8, 0.5], y); },
     parried(x, y) { const p = G.paddle; G.score += 150; popup(x, 150, 1, [0.6, 0.95, 1], y - 26); sparks(x, y, 16, [1, 0.75, 0.4], 440); G.waves.push({ x, y, t: 0, max: 0.5, r: 90, cold: true }); p.vy += 70; sfx('parry', pan(x), 1); },

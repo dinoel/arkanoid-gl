@@ -368,7 +368,9 @@
   const layers = list => (list.some(k => k.deep && k.alive) ? list.slice().sort((a, b) => (a.deep || 0) - (b.deep || 0)) : list);
   function brick(g, k, t) {
     const s = appear(g, k);
-    if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s)) || ((k.beam || k.gun) && AK.FleetDraw.brick(g, k, t, s))) return; // машину рисует gear-draw.js, подвес и пушку корабля — fleet-draw.js
+    if (!k.flesh && k.pod?.rope !== 'gut') R.meat(false);
+    if (s <= 0 || (k.gear && AK.Gear.brick(k, t, s)) || ((k.beam || k.gun) && AK.FleetDraw.brick(g, k, t, s))) return;
+    if (k.flesh && AK.FleetDraw.brick(g, k, t, s)) { if (k.food || k.took) { R.meat(false); nuggets(k, s, t, R.gi); } return; } // машину рисует gear-draw.js, подвес и пушку корабля — fleet-draw.js
     const n = k.n;
     const wo = s !== 1 ? scaled(k.world, n, k.x, k.y, s, tmpO) : k.world;
     const wi = s !== 1 ? scaled(k.worldIn, n, k.x, k.y, s, tmpI) : k.worldIn;
@@ -652,6 +654,8 @@
     const own = AK.GeodeDraw.debris(g, t, filmOver); // осколки глыбы — со своим рисунком
     for (const d of g.debris) {
       if (own && d.k.pz?.geo != null) continue;
+      if (d.k.flesh) { AK.FleshDraw.chunk(d, d.inW ? filmOver(d.x, d.y, 70) : 0); continue; }
+      R.meat(false);
       shard(d, d.x, d.y, d.a, 1, 1, t, d.inW ? filmOver(d.x, d.y, 70) : 0);
       if (d.hot > 0) { // раскалён взрывом: от жёлтого до тёмно-красного
         const q = Math.min(1, d.hot);
@@ -1375,13 +1379,15 @@
       R.water(Wt.on ? Wt.frame() : null, hullInWater(g));
       if (g.mine) {
         const m = g.mine, [a, b] = AK.Mine.hulls(m);
+        if (AK.Fleet.KINDS[m.name].live) R.fleshArt(); else if (!m.art) { m.art = true; R.fleshArt(true); } // картинки живого корабля: скачать заранее, к видеокарте — когда он пришёл
         shipAlarm += ((m.phase === 'boss' && g.boss && !g.boss.dying ? 1 : 0) - shipAlarm) * 0.05;
-        R.ships({ scroll: m.scroll, a, b, bridge: AK.Mine.BRIDGE_H, n: m.ship, alarm: shipAlarm, hull: AK.Fleet.KINDS[m.name].hull, lamp: AK.Fleet.KINDS[m.name].lamp });
+        R.ships({ scroll: m.scroll, a, b, bridge: AK.Mine.BRIDGE_H, n: m.ship, alarm: shipAlarm, hull: AK.Fleet.KINDS[m.name].hull, lamp: AK.Fleet.KINDS[m.name].lamp, live: AK.Fleet.KINDS[m.name].live });
       } else R.ships(null);
       R.begin(t, sx, sy, g.lv.c1, g.lv.c2);
       if (Wt.on) wetSpots();
       frameNo++;
       R.play(gridTape, due(gridTape, t, 0, g.lv) || !!(g.focus && g.focus.gridDirty), () => gravityGrid(g, t));
+      if (g.mine && AK.Fleet.KINDS[g.mine.name].live) AK.FleshDraw.hull(g, t); // под лучами прожекторов
       AK.Lamps.beams(g, t, gloom);
       AK.Lamps.motes(g, t);
       if (!R.gi) shadows(g); // при глобальном освещении тени настоящие
@@ -1404,6 +1410,7 @@
       else if (g.disco) AK.DiscoDraw.under(g, t);
       else if (g.mine) AK.FleetDraw.under(g, t);
       if (!g.geode && !g.disco) for (const k of layers(g.bricks)) if (k.alive) { const own = k.pz && AK.Puzzle.OWN[k.kind]; if (own) own(k, appear(g, k), t); else if (k.strain > 0) AK.PumpDraw.strain(g, k, t, brick); else brick(g, k, t); }
+      R.meat(false);
       AK.PumpDraw.beads(t);
       AK.Lamps.rays(g, t, gloom);
       for (const e of g.explQ) if (e.k && !g.geode) armed(g, e, t);
@@ -1416,7 +1423,7 @@
       if (g.focus) AK.Focus.markers(g, t);
       R.splash(t); // вода, разбившаяся о кирпичи: обломки видно поверх неё
       AK.Blast.draw(g); // огонь и пыль — под осколками, мячом и ракеткой: их всегда должно быть видно
-      debris(g, t);
+      debris(g, t); R.meat(false);
       AK.Escort.over(g, t);
       if (g.boss) g.boss.over(t);
       if (g.tower) AK.Tower.over(g, t);
@@ -1444,6 +1451,7 @@
       particles(g);
       popups(g);
       balls(g, t);
+      if (g.mine) AK.FleshDraw.film(g);
       AK.Pals.drawBubbles(g, t);
       AK.End.draw(g);
       if (g.boss && g.boss.top) g.boss.top(t); // чернила Наутилуса — поверх всего

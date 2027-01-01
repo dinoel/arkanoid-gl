@@ -10,7 +10,7 @@
   const LIM_TOP = '1.0', LIM_RISE = '3.0'; // когда светят одни прожекторы: самый яркий свет на кирпиче и насколько поднят слабый
   const TOP_K = 0.7;  // доля света на верх: светлый кирпич не должен пересвечиваться до белого
   // Материалы кирпичей (FS_MAIN material): полированный камень, металл
-  const MAT_STONE = 100, MAT_METAL = 500, MAT_GLASS = 800, CELL = 900; // CELL — капсула взрывного кирпича (charge.js)
+  const MAT_STONE = 100, MAT_METAL = 500, MAT_GLASS = 800, CELL = 900; // CELL — капсула взрывного кирпича (charge.js); от 1000 — живая плоть (flesh-gl.js)
   const STONE_N = 512, STONE_P = 256, STONE_CELLS = 9; // текстура камня: texel², px поля, граней на период
   const HAZE = 6; // дымка луча лампы (R.beam)
   const GLASS = 16; // px: радиус стекла прожектора — такой ширины луч из него и выходит
@@ -232,19 +232,27 @@
     float e = max(v_col.r, max(v_col.g, v_col.b)), w = clamp((max(fire.r, max(fire.g, fire.b)) * e - 0.6) * 0.6, 0.0, 0.62);
     return vec4(body.rgb * v_edge.y + fire * mix(v_col.rgb, vec3(e), w), body.a);
   }
+  #ifdef MEAT
+${AK.FleshGL.LIB}
+  #endif
   vec4 shape() {
     float m = v_uv.z;
     if (m < 0.5) return v_col;
+    if (abs(m - ${POOL}.0) < 0.5) return v_col * raised(v_uv.xy, vec4(1.0, 0.0, v_edge.z, 1.0), v_edge.xy);
+    #ifdef MEAT
+    if (m > 999.5) return organ(m);
+    #else
+    if (m > 999.5) { float k = clamp(0.5 + (1.0 - length(v_edge.xy)) / max(fwidth(length(v_edge.xy)), 1e-4), 0.0, 1.0); return vec4((m < 1000.5 || m > 1003.5 ? v_col.rgb : vec3(0.22, 0.42, 0.12)) * (1.1 - 0.7 * dot(v_edge.xy, v_edge.xy)), 1.0) * k; } // плоть, пока её программа не приехала
+    if (m > ${CELL - 0.5}) return cell();
     if (abs(m - ${HAZE}.0) < 0.5) return haze();
     if (abs(m - ${SPOT}.0) < 0.5) return spot();
-    if (abs(m - ${POOL}.0) < 0.5) return v_col * raised(v_uv.xy, vec4(1.0, 0.0, v_edge.z, 1.0), v_edge.xy);
-    if (m > ${CELL - 0.5}) return cell();
     if (abs(m - ${MAT_GLASS}.0) < 0.5) { // гладкое, без узора (стекло, кристалл, призрак): отражает всё, что вокруг, как есть
       nrm = normalize(vec3(v_lit.yz * ${(0.42 / 7).toFixed(3)}, 1.0)); hue = vec3(min(v_col.a * 4.0, 1.0));
       shine = hue * mirror(v_lit.yz / ${DOME}.0, v_lit.yz * ${(66 / 7).toFixed(2)});
       return v_col;
     }
     if (m > ${MAT_STONE - 0.5}) return material(m);
+    #endif
     float d = length(v_uv.xy);
     if (m < 1.5) { float f = clamp(1.0 - d, 0.0, 1.0); return v_col * (f * f); }
     float aa = max(fwidth(d) * 1.25, 1e-4);
@@ -271,7 +279,11 @@
     // собственное свечение), v_lit.yz — смещение в px, откуда брать свет (фаска смотрит наружу).
     if (u_gi > 0.5 && v_lit.x > 0.0) {
       vec2 fc = gl_FragCoord.xy / u_res; fc.y = fc.y * u_vy.x + u_vy.y; // доли поля; ниже него y меньше нуля
+      #ifdef MEAT
+      vec2 off = lean * 7.0;
+      #else
       vec2 off = u_gloss > 0.0 && domed() ? vec2(0.0) : v_lit.yz;
+      #endif
       vec2 uv = fc + vec2(off.x, -off.y) / vec2(${W}.0, ${H}.0);
       vec3 Lc = texture(u_light, uv).rgb;
       // Фаска (задано смещение наружу): светлее та, что обращена к свету, темнее — отвёрнутая. Откуда свет —
@@ -473,7 +485,8 @@
     if (u_shipA.x > 0.5) {
       bool whole = p.y > u_shipA.z - 2.0 && p.y < u_shipA.w + 2.0;
       vec4 h = whole ? vec4(u_shipA.zw, 1.0, u_shipC.y) : vec4(u_shipB.zw, 0.0, u_shipC.y - 1.0);
-      if (whole || h.y > h.x && p.y > h.x - 2.0 && p.y < h.y + 2.0) hc = hullAt(p, uv, h.x, h.y, h.z, h.w);
+      if (u_shipC.w > 0.5) { if (whole && p.y > h.x + 74.0 && p.y < h.y - 34.0) return vec3(0.0); } // здесь всё закроет живой корпус
+      else if (whole || h.y > h.x && p.y > h.x - 2.0 && p.y < h.y + 2.0) hc = hullAt(p, uv, h.x, h.y, h.z, h.w);
     }
     if (hc.a < 1.0) hc.rgb = mix(floorBase(p, uv), hc.rgb, hc.a);
     return hc.rgb;
@@ -982,6 +995,7 @@
     initSpots();
     initGeode();
     initDisco();
+    initFlesh();
     initShades();
     R.ok = true;
   }
@@ -1208,6 +1222,21 @@
   R.discoRay = (...a) => { if (!R.discoReady) return; flush(); disco.painter.ray(view, ...a); gl.useProgram(pMain.p); };
   R.discoKey = (e, x, y, s, m, k) => { if (!R.discoReady) return false; flush(); disco.painter.key(view, canvas.width, e, x, y, s, m, k); gl.useProgram(pMain.p); return true; };
   R.discoGuest = (kind, e, o) => { if (!R.discoReady || !disco.painter.here(kind)) return false; flush(); disco.painter.guest(kind, view, e, o); gl.useProgram(pMain.p); return true; };
+
+  // Живой корабль: R.meat(true) — дальше рисует программа плоти (обычные примитивы она тоже умеет), R.meat(false) — обратно
+  const flesh = big('flesh', () => AK.FleshGL.painter(gl, program, assemble, full, VS_FULL, VS_MAIN, FS_MAIN.replace('precision highp float;', 'precision highp float;\n  #define MEAT'))), initFlesh = flesh.init;
+  let meaty = false, setFrame = null;
+  R.fleshArt = flesh.art;
+  R.meat = on => {
+    if (on === meaty || !R.fleshReady || !setFrame) return;
+    flush(); meaty = on;
+    if (!on) { gl.useProgram(pMain.p); return; }
+    const pr = flesh.painter.meat; gl.useProgram(pr.p);
+    if (pr.frame !== setFrame) { pr.frame = setFrame; gl.uniform4fv(pr.u.u_view, view); gl.uniform1i(pr.u.u_sha, 14); gl.uniform1f(pr.u.u_time, setFrame.time); setFrame(pr.u); }
+    flesh.painter.hang(pr.u);
+  };
+  R.view = () => Array.from(view); // для тестов: где на холсте точка поля
+  R.meatHull = e => { if (!R.fleshReady || !setFrame) return; flush(); e.time = setFrame.time; flesh.painter.hull(e, view, frameShake, u => { setFrame(u); waterUniforms(u); }); gl.useProgram(pMain.p); };
 
   R.resize = function (pw, ph) {
     if (!R.ok) return;
@@ -1464,10 +1493,10 @@
     bindTex(7, reef.tex[0]); bindTex(12, reef.tex[1]);
     gl.uniform3fv(u.u_amb, R.amb);
     gl.uniform1f(u.u_dark, R.dark); gl.uniform1f(u.u_solo, R.solo);
-    const sh = shipU;
+    const sh = shipU, own = sh && sh.live && R.fleshReady ? 1 : 0; // живой корпус рисует R.meatHull: под ним фон не считаем
     gl.uniform4f(u.u_shipA, sh ? 1 : 0, sh ? sh.scroll : 0, sh ? sh.a[0] : 0, sh ? sh.a[1] : 0);
     gl.uniform4f(u.u_shipB, 0, 0, sh && sh.b ? sh.b[0] : 1, sh && sh.b ? sh.b[1] : 0);
-    gl.uniform4f(u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, 0);
+    gl.uniform4f(u.u_shipC, sh ? sh.bridge : 0, sh ? sh.n : 0, sh ? sh.alarm : 0, own);
     if (sh) { gl.uniform3fv(u.u_skin, sh.hull); gl.uniform3fv(u.u_hlamp, sh.lamp); }
     gl.uniform1i(u.u_sky, 6);
     const live = R.skyEvery && liveSky; // остановили — снова сама картина
@@ -1479,20 +1508,23 @@
     if (R.gpuParts) { gpuStop(); gpuStart('main'); }
     const t = msaa || T.scene;
     batchTo(t.fb, t.w, t.h, shx, shy, true);
-    fieldY(pMain.u.u_vy);
-    gl.uniform1f(pMain.u.u_gi, gi);
-    gl.uniform1i(pMain.u.u_light, 3);
+    meaty = false;
     bindTex(5, stoneTex); bindTex(13, lampTex); bindTex(14, shadeTex); bindTex(1, T.a1.tex);
-    gl.uniform1i(pMain.u.u_glow, 1); gl.uniform1f(pMain.u.u_gloss, gi && R.gloss ? 1 : 0);
-    gl.uniform1f(pMain.u.u_solo, gi ? R.solo : 0);
-    gl.uniform2f(pMain.u.u_res, canvas.width, canvas.height);
-    gl.uniform3fv(pMain.u.u_amb, R.amb);
-    gl.uniform1f(pMain.u.u_dark, R.dark);
-    gl.uniform1i(pMain.u.u_ns, top.n);
-    if (top.n) {
-      for (let i = 0; i < top.n; i++) { top.ps[i * 3] = top.p[i * 3] + shx; top.ps[i * 3 + 1] = top.p[i * 3 + 1] + shy; top.ps[i * 3 + 2] = top.p[i * 3 + 2]; }
-      gl.uniform3fv(pMain.u.u_sp, top.ps); gl.uniform4fv(pMain.u.u_sd, top.d); gl.uniform3fv(pMain.u.u_sc, top.c); gl.uniform1fv(pMain.u.u_sr, top.r); gl.uniform2fv(pMain.u.u_su, top.u);
-    }
+    // Всё, что у кадра общее для главной программы и программы плоти
+    setFrame = u => {
+      fieldY(u.u_vy); gl.uniform1f(u.u_gi, gi); gl.uniform1i(u.u_light, 3);
+      gl.uniform1i(u.u_glow, 1); gl.uniform1f(u.u_gloss, gi && R.gloss ? 1 : 0);
+      gl.uniform1f(u.u_solo, gi ? R.solo : 0);
+      gl.uniform2f(u.u_res, canvas.width, canvas.height);
+      gl.uniform3fv(u.u_amb, R.amb);
+      gl.uniform1f(u.u_dark, R.dark);
+      gl.uniform1i(u.u_ns, top.n);
+      if (top.n) {
+        for (let i = 0; i < top.n; i++) { top.ps[i * 3] = top.p[i * 3] + shx; top.ps[i * 3 + 1] = top.p[i * 3 + 1] + shy; top.ps[i * 3 + 2] = top.p[i * 3 + 2]; }
+        gl.uniform3fv(u.u_sp, top.ps); gl.uniform4fv(u.u_sd, top.d); gl.uniform3fv(u.u_sc, top.c); gl.uniform1fv(u.u_sr, top.r); gl.uniform2fv(u.u_su, top.u);
+      }
+    };
+    setFrame.time = time; setFrame(pMain.u);
   };
 
   // Прожекторы, которые светят на верх кирпичей в этом кадре (задаются до R.begin): x, y — источник в px поля,
@@ -1858,6 +1890,36 @@
     ce0 = ce1 = ce2 = 0; cl = own;
   };
 
+  // Живая плоть (flesh-gl.js M). R.tint — что уйдёт материалу вместо цвета. meatPoly — выпуклый контур v (точки поля) вокруг (cx, cy), его же точки
+  // в координатах материала — li, ou, ov — сдвиг узора, e — ещё одно число материалу. meatDisc — круг или эллипс с полуосями (ax, ay), (bx, by).
+  // meatStrip — жгут: p — x, y, полуширина по точкам
+  let t0 = 1, t1 = 1, t2 = 1, t3 = 1;
+  R.tint = (a, b, c, d = 0) => { t0 = a; t1 = b; t2 = c; t3 = d; };
+  const fresh = (x, y, u, v, m) => vert(x, y, t0, t1, t2, t3, u, v, m);
+  R.meatPoly = (m, v, n, li, cx, cy, ou = 0, ov = 0, e = 0) => {
+    ensure(n + 1);
+    ce0 = ce1 = 0; ce2 = e; fresh(cx, cy, ou, ov, m);
+    for (let i = 0; i < n; i++) { const x = v[i * 2], y = v[i * 2 + 1], dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1; ce0 = dx / l; ce1 = dy / l; fresh(x, y, (li ? li[i * 2] : dx) + ou, (li ? li[i * 2 + 1] : dy) + ov, m); }
+    around(nv - n - 1, n); ce0 = ce1 = ce2 = 0;
+  };
+  // Без выпуклости — ткань между клетками
+  R.meatFlat = (m, v, n, li, ou = 0, ov = 0) => { ensure(n); for (let i = 0; i < n; i++) fresh(v[i * 2], v[i * 2 + 1], li[i * 2] + ou, li[i * 2 + 1] + ov, m); const c = nv - n; for (let i = 2; i < n; i++) { idx[ni++] = c; idx[ni++] = c + i - 1; idx[ni++] = c + i; } };
+  R.meatDisc = (m, x, y, ax, ay, bx, by, ou = 0, ov = 0, e = 0) => {
+    ensure(4); ce2 = e; const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1, k = 1.06;
+    for (const [i, j] of CORNER) { const dx = (i * ax + j * bx) * k, dy = (i * ay + j * by) * k; ce0 = (i * ax / la + j * bx / lb) * k; ce1 = (i * ay / la + j * by / lb) * k; fresh(x + dx, y + dy, dx + ou, dy + ov, m); }
+    face4(); ce0 = ce1 = ce2 = 0;
+  };
+  const CORNER = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  R.meatStrip = (m, p, n, ou = 0, e = 0) => {
+    ensure(n * 2); ce2 = e; let way = 0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1) * 3, b = Math.min(n - 1, i + 1) * 3, x = p[i * 3], y = p[i * 3 + 1], w = p[i * 3 + 2], dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+      if (i) way += Math.hypot(x - p[i * 3 - 3], y - p[i * 3 - 2]);
+      for (const s of [-1, 1]) { ce0 = nx * s * 1.04; ce1 = ny * s * 1.04; fresh(x + nx * w * s * 1.04, y + ny * w * s * 1.04, ou + s * w, way, m); }
+      if (i) { const k = nv - 4; idx[ni++] = k; idx[ni++] = k + 1; idx[ni++] = k + 2; idx[ni++] = k + 1; idx[ni++] = k + 3; idx[ni++] = k + 2; }
+    }
+    ce0 = ce1 = ce2 = 0;
+  };
   // Деталь осколка q (shards.js S.mesh): вершины q.v по 10 чисел, треугольники q.ix; центр осколка в (x, y), поворот — (c, s). Цвет идёт
   // от color2 в центре кирпича к color у края грани, и край, обращённый к свету (lx, ly), светлее на k, — так же,
   // как в R.faceM; у фаски и скола цвет один. Узор и края — те же, что были у целого кирпича. sc — масштаб.

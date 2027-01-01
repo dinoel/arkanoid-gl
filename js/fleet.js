@@ -12,9 +12,9 @@
   const { hsl } = U;
 
   // risk — насколько опасен, 1…3: от этого награда (prize); set — что на нём висит, star — крупная вещь посреди корабля; rope — на чём
-  // висит: chain, rope, vine, brass (fleet-draw.js); hues — краски вещей, metal — цвет оковки; fill(role, pick) — что за кирпич на этом
+  // висит: chain, rope, gut, brass (fleet-draw.js); hues — краски вещей, metal — цвет оковки; fill(role, pick) — что за кирпич на этом
   // месте (роли — holds.js, знаки — levelgen.js); decks — какие палубы; guns — под сколькими вещами из десяти стоят пушки, rest — как часто
-  // стреляют, с; salvo — сколько сразу; solo — всё висит на одной цепи и качается; dark — внутри темно; hue, spread — краски палуб; hull —
+  // стреляют, с; salvo — сколько сразу; solo — всё висит на одной цепи и качается; live — живой (flesh.js); dark — внутри темно; hue, spread — краски палуб; hull —
   // оттенок корпуса; lamp — его огней
   const KINDS = {
     freighter: { risk: 1, name: 'Freighter', hint: 'The holds are full of gold', hue: 0.07, spread: 0.1, hull: [1.35, 1.05, 0.72], lamp: [1, 0.72, 0.25], guns: 4, rest: 9, decks: ['Racks', 'Storage', 'Walkways'],
@@ -26,9 +26,9 @@
     ironclad: { risk: 3, name: 'Ironclad', hint: 'Armoured from below. Cut the chains', hue: 0.58, spread: 0.06, hull: [0.82, 0.92, 1.05], lamp: [0.75, 0.9, 1], guns: 6, rest: 8, decks: ['Armour Belt', 'Frames', 'Shutters'],
       set: ['shield', 'helm', 'gear', 'shield', 'anchor'], star: 'anchor', rope: 'chain', hues: [0.58, 0.62, 0.54, 0.98], metal: [0.80, 0.84, 0.92],
       fill: (r, p) => (r === 'low' ? 'A' : r === 'heart' ? 'c' : r === 'eye' ? '*' : r === 'core' ? (p < 0.5 ? '%' : '=') : '=') },
-    hive: { risk: 2, name: 'Incubator', hint: 'Its wounds close. Drop it whole', hue: 0.3, spread: 0.12, hull: [0.72, 1.3, 0.85], lamp: [0.4, 1, 0.35], guns: 4, rest: 8.5, decks: ['Incubator', 'Lattice'],
-      set: ['comb', 'egg', 'flower', 'comb'], star: 'comb', rope: 'vine', hues: [0.30, 0.22, 0.13, 0.84], metal: [0.62, 0.95, 0.40],
-      fill: (r, p) => (r === 'heart' ? 'c' : r === 'core' ? 'r' : p < 0.4 ? 'r' : '+') },
+    hive: { risk: 2, name: 'Incubator', hint: 'It is alive. The ball sinks into it', hue: 0.92, spread: 0.1, hull: [1.0, 0.66, 0.80], lamp: [0.55, 1, 0.22], guns: 5, rest: 7.5, decks: [], live: true,
+      set: ['maw', 'eye', 'stomach', 'brain', 'cocoon', 'clutch'], star: 'heart', rope: 'gut', hues: [0.93, 0.88, 0.97, 0.80], metal: [0.80, 0.36, 0.52],
+      fill: (r, p) => (r === 'core' || r === 'heart' || p < 0.3 ? 'r' : '+') },
     ghost: { risk: 2, name: 'Ghost Ship', hint: 'It comes and goes in the dark', hue: 0.72, spread: 0.1, hull: [0.85, 0.72, 1.3], lamp: [0.65, 0.45, 1], guns: 4, rest: 9, decks: ['Cloak', 'Portholes'], dark: true,
       set: ['skull', 'lantern', 'wheel', 'bell'], star: 'skull', rope: 'rope', hues: [0.72, 0.52, 0.66, 0.80], metal: [0.66, 0.60, 0.86], bone: true,
       fill: (r, p) => (r === 'eye' || r === 'heart' ? 'c' : r === 'tooth' ? '+' : p < 0.34 ? 'p' : p < 0.8 ? '+' : '=') },
@@ -43,6 +43,9 @@
   // Цвет кирпича по его месту в вещи: h — краска вещи
   const tone = (K, role, h) => (role === 'mark' ? K.metal : role === 'tooth' || (K.bone && (role === 'top' || role === 'core')) ? [0.86, 0.84, 0.92] : role === 'core' ? hsl((h + 0.045) % 1, 0.78, 0.60) : role === 'top' ? hsl(h, 0.66, 0.52) : role === 'low' ? hsl((h + 0.975) % 1, 0.74, 0.40) : hsl(h, 0.72, 0.46));
 
+  // Живой корабль (flesh.js): цвет органа по роли и сколько ударов он держит
+  const skin = (role, h, rng) => (role === 'sac' ? [0.50, 0.95, 0.22] : role === 'egg' ? [0.72, 0.92, 0.36] : role === 'tooth' ? [0.93, 0.89, 0.74] : role === 'eye' ? [0.93, 0.90, 0.70] : role === 'heart' ? [0.74, 0.13, 0.11] : role === 'mark' ? hsl(0.79, 0.42, 0.46) : hsl((h + rng.range(-0.03, 0.03) + 1) % 1, 0.46, role === 'low' ? 0.38 : role === 'core' ? 0.56 : 0.47));
+  const HP = { sac: 1, egg: 1, tooth: 1, heart: 3 };
   const TIERS = 3, MORE = 2, MOST = 5;                                  // ярусов у первого корабля; через сколько кораблей прибавляется ещё один; предел
 
   // Какой корабль идёт i-м. Первый — из понятных (или тот, что в ссылке: first), дальше все по разу, потом по новому кругу. skip — какого не брать
@@ -81,7 +84,7 @@
   // { name, x0, x1, y0, y1, hull: оболочка, hooks: [[x крюка, y, x петли, y]], beams: [номера подвесов], list: [номера кирпичей] }
   function plan(name, seed, i) {
     const K = KINDS[name], seedInt = U.seedFrom(seed, 'ship' + i + name), rng = U.rng(seedInt), C = LG.cells(), q = C.q, d = Math.min(1 + i, 10), bag = [];
-    const n = Math.min(TIERS + Math.floor(i / MORE), MOST), star = n > 3 ? 2 : 1, hole = i && rng.chance(0.6) ? (star + 1 + rng.int(0, Math.max(0, n - star - 2))) : -1, tiers = [];
+    const n = Math.min(TIERS + Math.floor(i / MORE), MOST), star = n > 3 ? 2 : 1, hole = i && K.decks.length && rng.chance(0.6) ? (star + 1 + rng.int(0, Math.max(0, n - star - 2))) : -1, tiers = [];
     for (let t = 0; t < n; t++) {
       if (t === hole) { // палуба
         const hue = (K.hue + rng.range(-0.025, 0.025) + 1) % 1, D = LG.deck(rng.pick(K.decks), rng, d), pad = 26 * q;
@@ -94,7 +97,7 @@
         const drop = BEAM.gap * q * (K.solo ? 1.25 : 1) * (1 + 0.85 * rng()), hue = rng.pick(K.hues), at = (x, y) => [T.x + x, drop + y], pod = { name: T.name, x0: T.x - T.w / 2, x1: T.x + T.w / 2, y0: drop, y1: drop + T.h, hull: T.hull.map(([x, y]) => at(x, y)), hooks: [], list: [], beams: [], solo: !!K.solo };
         for (const [j, s] of T.bricks.entries()) {
           const sign = K.fill(s.role, rng()), [kind, hp] = LG.SYM[sign], [x, y] = at(s.x, s.y); pod.list.push(specs.length);
-          specs.push({ x, y, local: s.local, circle: s.circle || 0, ang: 0, key: [j, 40 + c], t: clamp(s.y / T.h, 0, 1), motion: null, kind, hp, role: s.role, col: tone(K, s.role, hue), ...(sign === 'A' ? { face: 'down' } : sign === '$' ? { food: true } : {}) });
+          specs.push({ x, y, local: s.local, circle: s.circle || 0, ang: 0, key: [j, 40 + c], t: clamp(s.y / T.h, 0, 1), motion: null, kind, hp, role: s.role, col: K.live ? skin(s.role, hue, rng) : tone(K, s.role, hue), ...(K.live ? { flesh: s.role, hp: HP[s.role] || 2 } : {}), ...(sign === 'A' ? { face: 'down' } : sign === '$' ? { food: true } : {}) });
         }
         const lugs = K.solo ? [[0, T.edge(0, -1) ?? T.lugs[0][1]]] : T.lugs;
         for (const [lx, ly] of lugs) { const [x, y] = at(lx, ly), y0 = 3; pod.hooks.push([x, y0, x, y]); pod.beams.push(specs.length); specs.push({ beam: true, x, y: (y0 + y) / 2, local: P.rect(BEAM.wide * q, y - y0 - 2), ang: 0, key: [90 + pod.beams.length, c], t: 0, motion: null, kind: 'strong', hp: (i ? BEAM.hp : 1) + (lugs.length < 2 && !K.solo ? 1 : 0), plus: 0 }); } // на первом корабле подвес — в один удар: сперва понять, как это
@@ -106,7 +109,7 @@
         h = Math.max(h, low + 8 * q); pods.push(pod);
       }
       const bricks = LG.dress(specs, seedInt + t, d, K.hue, K.spread);
-      LG.harden(bricks.filter(s => !s.beam && !s.gun));
+      if (!K.live) LG.harden(bricks.filter(s => !s.beam && !s.gun)); // мягкое крепче не сделаешь
       tiers.push({ h, bricks, pods });
     }
     return tiers;

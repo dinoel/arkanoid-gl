@@ -1,8 +1,9 @@
 'use strict';
 // Из чего складывают корабли («Крушение», fleet.js): бочки, бомбы, щиты, черепа, якоря, люстры… Вещь задана контуром, а резак
-// делит её на кирпичи под размер экрана: рядами (rows), кольцами (ring, shell), сотами (hex) или по рисунку (poly, disc).
+// делит её на кирпичи под размер экрана: рядами (rows), кольцами (ring, shell), неровными мягкими
+// клетками (cells, collar, blob) или по рисунку (poly, disc).
 // У каждого кирпича есть роль — чем он в этой вещи: top, low, rim — край сверху, снизу, сбоку; core — нутро; heart — сердцевина;
-// mark — оковка, замок, гайка; eye, tooth — глаз и зуб. Что это за кирпич на таком-то корабле и какого цвета, решает fleet.js.
+// mark — оковка, замок, гайка; eye, tooth — глаз и зуб; sac, egg — мешок с жижей и яйцо. Что это за кирпич на таком-то корабле и какого цвета, решает fleet.js.
 // Размеры — в px поля, начало — верх вещи посередине; z — во сколько раз вещь больше обычной.
 (function (AK) {
   const { U, P } = AK, { TAU, lerp, clamp } = U;
@@ -12,6 +13,14 @@
   // Плавная кривая по точкам [v, значение]
   const curve = pts => v => { let i = 1; while (i < pts.length - 1 && v > pts[i][0]) i++; const [a, x] = pts[i - 1], [b, y] = pts[i]; return lerp(x, y, U.smooth(clamp((v - a) / (b - a), 0, 1))); };
 
+  const around = (f, n) => Array.from({ length: n }, (_, i) => f(i / n * TAU)); // точки контура f
+  const area = v => v.reduce((s, [x, y], i) => { const [u, w] = v[(i + 1) % v.length]; return s + x * w - u * y; }, 0) / 2;
+  // Часть выпуклого контура, где nx·x + ny·y ≤ c
+  function clip(v, nx, ny, c) {
+    const o = [];
+    for (let i = 0; i < v.length; i++) { const a = v[i], b = v[(i + 1) % v.length], p = a[0] * nx + a[1] * ny - c, q = b[0] * nx + b[1] * ny - c; if (p <= 0) o.push(a); if ((p < 0 && q > 0) || (p > 0 && q < 0)) { const t = p / (p - q); o.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]); } }
+    return o;
+  }
   // Резак. C — клетка экрана: w — ширина кирпича, row — шаг рядов
   function cutter(C) {
     const out = [], S = { out, C, fine: C.n > 8 };
@@ -50,7 +59,32 @@
       const n = Math.max(1, Math.round((r1 - r0) / (C.row * 1.12)));
       for (let i = 0; i < n; i++) { const a = lerp(r0, r1, i / n), b = lerp(r0, r1, (i + 1) / n), k = Math.max(5, Math.round(TAU * (a + b) / 2 / (C.w * 0.74))); if (!i) S.disc(x, y, core(r0, k), 'heart'); S.ring(x, y, a, b, k, { turn: i * 0.4, role: i < n - 1 ? 'core' : o.role }); }
     };
-    S.hex = (x, y, r, role) => { const pts = []; for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; pts.push([x + r * Math.cos(a), y + r * Math.sin(a)]); } S.poly(pts, role); };
+    // ---- Живое: ни одной ровной линии ----
+    // Мягкая клетка: контур со срезанными и ещё раз срезанными углами
+    S.blob = (pts, role, more) => {
+      if (role === 'none') return null;
+      let v = hull(pts); for (let n = 0; n < 2; n++) v = v.flatMap(([x, y], i) => { const [u, w] = v[(i + 1) % v.length]; return [[x * 0.78 + u * 0.22, y * 0.78 + w * 0.22], [x * 0.22 + u * 0.78, y * 0.22 + w * 0.78]]; });
+      if (v.length > 26) v = v.filter((_, i) => i % 2); // хватит и стольких вершин
+      const n = out.length; S.poly(v, role, { soft: true, ...more }); return out.length > n ? out[n] : null;
+    };
+    // Контур: at(a) — радиус под углом a. Вокруг середины (x, y)
+    S.oval = (x, y, rx, ry, g, bump = 0.07) => { const p = [g() * TAU, g() * TAU], b = [bump * (0.5 + g()), bump * 0.7 * g()]; return a => { const r = 1 + b[0] * Math.sin(2 * a + p[0]) + b[1] * Math.sin(3 * a + p[1]); return [x + rx * r * Math.cos(a), y + ry * r * Math.sin(a)]; }; };
+    S.sac = (x, y, rx, ry, g, role = 'sac', more) => S.blob(around(S.oval(x, y, rx, ry, g, 0.06), 12), role, more);
+    // Разрезать выпуклый контур на n неровных клеток: где ближе к какому зерну (зёрна расталкиваем, чтобы клетки вышли похожего размера)
+    S.cells = (f, n, g, role) => {
+      const edge = hull(around(f, 30)), xs = edge.map(p => p[0]), ys = edge.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), o = Math.sign(area(edge));
+      const inside = (x, y) => edge.every(([a, b], i) => { const [c, d] = edge[(i + 1) % edge.length]; return ((c - a) * (y - b) - (d - b) * (x - a)) * o >= 0; });
+      let seeds = []; for (let i = 0; seeds.length < n && i < 900; i++) { const x = lerp(x0, x1, g()), y = lerp(y0, y1, g()); if (inside(x, y)) seeds.push([x, y]); }
+      const cell = i => { let v = edge; for (const [j, q] of seeds.entries()) if (j !== i) { const p = seeds[i], nx = q[0] - p[0], ny = q[1] - p[1], c = (nx * (p[0] + q[0]) + ny * (p[1] + q[1])) / 2; v = clip(v, nx, ny, c); } return v; };
+      for (let k = 0; k < 7; k++) seeds = seeds.map((_, i) => { const v = cell(i); return v.length > 2 ? P.centroid(v.flat()) : seeds[i]; });
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, mid = seeds.map(([x, y], i) => [Math.hypot((x - cx) / (x1 - x0), (y - cy) / (y1 - y0)), i]).sort((a, b) => a[0] - b[0])[0][1];
+      seeds.forEach(([x, y], i) => { const v = (y - y0) / (y1 - y0), e = Math.hypot((x - cx) / (x1 - x0), (y - cy) / (y1 - y0)); S.blob(cell(i), typeof role === 'function' ? role(i === mid, v, x) : role || (v > 0.74 ? 'low' : v < 0.24 ? 'top' : e > 0.27 ? 'rim' : 'core')); });
+    };
+    // Кольцо из n неровных ломтей между контурами in (внутри) и out (снаружи)
+    S.collar = (inner, outer, n, g, role) => {
+      const w = Array.from({ length: n }, () => 0.75 + 0.5 * g()), sum = w.reduce((a, b) => a + b, 0); let a = g() * TAU;
+      w.forEach((q, i) => { const d = q / sum * TAU, b = a + d, k = 1 / Math.cos(d / 2), c = inner(a + d / 2), mx = c[0], my = c[1], pts = [0, 0.25, 0.5, 0.75, 1].map(u => outer(a + d * u)); const [ax, ay] = inner(a), [bx, by] = inner(b), nx = (ax + bx) / 2, ny = (ay + by) / 2, sx = (mx - nx) * (k > 1 ? 1 : 0), sy = my - ny; pts.push([bx + sx, by + sy], [ax + sx, ay + sy]); S.blob(pts, typeof role === 'function' ? role(a + d / 2, i) : role || side(a + d / 2)); a = b; });
+    };
     S.flip = f => { const n = out.length; f(); for (let i = n, e = out.length; i < e; i++) { const s = out[i]; out.push({ ...s, x: -s.x, local: P.mirrorX(s.local) }); } }; // то же и зеркально
     return S;
   }
@@ -86,11 +120,26 @@
       const m = Math.max(4, Math.round(Math.PI * 0.8 * (a + b) / 2 / (S.C.w * 0.8))) & ~1, low = y + a - w * Math.tan(Math.PI * 0.4 / m), n = Math.max(2, Math.round((low - 62 * z) / (S.C.row * 1.25))); for (let i = 0; i < n; i++) S.box(-w, lerp(62 * z, low, i / n), w, lerp(62 * z, low, (i + 1) / n), 'core');
       S.ring(0, y, a, b, m, { from: Math.PI * 0.1, to: Math.PI * 0.9, role: () => 'low' });
       S.flip(() => S.poly([[45 * z, y + 13 * z], [90 * z, y - 32 * z], [106 * z, y + 33 * z]], 'mark')); } },
-    comb: { lugs: TWO, cut: (S, z, g) => {
-      const r = (S.fine ? 29 : 39) * (z > 1.3 ? 1 : Math.min(z, 1.12)), big = z > 1.3, sets = S.fine ? (big ? [[4, 5, 6, 7, 6, 5, 4], [6, 7, 6, 5, 6, 7, 6]] : [[3, 4, 5, 4, 3], [2, 3, 4, 3, 2], [4, 3, 4, 3, 4], [3, 4, 3, 2], [5, 4, 3, 2, 1]]) : big ? [[3, 4, 5, 4, 3], [4, 5, 4, 3, 2], [4, 3, 4, 5, 4]] : [[2, 3, 2], [3, 2, 3], [3, 2, 1], [1, 2, 3], [2, 3, 2, 1]], set = sets[Math.floor(g() * sets.length)];
-      set.forEach((n, i) => { for (let j = 0; j < n; j++) { const mid = Math.abs(i - (set.length - 1) / 2) < 1 && n % 2 && j === n >> 1; S.hex((j - (n - 1) / 2) * r * Math.sqrt(3), r + i * 1.5 * r, r, mid ? 'heart' : i === set.length - 1 ? 'low' : i === 0 ? 'top' : j === 0 || j === n - 1 ? 'rim' : 'core'); } }); } },
-    egg: { lugs: ONE, cut: (S, z, g) => { const w = (66 + 8 * g()) * z, h = (140 + 16 * g()) * z; S.rows(v => w * Math.sqrt(Math.max(0, 1 - (2 * v - 1) ** 2)) * (0.8 + 0.24 * v) + 2, h, { min: 3, mark: middle(1) }); } },
-    flower: { bare: true, lugs: ONE, cut: (S, z) => { const r = 88 * z, n = S.fine || z > 1.3 ? 8 : 6, c = 0.24 * r, t = Math.PI / n; S.disc(0, r, c, 'heart'); for (let i = 0; i < n; i++) { const a = i / n * TAU - Math.PI / 2, at = (b, p) => [p * r * Math.cos(a + b), r + p * r * Math.sin(a + b)]; if (z > 1.3 || S.fine) { S.poly([at(-t * 0.8, 0.26), at(t * 0.8, 0.26), at(t * 0.92, 0.6), at(-t * 0.92, 0.6)], 'core'); S.poly([at(-t * 0.92, 0.6), at(t * 0.92, 0.6), at(t * 0.7, 0.88), at(0.1, 1), at(-0.1, 1), at(-t * 0.7, 0.88)], side(a)); } else S.poly([at(-t * 0.7, 0.26), at(t * 0.7, 0.26), at(t * 0.9, 0.68), at(0.2, 1), at(-0.2, 1), at(-t * 0.9, 0.68)], side(a)); } } },
+    // ---- Органы живого корабля (flesh.js) ----
+    // кокон: мешок с жижей в мясистой оболочке
+    cocoon: { lugs: [-0.3, 0.34], cut: (S, z, g) => { const x = 66 * z, y = 100 * z, o = S.oval(0, y, x, y, g, 0.05), i = S.oval(0, y * 1.06, x * 0.5, y * 0.5, g, 0.04); S.sac(0, y * 1.06, x * 0.46, y * 0.46, g); S.collar(i, o, S.fine ? 9 : 7, g); } },
+    // пасть: губы, клыки внутрь, язык
+    maw: { lugs: TWO, cut: (S, z, g) => { const r = 80 * z, q = 50 * z, n = Math.max(5, Math.round(TAU * q / 40)), f = g() * TAU; S.collar(S.oval(0, r, q, q, g, 0.02), S.oval(0, r, r * 1.08, r * 0.96, g, 0.06), S.fine ? 9 : 7, g); S.sac(0, r, 16 * z, 14 * z, g, 'heart');
+      for (let i = 0; i < n; i++) { const a = f + i / n * TAU, e = Math.PI / n * 0.74, l = Math.max(22, (i % 2 ? 27 : 22) * z), at = (b, p) => [p * Math.cos(a + b), r + p * Math.sin(a + b)]; S.poly([at(-e, q - 2), at(0, q), at(e, q - 2), at(0.05, q - l), at(-0.05, q - l)], 'tooth'); } } },
+    // глаз: веки и яблоко, которое следит за мячом
+    eye: { lugs: TWO, cut: (S, z, g) => { const r = 74 * z, q = 42 * z; S.sac(0, r, q * 0.93, q * 0.93, g, 'eye'); S.collar(S.oval(0, r, q, q, g, 0.01), S.oval(0, r, r * 1.16, r * 0.94, g, 0.07), S.fine ? 9 : 6, g); } },
+    // мозг: два полушария и ствол
+    brain: { lugs: [-0.5, 0.5], cut: (S, z, g) => { const w = 54 * z, h = 58 * z, n = Math.max(3, Math.round(3.14 * w * h / (S.C.w * S.C.row * 0.95))); for (const d of [-1, 1]) S.cells(S.oval(d * (w + 1), h, w, h * (0.94 + 0.1 * g()), g, 0.03), n, g, (mid, v) => (mid ? 'heart' : v > 0.7 ? 'low' : v < 0.3 ? 'top' : 'core')); S.sac(2 * z, 2 * h + 17 * z, 20 * z, 21 * z, g, 'rim'); } },
+    // желудок: прозрачный мешок, под ним кишка
+    stomach: { lugs: [-0.34, 0.3], cut: (S, z, g, d) => { const rx = 62 * z, ry = 46 * z, y = ry + 30 * z, n = S.fine || z > 1.3 ? 7 : 5; S.sac(0, y, rx * 0.95, ry * 0.95, g); for (const u of [-1, 1]) S.sac(u * 27 * z * (1 + 0.2 * g()), 15 * z, 19 * z, 16 * z, g, 'top'); S.collar(S.oval(0, y, rx, ry, g, 0), S.oval(0, y, rx + 34 * z, ry + 32 * z, g, 0.02), n * 2, g, a => (Math.sin(a + 0.25 * d) > -0.18 ? (Math.sin(a) > 0.6 ? 'low' : 'rim') : 'none')); } },
+    // кладка: яйца разной величины, слепленные слизью
+    clutch: { lugs: ONE, cut: (S, z, g) => {
+      const n = S.fine || z > 1.3 ? 8 : 6, e = Array.from({ length: n }, (_, i) => ({ r: (i ? 24 + 15 * g() : 38) * z * (S.fine ? 0.9 : 1), x: (g() - 0.5) * 60 * z, y: (i ? 40 + 110 * g() : 20) * z }));
+      for (let k = 0; k < 160; k++) { for (const a of e) { a.x *= 0.985; a.y += (62 * z - a.y) * 0.012; } for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) { const a = e[i], b = e[j], dx = a.x - b.x, dy = a.y - b.y, l = Math.hypot(dx, dy) || 1, o = a.r + b.r + 1 - l; if (o > 0) { a.x += dx / l * o / 2; a.y += dy / l * o / 2; b.x -= dx / l * o / 2; b.y -= dy / l * o / 2; } } }
+      for (const [i, q] of e.entries()) S.blob(around(S.oval(q.x, q.y, q.r * 0.97, q.r * 0.97, g, 0.03), 12), i % 3 === 2 ? 'core' : 'egg'); } },
+    // сердце: бьётся; сверху обрубки сосудов
+    heart: { lugs: [-0.3, 0.26], cut: (S, z, g) => { const w = 86 * z, h = 92 * z, y = h + 24 * z, n = Math.round(3.14 * w * h / (S.C.w * S.C.row * 1.05)), f = a => { const c = Math.cos(a), s = Math.sin(a), k = s > 0 ? 1 - 0.32 * s * Math.abs(c) ** 0.6 : 1; return [w * c * k - 16 * z * Math.max(0, s) ** 2, y + h * s]; };
+      S.cells(f, Math.max(7, n), g, (mid, v) => (mid ? 'heart' : v > 0.76 ? 'low' : v < 0.22 ? 'top' : g() < 0.16 ? 'sac' : 'core')); for (const [x, r] of [[-34, 19], [4, 23], [40, 17]]) S.sac(x * z, y - h * Math.sqrt(1 - (x * z / w) ** 2) - r * 0.86 * z, r * z, r * 0.95 * z, g, 'mark'); } },
     bell: { bare: true, lugs: ONE, cut: (S, z) => { const w = 92 * z, h = 140 * z, f = curve([[0, 0.2], [0.24, 0.56], [0.7, 0.68], [1, 1]]); S.rows(v => w * f(v), h, { min: 3 }); S.disc(0, h + 15.5 * z, 16 * z, 'heart'); } },
     skull: { lugs: TWO, cut: (S, z) => {
       const w = 92 * z, top = 88 * z, eye = 50 * z, r = 25 * z, x = 42 * z, y = top + eye / 2; S.rows(v => w * Math.sqrt(1 - (1 - v) ** 2 * 0.9), top, { more: true });
@@ -127,14 +176,32 @@
   }
   // Где на вертикали x край вещи; шов между кирпичами — не край
   const near = (list, x, dir) => { let best = null; for (const d of [0, -7, 7, -3, 3]) { const y = edge(list, x + d, dir); if (y !== null && (best === null || (y - best) * dir > 0)) best = y; } return best; };
+  // Просвет между выпуклыми контурами (меньше нуля — налезли)
+  function apart(A, B) {
+    let best = -1e9;
+    for (const [P, Q] of [[A, B], [B, A]]) for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      let nx = P[i][1] - P[j][1], ny = P[j][0] - P[i][0]; const l = Math.hypot(nx, ny); if (l < 1e-6) continue; nx /= l; ny /= l;
+      let p0 = 1e9, p1 = -1e9, q0 = 1e9, q1 = -1e9; for (const v of P) { const d = v[0] * nx + v[1] * ny; if (d < p0) p0 = d; if (d > p1) p1 = d; } for (const v of Q) { const d = v[0] * nx + v[1] * ny; if (d < q0) q0 = d; if (d > q1) q1 = d; }
+      best = Math.max(best, q0 - p1, p0 - q1);
+    }
+    return best;
+  }
+  // Мягкое — кругом неровное, и клетки могут задеть друг друга: ту, что меньше, чуть отодвигаем
+  function spread(list) {
+    const soft = list.filter(s => s.soft), at = s => { const o = []; for (let i = 0; i < s.local.length; i += 2) o.push([s.x + s.local[i], s.y + s.local[i + 1]]); return o; }, size = s => Math.abs(P.signedArea(s.local));
+    for (let n = 0, moved = true; moved && n < 40; n++) {
+      moved = false;
+      for (let i = 0; i < soft.length; i++) for (let j = 0; j < i; j++) { const a = soft[i], b = soft[j], dx = a.x - b.x, dy = a.y - b.y, l = Math.hypot(dx, dy) || 1, g = 1.5 - apart(at(a), at(b)); if (g > 0.05) { const s = size(a) < size(b) ? a : b, k = (s === a ? 1 : -1) * (g + 0.2) / l; s.x += dx * k; s.y += dy * k; moved = true; } }
+    }
+  }
   // Вещь name размером z: кирпичи вокруг своей середины, размах, оболочка и точки подвеса
   function make(name, C, z, rng) {
-    const T = THINGS[name], S = cutter(C); T.cut(S, z, rng, rng() < 0.5 ? -1 : 1);
+    const T = THINGS[name], S = cutter(C); T.cut(S, z, rng, rng() < 0.5 ? -1 : 1); spread(S.out);
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; const pts = [];
     for (const s of S.out) for (let i = 0; i < s.local.length; i += 2) { const x = s.x + s.local[i], y = s.y + s.local[i + 1]; pts.push([x, y]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     const mx = (x0 + x1) / 2; for (const s of S.out) { s.x -= mx; s.y -= y0; } for (const p of pts) { p[0] -= mx; p[1] -= y0; }
     const w = x1 - x0, h = y1 - y0, lugs = T.lugs.map(u => { let x = u * w / 2, y = near(S.out, x, -1); for (let i = 1; y === null && i < 40; i++) y = near(S.out, x += x > 0 ? -2 : 2, -1); return [x, y ?? 0]; });
     return { name, bricks: S.out, w, h, hull: hull(pts), lugs, edge: (x, dir) => near(S.out, x, dir) };
   }
-  AK.Holds = { THINGS, NAMES: Object.keys(THINGS), make, hull, edge, GAP };
+  AK.Holds = { THINGS, NAMES: Object.keys(THINGS), make, hull, edge, apart, GAP };
 })(window.AK);

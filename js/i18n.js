@@ -28,7 +28,7 @@
     'FALLING SHIPS': 'КРУШЕНИЕ',
     // корабли (fleet.js, pods.js, guns.js, fork.js)
     Freighter: 'Грузовоз', 'The holds are full of gold': 'Трюмы полны золота', Arsenal: 'Арсенал', 'Powder in every hold: one spark is enough': 'Порох повсюду: хватит искры',
-    Ironclad: 'Броненосец', 'Armoured from below. Cut the chains': 'Снизу броня. Бей по цепям', Incubator: 'Инкубатор', 'Its wounds close. Drop it whole': 'Раны зарастают. Роняй целиком',
+    Ironclad: 'Броненосец', 'Armoured from below. Cut the chains': 'Снизу броня. Бей по цепям', Incubator: 'Инкубатор', 'It is alive. The ball sinks into it': 'Он живой. Мяч в нём вязнет', SLIMED: 'В СЛИЗИ', 'The paddle drags until it dries off': 'Ракетка вязнет, пока не обсохнет', 'SOMETHING SPILLED': 'ЧТО-ТО ВЫЛИЛОСЬ', 'Keep the paddle out of the slime': 'Не подставляй ракетку под жижу',
     'Ghost Ship': 'Корабль-призрак', 'It comes and goes in the dark': 'В темноте он то есть, то нет', 'Glass Liner': 'Стеклянный лайнер', 'Brittle, but it bristles with guns': 'Хрупкий, но весь в пушках',
     Pendulum: 'Маятник', 'One chain holds each hold. Catch it in the swing': 'Всё на одной цепи и качается. Лови момент',
     'ONE CHAIN IS GONE': 'ПОДВЕС ПЕРЕБИТ', 'Cut the other, and it all falls into the sea': 'Перебей второй — и всё это рухнет в море',

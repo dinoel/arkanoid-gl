@@ -1026,6 +1026,7 @@
   }
   // Цвет кирпича; у пиксель-арта свой (RGB или сдвиг тона), если кирпич не особый
   function brickColor(s, kind, hue, base) {
+    if (s.flesh) return s.col; // живой корабль: цвет органа, а не вид кирпича (fleet.js)
     if (s.col == null || !(kind === 'normal' || kind === 'strong' || kind === 'armor')) return colorFor(kind, hue);
     const c = typeof s.col === 'number' ? U.hsl(base + s.col, 0.8, 0.56) : s.col;
     return kind === 'strong' ? c.map(x => x * 0.72) : c;

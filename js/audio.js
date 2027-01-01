@@ -1291,6 +1291,60 @@
     for (const [r, v] of [[1, 0.20], [1.49, 0.13], [2.02, 0.07]]) tone({ t: t + 0.05, f: f * r * 1.25, f2: f * r * 0.8, glide: 0.9, a: 0.12, d: 0.95, vol: v, type: 'sawtooth', lp: 620, lp2: 190, pan });
     [0.32, 0.55, 0.71].forEach((at, i) => clack(t + at, 128 - 14 * i, 0.24 - 0.05 * i, pan));
   };
+  // ---- Живой корабль (flesh.js): всё мокрое, низкое и противное ----
+  // Хлюпанье сложено заранее из того, из чего оно и бывает: сотни пузырьков (у каждого своя нота, и она чуть ползёт вверх — так звучит пузырь
+  // в жидкости), слизь, что чавкает сквозь «рот» из двух резонаторов, и глухой толчок мяса. Звуки готовятся по одному, пока корабль плывёт (brew).
+  // spec: thud — [Гц в начале, в конце, с затухания, сила]; slop — чавканье: [с начала, с конца, резонансы в начале, в конце, дрожь в секунду, сила];
+  // bub — пузыри: [сколько, с начала, с конца, Гц от, до, сила, в какую сторону с временем идёт высота]
+  function wet(sec, { thud, slop = [], bub = [] }) {
+    const TAU = 2 * Math.PI, rate = 22050, n = Math.ceil(sec * rate), b = ctx.createBuffer(1, n, rate), d = b.getChannelData(0), R = Math.random; let top = 1e-3;
+    if (thud) { const [f0, f1, dec, amp] = thud; let p = 0; for (let i = 0; i < n && i < dec * 6 * rate; i++) { const t = i / rate; p += TAU * (f1 + (f0 - f1) * Math.exp(-t / (dec * 0.5))) / rate; d[i] += amp * Math.tanh(1.8 * Math.sin(p)) * Math.exp(-t / dec) * Math.min(1, t / 0.006); } }
+    for (const [t0, t1, from, to, shake, amp] of slop) {
+      const a = Math.floor(t0 * rate), e = Math.min(n, Math.floor(t1 * rate)), len = e - a, st = [0, 0, 0, 0]; let wob = 0, aim = 0, left = 0, air = 0;
+      for (let i = 0; i < len; i++) {
+        const u = i / len; if (--left <= 0) { left = rate / shake * (0.4 + 1.2 * R()); aim = R() < 0.3 ? (shake > 30 ? 0.08 : 0.34) : 0.4 + 0.6 * R(); }
+        wob += (aim - wob) * 0.004; air += (R() * 2 - 1 - air) * 0.35; const x = air * wob * Math.sin(Math.PI * Math.min(1, u * 1.05)) ** 0.7; let y = 0;
+        for (let k = 0; k < 2; k++) { const w = 2 * Math.sin(Math.PI * (from[k] * (to[k] / from[k]) ** u) * (1 + 0.10 * (wob - 0.5)) / rate); st[k * 2] += w * st[k * 2 + 1]; st[k * 2 + 1] += w * (x - st[k * 2] - 0.16 * st[k * 2 + 1]); y += st[k * 2 + 1] * (k ? 0.55 : 1); }
+        d[a + i] += amp * y;
+      }
+    }
+    for (const [count, t0, t1, lo, hi, amp, turn = 0] of bub) for (let j = 0; j < count; j++) {
+      const u = R(), at = Math.floor((t0 + (t1 - t0) * u) * rate), f = lo * (hi / lo) ** clamp(R() * (1 - Math.abs(turn)) + (turn > 0 ? u : 1 - u) * Math.abs(turn), 0, 1), dec = (4 + 5 * R()) / f, v = amp * (0.25 + 0.75 * R() * R()), up = 0.5 + 1.6 * R(), len = Math.min(n - at, Math.ceil(dec * 5 * rate)); let p = 0;
+      for (let i = 0; i < len; i++) { const t = i / rate; p += TAU * f * (1 + up * t / (dec * 5)) / rate; d[at + i] += v * Math.sin(p) * Math.exp(-t / dec) * Math.min(1, t * f * 0.7); }
+    }
+    for (let i = 0; i < n; i++) top = Math.max(top, Math.abs(d[i]));
+    for (let i = 0; i < n; i++) d[i] *= 0.9 / top * Math.min(1, (n - i) / (0.02 * rate));
+    return b;
+  }
+  const RECIPE = {
+    squish: [4, () => wet(0.36, { thud: [150, 62, 0.045, 0.55], slop: [[0, 0.26, [620, 1450], [250, 760], 48, 1.5]], bub: [[16, 0.01, 0.26, 150, 620, 0.42, -0.7]] })],          // вошёл: выдавливает
+    slurp: [4, () => wet(0.34, { slop: [[0, 0.22, [230, 720], [680, 1650], 36, 1.7]], bub: [[11, 0, 0.20, 190, 700, 0.34, 0.7], [1, 0.205, 0.21, 230, 250, 2.2], [3, 0.22, 0.28, 300, 560, 0.5]] })], // вышел: всосало и чпок
+    splat: [4, () => wet(0.62, { thud: [170, 48, 0.055, 0.9], slop: [[0, 0.17, [900, 1700], [260, 620], 70, 2.1]], bub: [[12, 0, 0.12, 180, 700, 0.5], [13, 0.10, 0.52, 260, 980, 0.34, -0.3]] })],
+    sacPop: [2, () => wet(1.5, { thud: [190, 42, 0.10, 1.2], slop: [[0, 0.22, [1000, 1800], [240, 560], 60, 2.2], [0.10, 1.25, [330, 820], [190, 460], 17, 1.5]], bub: [[22, 0, 0.3, 130, 620, 0.6], [46, 0.12, 1.35, 78, 330, 0.62, -0.55], [14, 0.4, 1.4, 300, 800, 0.18]] })],
+    bowel: [3, () => wet(1.5, { slop: [[0, 1.3, [170, 420], [240, 560], 9, 0.9]], bub: [[24, 0.05, 1.3, 68, 250, 0.7, 0.35], [6, 0.3, 1.3, 260, 480, 0.22]] })],                          // заурчало в кишках
+    breath: [2, () => wet(4.2, { slop: [[0, 1.5, [250, 640], [430, 980], 21, 0.8], [1.7, 4.1, [420, 900], [170, 480], 25, 1.15]], bub: [[16, 1.8, 3.9, 70, 190, 0.20, -0.4], [5, 0.3, 1.4, 180, 340, 0.10]] })],
+    plip: [4, () => wet(0.16, { bub: [[1, 0, 0.001, 420, 760, 1], [2, 0.03, 0.09, 500, 980, 0.35]] })],
+  };
+  const pots = {};
+  // Приготовить ещё один звук; true — всё готово
+  A.brew = () => { if (!A.ready) return true; for (const k in RECIPE) { const q = pots[k] || (pots[k] = []); if (q.length < RECIPE[k][0]) { q.push(RECIPE[k][1]()); return false; } } return true; };
+  function ladle(name, pan, vol, { rate = 1, top = 2600, t = 0 } = {}) {
+    const q = pots[name] || (pots[name] = []); if (!q.length) q.push(RECIPE[name][1]());
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = out(pan); let i = Math.floor(Math.random() * q.length); if (i === q.last && q.length > 1) i = (i + 1) % q.length; q.last = i;
+    src.buffer = q[i]; src.playbackRate.value = rate * (0.90 + 0.20 * Math.random()); f.type = 'lowpass'; f.Q.value = 0.4; f.frequency.value = top; g.gain.value = vol;
+    src.connect(f); f.connect(g); src.start(ctx.currentTime + t); free(src, [src, f, g, g.p]);
+  }
+  A.squish = (pan, v = 1) => { if (A.ready && gate('squish', 0.06)) ladle('squish', pan, 0.32 * v); };                 // мяч входит в плоть
+  A.slurp = pan => { if (A.ready && gate('slurp', 0.06)) ladle('slurp', pan, 0.32); };                                // …и выплёвывается
+  A.splat = (pan, v = 1) => { if (A.ready && gate('splat', 0.05)) ladle('splat', pan, 0.46 * v, { rate: 1.15 - 0.2 * v }); }; // рана, клетка лопнула
+  A.sacPop = pan => { if (!A.ready || !gate('sacPop', 0.08)) return; ladle('sacPop', pan, 0.74); press(ctx.currentTime, 0.3); };   // мешок: хлопок, и жижа вываливается, булькая
+  A.bowel = pan => { if (A.ready && gate('bowel', 0.8)) ladle('bowel', pan, 0.13, { top: 1100 }); };
+  A.breath = pan => { if (A.ready && gate('breath', 3)) ladle('breath', pan, 0.18, { top: 1300 }); };                 // корабль вздохнул
+  A.plip = (pan, v = 1) => { if (A.ready && gate('plip', 0.05)) ladle('plip', pan, 0.08 * v, { rate: 0.8 + 0.5 * Math.random() }); }; // капля
+  A.fizz = pan => { if (!A.ready || !gate('fizz', 0.12)) return; noise({ f: 1100, f2: 620, q: 0.9, a: 0.03, d: 0.34, vol: 0.028, pan }); ladle('plip', pan, 0.055, { rate: 0.7 }); };
+  // Огромное сердце: тук-тук сквозь мясо
+  A.throb = (pan, v = 1) => { if (!A.ready || !gate('throb', 0.4)) return; if (!beats) beats = [flesh(0.28, 104, 300, 0.052), flesh(0.2, 132, 380, 0.038)]; beats.forEach((b, i) => { const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = out(pan); src.buffer = b; src.playbackRate.value = 0.80; f.type = 'lowpass'; f.frequency.value = 620; g.gain.value = 0.26 * v * (i ? 0.66 : 1); src.connect(f); f.connect(g); src.start(ctx.currentTime + i * 0.24); free(src, [src, f, g, g.p]); }); };
+  A.tooth = pan => { if (!A.ready || !gate('tooth', 0.05)) return; const t = ctx.currentTime; clack(t, 330, 0.34, pan); tone({ f: 640, f2: 520, glide: 0.06, d: 0.09, vol: 0.1, type: 'triangle', lp: 1400, pan }); clack(t + 0.05, 210, 0.16, pan); };
   // Вещь на цепях задела соседку: глухой звяк. v — насколько сильно
   A.clank = (pan, v = 0.5) => {
     if (!A.ready || !gate('clank', 0.12)) return;

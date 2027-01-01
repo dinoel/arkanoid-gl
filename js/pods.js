@@ -55,17 +55,7 @@
   }
 
   // ---------- Не въехать в соседей ----------
-  // Просвет между выпуклыми контурами (меньше нуля — налезли)
-  function apart(A, B) {
-    let best = -1e9;
-    for (const [P, Q] of [[A, B], [B, A]]) for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-      let nx = P[i][1] - P[j][1], ny = P[j][0] - P[i][0]; const l = Math.hypot(nx, ny); if (l < 1e-6) continue; nx /= l; ny /= l;
-      let p0 = 1e9, p1 = -1e9, q0 = 1e9, q1 = -1e9; for (const v of P) { const d = v[0] * nx + v[1] * ny; if (d < p0) p0 = d; if (d > p1) p1 = d; } for (const v of Q) { const d = v[0] * nx + v[1] * ny; if (d < q0) q0 = d; if (d > q1) q1 = d; }
-      best = Math.max(best, q0 - p1, p0 - q1);
-    }
-    return best;
-  }
-  V.apart = apart;
+  const apart = V.apart = AK.Holds.apart;
   function room(G, q) {
     let g = 1e9;
     for (const [x] of q.poly) g = Math.min(g, x - G.L - EDGE, G.R - EDGE - x);
@@ -103,7 +93,7 @@
       api.groan(q.x + q.dx, q.y + q.dy - q.hh + sy, q);
     }
     q.last = list[list.length - 1]; q.hush -= dt; q.jit = Math.max(0, q.jit - dt * 1.4);
-    const one = list.length < 2, drive = q.solo ? SWAY * Math.sin(G.levelTime * BEAT + q.ph) : 0, lean = q.solo || q.hooks.length < 2 ? q.f * (q.solo ? 1 : 0.7) : one ? -Math.sign(list[0].lx || 1) * TILT * Math.min(1, Math.abs(list[0].lx) / q.hw * 1.9) + q.f * 0.5 : 0;
+    const one = list.length < 2, drive = q.solo ? SWAY * Math.sin(G.levelTime * BEAT + q.ph) : q.rope === 'gut' ? 0.025 * Math.sin(G.levelTime * 0.9 + q.ph + q.x * 0.01) : 0, lean = q.solo || q.hooks.length < 2 ? q.f * (q.solo ? 1 : 0.7) : one ? -Math.sign(list[0].lx || 1) * TILT * Math.min(1, Math.abs(list[0].lx) / q.hw * 1.9) + q.f * 0.5 : 0;
     q.wf += ((drive - q.f) * (q.solo ? 30 : PULL) - q.wf * (q.solo ? 6 : CALM)) * dt; q.w += ((lean - q.a) * (q.hooks.length < 2 ? 40 : SPRING) - q.w * (q.hooks.length < 2 ? 7 : DAMP)) * dt;
     const x = q.dx, y = q.dy;
     if (Math.abs(q.wf) + Math.abs(q.w) + Math.abs(drive - q.f) + Math.abs(lean - q.a) > 6e-4) {

@@ -56,7 +56,7 @@
   function ship(m, i, bow, name = AK.Fleet.kind(m.seed, i, m.name)) {
     m.ship = i; m.name = name; m.tiers = AK.Fleet.plan(name, m.seed, i); m.laid = 0;
     m.bow = bow; m.top = bow - BOW_PAD; m.hullTop = m.top - m.tiers.reduce((h, t) => h + t.h, 0) - TOP_PAD - BRIDGE_H;
-    m.pods = []; m.links = []; m.guns = AK.Guns.fresh();
+    m.pods = []; m.links = []; m.flesh = AK.Flesh.fresh(); m.guns = AK.Guns.fresh();
   }
   // Состояние забега — G.mine; phase: ship — спуск, boss — бой у рубки, wreck — босса не стало, fork — выбор следующего,
   // sink — разбитый уходит под воду, следующий опускается
@@ -241,6 +241,7 @@
       fill(G, api);
       AK.Pods.step(G, dt, api);
       AK.Guns.step(G, dt, api);
+      AK.Flesh.step(G, dt, api);
       dusk(G);
       if ((m.pruneT -= dt) <= 0) { m.pruneT = PRUNE_T; prune(G); }
     },

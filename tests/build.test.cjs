@@ -43,13 +43,15 @@ test('сборка для Poki: состав, адреса, имя, размер
   const asked = fs.readFileSync(path.join(__dirname, '..', 'js', 'disco-gl.js'), 'utf8').match(/FILES = \[.*?\]|\bfiles: \[.*?\]/g).flatMap(t => t.match(/[\w-]+\.\w+/g)); // FILES — зал, files — гости
   assert.deepEqual(hall.map(f => f[0].slice(10)).sort(), asked.sort(), 'картинки зала: все, что просит код, и ни одной лишней');
   assert.ok(rooms < 1.55e6, 'картинки зала легче 1,55 МБ, а они ' + rooms);
+  // Живой корабль: один лист плоти, едет в режиме кораблей, пока идёт первый из них
+  const meat = list.find(f => f[0] === 'art/flesh.webp')[1].length; assert.ok(meat < 0.56e6, 'лист плоти легче 560 КБ, а он ' + meat);
   // Моря и боссов играет транс (tracks.js), их оркестровые пьесы — запасные: записи, нужные только им, обычно никто не грузит
   const spare = ['harpsi', 'syn'], window = { AK: {} };
   require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'score.js'), 'utf8'), { window, AK: window.AK });
   const score = window.AK.Score; assert.ok(score.sea1 && score.puzzle);
   for (const name in score) if (!/^(sea|boss)\d/.test(name)) assert.ok(!spare.some(t => new RegExp('["+@]' + t + '\\b').test(JSON.stringify(score[name]))), 'запись из пьесы ' + name + ' уже не запасная');
-  const later = patches + stones + rooms + lamps.reduce((n, f) => n + f[1].length, 0) + list.filter(f => spare.some(t => f[0] === `audio/${t}.mp3`)).reduce((n, f) => n + f[1].length, 0);
-  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы, зала и запасных записей меньше 5 МБ, а он ' + (size - later));
+  const later = patches + stones + rooms + meat + lamps.reduce((n, f) => n + f[1].length, 0) + list.filter(f => spare.some(t => f[0] === `audio/${t}.mp3`)).reduce((n, f) => n + f[1].length, 0);
+  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы, зала, плоти и запасных записей меньше 5 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });
 

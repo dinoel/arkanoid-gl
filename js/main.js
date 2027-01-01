@@ -1220,12 +1220,12 @@
     if (gi !== R.giAvailable) applyQuality(true);
     return true;
   }
-  // «Жеода» и «Последний танец» ждут своих картинок и программ (R.coming) в темноте: поле закрыто, игра стоит, в глубине разгорается
+  // «Жеода», «Последний танец» и живой корабль ждут своих картинок и программ (R.coming) в темноте: поле закрыто, игра стоит, в глубине разгорается
   // лампа. Потом темнота тает. Дольше WAIT с не ждём — уровень начнётся нарисованным просто
   const WAIT = 30, veil = $('veil');
   let waited = 0, rounds = 0;                    // rounds — кадры под занавесом: первый кадр уровня бывает долгим
   function night(dt) {
-    const name = playing && (G.geode ? 'geode' : G.disco ? 'disco' : ''), share = name ? R.coming(name) : null;
+    const name = playing && (G.geode ? 'geode' : G.disco ? 'disco' : G.mine && AK.Fleet.KINDS[G.mine.name].live ? 'flesh' : ''), share = name ? R.coming(name) : null;
     waited = share === null ? 0 : waited + dt;
     const wait = share !== null && waited < WAIT;
     if (wait) { rounds = 3; G.input.fire = false; veil.style.setProperty('--k', share.toFixed(2)); AK.UI.hud(dt); }

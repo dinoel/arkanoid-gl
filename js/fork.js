@@ -43,6 +43,7 @@
       b.addEventListener('click', () => pick(o.name));
       return b;
     }));
+    AK.R.fleshArt?.(!list.some(o => Fleet.KINDS[o.name].live)); // среди них живой — пусть картинки будут готовы, пока выбирают
     box.showModal(); box.scrollTop = 0;
   };
   function pick(name) { const f = then; then = null; if (box.open) box.close(); document.activeElement?.blur?.(); f?.(name); }
