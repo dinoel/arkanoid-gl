@@ -22,7 +22,11 @@
   const WAKE_CREST = 2, WAKE_DIP = 1.5, WAKE_FOAM = 0.03; // на ходу: горб у носа, впадина у кормы, пена
 
   const Wt = {
+    floor: H,                               // y дна: на стоящем телефоне глубже нижнего края поля (deep.js)
     on: true, level: Y0, levelT: Y0, wet: Y0,
+    pool: false,                            // вода головоломки (game.js)
+    lift: 0,                                // прилив: на сколько море поднялось само (events.js)
+    pull: 0,                                // px/s: так быстро море пьёт водомёт (pump.js)
     cols: COLS, rows: ROWS, x0: L, y0: GY0, cell: CELL,
     shore: new Float32Array(NS),            // y кромки в узлах — для шейдера и физики
     tex: new Float32Array(COLS * ROWS * 2), // рябь и пена для текстуры
@@ -33,8 +37,10 @@
   const s = new Float32Array(NS), sv = new Float32Array(NS); // смещение кромки от уровня и его скорость
   let time = 0, rip = 0; // rip — сколько прошло с последнего шага ряби
 
-  // Плеск в покое — сумма двух медленных бегущих волн
-  const lap = x => 1.1 * Math.sin(x * 0.017 + time * 0.8) + 0.6 * Math.sin(x * 0.041 - time * 1.2);
+  // Плеск в покое — медленные бегущие волны: ровной чертой вода не лежит и в штиль. В головоломках море тише: их
+  // решения рассчитаны на эту воду
+  const SEA = [2.7, 1.4, 0.6], POOL = [1.1, 0.6, 0];
+  const lap = x => { const [a, b, c] = Wt.pool ? POOL : SEA; return a * Math.sin(x * 0.017 + time * 0.8) + b * Math.sin(x * 0.041 - time * 1.2) + c * Math.sin(x * 0.093 + time * 1.9); };
 
   Wt.shoreAt = x => {
     const f = clamp((x - L) / SDX, 0, NS - 1.001), i = f | 0, t = f - i;
@@ -124,6 +130,12 @@
   };
   // След: тело, движущееся в воде, вдавливает (amt < 0) или поднимает (amt > 0) поверхность
   Wt.push = (x, y, amt, rad, fo = 0) => { if (Wt.on) disturb(x, y, amt, rad, fo); };
+  // Море у x проваливается (acc > 0) или вздувается (acc < 0) бугром в half px в каждую сторону
+  Wt.heave = (x, half, acc, dt) => {
+    if (!Wt.on) return;
+    const i0 = Math.max(0, Math.ceil((x - half - L) / SDX)), i1 = Math.min(NS - 1, Math.floor((x + half - L) / SDX));
+    for (let i = i0; i <= i1; i++) { const u = (L + i * SDX - x) / half; sv[i] += acc * (1 - u * u) ** 2 * dt; }
+  };
   // Мокрый мяч, ударившись, стряхивает капли — по нормали удара (nx, ny), k — насколько он мокрый
   Wt.spray = (x, y, nx, ny, k) => {
     if (!Wt.on) return;
@@ -155,6 +167,7 @@
 
   Wt.reset = () => {
     h.fill(0); hp.fill(0); foam.fill(0); s.fill(0); sv.fill(0); hull1 = -1;
+    Wt.lift = Wt.pull = 0;
     Wt.level = Wt.levelT = Wt.wet = Y0; // уровень начинается полным: ракетка плавает с первого кадра
     Wt.drops = []; Wt.spots = [];
     shoreNodes();
@@ -231,9 +244,11 @@
   Wt.step = (dt, g) => {
     if (!Wt.on) return;
     time += dt;
-    if (g.state === 'clear') Wt.levelT = H + 40;
-    const vmax = g.state === 'clear' ? 160 : 40; // при сходе уровня вода уходит быстро
-    Wt.level += clamp((Wt.levelT - Wt.level) * (1 - Math.exp(-dt * 2.5)), -vmax * dt, vmax * dt);
+    const ebb = g.state === 'clear' && !g.geode && !g.disco; // конёк из жеоды ещё нырнёт
+    if (ebb) Wt.levelT = H + 40;
+    const vmax = ebb ? 160 : Math.max(40, Wt.pull); // при сходе уровня вода уходит быстро
+    const to = ebb ? Wt.levelT : Math.max(YMAX, Wt.levelT - Wt.lift);
+    Wt.level += clamp((to - Wt.level) * (1 - Math.exp(-dt * (Wt.pull ? 7 : 2.5))), -vmax * dt, vmax * dt);
     Wt.wet = Math.min(Wt.level, Wt.wet + 4 * dt); // полоса, откуда вода ушла, сохнет
     updateShore(dt);
     hull1 = -1;

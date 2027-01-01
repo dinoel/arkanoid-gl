@@ -84,9 +84,10 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const lane = G => Math.min(G.paddle.y + DEPTH, H - 22);
   // Вода без дела: от кромки (ниже на MARGIN) до дна; когда воды нет (уровень пройден, вода ушла) — за нижний край
-  const BOT = H - 20;
+  // Дно (на стоящем телефоне оно глубже поля, deep.js); золотая далеко от ракетки не уходит — ей спасать мяч
+  const bot = f => Math.min(AK.Water.floor, f && (f.left > 0 || f.role === 'keeper') ? H + 60 : Infinity) - 20;
   const surf = (G, x) => (AK.Water.on ? AK.Water.shoreAt(x) : G.paddle.y - 10);
-  const dry = (G, x) => surf(G, x) > BOT - 24;
+  const dry = (G, x) => surf(G, x) > bot() - 24;
 
   // Профиль на доле длины u: pt, pb, pw (сплайн по узлам)
   let pt = 0, pb = 0, pw = 0;
@@ -119,7 +120,7 @@
 
   Fish.spawn = function (G, api) {
     const f = Object.create(proto);
-    const x = rand(L + 80, RX - 80), y = (Math.min(surf(G, x) + MARGIN, BOT) + BOT) / 2, yaw = Math.random() < 0.5 ? 0 : Math.PI;
+    const x = rand(L + 80, RX - 80), y = (Math.min(surf(G, x) + MARGIN, bot()) + bot()) / 2, yaw = Math.random() < 0.5 ? 0 : Math.PI;
     Object.assign(f, {
       G, api, left: 0, gold: 0, flare: 0, food: 0, fed: 0, ate: 0, x, y, z: 0, yaw, yg: yaw, pitch: 0, pg: 0, oy: 0, op: 0,
       dx: 1, dy: 0, dz: 0, ang: 0, sp: 0, acc: 0, vx: 0, vy: 0,
@@ -134,6 +135,7 @@
       // у каждой чешуйки свой наклон вдоль тела, тон, оттенок перелива и наклон поперёк
       jit: SCALES.map(() => [rand(-0.15, 0.15), rand(0.92, 1.08), rand(-0.12, 0.12), rand(-0.2, 0.2)]),
     });
+    AK.Pals.adopt(f);
     dir(f);
     for (let i = 0; i < N; i++) { f.p[i * 3] = x - f.dx * SEG * i; f.p[i * 3 + 1] = y; f.p[i * 3 + 2] = 0; }
     pose(f, 0);
@@ -182,13 +184,14 @@
 
   // Мяч, падающий на голову или переднюю половину тела, рыбка втягивает ртом
   function catchBall(f) {
-    const G = f.G, q = f.q, mx = f.x + f.dx * 3, my = f.y + f.dy * 3;
+    const G = f.G, mx = f.x + f.dx * 3, my = f.y + f.dy * 3, grow = AK.Pals.grow(G), big = AK.Pals.reach(f) * grow;
     for (let i = 0; i < G.balls.length; i++) {
       const b = G.balls[i];
-      if (b.stuck || b.vy <= 0) continue;
-      let hit = Math.hypot(b.x - mx, b.y - my) < 16 + b.r;
-      for (let j = 1; !hit && j <= 7; j++) hit = Math.hypot(b.x - q[j * 2], b.y - q[j * 2 + 1]) < HR[j] * 0.85 + b.r + 3;
+      if (b.stuck || b.vy <= 0 || b.bub) continue;
+      let hit = Math.hypot(b.x - mx, b.y - my) < 16 * grow + b.r;
+      for (let j = 1; !hit && j <= 7; j++) { const [x, y] = AK.Pals.grown(f, j); hit = Math.hypot(b.x - x, b.y - y) < HR[j] * 0.85 * big + b.r + 3; }
       if (!hit) continue;
+      if (f.power === 'expand') { AK.Pals.bounce(f, b); return; } // раздута — мяч отскакивает от бока
       G.balls.splice(i, 1);
       f.hold = b; f.chew = 0; f.mouth = 1; f.gill = 1; f.aim = null; f.aimT = 0;
       f.suck = { x: b.x, y: b.y, t: 0, r: b.r };
@@ -200,7 +203,7 @@
   }
 
   // Куда целиться носом: вверх, с поправкой к середине поля и разбросом
-  const aimAt = f => -Math.PI / 2 + clamp(((W / 2 - f.x) / (W / 2)) * 0.35 + rand(-0.2, 0.2), -0.5, 0.5);
+  const aimAt = f => AK.Pals.aim(f.G, f.x, f.y) ?? -Math.PI / 2 + clamp(((W / 2 - f.x) / (W / 2)) * 0.35 + rand(-0.2, 0.2), -0.5, 0.5);
 
   function spit(f) {
     const b = f.hold, a = f.aim !== null ? f.aim : clamp(wrap(f.ang + Math.PI / 2), -0.5, 0.5) - Math.PI / 2; // куда метит, вверх
@@ -210,6 +213,7 @@
     b.x = clamp(mx + Math.cos(a) * (b.r + 2), L + b.r, RX - b.r); b.y = my + Math.sin(a) * (b.r + 2);
     b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.w = 0; b.rise = true; b.trail.length = 0;
     f.G.balls.push(b);
+    AK.Pals.saved(f, b);
     f.api.sfx('spit', f.api.pan(f.x));
     bubbles(f, 8, mx, my);
     f.api.sparks(b.x, b.y, 8, [1, 0.8, 0.35], 220, Math.cos(a), Math.sin(a), 0.8);
@@ -350,13 +354,26 @@
     f.offT = last;
   }
 
+  // В прыжке (Pals.fly) нос смотрит туда, куда рыбка летит, а у вершины она кувыркается через голову
+  function airborne(f) {
+    const a = f.air;
+    f.yaw = f.yg = a.dir > 0 ? 0 : Math.PI; f.oy = f.op = 0;
+    f.pitch = f.pg = Math.atan2(-a.vy, Math.abs(a.vx) + 40) - TAU * a.turn;
+    f.amp = Math.max(f.amp, 3); f.jolt = Math.max(f.jolt, 0.5);
+    dir(f);
+  }
+  function land(f) {
+    f.pitch = clamp(wrap(f.pitch), PDN, PUP); f.sp = 260; f.jolt = 1; f.mode = null;
+    dir(f); bubbles(f, 12);
+  }
+
   // Шаг рыбки
   proto.update = function (dt) {
     const f = this, G = f.G, p = G.paddle, y0 = lane(G);
     f.t += dt;
     if (G.state === 'play') f.left = Math.max(0, f.left - dt);
     // золотая — вся; без времени — чуть-чуть, по тому, сколько крошек съела (f.fed от game.js)
-    f.gold += ((f.left > 0 ? 1 : (f.fed || 0) * 0.5) - f.gold) * (1 - Math.exp(-dt * 3));
+    f.gold += (AK.Pals.shine(f) - f.gold) * (1 - Math.exp(-dt * 3));
     f.flare = Math.max(0, f.flare - dt * 1.4);
     f.scare = Math.max(0, f.scare - dt);
     f.mouth = Math.max(0, f.mouth - dt * 3);
@@ -364,12 +381,14 @@
     f.spitT = Math.max(0, f.spitT - dt);
     f.jolt = Math.max(0, f.jolt - dt * 3);
     // осколок плюхнулся рядом: занятая мячом рыбка только вздрагивает, остальное — в idle
-    const hit = splash(f), guard = f.left > 0 && !snack(f);
+    const hit = splash(f), guard = AK.Pals.guards(f) && !snack(f);
     if (hit && (f.hold || guard)) flinch(f, 3.5);
     f.full += ((f.hold ? 1 : 0) - f.full) * (1 - Math.exp(-dt * 12));
     if (f.suck && (f.suck.t += dt) > 0.1) f.suck = null;
     let tx = f.x, ty = y0 + Math.sin(f.t * 0.9) * 3, head = null;
-    if (f.hold) {
+    const nav = f.hold || f.air ? null : AK.Pals.drive(f, dt); // дело: капсула, струя, прыжок (pals.js)
+    if (f.air || nav) { f.mode = null; if (guard && !f.air) catchBall(f); }
+    else if (f.hold) {
       // отплывает из-под ракетки, чтобы мяч не вылетел сквозь неё, задирает нос вверх и плюёт
       f.chew += dt;
       const gap = p.hw + p.r + 30;
@@ -392,10 +411,15 @@
       f.mode = null;
       catchBall(f);
     }
-    if (f.hold || guard) swim(f, dt, clamp((tx - f.x) * ARRIVE, -V, V), clamp((ty - f.y) * 6, -240, 240), head, Math.abs(tx - f.x) < BACK_REACH);
+    if (f.air) { if (AK.Pals.fly(f, dt)) airborne(f); else land(f); }
+    else if (nav) {
+      const dx = nav.x - f.x, dy = nav.y - f.y, d = Math.hypot(dx, dy) || 1, sp = Math.min(nav.v, d * ARRIVE);
+      swim(f, dt, (dx / d) * sp, (dy / d) * sp, nav.head ?? null, !!nav.near);
+    }
+    else if (f.hold || guard) swim(f, dt, clamp((tx - f.x) * ARRIVE, -V, V), clamp((ty - f.y) * 6, -240, 240), head, Math.abs(tx - f.x) < BACK_REACH);
     else if (f.spitT > 0.12) swim(f, dt, 0, 0, f.ang, false);
     else idle(f, dt, hit);
-    keepIn(f);
+    if (!f.air) keepIn(f);
     follow(f, dt);
     // волна: чаще и шире на ходу, на разгоне и на повороте; задним ходом хвост почти не работает
     const r = Math.min(Math.abs(f.sp) / V, 1);
@@ -420,7 +444,7 @@
     // глаз следит за самым нижним мячом, если тот близко или рыбка его ловит, иначе смотрит вперёд
     let lx = f.x + f.dx * 60, ly = f.y + f.dy * 60, low = null;
     for (const b of G.balls) if (!low || b.y > low.y) low = b;
-    if (low && (f.left > 0 || f.mode === 'watch' || Math.hypot(low.x - f.x, low.y - f.y) < 220)) { lx = low.x; ly = low.y; }
+    if (low && (f.left > 0 || f.mode === 'watch' || f.mode === 'scout' || Math.hypot(low.x - f.x, low.y - f.y) < 220)) { lx = low.x; ly = low.y; }
     f.lookX += (lx - f.lookX) * (1 - Math.exp(-dt * 8)); f.lookY += (ly - f.lookY) * (1 - Math.exp(-dt * 8));
     if (f.hold) { f.hold.x = f.x; f.hold.y = f.y; }
     if (Math.random() < dt * (0.3 + 3 * r)) bubbles(f, 1, f.x - f.dx * 12, f.y - f.dy * 12 - 2);
@@ -432,17 +456,17 @@
   function keepIn(f) {
     const G = f.G;
     f.x = clamp(f.x, L + 10, RX - 10);
-    if (dry(G, f.x)) { f.y = Math.min(f.y, H + 60); return; }
-    f.y = clamp(f.y, Math.min(surf(G, f.x) + 4, BOT), H - 18);
+    if (dry(G, f.x)) { f.y = Math.min(f.y, AK.Water.floor + 60); return; }
+    f.y = clamp(f.y, Math.min(surf(G, f.x) + 4, bot()), AK.Water.floor - 18);
   }
 
   // ---------- Без дела ----------
   // Занятия и их вес: плавает куда глаза глядят, отдыхает у дна, щиплет водоросли, следит за мячом,
   // делает рывок, глотает воздух у поверхности
   const MODES = [['cruise', 3], ['rest', 1.4], ['nibble', 2.4], ['watch', 1.4], ['dart', 1], ['gulp', 0.8]];
-  const topAt = (G, x) => Math.min(surf(G, x) + MARGIN, BOT);
+  const topAt = (G, x) => Math.min(surf(G, x) + MARGIN, bot());
   // Случайная точка воды без дела: x в поле, y — от кромки до дна
-  function spot(f, x = rand(L + 40, RX - 40)) { return { x, y: rand(topAt(f.G, x), BOT) }; }
+  function spot(f, x = rand(L + 40, RX - 40)) { return { x, y: rand(topAt(f.G, x), bot(f)) }; }
   function pickMode(f) {
     const G = f.G, Wt = AK.Water, Sb = AK.Seabed;
     const ok = ([m]) => m !== f.last &&
@@ -454,9 +478,9 @@
     f.nib = null; f.peck = 0; f.peckPh = 0;
     switch (m) {
       case 'cruise': f.goal = spot(f); f.vmax = rand(110, 210); f.modeT = 6; break;
-      case 'rest': f.goal = { x: f.x, y: lerp(f.y, BOT, 0.6) }; f.vmax = 30; f.modeT = rand(1.5, 3); break;
+      case 'rest': f.goal = { x: f.x, y: lerp(f.y, bot(f), 0.6) }; f.vmax = 30; f.modeT = rand(1.5, 3); break;
       case 'nibble':
-        f.nib = Sb.pick(f.x, x => topAt(G, x), BOT); f.vmax = 150; f.modeT = 7;
+        f.nib = Sb.pick(f.x, x => topAt(G, x), bot(f)); f.vmax = 150; f.modeT = 7;
         if (!f.nib) { f.mode = 'cruise'; f.goal = spot(f); f.vmax = 150; f.modeT = 6; }
         break;
       case 'watch': f.vmax = 280; f.modeT = rand(2.5, 4); f.goal = { x: f.x, y: f.y }; break;
@@ -499,7 +523,7 @@
     let sx = Math.abs(f.x - x) > 8 ? Math.sign(f.x - x) : f.dx >= 0 ? 1 : -1;
     if ((sx > 0 ? RX - 40 - f.x : f.x - L - 40) < 60) sx = -sx;
     const gx = clamp(f.x + sx * rand(150, 220), L + 40, RX - 40);
-    f.mode = f.last = 'dart'; f.goal = { x: gx, y: clamp(f.y + clamp(f.y - y, -60, 60), topAt(f.G, gx), BOT) };
+    f.mode = f.last = 'dart'; f.goal = { x: gx, y: clamp(f.y + clamp(f.y - y, -60, 60), topAt(f.G, gx), bot(f)) };
     // когда есть корм, пугается ненадолго
     const T = f.api.food(f) ? 0.4 : 1.2;
     f.vmax = v; f.modeT = T; f.scare = T; f.nib = null;
@@ -527,7 +551,7 @@
   }
   function idle(f, dt, hit) {
     const G = f.G, Wt = AK.Water, Sb = AK.Seabed;
-    if (dry(G, f.x)) { swim(f, dt, 0, (H + 50 - f.y) * 3, null, false); f.mode = null; return; }
+    if (dry(G, f.x)) { swim(f, dt, 0, (AK.Water.floor + 50 - f.y) * 3, null, false); f.mode = null; return; }
     if (!f.mode || (f.modeT -= dt) <= 0) pickMode(f);
     startle(f, hit);
     // золотая крошка (game.js): учуяв, встрепенётся; пока летит — ждёт у поверхности, куда та упадёт, а в воде
@@ -537,6 +561,10 @@
       if (f.mode !== 'feed') { f.jolt = Math.max(f.jolt, 0.6); f.amp = Math.max(f.amp, 3); }
       f.mode = 'feed'; f.goal = { x: c.x, y: c.y }; f.vmax = c.wet ? 620 : 300; f.modeT = 0.3; f.nib = null; f.peck = 0;
       if (c.wet && Math.hypot(c.x - f.x, c.y - f.y) < 40) f.mouth = 1;
+    }
+    // мяч падает мимо ракетки — плывёт туда, куда он упадёт (pals.js): подсказывает игроку
+    if (!c && f.scoutX !== null && f.scare <= 0) {
+      f.mode = 'scout'; f.goal = { x: f.scoutX, y: topAt(G, f.scoutX) + 2 }; f.vmax = 640; f.modeT = 0.25; f.nib = null; f.peck = 0;
     }
     let gx = f.goal.x, gy = f.goal.y, near = false;
     switch (f.mode) {
@@ -565,7 +593,7 @@
         for (const b of G.balls) if (!low || b.y > low.y) low = b;
         const x = clamp(low ? low.x : G.paddle.x, L + 30, RX - 30);
         f.goal.x += (x - f.goal.x) * (1 - Math.exp(-dt * 2));
-        f.goal.y = Math.min(topAt(G, f.goal.x) + 4, BOT);
+        f.goal.y = Math.min(topAt(G, f.goal.x) + 4, bot(f));
         gx = f.goal.x; gy = f.goal.y; near = Math.abs(gx - f.x) < 20;
         break;
       }
@@ -576,7 +604,7 @@
           f.mouth = 1; f.gill = 1;
           if (Wt.on) Wt.push(f.x, surf(G, f.x) + 2, -0.5, 8);
           bubbles(f, 2);
-          f.mode = 'rest'; f.goal = { x: f.x, y: lerp(f.y, BOT, 0.7) }; f.vmax = 60; f.modeT = rand(0.8, 1.5);
+          f.mode = 'rest'; f.goal = { x: f.x, y: lerp(f.y, bot(f), 0.7) }; f.vmax = 60; f.modeT = rand(0.8, 1.5);
         }
         break;
       }
@@ -595,7 +623,7 @@
   for (let j = 0; j < J; j++) { CO[j] = Math.cos((j / J) * TAU); SI[j] = Math.sin((j / J) * TAU); }
   const VP = new Float32Array(MJ * 3), VS = new Float32Array(MJ * 2), VC = new Float32Array(MJ * 4);
   const RC = new Float32Array(M * 3), VIS = new Uint8Array(MJ);
-  let gold = 0, full = 0, breath = 0, now = 0, Q = null, F = null;
+  let gold = 0, full = 0, breath = 0, puff = 0, now = 0, Q = null, F = null;
   // Сечение на доле длины u: центр c, рамка t (к рылу), u (к спине), s (вбок) и профиль pt, pb, pw
   let cx = 0, cy = 0, cz = 0, tx = 1, ty = 0, tz = 0, ux = 0, uy = -1, uz = 0, sx = 0, sy = 0, sz = 1;
   function frameAt(u) {
@@ -615,6 +643,10 @@
     // с мячом во рту брюхо раздуто, на вдохе жаберные крышки чуть расходятся
     const gb = Math.exp(-(((u - 0.38) / 0.16) ** 2)), gg = Math.exp(-(((u - 0.2) / 0.06) ** 2));
     pb *= 1 + 0.2 * full * gb; pw *= 1 + 0.22 * full * gb + 0.05 * breath * gg;
+    if (puff) { // раздутая, как фугу, — шар
+      const r = AK.Pals.ball(u);
+      pt = lerp(pt, Math.max(pt, r * 0.9), puff); pb = lerp(pb, Math.max(pb, r), puff); pw = lerp(pw, Math.max(pw, r * 0.92), puff);
+    }
   }
 
   // Цвет поверхности (lr, lg, lb) на высоте v (1 — спина, −1 — брюхо) с нормалью n. Поверх — перелив: чешуя
@@ -635,7 +667,7 @@
 
   // Сетка тела: точки колец, нормали по соседям, цвет, и какие грани смотрят на нас
   function prep(f) {
-    F = f.fr; Q = f.q3; full = f.full; breath = Math.sin(f.br);
+    F = f.fr; Q = f.q3; full = f.full; breath = Math.sin(f.br); puff = f.puff * (1 + 0.12 * f.hop);
     for (let k = 0; k < M; k++) {
       frameAt(RU[k]);
       RC[k * 3] = cx; RC[k * 3 + 1] = cy; RC[k * 3 + 2] = cz;
@@ -672,18 +704,20 @@
   }
   // Грани тела, обращённые к нам; рыло к нам — сначала хвост, иначе сначала рыло. mesh — со светотенью,
   // иначе силуэт текущим цветом (для свечения и плёнки воды)
+  const QUADS = new Int32Array(M * J * 4);
   function faces(mesh) {
     const back = F[2] > 0;
+    let n = 0;
     for (let kk = 0; kk < M - 1; kk++) {
       const k = back ? M - 2 - kk : kk;
       for (let j = 0; j < J; j++) {
         const i00 = k * J + j;
         if (!VIS[i00]) continue;
         const j1 = (j + 1) % J, i01 = k * J + j1, i11 = (k + 1) * J + j1, i10 = (k + 1) * J + j;
-        if (mesh) R.quadM(VS, VC, i00, i01, i11, i10);
-        else R.quad(VS[i00 * 2], VS[i00 * 2 + 1], VS[i01 * 2], VS[i01 * 2 + 1], VS[i11 * 2], VS[i11 * 2 + 1], VS[i10 * 2], VS[i10 * 2 + 1]);
+        QUADS[n++] = i00; QUADS[n++] = i01; QUADS[n++] = i11; QUADS[n++] = i10;
       }
     }
+    R.mesh(VS, mesh ? VC : null, QUADS, n);
   }
   const bodyShape = () => faces(false);
 
@@ -731,9 +765,9 @@
       const ru = SU * BL * 0.7, rv = clamp((SV * (sc.v >= 0 ? pt : pb) * 0.75) / Math.max(Math.sqrt(1 - sc.v * sc.v), 0.35), 0.6, 3.2);
       const Ax = tx * ru, Ay = ty * ru, Bx = bx * rv, By = by * rv;
       shade(sc.v, nx, ny, nz);
-      R.color(lr * rk, lg * rk, lb * rk, a); ell(px, py, Ax, Ay, Bx, By);
+      R.color(lr * rk, lg * rk, lb * rk, a); R.oval(px, py, Ax, Ay, Bx, By);
       const k = jt[1];
-      R.color(lr * k, lg * k, lb * k, a); ell(px + Ax * 0.3, py + Ay * 0.3, Ax * 0.78, Ay * 0.78, Bx * 0.78, By * 0.78);
+      R.color(lr * k, lg * k, lb * k, a); R.oval(px + Ax * 0.3, py + Ay * 0.3, Ax * 0.78, Ay * 0.78, Bx * 0.78, By * 0.78);
       const mx = nx + tx * jt[0] + bx * jt[3], my = ny + ty * jt[0] + by * jt[3], mz = nz + tz * jt[0] + bz * jt[3];
       const hm = Math.max(0, (mx * HX + my * HY + mz * HZ) / Math.sqrt(mx * mx + my * my + mz * mz));
       const gl = Math.pow(hm, 4) * lerp(1.1, 0.5, gold) * (0.35 + 0.9 * U.caustic(px, py, now)) * a;
@@ -741,13 +775,13 @@
         U.film(jt[2] + 2.4 * (1 - hm) + 0.5 * sc.v + 0.8 * sc.u, FILM);
         const S = PAL.spec, w = lerp(0.12, 0.5, gold); // радуга, разбавленная светом блика (у золотой — тёплым)
         R.color(lerp(FILM[0], S[0], w), lerp(FILM[1], S[1], w), lerp(FILM[2], S[2], w), Math.min(gl, 1), 1);
-        ell(px + Ax * 0.25, py + Ay * 0.25, Ax * 0.7, Ay * 0.7, Bx * 0.7, By * 0.7);
+        R.oval(px + Ax * 0.25, py + Ay * 0.25, Ax * 0.7, Ay * 0.7, Bx * 0.7, By * 0.7);
       }
       const sp = Math.pow(hm, 30);
       if (sp > 0.02) {
         const S = PAL.spec, pk = (1 - gold) * 0.6; // у серебристой — перламутр
         R.color(lerp(S[0], PEARL[0], pk), lerp(S[1], PEARL[1], pk), lerp(S[2], PEARL[2], pk), Math.min(sp, 1) * 0.5 * a, 1);
-        ell(px + Ax * 0.35, py + Ay * 0.35, Ax * 0.45, Ay * 0.45, Bx * 0.45, By * 0.45);
+        R.oval(px + Ax * 0.35, py + Ay * 0.35, Ax * 0.45, Ay * 0.45, Bx * 0.45, By * 0.45);
       }
     }
   }
@@ -915,11 +949,31 @@
     web(4, PAL.fin0, PAL.fin1);
   }
 
+  // Шипы раздутой рыбки: торчат от середины шара наружу; на морде их нет
+  function spines(f) {
+    const k0 = f.puff;
+    let m = 0;
+    while (m < M - 1 && RU[m] < 0.42) m++;
+    const ox = RC[m * 3], oy = RC[m * 3 + 1], oz = RC[m * 3 + 2];
+    for (let k = m - 3; k < M - 3; k += 2) {
+      for (let j = (k >> 1) & 1; j < J; j += 2) {
+        const o = (k * J + j) * 3, nx = VP[o] - ox, ny = VP[o + 1] - oy, nz = VP[o + 2] - oz;
+        const l = Math.hypot(nx, ny, nz) || 1, p = Math.hypot(nx, ny) / l;
+        if (nz / l < -0.15 || p < 0.25) continue;
+        AK.Pals.spine(VP[o], VP[o + 1], nx / l / p, ny / l / p, (0.5 + 6 * p * p) * k0, 0.95 * k0);
+      }
+    }
+  }
+
+  // Точка поля в координатах рисунка: весь он вырастет вокруг носа (Pals.grow), а пузыри и круги — там, где были
+  const onArt = { x: 0, y: 0 };
+  const here = (f, o) => { const k = AK.Pals.grow(f.G); onArt.x = f.x + (o.x - f.x) / k; onArt.y = f.y + (o.y - f.y) / k; return onArt; };
   // Рисует рыбку; under — плёнка воды над предметом в толще (draw.js)
   proto.draw = function (under) {
     const f = this, Wt = AK.Water;
     gold = f.gold; now = f.t;
-    palette(gold);
+    palette(AK.Pals.sun(f));
+    AK.Pals.tint(f, PAL); AK.Shoal.coat(f, PAL);
     prep(f);
     const r = Math.min(Math.abs(f.sp) / V, 1);
     // время на исходе — вспыхивает
@@ -929,21 +983,24 @@
     // тень на дне — под рыбкой, правее (свет сверху-слева), бледнеет с высотой
     R.lit(R.gi ? 1 : 0);
     if (Wt.on) {
-      const k = 0.12 * Math.exp(-Math.max(0, H - 8 - f.y) / 80);
-      for (let i = 0; i < N; i += 2) { R.color(0, 0.015, 0.025, k); R.soft(f.q[i * 2] + 6, H - 6, 10); }
+      const k = 0.12 * Math.exp(-Math.max(0, AK.Water.floor - 8 - f.y) / 80);
+      for (let i = 0; i < N; i += 2) { R.color(0, 0.015, 0.025, k); R.soft(f.q[i * 2] + 6, AK.Water.floor - 6, 10); }
     }
     // ореол — золотая рыбка светится сама, серебристую лишь чуть подсвечивает вода
     R.lit(0);
     frameAt(0.4);
     const hx = cx, hy = cy;
-    R.color(lerp(0.5, 1, gold), lerp(0.7, 0.6, gold), lerp(1, 0.18, gold), lerp(0.05, 0.16 + 0.1 * f.full + 0.25 * blink, gold), 1); R.soft(hx, hy, 62);
+    const sun = AK.Pals.sun(f);
+    R.color(lerp(0.5, 1, sun), lerp(0.7, 0.6, sun), lerp(1, 0.18, sun), lerp(0.05, 0.16 + 0.1 * f.full + 0.25 * blink, sun), 1); R.soft(hx, hy, 62);
+    AK.Pals.aura(f, hx, hy, now);
     // превращение: золотое кольцо расходится, вспышка
     if (f.flare > 0) {
       const k = 1 - f.flare;
       R.color(1, 0.85, 0.4, 0.7 * f.flare, 1); R.ring(hx, hy, 18 + 70 * k, 0.12);
       R.color(1, 0.8, 0.35, 0.5 * f.flare, 1); R.soft(hx, hy, 32 + 30 * k);
     }
-    R.lit(R.gi ? lerp(0.45, 0.2, gold) : 0);
+    const seen = AK.Pals.seen(f);
+    R.lit(R.gi ? lerp(0.45, 0.2, seen) : 0);
     paired(f, -near, r);
     dorsal(f, r);
     anal(f, r);
@@ -951,32 +1008,33 @@
     faces(true);
     scales(f, near); gills(f, near); face(f, near);
     if (Math.abs(side) < 0.6) { scales(f, -near); gills(f, -near); face(f, -near); } // мордой к нам — видно оба бока
+    if (f.puff > 0.05) spines(f);
     mouth(f);
     if (!tailBack) caudal(f, r);
     paired(f, near, r);
     R.lit(0);
     // мяч во рту светится сквозь брюхо
     if (f.full > 0.05) { frameAt(0.36); R.color(0.6, 0.85, 1, 0.5 * f.full, 1); R.soft(cx, cy, 15); }
-    if (Wt.on) under(f.x, f.y, 160, 0.6, bodyShape);
+    if (Wt.on) under(f.x, f.y, 160, f.role ? 0.3 : 0.6, bodyShape);
     if (blink > 0.01) { R.color(1, 0.9, 0.6, 0.45 * blink, 1); bodyShape(); }
     if (f.flare > 0) { R.color(1, 0.9, 0.55, 0.6 * f.flare * f.flare, 1); bodyShape(); }
     // мяч втягивается в рот
     if (f.suck) {
       const k = U.smooth(f.suck.t / 0.1), br = f.suck.r * (1 - 0.6 * k);
       frameAt(-0.05);
-      R.color(0.9, 0.94, 1, 1 - k * 0.7); R.sphere(lerp(f.suck.x, cx, k), lerp(f.suck.y, cy, k), br);
+      R.color(0.9, 0.94, 1, 1 - k * 0.7); const s = here(f, f.suck); R.sphere(lerp(s.x, cx, k), lerp(s.y, cy, k), br / AK.Pals.grow(f.G));
     }
     for (const b of f.bub) {
-      const a = 1 - b.t / b.max;
-      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(b.x, b.y, b.r, 0.3);
-      R.color(1, 1, 1, 0.55 * a, 1); R.disc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3);
+      const a = 1 - b.t / b.max, { x, y } = here(f, b);
+      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(x, y, b.r, 0.3);
+      R.color(1, 1, 1, 0.55 * a, 1); R.disc(x - b.r * 0.35, y - b.r * 0.35, b.r * 0.3);
     }
   };
 
   // Свечение для глобального освещения: силуэт золотой рыбки (серебристая не светит)
   proto.gi = function () {
     if (this.gold < 0.05) return;
-    prep(this); R.color(0.9, 0.45, 0.08, this.gold); bodyShape();
+    prep(this); const c = AK.Pals.glow(this); R.color(c[0], c[1], c[2], this.gold); bodyShape();
   };
 
   AK.Fish = Fish;

@@ -1,43 +1,44 @@
 'use strict';
-// node tests/browser-smoke.cjs — music renders, Music Lab, global illumination and the start of a game in a real
+// node tests/browser-smoke.cjs — music renders, the soundtrack page, global illumination and the start of a game in a real
 // browser (see browser-launch.cjs).
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const withBrowser = require('./browser-launch.cjs');
 
-withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, ready, out }) => {
+withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, ready, sleep, out }) => {
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
   await ready('/tests/audio-render.html');
   const renders = [];
-  for (const style of ['synthwave', 'house', 'techno', 'dnb', 'lofi', 'trap', 'chip']) {
-    const r = await evaluate(`renderMusic('${style}', 2026)`);
+  for (const [name, o] of [['menu', {}], ['sea1', { stage: 3 }], ['sea5', { stage: 1 }], ['sea9', { stage: 3, x: 0.9, wav: true }], ['boss1', { x: 0.9, mad: true }], ['puzzle', {}], ['ships', { calm: 6 }], ['over', { sec: 18, tail: 1 }]]) {
+    const r = await evaluate(`renderMusic('${name}', ${JSON.stringify(Object.assign({ sec: 14 }, o))})`);
     if (r.wav) { fs.writeFileSync(path.join(out, 'music-showcase.wav'), Buffer.from(r.wav, 'base64')); delete r.wav; }
-    assert.equal(r.nonfinite, 0, style + ' finite samples');
-    assert.ok(r.peak < 0.99 && r.peak > 0.02, `${style} peak ${r.peak}`);
-    assert.ok(r.rms > 0.005, `${style} audible RMS ${r.rms}`);
-    assert.ok(Math.abs(r.dc) < 0.005, style + ' DC offset');
-    assert.ok(r.stereo > 0.001, style + ' stereo field');
-    assert.ok(r.remaining.voices <= 2, `${style} unreleased voices: ${r.remaining.voices}`);
-    renders.push(r); console.log('Audio:', style, 'peak', r.peak.toFixed(3), 'RMS', r.rms.toFixed(3), 'voices', r.remaining.voices);
+    assert.equal(r.nonfinite, 0, name + ' finite samples');
+    assert.ok(r.peak < 0.99 && r.peak > 0.05, `${name} peak ${r.peak}`);
+    assert.ok(r.rms > 0.02 && r.rms < 0.25, `${name} RMS ${r.rms}`);
+    assert.ok(Math.abs(r.dc) < 0.005, name + ' DC offset');
+    assert.ok(r.stereo > 0.005, name + ' stereo field');
+    // the music must stay warm: too much of 2 kHz and up hurts the ears on a phone speaker
+    assert.ok(r.treble < -9.5, `${name} is too sharp: ${r.treble.toFixed(1)} dB of its loudness is above 2 kHz`);
+    renders.push(r); console.log('Audio:', name, 'treble', r.treble.toFixed(1), 'peak', r.peak.toFixed(3), 'RMS', r.rms.toFixed(3), 'notes', r.allocated);
   }
-  const muted = await evaluate("renderMusic('lofi', 2026, true)");
-  assert.ok(muted.rms < 0.001, 'master mutes reverb as well as dry signal: ' + muted.rms);
 
-  await tab.send('Page.navigate', { url: base + '/music.html?musicSeed=2026' }); await ready('/music.html');
-  await evaluate("document.getElementById('play').click()");
-  await evaluate('new Promise(resolve => setTimeout(resolve, 400))');
+  // страница, где музыку слушают отдельно от игры
+  await tab.send('Page.navigate', { url: base + '/music.html' }); await ready('/music.html');
+  assert.equal(await evaluate("document.querySelectorAll('[data-piece]').length"), 29);
+  await evaluate("document.querySelector('[data-piece=sea1]').click()");
+  for (let i = 0; i < 100 && await evaluate('!AK.Music.clock(AK.A.now())'); i++) await sleep(100);
   assert.equal(await evaluate('AK.A.ctx.state'), 'running');
-  await evaluate("document.getElementById('simulateLose').click()");
-  assert.equal(await evaluate('AK.Music.state().next'), 'break');
-  await evaluate("document.getElementById('play').click()");
-  await evaluate('new Promise(resolve => setTimeout(resolve, 100))');
-  assert.equal(await evaluate('AK.Music.clock(AK.A.now())'), null);
-  assert.equal(await evaluate('AK.MSynth.stats().voices'), 0, 'pause releases pending sources');
+  assert.equal(await evaluate('AK.Music.state().piece'), 'sea1');
+  await evaluate("document.getElementById('clear').click()");
+  assert.equal(await evaluate('AK.Music.state().calm'), true);
+  await evaluate("document.getElementById('play').click()"); await sleep(150);
+  assert.equal(await evaluate('AK.Music.clock(AK.A.now())'), null, 'pause stops the clock');
   const labShot = await tab.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(out, 'music-lab.png'), Buffer.from(labShot.data, 'base64'));
 
-  await tab.send('Page.navigate', { url: base + '/index.html?seed=2026' }); await ready('/index.html');
+  await evaluate("localStorage.setItem('brick-tide.coached', 'true')"); // не в первый раз: открывается меню
+  await tab.send('Page.navigate', { url: base + '/index.html' }); await ready('/index.html');
   // Карту света проверяем независимо от автокачества (SwiftShader обычно отключает GI).
   // Меню останавливает отрисовку, поэтому между проходами не вмешивается игровой цикл.
   const light = await evaluate(`(() => {
@@ -88,24 +89,32 @@ withBrowser('smoke', '/tests/audio-render.html', async ({ base, tab, evaluate, r
   assert.ok(await evaluate("Array.from(document.images).every(img => img.naturalWidth > 0)"), 'title and panorama loaded');
   assert.ok(await evaluate("document.getElementById('guide').click(); document.getElementById('help').open"), 'help opens');
   await evaluate("document.getElementById('help').close(); document.getElementById('goMine').click()");
+  await sleep(100);
   assert.ok(await evaluate("!!AK.G.mine && !AK.G.demo"), 'shipwreck starts from the menu');
+  // У лампы любого вида есть луч, и ни одно число в нём не потеряно: одно «не число» заливает чёрным весь кадр
+  const rays = await evaluate(`Object.keys(AK.Lamps.KINDS).map(kind => { const spots = AK.Lamps.make(AK.G, 5).map(q => ({ ...q, kind })), list = [0, 0.8].flatMap(dark => { const was = AK.R.dark; AK.R.dark = dark; const l = AK.Lamps.lights({ spots }, 0.3).map(s => [s.x, s.y, s.r, s.ang, s.half, s.soft, s.gi, ...s.col]); AK.R.dark = was; return l; });
+    return { kind, n: list.length, lamps: spots.length, ok: list.every(s => s.every(Number.isFinite)), half: list[0][4] }; })`);
+  for (const r of rays) assert.ok(r.ok && r.n === 2 * r.lamps && r.half > 0.2 && r.half < 0.6, 'луч лампы ' + JSON.stringify(r));
   // Под программным WebGL страница после старта может подвиснуть на десятки секунд, и планировщик музыки
   // догоняет время не сразу: ждём, пока пойдут часы песни, и проверяем в тот же момент
   const game = await evaluate(`new Promise(resolve => {
     const M = AK.Music, G = AK.G, t0 = performance.now();
     (function poll() {
-      const clock = AK.A.ready ? M.clock(AK.A.now()) : null;
+      const s = AK.A.ready ? M.state() : null, clock = s && s.piece === 'ships' ? M.clock(AK.A.now()) : null;
       if (!clock && performance.now() - t0 < 90000) { setTimeout(poll, 50); return; }
       G.combo = 12; G.pw.fire = 8; AK.UI.intensity();
-      resolve({ ready: AK.A.ready, state: G.state, energy: M.state().targetIntensity,
+      resolve({ ready: AK.A.ready, state: G.state, energy: M.state().play, piece: M.state().piece,
         clock, spots: G.spots.map(q => ({e:q.e, a:q.a, c:q.c})), glError: document.getElementById('err').textContent });
     })();
   })`);
-  assert.ok(game.ready && game.clock && game.energy > 0.7, 'game audio and intensity');
+  assert.ok(game.ready && game.clock && game.energy > 0.7, 'game audio and intensity ' + JSON.stringify([game.ready, game.piece, game.energy]));
   assert.ok(game.spots.length && game.spots.every(s => Number.isFinite(s.e) && Number.isFinite(s.a) && s.c.every(Number.isFinite)), 'finite animated spotlights');
+  // Картинка прожекторов этого уровня дошла до видеокарты
+  const art = await evaluate(`new Promise(resolve => { const t0 = performance.now(), src = AK.Lamps.KINDS[AK.G.spots[0].kind].art; (function poll() { if (!AK.R.spotReady && performance.now() - t0 < 60000) return void setTimeout(poll, 50); resolve({ src, ready: AK.R.spotReady, got: performance.getEntriesByType('resource').some(r => r.name.includes(src)) }); })(); })`);
+  assert.ok(art.ready && art.got, 'spotlight picture ' + JSON.stringify(art));
   assert.equal(tab.events.length, 0, JSON.stringify(tab.events));
   const shot = await tab.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(out, 'game-lights.png'), Buffer.from(shot.data, 'base64'));
-  fs.writeFileSync(path.join(out, 'music-validation.json'), JSON.stringify({ renders, muted, game }, null, 2));
-  console.log('PASS: seven offline renders, wet master mute, Music Lab controls, global illumination, game and light show.');
+  fs.writeFileSync(path.join(out, 'music-validation.json'), JSON.stringify({ renders, game }, null, 2));
+  console.log('PASS: eight offline renders, the soundtrack page, global illumination, game and light show.');
 }).catch(e => { console.error(e); process.exitCode = 1; });

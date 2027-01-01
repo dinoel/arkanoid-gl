@@ -46,13 +46,16 @@ for (const name in SHAPES) {
       }
       assert.ok(miss <= all * 0.01, `${miss} точек из ${all} не в одном куске`);
       // сетка рисует те же куски: грань и фаски вместе — ровно кирпич
-      let mesh = 0;
+      let mesh = 0, points = 0, corners = 0;
       for (const q of pieces) for (const m of Shards.mesh(k, q)) {
         assert.ok(m.v.every(Number.isFinite));
+        points += m.v.length / 10; corners += m.ix.length;
         if (m.part === 'rim') continue;
-        for (let i = 0; i < m.v.length; i += 24) mesh += area([m.v[i], m.v[i + 1], m.v[i + 8], m.v[i + 9], m.v[i + 16], m.v[i + 17]]);
+        assert.ok(m.ix.every(j => j * 10 < m.v.length));
+        for (let i = 0; i < m.ix.length; i += 3) mesh += area([...m.ix.subarray(i, i + 3)].flatMap(j => [m.v[j * 10], m.v[j * 10 + 1]]));
       }
       assert.ok(Math.abs(mesh - whole) < whole * 0.02, `сетка ${mesh} из ${whole}`);
+      assert.ok(points < corners * 0.7, `у соседних треугольников общие вершины: ${points} на ${corners} углов`); // осколков в кадре сотни
     }
   });
 }
@@ -154,7 +157,7 @@ test('осколки лежат на кирпиче, пока он цел, и п
     assert.ok(Math.abs(bottom - floor) < 1.5, `на самом кирпиче: ${(bottom - floor).toFixed(1)} px`);
   });
   G.destroyBrick(low, 0, 0, 500, true, 0);
-  step(0.5);
+  step(2.5); // кирпич был последним — это в замедлении
   assert.ok(lying.every(d => !G.debris.includes(d) || d.y > low.y), 'упали');
 });
 

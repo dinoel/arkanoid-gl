@@ -3,7 +3,8 @@
 // бьёт, они трескаются, рассыпаются осколками, роняют бонусы и притягивают мяч, как обычные. Только стоять им
 // не дают: каждый шаг позы кирпичей задаёт скелет босса. Жар-змей вьётся по следу своей головы, Лунная медуза
 // дышит колоколом и волочит щупальца-верёвки, Ночной скат гонит по крыльям волну взмаха, у ИИ-Горгоны вьются
-// змеи из двоичного кода, а её взгляд обращает ракетку в камень. Сердце босса — кирпич
+// змеи из двоичного кода, а её взгляд обращает ракетку в камень. Ещё шестеро — в boss-sea.js (Удильщик, Наутилус,
+// Галеон) и boss-sky.js (Колосс, Феникс, Солнце). Сердце босса — кирпич
 // с глазом, который следит за ракеткой: пока оно цело, босс жив, а разбитое рушит всё тело цепью вспышек.
 // У ската жизнь общая на всё тело: шкалу убавляет любой выбитый кирпич, а глаз — крупными кусками.
 // Время от времени босс заряжается и стреляет в ракетку (снаряды и оглушение ракетки — в game.js), а время от
@@ -39,26 +40,89 @@
       core: null, coreHp: 0, hpShow: 1, born: false, dying: false, deathT: 0, order: null, nextKill: 0,
       charging: false, charge: 0, cool: 2.2, period: 3.4, hurt: 0, recoil: 0, look: [0, 1], api: null,
       dive: 0, diveV: 0, diving: false, diveIn: rng.range(6, 9), diveLeft: 0, fx: 360, floor: 738,
+      chargeT: CHARGE, hush: false, // hush — занят своим: не стреляет и не пикирует
+      faint: 0, miss: 0, help: 0, toll: 0, called: false, void: false, // слабеет (wounds): 0…1; урон телу, ещё не дошедший до сердца; объявили ли; тела сейчас нет (яйцо)
+      mad: false, fury: 0,          // разозлился (rage) — и насколько это видно, 0…1
+      dark: 0,                      // 0…1: насколько на поле темно (Удильщик)
+      lurk: 0,                      // 0…1: спрятался в темноте — верхние прожекторы его потеряли (lamps-draw.js)
+      ward: false, final: true, pace: 1, least: 0, // щит (escort.js): стоит ли; последний ли акт; во сколько раз чаще бьёт; ниже этого жизнь сердца в этом акте не упадёт
+      hold: null, grace: 0, low: 0,                // то же для общей жизни (frac): замерла, пока щит; сколько урона не в счёт; ниже чего не упадёт
+      wild: 0,                      // акт: 0, 1, 2 — и снарядов за раз всё больше
+      daze: 0, calm: 1, tone: null, // оглушён (escort.js): сколько ещё с; ход его времени; { col, f, mat } — инеем или камнем покрыт
+      z: 1,                         // во сколько раз босс крупнее заданного в единицах
     };
   }
   function part(bs, role, local, kind, hp, color, o = {}) {
-    bs.specs.push({ local: local.map(v => v * SZ), x: 360, y: 300, ang: 0, kind, hp, color, note: o.note ?? 5, circle: (o.circle || 0) * SZ,
-      motion: { type: 'boss' }, boss: role, density: o.density });
+    const z = SZ * bs.z;
+    bs.specs.push({ local: local.map(v => v * z), x: 360, y: 300, ang: 0, kind, hp, color, note: o.note ?? 5, circle: (o.circle || 0) * z,
+      motion: { type: 'boss' }, boss: role, density: o.density, vital: o.vital, mat: o.mat });
     const m = {};
     bs.meta.push(m);
     return m;
   }
   // Доля жизни на шкале. Обычно это здоровье сердца; если у босса задана цена кирпичей bs.worth(k) — урон,
   // нанесённый всему телу (каждая выбитая единица прочности стоит worth), против запаса bs.bar
+  // Звено, над которым цепь уже разбита, ещё цело, но сейчас упадёт (cut)
+  const loose = k => { if (k.chain) for (const c of k.chain) { if (c === k) break; if (!c.alive) return true; } return false; };
   function frac(bs) {
     const c = bs.core;
     if (!c.alive) return 0;
     if (!bs.worth) return c.hp / c.maxHp;
-    let d = 0;
-    for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive ? Math.max(0, k.hp) : 0));
-    return Math.max(0, 1 - d / bs.bar);
+    return bs.hold ?? Math.max(bs.low, 0, 1 - (torn(bs) - bs.grace) / bs.bar);
   }
-  const rage = bs => bs.core.alive && frac(bs) <= 0.5;
+  // Сколько всего выбито у тела с общей жизнью; bs.grace — сколько из этого не в счёт: выбито, пока стоял щит (escort.js)
+  function torn(bs) {
+    let d = 0;
+    for (const k of bs.parts) d += bs.worth(k) * (k.maxHp - (k.alive && !loose(k) ? Math.max(0, k.hp) : 0));
+    return d;
+  }
+  const FURY = [1, 0.16, 0.05];
+  const DAZED = 0.12; // ход времени оглушённого босса
+  const rage = bs => bs.core.alive && frac(bs) <= 0.55 && bs.help < 0.6;
+  // Раны: выбитые кирпичи тела отнимают жизнь и у сердца — все вместе TOLL её доли, но последнюю единицу снимает только
+  // удар в само сердце. Под конец (faint) сердце берётся в прицел, а босс злой, как был. Но гоняться за одной головой
+  // скучно, поэтому, если в сердце долго не попасть, босс устаёт (help): движется медленнее, и мяч подкручивает к нему
+  // (game.js seek). Ждать MISS_T с, полная помощь — ещё через MISS_RAMP; попал — половина этого срока долой.
+  const TOLL = 0.25, MISS_T = 7, MISS_RAMP = 10;
+  function wounds(bs, dt, g) {
+    const c = bs.core;
+    if (!bs.born || bs.dying || !c.alive) return;
+    let all = 0, left = 0;
+    for (const k of bs.parts) {
+      if (k === c || k.kind === 'steel') continue;
+      all++;
+      if (k.alive) { left++; k.paid = false; } else if (!k.paid) { k.paid = true; if (!bs.void && !bs.ward) bs.toll++; }
+    }
+    if (bs.worth) bs.toll = 0; // жизнь и так общая на всё тело
+    const one = all / (c.maxHp * TOLL);
+    if (bs.toll > one - 1e-6 && c.hp > Math.max(1, bs.least)) { bs.toll -= one; c.hp--; bs.coreHp = c.hp; if (bs.eased) bs.eased(); c.flash = Math.max(c.flash, 0.6); }
+    const near = Math.max((0.35 - frac(bs)) / 0.15, c.hp <= 2 ? 1 : 0, (0.3 - left / (all || 1)) / 0.2);
+    bs.faint += ((bs.void ? 0 : clamp(near, 0, 1)) - bs.faint) * (1 - Math.exp(-dt * 1.5));
+    if (bs.faint < 0.5 || bs.ward) bs.miss = 0;
+    else if (g.state === 'play') bs.miss += dt;
+    bs.help += (clamp((bs.miss - MISS_T) / MISS_RAMP, 0, 1) - bs.help) * (1 - Math.exp(-dt * 1.5));
+    if (bs.faint > 0.6 && !bs.called && bs.final && !bs.ward) {
+      bs.called = true;
+      bs.api.banner(AK.T('FINISH IT!'), AK.T('Strike the heart'));
+      bs.api.sfx('bossFaint', pan(c.x));
+    }
+  }
+  // Рыбка ударила хвостом (pals.js): пике сорвано, босс взмывает вверх, заряд сбит
+  function shove(bs) {
+    if (bs.scare) bs.scare();
+    bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (rage(bs) ? 0.7 : 1);
+    bs.diveV = -3.4; bs.hurt = 1; bs.recoil = 1;
+    bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1.4);
+    for (const k of bs.parts) if (k.alive) k.flash = Math.max(k.flash, 0.35);
+  }
+  // Останется ли босс жив, если кирпич k потеряет dmg
+  function spare(bs, k, dmg) {
+    if (!bs.worth || bs.low > 0 || bs.hold !== null) return true;
+    let d = bs.worth(k) * Math.min(dmg, k.hp);
+    // выбитое звено хвоста или волос роняет и всё, что ниже (cut)
+    if (k.chain && k.hp <= dmg) for (const c of k.chain.slice(k.chain.indexOf(k) + 1)) if (c.alive) d += bs.worth(c) * Math.max(0, c.hp);
+    return frac(bs) - d / bs.bar > 0.02;
+  }
   // Насколько опустить центр босса, стоящего на высоте base, чтобы в пике его нижний край (below под центром)
   // оказался на bs.floor
   const sink = (bs, base, below) => Math.max(0, bs.floor - below - base) * bs.dive;
@@ -88,12 +152,12 @@
   }
 
   // Скелет задал каждому кирпичу место (tx, ty, ta); пока босс собирается, кирпичи летят туда, вращаясь
-  function commit(bs, dt) {
+  function commit(bs, dt, g) {
     const c = bs.core;
     for (const k of bs.parts) {
       if (!k.alive) continue;
       let x = k.tx, y = k.ty, a = k.ta;
-      if (k.ghost) {
+      if (k.ghost && !k.veil) {
         if (k.sx === undefined) {
           let dx = x - c.tx, dy = y - c.ty;
           const d = Math.hypot(dx, dy);
@@ -103,10 +167,133 @@
         const f = clamp((bs.t - k.delay) / FLY, 0, 1), e = 1 - (1 - f) ** 3;
         x = lerp(k.sx, x, e); y = lerp(k.sy, y, e); a += (1 - e) * k.spin;
         k.show = f > 0 ? 0.3 + 0.7 * e : 0;
-        if (f >= 1) { k.ghost = false; k.show = 1; bs.api.burst(x, y, k.base, 0); }
+        if (f >= 1 && (!k.again || spot(g, k, x, y))) { k.ghost = false; k.show = 1; bs.api.burst(x, y, k.base, 0); }
       }
       place(k, x, y, a, dt);
     }
+  }
+
+  // Не занято ли мячом место (x, y), куда вернётся кирпич k
+  const spot = (g, k, x, y) => !g.balls.some(b => !b.stuck && Math.hypot(b.x - x, b.y - y) < b.r + k.rad);
+  // Босс собирает себя заново: разбитые кирпичи тела слетаются на свои места, трещины затягиваются (escort.js — в начале
+  // каждого акта, чтобы бой не сводился к охоте за голым глазом). share — какая доля вернётся: верёвка — вся или никак
+  function regrow(bs, share) {
+    const ropes = new Map(), back = k => { if (!k.chain) return bs.rng() < share; if (!ropes.has(k.chain)) ropes.set(k.chain, bs.rng() < share); return ropes.get(k.chain); };
+    for (const k of bs.parts) {
+      if (k === bs.core) continue;
+      if (k.alive) { if (k.hp < k.maxHp) { k.hp = k.maxHp; k.cracks = []; k.flash = 1; } continue; }
+      if (!back(k)) continue;
+      bs.api.revive(k);
+      k.again = true; k.ghost = true; k.veil = false; k.show = 0; k.sx = undefined; k.m.d = undefined;
+      k.delay = bs.t + bs.rng.range(0.1, 1.1);
+    }
+  }
+
+  // Убрать кирпич из игры или вернуть: спрятанный (veil) мяч не задевает и летит, куда укажет скелет. Как он при этом
+  // выглядит, решает босс: k.show — размер, k.alpha — непрозрачность. Пока босс собирается, прятать нельзя
+  function veil(k, on) { if (on !== !!k.veil) { k.veil = on; k.ghost = on; } }
+
+  // Кирпич как плоский кусок объёмного тела: рыба разворачивается боком, крыло складывается, кольцо наклоняется.
+  // Матрица [a b; c d] переводит исходную форму в ту, что видна сейчас (заодно и трещины с линиями раскола)
+  function flex(k, a, b, c, d) {
+    if (AK.BossKit.dry) { const f = k.fold || (k.fold = [1, 0, 0, 1, 0, 0]); f[0] = a; f[1] = b; f[2] = c; f[3] = d; f[4] = f[5] = 0; return; }
+    const m = k.lin || (k.lin = { a: 1, b: 0, c: 0, d: 1, l: k.local, i: k.inset, o: k.orient });
+    if (m.a === a && m.b === b && m.c === c && m.d === d) return;
+    if (k.frac) {
+      const q = m.a * m.d - m.b * m.c, ia = m.d / q, ib = -m.b / q, ic = -m.c / q, id = m.a / q;
+      const A = a * ia + b * ic, B = a * ib + b * id, C = c * ia + d * ic, D = c * ib + d * id;
+      const turn = p => { const x = p.x, y = p.y; p.x = A * x + B * y; p.y = C * x + D * y; };
+      for (const v of k.frac.cuts) for (let i = 0; i < v.length; i += 2) { const x = v[i], y = v[i + 1]; v[i] = A * x + B * y; v[i + 1] = C * x + D * y; }
+      for (const q2 of k.frac.pieces) { turn(q2); q2.v.forEach(turn); }
+    }
+    m.a = a; m.b = b; m.c = c; m.d = d;
+    const L = m.l, I = m.i, n = L.length, lo = m.lo || (m.lo = new Array(n)), li = m.li || (m.li = new Array(n));
+    for (let i = 0; i < n; i += 2) {
+      lo[i] = a * L[i] + b * L[i + 1]; lo[i + 1] = c * L[i] + d * L[i + 1];
+      li[i] = a * I[i] + b * I[i + 1]; li[i + 1] = c * I[i] + d * I[i + 1];
+    }
+    k.local = lo; k.inset = li; k.orient = a * d - b * c < 0 ? -m.o : m.o; k.edges = null; k.dirty = true;
+  }
+
+  // Кирпич по точкам pts (в координатах тела; берётся их оболочка), ужатый на зазор gap; m.ox, m.oy — его место
+  function tile(bs, role, pts, gap, kind, hp, color, o) {
+    const v = P.inset(hull(pts).flat(), gap), [ox, oy] = P.centroid(v);
+    const m = part(bs, role, v.map((q, i) => q - (i % 2 ? oy : ox)), kind, hp, color, o);
+    m.ox = ox; m.oy = oy;
+    return m;
+  }
+  // Во что переходят вершины многоугольника v = [x0, y0, …], когда тело повёрнуто к нам лицом: на прямоугольник со
+  // скруглёнными углами (p < 1) или эллипс (p = 1) в единицах [−1, 1]. Он симметричен, поэтому, когда фигура переворачивается
+  // справа налево, ничего не прыгает. Каждой вершине — ближайшее по направлению место
+  function front(v, p = 0.55) {
+    const n = v.length / 2;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, area = 0;
+    for (let i = 0; i < n; i++) {
+      const x = v[i * 2], y = v[i * 2 + 1], j = (i + 1) % n;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); area += x * v[j * 2 + 1] - v[j * 2] * y;
+    }
+    const o = area < 0 ? -1 : 1, at = (i, d) => Math.PI / 2 + o * (i + d) * TAU / n;
+    const to = i => Math.atan2((v[i * 2 + 1] - (y0 + y1) / 2) / (y1 - y0 || 1), (v[i * 2] - (x0 + x1) / 2) / (x1 - x0 || 1));
+    let best = 0, cost = Infinity;
+    for (let q = 0; q < 2 * n; q++) { let e = 0; for (let i = 0; i < n; i++) e += wrap(at(i, q / 2) - to(i)) ** 2; if (e < cost) { cost = e; best = q / 2; } }
+    const soft = u => Math.sign(u) * Math.abs(u) ** p, out = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { const a = at(i, best), c = Math.cos(a), s = Math.sin(a); out[i * 2] = Math.abs(c) < 1e-6 ? 0 : soft(c); out[i * 2 + 1] = Math.abs(s) < 1e-6 ? 0 : soft(s); }
+    return out;
+  }
+  // Кирпич — брусок толщиной 2T поперёк тела: в развороте виден и его бок, а анфас остаётся только он. from — контур
+  // плоского куска, a, b, c, d — его матрица (flex), g — насколько тело повёрнуто к нам. Пишет контур в to; inner — если это
+  // внутренний контур кирпича — половина высоты внешнего. Возвращает половину высоты
+  function slab(to, from, G, a, b, c, d, T, g, inner = 0) {
+    const n = from.length, side = a * d - b * c < 0 ? -1 : 1, e = g * g;
+    let y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i += 2) { const y = to[i + 1] = c * from[i] + d * from[i + 1]; to[i] = a * from[i] + b * from[i + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const h = (y1 - y0) / 2, mid = (y0 + y1) / 2, t = inner ? Math.max(0, T - inner + h) : T;
+    for (let i = 0; i < n; i += 2) { to[i] += side * G[i] * t * g; to[i + 1] = lerp(to[i + 1], mid + G[i + 1] * h, e); }
+    return h;
+  }
+  const formOf = m => m.g || (m.g = front(m.l));
+  function thicken(k, a, b, c, d, T, g) {
+    const m = k.lin, n = m.l.length, G = formOf(m), lo = m.lo || (m.lo = new Array(n)), li = m.li || (m.li = new Array(n));
+    const half = slab(lo, m.l, G, a, b, c, d, T, g);
+    slab(li, m.i, G, a, b, c, d, T, g, half);
+    k.local = lo; k.inset = li; k.edges = null; k.dirty = true;
+    return half;
+  }
+  // Тело, которое видно сбоку: f = 1 — смотрит вправо, −1 — влево, между ними разворачивается через анфас (g = 1 — смотрит
+  // прямо на нас). Оно объёмное: у кости m есть полутолщина m.T и место поперёк тела анфас m.w; ближние кирпичи (k.deep)
+  // рисуются поверх дальних (draw.js). Видимый бок в повороте съезжает назад, а спереди открывается торец: он достаётся
+  // передним кирпичам, их доля — m.lead (0…1). rot — наклон на экране, z — масштаб босса
+  function rig(z = 1) {
+    const S = SZ * z;
+    const q = { x: 360, y: 280, f: 1, g: 0, rot: 0, c: 1, s: 0 };
+    q.set = (x, y, f, rot) => { q.x = x; q.y = y; q.f = f; q.g = Math.sqrt(Math.max(0, 1 - f * f)); q.rot = rot; q.c = Math.cos(rot); q.s = Math.sin(rot); };
+    // точка (x, y) тела на поле; w — на сколько она анфас правее середины
+    q.at = (x, y, out, w = 0) => { x = x * q.f + w * q.g; out[0] = q.x + (x * q.c - y * q.s) * S; out[1] = q.y + (x * q.s + y * q.c) * S; return out; };
+    // кирпич k — на место (x, y) тела, повёрнутый на a и растянутый в sx, sy раз
+    q.put = (k, x, y, a = 0, sx = 1, sy = 1) => {
+      const g = q.g, m = k.m, turned = g > 0.005, side = q.f < 0 ? -1 : 1, lead = m.lead || 0;
+      const T = (m.T || 0) * S * (k.mini ? k.mini.s : 1) * (g * g + (1 - g * g) * lead);
+      q.at(x, y, tp, (m.w || 0) - side * 0.75 * (m.T || 0) * Math.abs(q.f) * (1 - lead)); k.tx = tp[0]; k.ty = tp[1]; k.ta = q.rot;
+      k.deep = turned ? (x + (m.z || 0)) * g : 0;
+      if (k.circle) return;
+      if (turned && T && !m.hw) { const v = k.lin ? k.lin.l : k.local; for (let i = 0; i < v.length; i += 2) m.hw = Math.max(m.hw || 1, Math.abs(v[i])); m.r = k.rad; const u = k.mini ? k.mini.s : 1; k.far = m.r * u + m.T * S * u; } // far — дальше его углы не уйдут, как ни повернись (focus.js)
+      // f — во сколько раз ужат плоский кусок: он нужен трещинам и тонким деталям
+      const f = turned && T ? side * Math.hypot(q.f, (T * g) / m.hw) : side * Math.max(0.3, Math.abs(q.f)), ca = Math.cos(a), sa = Math.sin(a);
+      flex(k, f * ca * sx, -f * sa * sy, sa * sx, ca * sy);
+      if (!T) return;
+      if (AK.BossKit.dry) { const o = k.fold; o[0] = q.f * ca * sx; o[1] = -q.f * sa * sy; o[4] = T; o[5] = g; return; }
+      if (turned) k.rad = Math.max(m.r, Math.hypot(T * g + m.hw * Math.abs(q.f), thicken(k, q.f * ca * sx, -q.f * sa * sy, sa * sx, ca * sy, T, g)) / (k.mini ? k.mini.s : 1));
+      else if (m.r) k.rad = m.r;
+    };
+    // контур pts = [x0, y0, …] (в координатах тела) на поле: анфас — эллипс полушириной T; form — по какому контуру его строить
+    q.hull = (pts, T, form = pts) => {
+      const G = form.front || (form.front = front(form, 1)), out = [], side = q.f < 0 ? -1 : 1, e = q.g * q.g;
+      let y0 = Infinity, y1 = -Infinity;
+      for (let i = 1; i < pts.length; i += 2) { y0 = Math.min(y0, pts[i]); y1 = Math.max(y1, pts[i]); }
+      for (let i = 0; i < pts.length; i += 2) { q.at(pts[i], lerp(pts[i + 1], (y0 + y1) / 2 + G[i + 1] * (y1 - y0) / 2, e), tq, side * G[i] * T); out.push(tq[0], tq[1]); }
+      return out;
+    };
+    return q;
   }
 
   // Прицел в ракетку с упреждением; не круче 60° от вертикали, чтобы снаряд не летел вдоль поля
@@ -116,6 +303,15 @@
     a = clamp(a, Math.PI / 2 - 1.05, Math.PI / 2 + 1.05);
     return [Math.cos(a) * speed, Math.sin(a) * speed];
   }
+
+  // Бросок по дуге: горизонтальная скорость, с которой снаряд, вылетев из (x, y) со скоростью vy и падая с ускорением
+  // grav, придёт в (tx, ty)
+  function lob(x, y, tx, ty, vy, grav) {
+    const dy = Math.max(20, ty - y);
+    return (tx - x) / ((-vy + Math.sqrt(vy * vy + 2 * grav * dy)) / grav);
+  }
+  // Свободно ли место кирпича от мячей: спрятанный кирпич нельзя возвращать, пока в нём мяч
+  const clearOf = (g, k) => !g.balls.some(b => !b.stuck && (k.circle ? P.circleVsCircle(b.x, b.y, b.r + 2, k.x, k.y, k.circle) : P.circleVsPoly(b.x, b.y, b.r + 2, k.world, k.orient)));
 
   // Пике: раз в 9–14 с (в ярости чаще) босс спускается к ракетке, 3,5–5 с держится над ней и возвращается.
   // bs.dive — глубина 0..1 на пружине без перелёта; bs.floor — ниже него босс не опускается: CLEAR над ракеткой,
@@ -127,8 +323,8 @@
     bs.fx += (p.x - bs.fx) * (1 - Math.exp(-dt * 1.2));
     if (bs.diving) {
       bs.diveLeft -= dt;
-      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * (rage(bs) ? 0.7 : 1); }
-    } else if (on && (bs.diveIn -= dt) <= 0) {
+      if (bs.diveLeft <= 0 || !on) { bs.diving = false; bs.diveIn = bs.rng.range(9, 14) * bs.pace * (bs.faint > 0.5 ? 0.55 : rage(bs) ? 0.7 : 1); }
+    } else if (on && !bs.hush && !bs.daze && (bs.diveIn -= dt) <= 0) {
       bs.diving = true; bs.diveLeft = bs.rng.range(3.5, 5);
       bs.api.sfx('bossDive', pan(bs.core.x));
     }
@@ -139,6 +335,8 @@
   function update(bs, dt, g) {
     const api = bs.api, c = bs.core;
     bs.t += dt;
+    if (bs.daze > 0 && g.state === 'play') bs.daze = Math.max(0, bs.daze - dt);
+    bs.calm += ((bs.daze > 0 ? DAZED : 1) - bs.calm) * (1 - Math.exp(-dt * 7));
     diveStep(bs, dt, g);
     bs.hurt = Math.max(0, bs.hurt - dt * 2.5);
     bs.recoil *= Math.exp(-dt * 7);
@@ -147,27 +345,36 @@
     for (const b of g.balls) if (!b.stuck && Math.hypot(b.x - c.x, b.y - c.y) < 170) { tx = b.x; ty = b.y; }
     const d = Math.hypot(tx - c.x, ty - c.y) || 1, kl = 1 - Math.exp(-dt * 8);
     bs.look[0] += ((tx - c.x) / d - bs.look[0]) * kl; bs.look[1] += ((ty - c.y) / d - bs.look[1]) * kl;
-    bs.pose(dt, g);
-    commit(bs, dt);
+    wounds(bs, dt, g);
+    bs.pose(dt * (1 - 0.45 * bs.help) * bs.calm, g);
+    commit(bs, dt, g);
     if (!bs.born && bs.t >= ASSEMBLE) {
       bs.born = true;
       api.sfx('bossRoar', pan(c.x)); api.shake(8); api.flash(0.12);
     }
     // удар в сердце: вздрагивает всё тело
     if (c.alive && c.hp < bs.coreHp) {
-      bs.coreHp = c.hp; bs.hurt = 1;
+      bs.coreHp = c.hp; bs.hurt = 1; bs.miss *= 0.5;
       for (const k of bs.parts) if (k.alive) k.flash = Math.max(k.flash, 0.45);
       api.sfx('bossHurt', pan(c.x)); api.shake(5);
     }
     // общая жизнь кончилась — сердце гаснет само
     if (bs.worth && bs.born && c.alive && frac(bs) <= 0) api.destroy(c, true);
     bs.hpShow += (frac(bs) - bs.hpShow) * (1 - Math.exp(-dt * 2.5));
+    // половина жизни позади: ревёт и до конца боя пышет жаром, глаз наливается красным
+    if (!bs.mad && bs.born && !bs.dying && rage(bs)) { bs.mad = true; bs.eye0 = bs.eyeCol; api.sfx('bossRoar', pan(c.x)); api.fury(c.x, c.y); }
+    if (bs.mad) {
+      bs.fury += ((bs.dying ? 0 : 1) - bs.fury) * (1 - Math.exp(-dt * 3));
+      bs.eyeCol = bs.eye0.map((v, i) => lerp(v, FURY[i], 0.75 * bs.fury));
+      if (bs.rng() < dt * 9 * bs.fury) { const k = bs.rng.pick(bs.parts); if (k.alive && !k.ghost) api.sparks(k.x, k.y, 2, [1, 0.5, 0.15], 110); }
+    }
     // сердце разбито: тело рушится от него к краям
     if (!bs.dying && !c.alive) {
       bs.dying = true; bs.charging = false; bs.charge = 0;
       bs.order = bs.parts.filter(k => k.alive).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
       api.burst(c.x, c.y, bs.eyeCol, 2); api.shake(16); api.flash(0.3);
-      api.defeated(`${bs.name} ${bs.fem ? 'ПОВЕРЖЕНА' : 'ПОВЕРЖЕН'}`);
+      if (bs.fell) bs.fell(g);
+      api.defeated(AK.T('{0} DEFEATED', AK.T(bs.name)));
     }
     if (bs.dying) {
       bs.deathT += dt;
@@ -181,16 +388,16 @@
       return;
     }
     // стрельба: только когда мяч в игре, после сборки
-    if (!bs.born || g.state !== 'play') { bs.charging = false; bs.charge = 0; return; }
+    if (!bs.born || bs.hush || bs.daze > 0 || g.state !== 'play') { bs.charging = false; bs.charge = 0; return; }
     if (!bs.charging) {
       bs.cool -= dt;
-      if (bs.cool <= 0) { bs.charging = true; bs.charge = 0; api.sfx('bossCharge', pan(c.x), CHARGE); }
+      if (bs.cool <= 0) { bs.charging = true; bs.charge = 0; api.sfx('bossCharge', pan(c.x), bs.chargeT); }
     } else {
-      bs.charge += dt / CHARGE;
+      bs.charge += dt / bs.chargeT;
       if (bs.charge >= 1) {
         bs.charging = false; bs.charge = 0; bs.recoil = 1;
         bs.fire(g);
-        bs.cool = bs.period * (rage(bs) ? 0.62 : 1) * bs.rng.range(0.85, 1.15);
+        bs.cool = bs.period * bs.pace * AK.Voyage.wrath(g) * (rage(bs) ? 0.62 : 1) * AK.Flow.ease(g, 0.8, 1.3) * bs.rng.range(0.85, 1.15);
       }
     }
   }
@@ -232,7 +439,7 @@
   // и раскачивает поперёк волна амплитуды amp — щупальца медузы и хвост ската
   function rope(n, len, ax, ay) {
     len *= SZ;
-    const r = { n, len, x: [], y: [], px: [], py: [] };
+    const r = { n, full: n, len, x: [], y: [], px: [], py: [] };
     for (let j = 0; j <= n; j++) { r.x.push(ax); r.y.push(ay + j * len); r.px.push(ax); r.py.push(ay + j * len); }
     return r;
   }
@@ -259,9 +466,16 @@
       }
     }
   }
-  // Звено j верёвки ушло: всё, что ниже, отрывается и падает осколками
+  // Звено j верёвки ушло: всё, что ниже, отрывается и падает осколками. Звенья вернулись (regrow) — верёвка снова во всю
+  // длину: новое продолжает её туда, куда она и так тянется
   function cut(bs, chain, r) {
+    if (!chain[0].chain) for (const k of chain) k.chain = chain;
     const j = chain.findIndex(k => !k.alive);
+    if (j < 0 && r.n < r.full && r.hung) {
+      const i = r.n, d = i ? Math.hypot(r.x[i] - r.x[i - 1], r.y[i] - r.y[i - 1]) || 1 : 1, ux = i ? (r.x[i] - r.x[i - 1]) / d : 0, uy = i ? (r.y[i] - r.y[i - 1]) / d : 1;
+      for (let q = i + 1; q <= r.full; q++) { r.x[q] = r.px[q] = r.x[i] + ux * r.len * (q - i); r.y[q] = r.py[q] = r.y[i] + uy * r.len * (q - i); }
+      r.n = r.full;
+    }
     if (j < 0 || j >= r.n) return;
     for (let i = j + 1; i < chain.length; i++) if (chain[i].alive) bs.api.destroy(chain[i], false);
     r.n = j;
@@ -270,10 +484,10 @@
   // ---------- Рисование ----------
   // Глаз: тёмная впадина, светящаяся радужка и зрачок-щель, который смотрит на look. Заряд раскаляет радужку
   // и расширяет зрачок, удар — белая вспышка.
-  function eye(x, y, r, bs, col) {
+  function eye(x, y, r, bs, col, halo = 1) {
     const ch = bs.charge, lx = bs.look[0] * r * 0.3, ly = bs.look[1] * r * 0.3;
     R.lit(0);
-    R.color(col[0], col[1], col[2], 0.3 + 0.45 * ch, 1); R.soft(x, y, r * (2.4 + 1.6 * ch));
+    R.color(col[0], col[1], col[2], (0.3 + 0.45 * ch) * halo, 1); R.soft(x, y, r * (2.4 + 1.6 * ch));
     R.color(0.03, 0.01, 0.04, 1); R.disc(x, y, r);
     const ic = lighter(col, 0.15 + 0.55 * ch);
     R.color(ic[0], ic[1], ic[2], 1, 1); R.disc(x + lx * 0.5, y + ly * 0.5, r * 0.8);
@@ -283,6 +497,24 @@
     R.color(0.02, 0, 0.03, 1); R.poly(pts);
     R.color(1, 1, 1, 0.85, 1); R.disc(x - r * 0.32, y - r * 0.34, r * 0.15);
     if (bs.hurt > 0) { R.color(1, 1, 1, bs.hurt * 0.8, 1); R.disc(x, y, r * 1.05); }
+  }
+  // Босс слабеет: сердце бьётся, вокруг него сходятся четыре скобы — сюда и целить
+  function target(bs) {
+    const c = bs.core, a = clamp(Math.max(bs.faint * 2 - 0.4, bs.daze * 2), 0, 1) * (c.ghost ? 0.3 : 1);
+    if (a <= 0 || bs.dying || !c.alive) return;
+    const beat = Math.max(0, Math.sin(bs.t * 7)) ** 6, r = c.rad * 1.15 + 12 + 5 * (1 - beat), w0 = bs.t * 0.9;
+    R.lit(0);
+    R.color(1, 0.35, 0.3, 0.35 * a * (0.4 + 0.6 * beat), 1); R.soft(c.x, c.y, r * 2.1);
+    for (let i = 0; i < 4; i++) {
+      const w = w0 + (i * Math.PI) / 2;
+      let x = 0, y = 0;
+      for (let j = 0; j <= 5; j++) {
+        const q = w + lerp(-0.5, 0.5, j / 5), px = c.x + Math.cos(q) * r, py = c.y + Math.sin(q) * r;
+        if (j) { R.color(1, 0.3 + 0.4 * beat, 0.3, 0.95 * a, 1); R.line(x, y, px, py, 3); }
+        x = px; y = py;
+      }
+      R.color(1, 0.9, 0.85, a, 1); R.line(c.x + Math.cos(w) * (r + 9), c.y + Math.sin(w) * (r + 9), c.x + Math.cos(w) * (r - 3), c.y + Math.sin(w) * (r - 3), 3);
+    }
   }
   // Заряд в точке выстрела: свет растёт, к нему стягиваются искры
   function chargeFx(bs, x, y, col, t) {
@@ -298,18 +530,24 @@
   }
   // Шкала жизни сердца — неоновая полоса под верхней кромкой поля; отнятая жизнь гаснет следом белым
   function hpBar(bs) {
+    if (bs.nobar) return; // у заводных (mini.js) жизнь показывает этаж
+    target(bs);
     const c = bs.core, a = clamp((bs.t - ASSEMBLE + 0.6) / 0.8, 0, 1) * (bs.dying ? Math.max(0, 1 - bs.deathT) : 1);
     if (a <= 0) return;
     const x0 = 150, x1 = 570, y = 84, w = x1 - x0, f = frac(bs), n = bs.ticks || c.maxHp;
-    const hc = lighter(bs.c2, 0.3);
+    const bc = bs.fury > 0.01 ? bs.c2.map((v, i) => lerp(v, FURY[i], bs.fury)) : bs.c2, hc = bs.ward ? [0.5, 0.82, 1] : lighter(bc, 0.3); // под щитом шкала голубая
     R.lit(0);
     R.color(0, 0, 0, 0.55 * a); R.rect(x0 - 3, y - 3.5, w + 6, 7);
-    R.color(bs.c2[0], bs.c2[1], bs.c2[2], 0.2 * a, 1); R.rect(x0, y - 1.5, w, 3);
+    R.color(bc[0], bc[1], bc[2], 0.2 * a, 1); R.rect(x0, y - 1.5, w, 3);
     R.color(1, 1, 1, 0.5 * a, 1); R.rect(x0 + w * f, y - 1.5, w * Math.max(0, bs.hpShow - f), 3);
     R.color(hc[0], hc[1], hc[2], a, 1); R.rect(x0, y - 1.5, w * f, 3);
     R.color(hc[0], hc[1], hc[2], 0.35 * a, 1); R.soft(x0 + w * f, y, 14);
     R.color(0, 0, 0, 0.6 * a);
     for (let i = 1; i < n; i++) R.rect(x0 + (w * i) / n - 0.5, y - 1.5, 1, 3);
+    for (const v of bs.marks || []) { // где кончается акт (escort.js)
+      R.color(0, 0, 0, 0.7 * a); R.rect(x0 + w * v - 2.5, y - 4.5, 5, 9);
+      R.color(1, 1, 1, (f > v ? 0.95 : 0.35) * a); R.rect(x0 + w * v - 1, y - 4, 2, 8);
+    }
   }
   // Язык пламени от основания (bx0, by0)-(bx1, by1) через изгиб (mx, my) к острию (tx, ty): цвет col у основания
   // гаснет к острию в tip
@@ -336,10 +574,10 @@
   const HEAD = [30, 0, 18, 15, -2, 20, -16, 13, -16, -13, -2, -20, 18, -15];
   function serpent(level, rng, tier) {
     const hue = rng.range(-0.02, 0.05);
-    const bs = boss('ЖАР-ЗМЕЙ', level, rng, hue, tier);
+    const bs = boss('EMBER SERPENT', level, rng, hue, tier);
     bs.period = 3.3 - 0.3 * tier;
     bs.eyeCol = [1, 0.78, 0.25];
-    part(bs, 'core', HEAD, 'strong', 10 + 4 * tier, U.hsl(hue + 0.1, 0.9, 0.58), { density: 2 });
+    part(bs, 'core', HEAD, 'strong', 12 + 4 * tier, U.hsl(hue + 0.1, 0.9, 0.58), { density: 2 });
     const n = Math.min(14 + 2 * tier, 20);
     for (let i = 0; i < n; i++) {
       const u = i / (n - 1), s = lerp(1, 0.5, u), a = 10 * s + 3, b = 15 * s + 5, strong = i % 4 === 1;
@@ -347,6 +585,8 @@
         strong ? 'strong' : 'normal', strong ? 2 : 1, U.hsl(hue + 0.13 * u, 0.85, i % 2 ? 0.5 : 0.58), { note: 9 - Math.round(u * 6) });
       m.a = a * SZ; m.b = b * SZ;
     }
+    bs.swift = 1; // во сколько раз быстрее ползёт
+    bs.area = { x: 360, y: 290, w: 205, h: 110, x0: 60, x1: 660, y0: 112, y1: 480 };
     bs.h = trail(); bs.hx = 360; bs.hy = 280; bs.hd = rng.range(0, TAU); bs.speed = 150;
     for (let i = 0; i < 600; i++) headStep(bs, 1 / 60); // проползает 10 с заранее: тело уже лежит на следе
     bs.bound = () => { bs.segs = bs.parts.filter(k => k.boss === 'seg'); };
@@ -358,7 +598,7 @@
     const pa = [0, 0], pb = [0, 0];
 
     bs.pose = dt => {
-      bs.speed += ((bs.dying ? 25 : rage(bs) ? 205 : 150) - bs.speed) * (1 - Math.exp(-dt * 2));
+      bs.speed += ((bs.dying ? 25 : (rage(bs) ? 205 : 150) * bs.swift) - bs.speed) * (1 - Math.exp(-dt * 2));
       headStep(bs, dt);
       const h = bs.core, rc = bs.recoil * 9;
       h.tx = bs.hx - Math.cos(bs.hd) * rc; h.ty = bs.hy - Math.sin(bs.hd) * rc; h.ta = bs.hd;
@@ -374,7 +614,7 @@
       }
     };
     bs.fire = g => {
-      const h = bs.core, [x, y] = at(h, 34, 0, pa), n = rage(bs) ? 3 : 1;
+      const h = bs.core, [x, y] = at(h, 34, 0, pa), n = Math.max(rage(bs) ? 3 : 1, 1 + 2 * bs.wild);
       for (let i = 0; i < n; i++) {
         const [vx, vy] = aim(g, x, y, shotSpeed(bs, 270), (i - (n - 1) / 2) * 0.22);
         bs.api.shoot(x, y, vx, vy, 'fire', [1, 0.5, 0.15]);
@@ -421,7 +661,7 @@
           const bx = k.x + ox * w, by = k.y + oy * w;
           const mx = bx + ox * len * 0.55 - ca * m.a * 0.9, my = by + oy * len * 0.55 - sa * m.a * 0.9;
           const tx = bx + ox * len * 0.8 - ca * m.a * (2.4 + 0.4 * fl), ty = by + oy * len * 0.8 - sa * m.a * (2.4 + 0.4 * fl);
-          tongue(bx + ca * m.a * 0.6, by + sa * m.a * 0.6, bx - ca * m.a * 0.7, by - sa * m.a * 0.7, mx, my, tx, ty, mane, [1, 0.9, 0.5], 0.75);
+          tongue(bx + ca * m.a * 0.6, by + sa * m.a * 0.6, bx - ca * m.a * 0.7, by - sa * m.a * 0.7, mx, my, tx, ty, mane, [1, 0.9, 0.5], 0.75 * (1 - 0.3 * R.solo));
         }
       }
       // хвост — огненная кисть, языки мерцают
@@ -461,16 +701,17 @@
           }
           for (let i = 0; i + 3 < w.length; i += 2) {
             const f = 1 - i / w.length;
-            R.color(1, 0.8, 0.35, 0.7 * f, 1); R.line(w[i], w[i + 1], w[i + 2], w[i + 3], 1.6 * f + 0.4);
+            R.color(1, 0.8, 0.35, 0.7 * f * (1 - 0.5 * R.solo), 1); R.line(w[i], w[i + 1], w[i + 2], w[i + 3], 1.6 * f + 0.4);
           }
         }
-        // огненная грива за головой
+        // огненная грива за головой; под прожекторами — тише: на шее сходятся восемь языков
         R.lit(0);
+        const dim = 1 - 0.6 * R.solo;
         for (const sd of [-1, 1]) {
           for (let i = 0; i < 4; i++) {
             const fl = Math.sin(t * 7 + i * 1.9 + sd), b0 = at(h, -2 - i * 5, (15 - i) * sd, [0, 0]), b1 = at(h, -9 - i * 5, (13 - i) * sd, [0, 0]);
             const m = at(h, -16 - i * 6, (25 + i * 2 + 2 * fl) * sd, [0, 0]), tp2 = at(h, -34 - i * 7 + 3 * fl, (31 + i * 4 + 3 * fl) * sd, [0, 0]);
-            tongue(b0[0], b0[1], b1[0], b1[1], m[0], m[1], tp2[0], tp2[1], mane, [1, 0.85, 0.4], 0.8 * s);
+            tongue(b0[0], b0[1], b1[0], b1[1], m[0], m[1], tp2[0], tp2[1], mane, [1, 0.85, 0.4], 0.8 * s * dim);
           }
         }
         for (const sd of [-1, 1]) { at(h, 7, 9.5 * sd, pb); eye(pb[0], pb[1], 5.4 * s * SZ, bs, bs.eyeCol); }
@@ -495,8 +736,10 @@
     const t = bs.mt;
     // в пике жемчужина ныряет к ракетке, и голова за ней
     const low = bs.floor - 25; // ниже голова не опускается
-    const gx = lerp(360 + 205 * Math.sin(0.31 * t + bs.p1), clamp(bs.fx, 140, 580), 0.6 * bs.dive);
-    const gy = lerp(290 + 110 * Math.sin(0.53 * t + bs.p2), low - 70, bs.dive);
+    const prey = bs.bait; // кирпич, который он сейчас проглотит (escort.js)
+    const A = bs.area; // где ползает: у заводного (mini.js) — своё место
+    const gx = prey ? prey.x : lerp(A.x + A.w * Math.sin(0.31 * t + bs.p1), clamp(bs.fx, 140, 580), 0.6 * bs.dive);
+    const gy = prey ? prey.y : lerp(A.y + A.h * Math.sin(0.53 * t + bs.p2), low - 70, bs.dive);
     bs.gx = gx; bs.gy = gy;
     let dx = gx - bs.hx, dy = gy - bs.hy;
     const dl = Math.hypot(dx, dy) || 1;
@@ -504,15 +747,15 @@
     // у стен — разворот: если точка в 80 px впереди головы уже за краем, голова сворачивает к середине поля,
     // и тем круче, чем дальше за край та точка
     const fx = bs.hx + Math.cos(bs.hd) * 80, fy = bs.hy + Math.sin(bs.hd) * 80;
-    const w = clamp((Math.max(120 - fx, fx - 600, 0) + Math.max(170 - fy, fy - lerp(480, low - 40, bs.dive), 0)) / 50, 0, 1);
-    let om = OM;
+    const w = prey ? 0 : clamp((Math.max(A.x0 + 60 - fx, fx - A.x1 + 60, 0) + Math.max(A.y0 + 58 - fy, fy - lerp(A.y1, low - 40, bs.dive), 0)) / 50, 0, 1);
+    let om = prey ? OM * 1.9 : OM;
     if (w > 0) {
-      const mx = 360 - bs.hx, my = 300 - bs.hy, ml = Math.hypot(mx, my) || 1;
+      const mx = A.x - bs.hx, my = A.y + 10 - bs.hy, ml = Math.hypot(mx, my) || 1;
       dx += (mx / ml) * 3 * w; dy += (my / ml) * 3 * w; om = OM * (1 + 2.5 * w);
     }
     bs.hd += clamp(wrap(Math.atan2(dy, dx) - bs.hd), -om * dt, om * dt) + Math.cos(t * 2.6) * 0.9 * dt;
-    bs.hx = clamp(bs.hx + Math.cos(bs.hd) * bs.speed * dt, 60, 660);
-    bs.hy = clamp(bs.hy + Math.sin(bs.hd) * bs.speed * dt, 112, Math.max(low, 300));
+    bs.hx = clamp(bs.hx + Math.cos(bs.hd) * bs.speed * dt, A.x0, A.x1);
+    bs.hy = clamp(bs.hy + Math.sin(bs.hd) * bs.speed * dt, A.y0, Math.max(A.low || low, 300));
     trailPush(bs.h, bs.hx, bs.hy);
   }
 
@@ -524,10 +767,9 @@
   const BELL = 92, BELL_T = 26;
   function jelly(level, rng, tier) {
     const hue = rng.range(0.48, 0.58);
-    const bs = boss('ЛУННАЯ МЕДУЗА', level, rng, hue, tier);
+    const bs = boss('MOON JELLYFISH', level, rng, hue, tier);
     bs.period = 3.6 - 0.3 * tier;
     bs.eyeCol = lighter(U.hsl(hue + 0.4, 0.8, 0.6), 0.1);
-    bs.fem = true; // «медуза повержена»
     bs.sporeCol = U.hsl(hue + 0.35, 0.9, 0.65);
     const sector = (r0, r1, th, h, bulge) => {
       const pts = [[r1, th - h], [r1 + bulge, th], [r1, th + h], [r0, th + h], [r0, th - h]]
@@ -547,7 +789,7 @@
       const m = part(bs, 'inner', sc.local, 'normal', 1, U.hsl(hue + 0.1, 0.55, 0.7), { note: 7 });
       m.ox = sc.cx; m.oy = sc.cy;
     }
-    part(bs, 'core', P.ngon(20, 21), 'strong', 10 + 4 * tier, U.hsl(hue + 0.12, 0.45, 0.78), { circle: 21, density: 2 });
+    part(bs, 'core', P.ngon(20, 21), 'strong', 13 + 4 * tier, U.hsl(hue + 0.12, 0.45, 0.78), { circle: 21, density: 2 });
     bs.tents = [];
     for (let i = 0; i < 6; i++) {
       const n = i === 0 || i === 5 ? 5 : 6, chain = [];
@@ -605,7 +847,7 @@
       });
     };
     bs.fire = g => {
-      const c = bs.core, n = rage(bs) ? 7 : 5, y = c.y + 18 * SZ;
+      const c = bs.core, n = Math.max(rage(bs) ? 7 : 5, 5 + 2 * bs.wild), y = c.y + 18 * SZ;
       for (let i = 0; i < n; i++) {
         const [vx, vy] = aim(g, c.x, y, shotSpeed(bs, 150), (i - (n - 1) / 2) * 0.26);
         bs.api.shoot(c.x, y, vx, vy, 'spore', bs.sporeCol);
@@ -675,12 +917,12 @@
   const wLead = u => 34 - 74 * u ** 1.1, wTrail = u => -46 - 4 * u;
   function manta(level, rng, tier) {
     const hue = rng.range(0.72, 0.8);
-    const bs = boss('НОЧНОЙ СКАТ', level, rng, hue, tier);
+    const bs = boss('NIGHT STINGRAY', level, rng, hue, tier);
     bs.period = 3.1 - 0.3 * tier;
     bs.eyeCol = [0.45, 1, 0.85];
     bs.dartCol = [0.8, 0.5, 1];
     const put = (role, local, x, y, kind, hp, col, o) => { const m = part(bs, role, local, kind, hp, col, o); m.ox = x; m.oy = y; return m; };
-    const EYE = 6 + 2 * tier;
+    const EYE = 9 + 2 * tier;
     put('core', P.ngon(20, 16), 0, 0, 'strong', EYE, U.hsl(hue + 0.45, 0.6, 0.62), { circle: 16, density: 2 });
     put('body', [-24, -7, 24, -7, 16, 9, -16, 9], 0, 27, 'normal', 1, U.hsl(hue, 0.5, 0.45));
     const fin = [-5, -9, 6, -5, 1, 13];
@@ -846,7 +1088,7 @@
   // взгляда ползёт за ракеткой не быстрее GAZE_SPEED; ракетка, задержавшаяся в конусе, каменеет (game.js:
   // рывок сквозь луч проходит), и взгляд гаснет.
   // Разбитый фонарь не светит; без обоих смотрит третий глаз. Жизнь общая на всё тело, как у ската.
-  const GAZE = 2.4, GAZE_HALF = 0.075, GAZE_SPEED = 300, GORGON_EYE_W = 4;
+  const WET_EYE = 2.5, GAZE = 2.4, GAZE_HALF = 0.075, GAZE_SPEED = 300, GORGON_EYE_W = 4;
   const GREEN = [0.4, 1, 0.5];
   // Пластины лица левой половины (правая — зеркальная) и середины: [точки, прочность]; кирпич выпуклый —
   // берём оболочку точек
@@ -885,8 +1127,7 @@
 
   function gorgon(level, rng, tier) {
     const hue = rng.range(0.33, 0.38);
-    const bs = boss('ИИ-ГОРГОНА', level, rng, hue, tier);
-    bs.fem = true; // «Горгона повержена»
+    const bs = boss('CYBER GORGON', level, rng, hue, tier);
     bs.period = 6.2 - 0.4 * tier;
     bs.eyeCol = [0.5, 1, 0.55];
     const EYE = 8 + 2 * tier;
@@ -932,14 +1173,23 @@
     const srcs = [], sl = [{ col: [0, 0, 0] }, { col: [0, 0, 0] }];
     function sources() {
       srcs.length = 0;
-      for (const k of bs.lamps) if (k.alive && !k.ghost) srcs.push(k);
-      if (!srcs.length && bs.core.alive) srcs.push(bs.core);
+      const live = !bs.single && bs.lamps.some(k => k.alive); // single — смотрит только третьим глазом (tower.js)
+      if (live) for (const k of bs.lamps) if (k.alive && !k.ghost && !(k.out > 0)) srcs.push(k);
+      if (!live && bs.core.alive && !(bs.core.out > 0)) srcs.push(bs.core);
       return srcs;
     }
+    bs.eyes = () => sources().slice();
+    bs.ropes = bs.snakes;
+    bs.mind = v => (v ? ({ cx, cy, cr, sr } = v) : { cx, cy, cr, sr });
     const beamAng = k => Math.atan2(bs.aimY - k.y, bs.aimX - k.x);
+    // Глаз, который сейчас разгорается, — в него рыбка бьёт струёй; залитый водой гаснет на WET_EYE с, и взгляд сорван
+    bs.gaze = () => (bs.born && !bs.dying && bs.charging && bs.charge > 0.15 ? sources()[0] || null : null);
+    bs.douse = k => { k.out = WET_EYE; k.flash = 1; bs.gazeT = 0; bs.charging = false; bs.charge = 0; bs.cool = Math.max(bs.cool, 1.6); };
 
     bs.pose = (dt, g) => {
       bs.mt += dt;
+      for (const k of bs.lamps) k.out = Math.max(0, (k.out || 0) - dt);
+      bs.core.out = Math.max(0, (bs.core.out || 0) - dt);
       const t = bs.mt, p = g.paddle;
       let nx = 360 + 130 * Math.sin(0.21 * t + bs.p1), ny = 310 + 30 * Math.sin(0.37 * t + bs.p2);
       // пике: опускается к ракетке, тянется к ней вбок
@@ -969,6 +1219,7 @@
           if (k.boss === 'cell' && (k.m.ft -= dt) <= 0) { k.m.ft = 0.2 + Math.random(); if (Math.random() < 0.6) k.m.bit ^= 1; }
         });
       });
+      if (AK.BossKit.dry) return;
       // бегущий код во рту и двоичный дождь со змей
       if ((bs.codeT += dt) > 0.12) { bs.codeT = 0; bs.code = ((bs.code << 1) | (Math.random() < 0.5 ? 1 : 0)) & 0xffff; }
       if (bs.born && !bs.dying && bs.rain.length < 60 && Math.random() < dt * 22) {
@@ -987,6 +1238,7 @@
         bs.open = Math.min(1, bs.open + dt / 0.15);
         let hit = false;
         for (const k of sources()) {
+          if (bs.block && bs.block(k)) continue; // взгляд упёрся в зеркало (escort.js)
           const d = Math.hypot(bs.aimX - k.x, bs.aimY - k.y), w = d * Math.tan(GAZE_HALF * bs.open) * 0.85;
           if (Math.abs(p.x - bs.aimX) < w + p.hw + p.r * 0.5) hit = true;
         }
@@ -1044,10 +1296,16 @@
         // бегущий код вместо рта
         for (let i = 0; i < 5; i++) { at(-12 + i * 6, 20, pa); glyph((bs.code >> i) & 1, pa[0], pa[1], 6 * c.show * SZ, 0.9 * c.show, 2.4); }
         // фонари: линза разгорается с зарядом и взглядом
-        const heat = Math.max(bs.charge, bs.open);
+        const glow = Math.max(bs.charge, bs.open);
         for (const k of bs.lamps) {
           if (!k.alive || k.show <= 0) continue;
-          const z = k.show * SZ;
+          const z = k.show * SZ, heat = k.out > 0 ? 0 : glow;
+          if (k.out > 0) { // залит водой: тёмная линза с каплями
+            R.color(0.02, 0.06, 0.03, 1); R.disc(k.x, k.y, 8.5 * z);
+            R.color(0.35, 0.6, 0.7, 0.8, 1); R.ring(k.x, k.y, 8.5 * z, 0.2);
+            for (let i = 0; i < 3; i++) { R.color(0.6, 0.9, 1, 0.8, 1); R.disc(k.x - 4 + i * 4, k.y + ((t * 26 + i * 7) % 18) - 4, 1.4); }
+            continue;
+          }
           R.color(GREEN[0], GREEN[1], GREEN[2], (0.25 + 0.5 * heat) * k.show, 1); R.soft(k.x, k.y, (16 + 26 * heat) * SZ);
           R.color(0.02, 0.06, 0.03, 1); R.disc(k.x, k.y, 8.5 * z);
           R.color(0.5 + 0.4 * heat, 1, 0.55 + 0.35 * heat, 1, 1); R.disc(k.x, k.y, (3.5 + 3.5 * heat) * z);
@@ -1057,11 +1315,7 @@
         // прицел: пунктир бежит от глаз к ракетке, пока взгляд заряжается
         if (bs.charging) {
           for (const k of sources()) {
-            const dx = bs.aimX - k.x, dy = bs.aimY - k.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
-            for (let s = (t * 220) % 24; s < d; s += 24) {
-              R.color(GREEN[0], GREEN[1], GREEN[2], 0.25 + 0.6 * bs.charge, 1);
-              R.line(k.x + ux * s, k.y + uy * s, k.x + ux * Math.min(d, s + 11), k.y + uy * Math.min(d, s + 11), 1.6);
-            }
+            AK.Rays.dots(k.x, k.y, bs.aimX, bs.aimY, t, { col: GREEN, a: 0.3 + 0.7 * bs.charge, gap: 22, r: 1.9 + 1.1 * bs.charge, amp: 7, seed: k.x * 0.1 });
           }
           R.color(GREEN[0], GREEN[1], GREEN[2], 0.3 * bs.charge, 1); R.ring(bs.aimX, bs.aimY, 30 - 14 * bs.charge, 0.12);
         }
@@ -1069,11 +1323,8 @@
       // конусы взгляда и пятно на ракетке
       if (bs.open > 0 && c.alive) {
         for (const k of sources()) {
-          const a = beamAng(k), len = Math.hypot(bs.aimX - k.x, bs.aimY - k.y) + 60, h = GAZE_HALF * bs.open;
-          R.color(GREEN[0], GREEN[1], GREEN[2], 0.34 * bs.open, 1); R.color2(GREEN[0], GREEN[1], GREEN[2], 0.1 * bs.open, 1);
-          R.beam(k.x, k.y, a, h, len, 12);
-          R.color(0.8, 1, 0.85, 0.55 * bs.open, 1); R.color2(0.8, 1, 0.85, 0.08 * bs.open, 1);
-          R.beam(k.x, k.y, a, h * 0.3, len, 6);
+          const m = bs.block && bs.block(k), a = beamAng(k), len = m ? Math.hypot(m.x - k.x, m.y - k.y) : Math.hypot(bs.aimX - k.x, bs.aimY - k.y) + 60, h = GAZE_HALF * bs.open;
+          AK.Rays.beam(k.x, k.y, k.x + Math.cos(a) * len, k.y + Math.sin(a) * len, t, { col: GREEN, w0: 4, w1: 4 + len * Math.tan(h) * 0.62, a: 0.55, power: bs.open, amp: 9, hot: 0.6, strands: 4, seed: k.x * 0.1, run: 6, rough: 0.3 });
         }
         R.color(GREEN[0], GREEN[1], GREEN[2], 0.4 * bs.open, 1); R.soft(bs.aimX, bs.aimY, 70);
         R.color(0.8, 1, 0.85, 0.35 * bs.open, 1); R.soft(bs.aimX, bs.aimY, 22);
@@ -1091,15 +1342,49 @@
     return bs;
   }
 
-  const KINDS = [serpent, jelly, manta, gorgon];
+  // ---------- Все боссы ----------
+  // Чем пользуются боссы из других файлов
+  // dry — идёт репетиция (mini.js): босс проигрывает своё будущее, и ничего, кроме движения, трогать нельзя
+  AK.BossKit = { dry: false, ASSEMBLE, SZ, boss, part, frac, rage, sink, shotSpeed, aim, lob, clearOf, veil, flex, slab, formOf, wrap, shade, lighter, pan,
+    tile, rig, rope, ropeStep, cut, eye, chargeFx, hpBar, tongue, strand };
+  const KINDS = { serpent, jelly, manta, gorgon };
+  const FIRST = ['serpent', 'jelly', 'sun', 'galleon']; // кто может быть первым: их приёмы понятны сразу
+  // Порядок боссов у каждой игры свой — по её сиду: за круг встретятся все, никто не повторится
+  function order(seed) {
+    const list = Object.keys(KINDS), rng = U.rng(U.seedFrom(seed, 'bosses'));
+    for (let i = list.length - 1; i > 0; i--) { const j = rng.int(0, i); [list[i], list[j]] = [list[j], list[i]]; }
+    const f = list.findIndex(k => FIRST.includes(k));
+    [list[0], list[f]] = [list[f], list[0]];
+    return list;
+  }
+  // Имена — для карточки перед уровнем и коллекции рыбок (chart.js)
+  const NAMES = {
+    serpent: 'EMBER SERPENT', galleon: 'GHOST GALLEON', jelly: 'MOON JELLYFISH', manta: 'NIGHT STINGRAY', phoenix: 'AURORA PHOENIX',
+    colossus: 'TIDE COLOSSUS', nautilus: 'GOLDEN NAUTILUS', gorgon: 'CYBER GORGON', angler: 'ABYSS ANGLER', sun: 'CLOCKWORK SUN',
+  };
   AK.Boss = {
-    EVERY,
+    EVERY, KINDS, NAMES, order,
+    only: null, // имя босса (serpent, jelly…): все бои — с ним; для тестов и ссылки ?boss= (main.js)
     isLevel: level => level % EVERY === 0,
-    // Босс уровня level: по кругу змей, медуза, скат, Горгона; на каждом следующем круге — крепче и злее
-    create(level, rng) {
-      const n = level / EVERY - 1, bs = KINDS[n % KINDS.length](level, rng, Math.floor(n / KINDS.length));
+    // Босс уровня level в игре seed: по кругу, и каждые четыре боя они крепче и злее
+    // who — кто именно: в «Классике» порядок общий, по морям (seas.js)
+    create(level, rng, seed, who) {
+      const n = level / EVERY - 1, list = order(seed);
+      const kind = KINDS[AK.Boss.only] ? AK.Boss.only : who || list[n % list.length];
+      return AK.Boss.make(kind, level, rng, Math.min(Math.floor(n / 4), 3));
+    },
+    make(kind, level, rng, tier) {
+      const bs = KINDS[kind](level, rng, tier);
+      bs.kind = kind;
       bs.bind = (bricks, api) => bind(bs, bricks, api);
       bs.update = (dt, g) => update(bs, dt, g);
+      bs.shove = () => shove(bs);
+      bs.spare = (k, dmg) => spare(bs, k, dmg);
+      bs.frac = () => frac(bs);
+      bs.regrow = share => regrow(bs, share);
+      // общая жизнь на шкале — сразу до доли v
+      bs.drop = v => { bs.grace = Math.min(bs.grace, torn(bs) - (1 - v) * bs.bar); };
+      bs.regrace = () => { bs.grace = torn(bs) - (1 - bs.hold) * bs.bar; };
       return bs;
     },
   };

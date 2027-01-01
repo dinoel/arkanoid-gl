@@ -1,6 +1,7 @@
-# Проверки из README на каждый push: логика — в Node, картинка, звук и касания — в Chrome
+# Проверки из README: логика — в Node, картинка, звук и касания — в Chrome.
+# Только вручную (Actions → tests → Run workflow): один прогон — около 30 минут машин GitHub, а на каждый push
+# за декабрь 2026 набежало больше двух тысяч. Перед отправкой те же проверки идут на своей машине
 name: tests
-# Только вручную (Actions → tests → Run workflow): запуск на каждый push съел бесплатные минуты GitHub
 on:
   workflow_dispatch:
 permissions:
@@ -12,29 +13,55 @@ jobs:
   logic:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4] # все тесты, разложенные по четырём машинам: на одной медленной они не успевали за 10 минут
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node --test tests/*.test.cjs
+      - run: node --test --test-shard=${{ matrix.part }}/4 tests/*.test.cjs
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: необъявленные имена
+        run: npx --yes eslint@9.39.1 -c tools/eslint.config.cjs js debug
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        test: [smoke, phone]
+        test: [smoke, phone, poki, sky, puzzle, blast, pals, shoal, badges, gear, crew, record, pace, keepup]
+        include: # боссов десять: двумя частями, чтобы уложиться в пять минут
+          - { test: boss, part: 1/2, n: -1 }
+          - { test: boss, part: 2/2, n: -2 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node tests/browser-${{ matrix.test }}.cjs
+      - run: node tests/browser-${{ matrix.test }}.cjs ${{ matrix.part }}
+        env:
+          BROWSER: /usr/bin/google-chrome
+      - name: готовая сборка для Poki
+        if: matrix.test == 'poki'
+        run: node tools/poki-build.cjs && node tests/browser-poki.cjs /dist/poki/index.html
         env:
           BROWSER: /usr/bin/google-chrome
       - uses: actions/upload-artifact@v4
+        if: matrix.test == 'poki'
+        with:
+          name: brick-tide
+          path: dist/brick-tide.zip
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: browser-${{ matrix.test }}
+          name: browser-${{ matrix.test }}${{ matrix.n }}
           path: |
             .artifacts/*.png
             .artifacts/*.json

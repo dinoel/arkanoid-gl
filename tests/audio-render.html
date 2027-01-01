@@ -2,43 +2,91 @@
 <meta charset="utf-8">
 <title>Offline music render checks</title>
 <script src="../js/util.js"></script>
-<script src="../js/music-kit.js"></script>
-<script src="../js/music-samples.js"></script>
-<script src="../js/music-synth.js"></script>
-<script src="../js/music-gen.js"></script>
+<script src="../js/music-bank.js"></script>
+<script src="../js/score.js"></script>
+<script src="../js/orchestra.js"></script>
 <script src="../js/music.js"></script>
 <script>
 // Only this test page replaces timers: OfflineAudioContext schedules the complete score synchronously.
 window.setInterval = () => 0;
 AK.A = { playing: true, musicOn: true };
-window.renderMusic = async function (style, seed, mute = false) {
-  const rate = 32000, duration = 26;
-  const ctx = new OfflineAudioContext(2, rate * duration, rate);
-  const noise = ctx.createBuffer(1, rate * 2, rate), rng = AK.U.rng(seed);
-  const nd = noise.getChannelData(0);
-  for (let i = 0; i < nd.length; i++) nd[i] = rng() * 2 - 1;
-  const M = AK.Music, S = AK.MSynth;
-  M.init(ctx, ctx.destination, null, noise);
-  for (const key of ['bpm', 'key', 'mode', 'swing']) M.set(key, null);
-  M.set('style', style); M.set('modulate', 0.35); M.set('evolve', 1); M.setIntensity(0.72); M.newSong(seed);
-  M.queue('groove'); M.prerender(6);
-  M.queue('build'); M.prerender(12);
-  M.queue('drop'); M.prerender(20);
-  if (mute) S.mix('master', 0);
-  const allocated = S.stats();
-  const buffer = await ctx.startRendering();
-  let peak = 0, sum = 0, dc = 0, side = 0, nonfinite = 0, tail = 0;
+// Share of the loudness (A-weighted, dB of the whole) that falls on 2 kHz and up, where the ear is most sensitive
+function treble(d, rate) {
+  const n = 4096, half = n / 2, re = new Float64Array(n), im = new Float64Array(n);
+  let all = 0, high = 0;
+  const loud = f => (12194 ** 2 * f ** 4 / ((f * f + 20.6 ** 2) * Math.sqrt((f * f + 107.7 ** 2) * (f * f + 737.9 ** 2)) * (f * f + 12194 ** 2))) ** 2;
+  for (let a = 0; a + n <= d.length; a += n) {
+    for (let i = 0, j = 0; i < n; i++) {                                   // windowed samples in bit-reversed order
+      re[j] = d[a + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / n)); im[j] = 0;
+      let bit = half; for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+    }
+    for (let len = 2; len <= n; len <<= 1) for (let k = 0; k < len / 2; k++) {
+      const c = Math.cos(2 * Math.PI * k / len), q = -Math.sin(2 * Math.PI * k / len);
+      for (let x = k; x < n; x += len) {
+        const y = x + len / 2, vr = re[y] * c - im[y] * q, vi = re[y] * q + im[y] * c;
+        re[y] = re[x] - vr; im[y] = im[x] - vi; re[x] += vr; im[x] += vi;
+      }
+    }
+    for (let k = 1; k < half; k++) { const f = k * rate / n, e = (re[k] ** 2 + im[k] ** 2) * loud(f); all += e; if (f >= 2000) high += e; }
+  }
+  treble.loud = 10 * Math.log10(all / d.length); // how loud it all is, A-weighted: only to compare two pieces with each other
+  return 10 * Math.log10(high / all);
+}
+// o: { sec, stage, x: игра (0…1), mad, calm: с какой секунды карточка, only: 'набор', wav }
+window.renderMusic = async function (name, o = {}) {
+  const rate = 44100, sec = o.sec || 20, ctx = new OfflineAudioContext(2, rate * sec, rate);
+  const M = AK.Music, O = AK.Orchestra;
+  AK.A.ctx = ctx;
+  M.init(ctx, ctx.destination);
+  M.setIntensity(o.x == null ? 0.45 : o.x);
+  M.scene(name, { stage: o.stage || 2, restart: true });
+  while (!O.settled(M.tapes(name))) await new Promise(r => setTimeout(r, 20));
+  M.only = o.only === 'lead' ? id => id[0] === 'm' : o.only === 'rest' ? id => id[0] !== 'm' : o.only === 'tuned' ? (id, set) => AK.MBank[set]?.t.every(r => +r[0] > 0) && !/^fx/.test(id) : o.only ? (id, set) => set === o.only : null;
+  if (o.mad) { M.prerender(0.2); M.rage(true); }
+  if (o.calm) { M.prerender(o.calm); M.calm(true); }
+  M.prerender(sec - (o.tail || 0));
+  return measure(ctx, name, o, () => O.stats().voices);
+};
+// The trance of the first sea (trance/trance.js) with its own clock. o: { sec, name, stage, x, plot: [[second, what the game does]], wav }
+window.renderTrance = async function (o = {}) {
+  const rate = o.rate || 44100, sec = o.sec || 20, ctx = new OfflineAudioContext(2, rate * sec, rate), M = AK.Music, seen = { serve: false, goal: 40, act: 0, bare: false, t: 0, dying: false };
+  AK.A.ctx = ctx;
+  if (!AK.Trance) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '../trance/trance.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+  const Tr = AK.Trance, X = Tr.test, idle = async () => { while (!X.plan || X.stats().queue || X.stats().fly) await new Promise(r => setTimeout(r, 5)); };
+  let now = 0;
+  Tr.look = () => seen;
+  X.sim(() => now); X.attach(ctx, ctx.destination); Tr.late = 0; Tr.solo = o.solo || null;
+  M.still(o.name || 'sea1'); await idle(); Tr.late = 0;
+  M.setIntensity(o.x == null ? 0.45 : o.x);
+  if (o.route) for (const k in X.ROUTE) Object.assign(X.ROUTE[k], { parts: [o.route], back: 0 }); // only these bars, over and over
+  M.scene(o.name || 'sea1', { stage: o.stage || 1, up: o.up });
+  const plot = (o.plot || []).slice(), log = [];
+  let last = '';
+  for (let i = 0; now < sec; now = ++i * 0.05) {
+    while (plot.length && plot[0][0] <= now) { const [, what, arg] = plot.shift(); if (what === 'see') Object.assign(seen, arg); else if (what === 'event') M.event(arg); else if (what === 'scene') M.scene(...arg); else M.setIntensity(arg); }
+    if (o.name === 'boss1') seen.t = now;
+    X.tick(); await idle();
+    const s = M.state(), k = s && s.section ? s.section + (s.calm ? ' (card)' : '') + (X.stats().dry ? ' dry' : '') : 'silence';
+    if (k !== last) log.push([+now.toFixed(2), last = k, s && s.bar]);
+  }
+  const stats = X.stats(), r = await measure(ctx, 'trance', o, () => 0);
+  return Object.assign(r, { log, late: stats.late, size: stats.size });
+};
+async function measure(ctx, name, o, voices) {
+  const rate = ctx.sampleRate, allocated = voices(), t0 = performance.now(), buffer = await ctx.startRendering(), cost = (performance.now() - t0) / 1000 / buffer.duration;
+  let peak = 0, sum = 0, dc = 0, side = 0, nonfinite = 0;
   const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
   for (let i = 0; i < left.length; i++) {
     if (!Number.isFinite(left[i]) || !Number.isFinite(right[i])) nonfinite++;
     peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
     sum += (left[i] * left[i] + right[i] * right[i]) / 2;
     dc += (left[i] + right[i]) / 2; side += (left[i] - right[i]) ** 2;
-    if (i > left.length - rate) tail += left[i] * left[i];
   }
-  const result = { style, peak, rms: Math.sqrt(sum / left.length), dc: dc / left.length,
-    stereo: Math.sqrt(side / left.length), tailRms: Math.sqrt(tail / rate), nonfinite, allocated, remaining: S.stats() };
-  if (style === 'synthwave' && !mute) {
+  const part = o.from ? left.subarray(o.from * rate) : left;
+  const result = { name, treble: treble(part, rate), loud: treble.loud, cost, peak, rms: Math.sqrt(sum / left.length), dc: dc / left.length, stereo: Math.sqrt(side / left.length), nonfinite, allocated, remaining: voices() };
+  if (o.each) result.each = Array.from({ length: Math.floor(buffer.duration / o.each) }, (_, i) => { const h = treble(left.subarray(i * o.each * rate, (i + 1) * o.each * rate), rate); return [+h.toFixed(1), +treble.loud.toFixed(1)]; });
+  if (o.wav) {
     const bytes = new ArrayBuffer(44 + left.length * 4), d = new DataView(bytes);
     const word = (offset, value) => { for (let i = 0; i < value.length; i++) d.setUint8(offset + i, value.charCodeAt(i)); };
     word(0, 'RIFF'); d.setUint32(4, bytes.byteLength - 8, true); word(8, 'WAVE'); word(12, 'fmt ');

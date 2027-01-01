@@ -125,3 +125,63 @@ test('крупный бонус ловится всем своим размер�
     assert.equal(G.lives > lives, caught, `крупно: ${big}, мимо на ${dx}`);
   }
 });
+
+// Мяч, осколки и лазер считают контур выпуклым (P.circleVsPoly): вывернутый или вогнутый они пролетают насквозь,
+// и уровень не кончить. Так было со звеньями-капсулами «Механизма»: на телефоне они выходили короче своей толщины.
+function solid(P, s, what) {
+  if (s.circle) return;
+  const v = s.local, n = v.length / 2, o = Math.sign(P.signedArea(v));
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, k = (i + 2) % n;
+    const ex = v[j * 2] - v[i * 2], ey = v[j * 2 + 1] - v[i * 2 + 1], fx = v[k * 2] - v[j * 2], fy = v[k * 2 + 1] - v[j * 2 + 1];
+    assert.ok(Math.hypot(ex, ey) > 0.3, what + ': ребро нулевой длины');
+    assert.ok(o * (ex * fy - ey * fx) > -1e-3 * Math.hypot(ex, ey) * Math.hypot(fx, fy), what + ': контур не выпуклый');
+  }
+  assert.ok(P.circleVsPoly(0, 0, 8, v, o), what + ': мяч пролетает насквозь');
+}
+test('ни один кирпич не пропускает мяч сквозь себя: все раскладки, оба размера', () => {
+  const { G, P, LevelGen } = game(1);
+  for (const big of [false, true]) {
+    G.big = big; G.newGame(1, false, 1, 'classic'); // размеры раскладок
+    for (const gen of Object.keys(BRICK).concat('pixel')) for (let seed = 1; seed <= (gen === 'mechanism' ? 80 : 12); seed++) {
+      for (const s of LevelGen.generate(5 + seed % 20, seed, null, gen, true).bricks) solid(P, s, `${gen}, сид ${seed}, ${big ? 'крупный' : 'обычный'}`);
+    }
+    for (const [mode, levels] of [['classic', [4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 20]], ['puzzle', [1, 5, 9]], ['mine', [1]]]) for (const lv of levels) {
+      G.newGame(lv, false, lv, mode);
+      for (const k of G.bricks) solid(P, k, `${mode} ${lv}: ${k.kind}`);
+    }
+  }
+});
+test('капсула любых пропорций — выпуклая и нужного размера', () => {
+  const { P } = game(1);
+  for (const [w, h] of [[60, 20], [30, 30], [30.4, 30], [30, 30.4], [25, 36], [10, 40]]) {
+    const v = P.pill(w, h), xs = v.filter((_, i) => i % 2 === 0), ys = v.filter((_, i) => i % 2);
+    solid(P, { local: v }, `${w} × ${h}`);
+    assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - w) < 2 && Math.abs(Math.max(...ys) - Math.min(...ys) - h) < 2, `${w} × ${h}`);
+  }
+});
+
+test('на телефоне рыбки крупнее — и мяч достают дальше: и ртом, и хвостом', () => {
+  // Сколько точек вокруг золотой рыбки, где она поймает или отобьёт падающий мяч (мяч везде одного размера)
+  const reach = (big, side) => {
+    const AK = game(3, { water: true }), G = AK.G;
+    G.big = big; G.newGame(3, false, 1, 'classic'); frames(G, 2);
+    G.state = 'play';
+    const f = G.fishes.find(o => ('yaw' in o) === side), b = G.balls[0];
+    f.left = 20; f.gold = 1;
+    let n = 0;
+    for (let x = -130; x <= 130; x += 5) for (let y = -90; y <= 90; y += 5) {
+      const c = Object.assign(Object.create(Object.getPrototypeOf(f)), f, { role: null, hold: null, saves: 0 }); // пробует копия: сама рыбка не сдвинется
+      Object.assign(b, { x: f.x + x, y: f.y + y, r: 9, vx: 0, vy: 300, stuck: false, bub: null, rise: false });
+      G.balls = [b];
+      c.update(1e-6);
+      if (c.hold || c.saves) n++;
+    }
+    return n;
+  };
+  for (const side of [true, false]) {
+    const small = reach(false, side), large = reach(true, side);
+    assert.ok(small > 20, 'ловит и обычная: ' + small);
+    assert.ok(large > small * 1.25 && large < small * 1.9, `${side ? 'ртом' : 'хвостом'}: ${small} → ${large}`);
+  }
+});

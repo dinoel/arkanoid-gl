@@ -32,21 +32,24 @@ const server = http.createServer((req, res) => {
 });
 
 async function connect(url) {
-  const ws = new WebSocket(url), requests = new Map(), events = [];
+  const ws = new WebSocket(url), requests = new Map(), events = [], on = {};
   let id = 0;
   ws.addEventListener('message', e => {
     const x = JSON.parse(e.data);
     if (x.id) { const p = requests.get(x.id); requests.delete(x.id); if (x.error) p.reject(new Error(JSON.stringify(x.error))); else p.resolve(x.result); }
     else if (x.method === 'Runtime.exceptionThrown') events.push(x.params.exceptionDetails);
+    else on[x.method]?.(x.params);
   });
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-  return { events, close: () => ws.close(), send: (method, params = {}) => new Promise((resolve, reject) => {
+  return { events, on, close: () => ws.close(), send: (method, params = {}) => new Promise((resolve, reject) => {
     requests.set(++id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params }));
   }) };
 }
 
 // Runs test({ base, tab, evaluate, ready, sleep, out }) on a page opened at start; name keeps parallel runs apart.
-module.exports = async function withBrowser(name, start, test) {
+// The Poki SDK never comes from the network: sdk is the script to serve instead, without it the request is refused, as
+// an ad blocker would do.
+module.exports = async function withBrowser(name, start, test, { sdk } = {}) {
   let child, tab;
   const killTimer = setTimeout(() => {
     console.error('FAIL: timed out after 5 minutes'); if (child) child.kill(); server.close(); process.exitCode = 1;
@@ -64,9 +67,15 @@ module.exports = async function withBrowser(name, start, test) {
       child.stderr.on('data', b => { text += b.toString(); const m = text.match(/DevTools listening on (ws:\/\/[^\s]+)/); if (m) resolve(m[1]); });
     });
     const origin = endpoint.replace(/^ws:/, 'http:').split('/devtools/')[0];
-    const target = await (await fetch(origin + '/json/new?' + encodeURIComponent(base + start), { method: 'PUT' })).json();
+    const target = await (await fetch(origin + '/json/new?about:blank', { method: 'PUT' })).json();
     tab = await connect(target.webSocketDebuggerUrl);
+    tab.outside = []; // адреса, к которым игра обращалась в сеть
+    tab.on['Fetch.requestPaused'] = ({ requestId, request: { url } }) => tab.outside.push(url) && (sdk && url.startsWith('https://game-cdn.poki.com/')
+      ? tab.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/javascript' }], body: Buffer.from(sdk).toString('base64') })
+      : tab.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })).catch(() => { /* страница уже ушла */ });
     await tab.send('Runtime.enable'); await tab.send('Page.enable');
+    await tab.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
+    await tab.send('Page.navigate', { url: base + start });
     async function evaluate(expression) {
       const r = await tab.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));

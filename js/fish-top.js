@@ -78,9 +78,9 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const lane = G => Math.min(G.paddle.y + DEPTH, H - 22);
   // Вода без дела: от кромки (ниже на MARGIN) до дна; когда воды нет (уровень пройден, вода ушла) — за нижний край
-  const BOT = H - 16;
+  const bot = f => Math.min(AK.Water.floor, f && (f.left > 0 || f.role === 'keeper') ? H + 60 : Infinity) - 16; // как в fish.js
   const surf = (G, x) => (AK.Water.on ? AK.Water.shoreAt(x) : G.paddle.y - 10);
-  const dry = (G, x) => surf(G, x) > BOT - 24;
+  const dry = (G, x) => surf(G, x) > bot() - 24;
 
   // Чешуя: ряды поперёк тела (v — доля полуширины, + — к боку n) и столбцы вдоль (s — доля длины);
   // соседние ряды сдвинуты на полшага. Рисуются от хвоста к голове, чтобы передние ложились сверху.
@@ -99,7 +99,7 @@
 
   Fish.spawn = function (G, api) {
     const f = Object.create(proto);
-    const x = rand(L + 80, RX - 80), y = (Math.min(surf(G, x) + MARGIN, BOT) + BOT) / 2, ang = Math.random() < 0.5 ? 0 : Math.PI;
+    const x = rand(L + 80, RX - 80), y = (Math.min(surf(G, x) + MARGIN, bot()) + bot()) / 2, ang = Math.random() < 0.5 ? 0 : Math.PI;
     Object.assign(f, {
       G, api, left: 0, gold: 0, flare: 0, food: 0, fed: 0, ate: 0, x, y, ang, sp: 0, om: 0, acc: 0, vx: 0, vy: 0,
       t: 0, ph: 0, amp: 1, br: 0, mouth: 0, gill: 0, lean: 0, tf: ang + Math.PI, pecL: 0.3, pecR: 0.3, bub: [],
@@ -113,6 +113,7 @@
       // у каждой чешуйки свой наклон, тон и оттенок перелива
       jit: SCALES.map(() => [rand(-0.15, 0.15), rand(-0.15, 0.15), rand(0.9, 1.08), rand(-0.12, 0.12)]),
     });
+    AK.Pals.adopt(f);
     for (let i = 0; i < N; i++) { f.p[i * 2] = x - Math.cos(ang) * SEG * i; f.p[i * 2 + 1] = y - Math.sin(ang) * SEG * i; }
     pose(f);
     return f;
@@ -166,16 +167,17 @@
   // Удар хвостом. Мяч на подлёте к вуали — рыбка замахивается, отводя хвост от него; мяч у вуали (или задел
   // тело) — бьёт
   function tailBall(f, dt) {
-    const G = f.G, q = f.q, i = (N - 1) * 2;
-    const hx = q[i] + Math.cos(f.tf) * TAIL * 0.55, hy = q[i + 1] + Math.sin(f.tf) * TAIL * 0.55; // середина вуали
+    const G = f.G, grow = AK.Pals.grow(G), R1 = HIT_R * grow, [tx, ty] = AK.Pals.grown(f, N - 1);
+    const hx = tx + Math.cos(f.tf) * TAIL * 0.55 * grow, hy = ty + Math.sin(f.tf) * TAIL * 0.55 * grow; // середина вуали
     let wind = 0;
+    const big = AK.Pals.reach(f) * grow;
     for (const b of G.balls) {
-      if (b.stuck || b.vy <= 0) continue;
-      let hit = Math.hypot(b.x - hx, b.y - hy) < HIT_R + b.r;
-      for (let j = 0; !hit && j < N; j += 2) hit = Math.hypot(b.x - q[j * 2], b.y - q[j * 2 + 1]) < WID[j] + b.r + 2;
+      if (b.stuck || b.vy <= 0 || b.bub) continue;
+      let hit = Math.hypot(b.x - hx, b.y - hy) < R1 + b.r;
+      for (let j = 0; !hit && j < N; j += 2) { const [x, y] = AK.Pals.grown(f, j); hit = Math.hypot(b.x - x, b.y - y) < WID[j] * big + b.r + 2; }
       if (hit) { slap(f, b, hx, hy); return; }
-      const t = (hy - HIT_R - b.r - b.y) / b.vy;
-      if (t < WIND && t > -0.05 && Math.abs(b.x + b.vx * Math.max(t, 0) - hx) < HIT_R + 20) { wind = 1; f.side = sideOf(f, b.x, b.y); }
+      const t = (hy - R1 - b.r - b.y) / b.vy;
+      if (t < WIND && t > -0.05 && Math.abs(b.x + b.vx * Math.max(t, 0) - hx) < R1 + 20) { wind = 1; f.side = sideOf(f, b.x, b.y); }
     }
     f.wind += (wind - f.wind) * (1 - Math.exp(-dt * 16));
   }
@@ -188,9 +190,10 @@
   function slap(f, b, hx, hy) {
     f.side = sideOf(f, b.x, b.y); f.slap = 1; f.kickT = 0.35; f.hitAt = { x: b.x, y: b.y }; f.saves++;
     f.sp = Math.max(f.sp, 0) + 240; f.om -= f.side * 5; f.gill = 1;
-    const a = aimAt(b.x), sp = f.api.targetSpeed();
+    const a = AK.Pals.aim(f.G, b.x, b.y) ?? aimAt(b.x), sp = f.api.targetSpeed();
     b.x = clamp(b.x, L + b.r, RX - b.r);
     b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.w = 0; b.rise = true; b.trail.length = 0;
+    AK.Pals.saved(f, b);
     f.api.sfx('slap', f.api.pan(b.x));
     AK.Water.push(hx, hy, 0.6, 14);
     bubbles(f, 10, hx, hy);
@@ -258,13 +261,21 @@
     }
   }
 
+  // В прыжке (Pals.fly) нос смотрит туда, куда рыбка летит, а у вершины она кувыркается через голову
+  function airborne(f) {
+    const a = f.air;
+    f.ang = wrap(Math.atan2(a.vy, a.vx) + a.dir * TAU * a.turn); f.om = 0;
+    f.amp = Math.max(f.amp, 3); f.jolt = Math.max(f.jolt, 0.5);
+  }
+  function land(f) { f.sp = 260; f.jolt = 1; f.mode = null; bubbles(f, 12); }
+
   // Шаг рыбки
   proto.update = function (dt) {
     const f = this, G = f.G, y0 = lane(G);
     f.t += dt;
     if (G.state === 'play') f.left = Math.max(0, f.left - dt);
     // золотая — вся; без времени — чуть-чуть, по тому, сколько крошек съела (f.fed от game.js)
-    f.gold += ((f.left > 0 ? 1 : (f.fed || 0) * 0.5) - f.gold) * (1 - Math.exp(-dt * 3));
+    f.gold += (AK.Pals.shine(f) - f.gold) * (1 - Math.exp(-dt * 3));
     f.flare = Math.max(0, f.flare - dt * 1.4);
     f.scare = Math.max(0, f.scare - dt);
     f.mouth = Math.max(0, f.mouth - dt * 3);
@@ -273,21 +284,28 @@
     f.slap = Math.max(0, f.slap - dt / SLAP);
     f.jolt = Math.max(0, f.jolt - dt * 3);
     // осколок плюхнулся рядом: золотая рыбка только вздрагивает, остальное — в idle
-    const hit = splash(f), guard = f.left > 0 && !snack(f);
+    const hit = splash(f), guard = AK.Pals.guards(f) && !snack(f);
     if (hit && guard) flinch(f, 3.5);
     let tx = f.x, ty = y0 + Math.sin(f.t * 0.9) * 3, head = null;
-    if (guard) {
+    const nav = f.air ? null : AK.Pals.drive(f, dt); // дело: капсула, струя, прыжок (pals.js)
+    if (f.air || nav) { f.mode = null; f.wind = 0; if (guard && !f.air) tailBall(f, dt); }
+    else if (guard) {
       // нос — на REACH впереди точки встречи, чтобы там оказался хвост. Носом к стенке хвост до неё не достанет —
       // тогда мяч встречает тело, и хвост бьёт всё равно
       if (f.kickT > 0.12) head = f.ang; // только что ударила — проносится вперёд
-      else tx = clamp(target(f, y0) + (Math.cos(f.ang) >= 0 ? REACH : -REACH), L + 14, RX - 14);
+      else tx = clamp(target(f, y0) + (Math.cos(f.ang) >= 0 ? REACH : -REACH) * AK.Pals.grow(f.G), L + 14, RX - 14);
       f.mode = null;
       tailBall(f, dt);
     } else f.wind = 0;
-    if (guard) swim(f, dt, clamp((tx - f.x) * ARRIVE, -V, V), clamp((ty - f.y) * 6, -240, 240), head, Math.abs(tx - f.x) < BACK_REACH);
+    if (f.air) { if (AK.Pals.fly(f, dt)) airborne(f); else land(f); }
+    else if (nav) {
+      const dx = nav.x - f.x, dy = nav.y - f.y, d = Math.hypot(dx, dy) || 1, sp = Math.min(nav.v, d * ARRIVE);
+      swim(f, dt, (dx / d) * sp, (dy / d) * sp, nav.head ?? null, !!nav.near);
+    }
+    else if (guard) swim(f, dt, clamp((tx - f.x) * ARRIVE, -V, V), clamp((ty - f.y) * 6, -240, 240), head, Math.abs(tx - f.x) < BACK_REACH);
     else if (f.kickT > 0.12) swim(f, dt, 0, 0, f.ang, false);
     else idle(f, dt, hit);
-    keepIn(f);
+    if (!f.air) keepIn(f);
     follow(f, dt);
     // волна: чаще и шире на ходу, на разгоне и на повороте; задним ходом хвост почти не работает
     const r = Math.min(Math.abs(f.sp) / V, 1);
@@ -319,20 +337,20 @@
   function keepIn(f) {
     const G = f.G;
     f.x = clamp(f.x, L + 10, RX - 10);
-    if (dry(G, f.x)) { f.y = Math.min(f.y, H + 60); return; }
-    f.y = clamp(f.y, Math.min(surf(G, f.x) + 4, BOT), H - 10);
+    if (dry(G, f.x)) { f.y = Math.min(f.y, AK.Water.floor + 60); return; }
+    f.y = clamp(f.y, Math.min(surf(G, f.x) + 4, bot()), AK.Water.floor - 10);
   }
 
   // ---------- Без дела ----------
   // Занятия и их вес: плавает куда глаза глядят, отдыхает у дна, щиплет водоросли, следит за мячом,
   // делает рывок, крутит петлю, глотает воздух у поверхности
   const MODES = [['cruise', 3], ['rest', 1.4], ['nibble', 2.4], ['watch', 1.4], ['dart', 0.8], ['loop', 0.9], ['gulp', 0.7]];
-  const topAt = (G, x) => Math.min(surf(G, x) + MARGIN, BOT);
+  const topAt = (G, x) => Math.min(surf(G, x) + MARGIN, bot());
   // Случайная точка воды без дела: x в поле, y — от кромки до дна
-  function spot(f, x = rand(L + 40, RX - 40)) { return { x, y: rand(topAt(f.G, x), BOT) }; }
+  function spot(f, x = rand(L + 40, RX - 40)) { return { x, y: rand(topAt(f.G, x), bot(f)) }; }
   function pickMode(f) {
     const G = f.G, Wt = AK.Water, Sb = AK.Seabed;
-    const deep = BOT - topAt(G, f.x);
+    const deep = bot(f) - topAt(G, f.x);
     const ok = ([m]) => m !== f.last &&
       (m === 'nibble' ? Wt.on && Sb.fronds.length > 0 : m === 'gulp' ? Wt.on : m === 'loop' ? deep > 70 : true);
     const list = MODES.filter(ok);
@@ -342,9 +360,9 @@
     f.nib = null; f.loop = null; f.peck = 0; f.peckPh = 0;
     switch (m) {
       case 'cruise': f.goal = spot(f); f.vmax = rand(110, 210); f.modeT = 6; break;
-      case 'rest': f.goal = { x: f.x, y: lerp(f.y, BOT, 0.6) }; f.vmax = 30; f.modeT = rand(1.5, 3); break;
+      case 'rest': f.goal = { x: f.x, y: lerp(f.y, bot(f), 0.6) }; f.vmax = 30; f.modeT = rand(1.5, 3); break;
       case 'nibble':
-        f.nib = Sb.pick(f.x, x => topAt(G, x), BOT); f.vmax = 150; f.modeT = 7;
+        f.nib = Sb.pick(f.x, x => topAt(G, x), bot(f)); f.vmax = 150; f.modeT = 7;
         if (!f.nib) { f.mode = 'cruise'; f.goal = spot(f); f.vmax = 150; f.modeT = 6; }
         break;
       case 'watch': f.vmax = 280; f.modeT = rand(2.5, 4); f.goal = { x: f.x, y: f.y }; break;
@@ -393,7 +411,7 @@
     let sx = Math.abs(f.x - x) > 8 ? Math.sign(f.x - x) : Math.cos(f.ang) >= 0 ? 1 : -1;
     if ((sx > 0 ? RX - 40 - f.x : f.x - L - 40) < 60) sx = -sx;
     const gx = clamp(f.x + sx * rand(150, 220), L + 40, RX - 40);
-    f.mode = f.last = 'dart'; f.goal = { x: gx, y: clamp(f.y + clamp(f.y - y, -60, 60), topAt(f.G, gx), BOT) };
+    f.mode = f.last = 'dart'; f.goal = { x: gx, y: clamp(f.y + clamp(f.y - y, -60, 60), topAt(f.G, gx), bot(f)) };
     // когда есть корм, пугается ненадолго
     const T = f.api.food(f) ? 0.4 : 1.2;
     f.vmax = v; f.modeT = T; f.scare = T; f.nib = null; f.loop = null;
@@ -421,7 +439,7 @@
   }
   function idle(f, dt, hit) {
     const G = f.G, Wt = AK.Water, Sb = AK.Seabed;
-    if (dry(G, f.x)) { swim(f, dt, 0, (H + 50 - f.y) * 3, null, false); f.mode = null; return; }
+    if (dry(G, f.x)) { swim(f, dt, 0, (AK.Water.floor + 50 - f.y) * 3, null, false); f.mode = null; return; }
     if (!f.mode || (f.modeT -= dt) <= 0) pickMode(f);
     startle(f, hit);
     // золотая крошка (game.js): учуяв, встрепенётся; пока летит — ждёт у поверхности, куда та упадёт, а в воде
@@ -431,6 +449,10 @@
       if (f.mode !== 'feed') { f.jolt = Math.max(f.jolt, 0.6); f.amp = Math.max(f.amp, 3); }
       f.mode = 'feed'; f.goal = { x: c.x, y: c.y }; f.vmax = c.wet ? 620 : 300; f.modeT = 0.3; f.nib = null; f.peck = 0; f.loop = null;
       if (c.wet && Math.hypot(c.x - f.x, c.y - f.y) < 40) f.mouth = 1;
+    }
+    // мяч падает мимо ракетки — плывёт туда, куда он упадёт (pals.js): подсказывает игроку
+    if (!c && f.scoutX !== null && f.scare <= 0) {
+      f.mode = 'scout'; f.goal = { x: f.scoutX, y: topAt(G, f.scoutX) + 2 }; f.vmax = 640; f.modeT = 0.25; f.nib = null; f.peck = 0; f.loop = null;
     }
     let gx = f.goal.x, gy = f.goal.y, near = false;
     switch (f.mode) {
@@ -459,7 +481,7 @@
         for (const b of G.balls) if (!low || b.y > low.y) low = b;
         const x = clamp(low ? low.x : G.paddle.x, L + 30, RX - 30);
         f.goal.x += (x - f.goal.x) * (1 - Math.exp(-dt * 2));
-        f.goal.y = Math.min(topAt(G, f.goal.x) + 4, BOT);
+        f.goal.y = Math.min(topAt(G, f.goal.x) + 4, bot(f));
         gx = f.goal.x; gy = f.goal.y; near = Math.abs(gx - f.x) < 20;
         break;
       }
@@ -476,7 +498,7 @@
           f.mouth = 1; f.gill = 1;
           if (Wt.on) Wt.push(f.x, surf(G, f.x) + 2, -0.5, 8);
           bubbles(f, 2);
-          f.mode = 'rest'; f.goal = { x: f.x, y: lerp(f.y, BOT, 0.7) }; f.vmax = 60; f.modeT = rand(0.8, 1.5);
+          f.mode = 'rest'; f.goal = { x: f.x, y: lerp(f.y, bot(f), 0.7) }; f.vmax = 60; f.modeT = rand(0.8, 1.5);
         }
         break;
       }
@@ -506,6 +528,7 @@
       nx[i] = -f.tn[i * 2 + 1]; ny[i] = f.tn[i * 2];
       // на вдохе жабры чуть расходятся
       hw[i] = WID[i] * (1 + 0.04 * Math.sin(f.br) * Math.exp(-(((s - 0.22) / 0.08) ** 2)));
+      if (f.puff) hw[i] = lerp(hw[i], Math.max(hw[i], AK.Pals.ball(s)), f.puff * (1 + 0.12 * f.hop)); // раздутая — шар
       for (const sg of [1, -1]) lit[i * 2 + (sg > 0 ? 0 : 1)] = 0.85 + 0.3 * Math.max(0, sg * (nx[i] * LX + ny[i] * LY));
     }
   }
@@ -694,11 +717,34 @@
     }
   }
 
+  // Шипы раздутой рыбки: по бокам — наружу, на спине — точками
+  function spines(f) {
+    const k0 = f.puff;
+    for (let i = 0; i < 9; i++) {
+      for (const sg of [1, -1]) {
+        at(0.16 + i * 0.075, sg);
+        // от середины шара: у рыла — вперёд, у хвоста — назад
+        const c = clamp((0.42 - (0.16 + i * 0.075)) / 0.45, -1, 1), w = Math.sqrt(1 - c * c) * sg;
+        AK.Pals.spine(fx, fy, ftx * c + fnx * w, fty * c + fny * w, 7 * k0, 0.95 * k0);
+      }
+      for (const v of [-0.6, 0.6]) {
+        at(0.2 + i * 0.07, v + (i & 1 ? 0.25 : 0));
+        const d = v > 0 ? 1 : -1;
+        AK.Pals.spine(fx, fy, fnx * d, fny * d, 3.4 * k0, 0.8 * k0);
+      }
+    }
+  }
+
+  // Точка поля в координатах рисунка: весь он вырастет вокруг носа (Pals.grow), а пузыри и круги — там, где были
+  const onArt = { x: 0, y: 0 };
+  const here = (f, o) => { const k = AK.Pals.grow(f.G); onArt.x = f.x + (o.x - f.x) / k; onArt.y = f.y + (o.y - f.y) / k; return onArt; };
   // Рисует рыбку; under — плёнка воды над предметом в толще (draw.js)
   proto.draw = function (under) {
     const f = this, Wt = AK.Water, g = f.gold;
     prep(f);
-    palette(g);
+    const sun = AK.Pals.sun(f);
+    palette(sun);
+    AK.Pals.tint(f, PAL); AK.Shoal.coat(f, PAL);
     const r = Math.min(Math.abs(f.sp) / V, 1);
     // время на исходе — вспыхивает
     const blink = f.left > 0 && f.left < 3 ? Math.pow(0.5 + 0.5 * Math.cos(f.left * TAU * 2.5), 2) : 0;
@@ -710,41 +756,43 @@
     // ореол — золотая рыбка светится сама, серебристую лишь чуть подсвечивает вода
     R.lit(0);
     at(0.35, 0);
-    R.color(lerp(0.5, 1, g), lerp(0.7, 0.6, g), lerp(1, 0.18, g), lerp(0.05, 0.16 + 0.25 * blink, g), 1); R.soft(fx, fy, 58);
+    R.color(lerp(0.5, 1, sun), lerp(0.7, 0.6, sun), lerp(1, 0.18, sun), lerp(0.05, 0.16 + 0.25 * blink, sun), 1); R.soft(fx, fy, 58);
+    AK.Pals.aura(f, fx, fy, f.t);
     // превращение: золотое кольцо расходится, вспышка
     if (f.flare > 0) {
       const k = 1 - f.flare;
       R.color(1, 0.85, 0.4, 0.7 * f.flare, 1); R.ring(fx, fy, 16 + 70 * k, 0.12);
       R.color(1, 0.8, 0.35, 0.5 * f.flare, 1); R.soft(fx, fy, 30 + 30 * k);
     }
-    R.lit(R.gi ? lerp(0.45, 0.2, g) : 0);
+    R.lit(R.gi ? lerp(0.45, 0.2, AK.Pals.seen(f)) : 0);
     fins(f, r);
     tail(f, r);
     body(f);
     scales(f);
+    if (f.puff > 0.05) spines(f);
     head(f);
     dorsal(f);
     R.lit(0);
-    if (Wt.on) under(f.x, f.y, 160, 0.6, bodyShape);
+    if (Wt.on) under(f.x, f.y, 160, f.role ? 0.3 : 0.6, bodyShape);
     if (blink > 0.01) { R.color(1, 0.9, 0.6, 0.45 * blink, 1); bodyShape(); }
     if (f.flare > 0) { R.color(1, 0.9, 0.55, 0.6 * f.flare * f.flare, 1); bodyShape(); }
     // там, где хвост ударил по мячу, расходится кольцо волны и вспыхивает
     if (f.slap > 0 && f.hitAt) {
-      const k = 1 - f.slap, h = f.hitAt;
+      const k = 1 - f.slap, h = here(f, f.hitAt);
       R.color(0.85, 0.95, 1, 0.5 * f.slap, 1); R.ring(h.x, h.y, 8 + 34 * U.smooth(k), 0.1);
       R.color(1, 0.85, 0.45, 0.45 * f.slap * f.slap, 1); R.soft(h.x, h.y, 22);
     }
     for (const b of f.bub) {
-      const a = 1 - b.t / b.max;
-      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(b.x, b.y, b.r, 0.3);
-      R.color(1, 1, 1, 0.55 * a, 1); R.disc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3);
+      const a = 1 - b.t / b.max, { x, y } = here(f, b);
+      R.color(0.75, 0.92, 1, 0.45 * a, 1); R.ring(x, y, b.r, 0.3);
+      R.color(1, 1, 1, 0.55 * a, 1); R.disc(x - b.r * 0.35, y - b.r * 0.35, b.r * 0.3);
     }
   };
 
   // Свечение для глобального освещения: силуэт золотой рыбки (серебристая не светит)
   proto.gi = function () {
     if (this.gold < 0.05) return;
-    prep(this); R.color(0.9, 0.45, 0.08, this.gold); bodyShape();
+    prep(this); const c = AK.Pals.glow(this); R.color(c[0], c[1], c[2], this.gold); bodyShape();
   };
 
   AK.FishTop = Fish;

@@ -35,7 +35,7 @@
   function addFrond(kind, x, red = false, scale = 1) {
     const K = KINDS[kind], n = K.n;
     const fr = {
-      kind, n, gen, x0: clamp(x, L + 6, RX - 6), y0: H - rand(2, 9), max: rand(K.len[0], K.len[1]) * scale,
+      kind, n, gen, x0: clamp(x, L + 6, RX - 6), y0: AK.Water.floor - rand(2, 9), max: rand(K.len[0], K.len[1]) * scale,
       frac: rand(K.frac[0], K.frac[1]), w: rand(K.w[0], K.w[1]), stiff: K.stiff, buoy: K.buoy,
       ph: rand(0, TAU), tw: rand(0, TAU), tone: rand(0.85, 1.12), red, front: Math.random() < 0.22, len: 0,
       p: new Float32Array(n * 2), o: new Float32Array(n * 2),
@@ -63,19 +63,24 @@
       for (let i = 0, m = 1 + ((Math.random() * 3) | 0); i < m; i++) {
         const r = rand(3, 7), sh = [];
         for (let a = 0; a < 10; a++) sh.push(rand(0.85, 1.12));
-        Sb.stones.push({ x: cx + rand(-24, 24), y: H - rand(0, 7), rx: r * rand(1.2, 1.6), ry: r * 0.8, sh,
+        Sb.stones.push({ x: cx + rand(-24, 24), y: AK.Water.floor - rand(0, 7), rx: r * rand(1.2, 1.6), ry: r * 0.8, sh,
           c: [[0.3, 0.3, 0.29], [0.24, 0.26, 0.29], [0.34, 0.32, 0.28]][(Math.random() * 3) | 0] });
       }
     }
     for (let i = 0, m = 4 + ((Math.random() * 4) | 0); i < m; i++) addFrond('ribbon', rand(L + 20, RX - 20), false, 0.6);
     Sb.stones.sort((a, b) => a.y - b.y);
-    for (let i = 0; i < MOTES; i++) Sb.motes.push(mote({}));
+    for (let i = 0, m = MOTES + (AK.Water.floor - H) / 8; i < m; i++) Sb.motes.push(mote({}));
+  };
+  // Дно опустилось на dy (экран стал выше) — сад опускается вместе с ним
+  Sb.shift = dy => {
+    for (const fr of Sb.fronds) { fr.y0 += dy; for (let j = 1; j < fr.n * 2; j += 2) { fr.p[j] += dy; fr.o[j] += dy; } }
+    for (const s of Sb.stones) s.y += dy;
   };
 
   // Пылинка взвеси в случайном месте толщи
   function mote(m) {
-    const x = rand(L + 4, RX - 4), top = Math.min(shore(x) + 6, H - 4);
-    m.x = x; m.y = rand(top, H - 2); m.s = rand(0.5, 1.2); m.a = rand(0.08, 0.22); m.ph = rand(0, TAU);
+    const x = rand(L + 4, RX - 4), bot = AK.Water.floor, top = Math.min(shore(x) + 6, bot - 4);
+    m.x = x; m.y = rand(top, bot - 2); m.s = rand(0.5, 1.2); m.a = rand(0.08, 0.22); m.ph = rand(0, TAU);
     return m;
   }
 
@@ -85,7 +90,7 @@
     PUSH.length = 0;
     const Wt = AK.Water, add = (x, y, r, vx, vy) => PUSH.push(x, y, r, vx, vy);
     for (const f of G.fishes) {
-      for (const [i, r] of [[0, 6], [3, 11], [6, 11], [9, 7], [12, 5]]) add(f.q[i * 2], f.q[i * 2 + 1], r, f.vx, f.vy);
+      for (const [i, r] of [[0, 6], [3, 11], [6, 11], [9, 7], [12, 5]]) { const [x, y] = AK.Pals.grown(f, i); add(x, y, r * AK.Pals.grow(G), f.vx, f.vy); }
     }
     for (const b of G.balls) if (Wt.depth(b.x, b.y) > -2) add(b.x, b.y, b.r + 3, b.vx, b.vy);
     for (const u of G.powerups) if (u.inW) add(u.x, u.y, 10, u.vx, u.vy);
@@ -228,8 +233,9 @@
       const lx = x + snx * w, ly = y + sny * w, rx = x - snx * w, ry = y - sny * w;
       const c = tint(ribCol(M1, u), fr.tone * (0.7 + 0.4 * tw), x, y);
       if (j) {
-        R.color(c0[0], c0[1], c0[2], 0.92); R.color2(c[0], c[1], c[2], 0.92);
-        R.quadG(lx0, ly0, rx0, ry0, rx, ry, lx, ly);
+        R.color2(c[0], c[1], c[2], 0.92);
+        if (j > 1) R.moreG(rx, ry, lx, ly);
+        else { R.color(c0[0], c0[1], c0[2], 0.92); R.quadG(lx0, ly0, rx0, ry0, rx, ry, lx, ly); }
       }
       lx0 = lx; ly0 = ly; rx0 = rx; ry0 = ry; c0 = mix3(C1, c, c, 0);
     }
@@ -286,17 +292,14 @@
         const c = Math.cos(a), s = Math.sin(a), dx = tx * c - ty * s, dy = tx * s + ty * c; // повёрнутая касательная
         const k = 0.85 + 0.3 * Math.max(0, dx * LX + dy * LY);
         // овал из четырёх долек вдоль листа; цвет — от основания к кончику
-        let ax = x, ay = y, bx = x, by = y;
         for (let q = 1; q <= 4; q++) {
           const t = q / 4, w = hw * Math.pow(Math.sin(Math.PI * Math.min(t, 0.999)), 0.8);
           const cx = x + dx * ll * t, cy = y + dy * ll * t;
-          const c0 = tint(mix3(M1, P.leaf0, P.leaf1, (0.4 + 0.6 * u) * (t - 0.25)), fr.tone * k, cx, cy);
-          mix3(C1, c0, c0, 0);
-          const c1 = tint(mix3(M2, P.leaf0, P.leaf1, (0.4 + 0.6 * u) * t), fr.tone * k, cx, cy);
-          R.color(C1[0], C1[1], C1[2], 0.92); R.color2(c1[0], c1[1], c1[2], 0.92);
           const lx = cx - dy * w, ly = cy + dx * w, rx = cx + dy * w, ry = cy - dx * w;
-          R.quadG(ax, ay, bx, by, rx, ry, lx, ly);
-          ax = lx; ay = ly; bx = rx; by = ry;
+          if (q === 1) { const c0 = tint(P.leaf0, fr.tone * k, x, y); R.color(c0[0], c0[1], c0[2], 0.92); }
+          const c1 = tint(mix3(M2, P.leaf0, P.leaf1, (0.4 + 0.6 * u) * t), fr.tone * k, cx, cy);
+          R.color2(c1[0], c1[1], c1[2], 0.92);
+          if (q === 1) R.quadG(x, y, x, y, rx, ry, lx, ly); else R.moreG(rx, ry, lx, ly);
         }
       }
     }

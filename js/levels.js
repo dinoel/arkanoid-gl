@@ -12,6 +12,18 @@
 // вместе с ней; on: false — погашен с начала), bar (прямоугольник w×h любого знака sym или вида kind, можно
 // с motion и group — тогда это мотор), rotor (n лопастей на радиусе r вокруг точки, w — скорость; group — мотор).
 // say — что сказать, когда группа переключилась впервые: этап пройден, вот следующий.
+// Ещё детали: mirror (зеркало длиной len под углом ang; turn — на сколько его поворачивает группа), train (вагоны
+// wagons по овалу: полудлина hl, радиус r, скорость v, шаг gap; группа его останавливает), bell (колокол № bell
+// качается на l px под точкой x, y), star (звезда № sky, соседи links, lit — горит с начала).
+// Свойства деталей: hold — лампа гаснет через столько секунд; needs: 'ab' — дверь открыта, пока горят обе группы;
+// duo — лампа меняет цвет вместе с группой; regrow — заряд возвращается через столько секунд; hue — только цвет.
+// Свойства уровня: speed — скорость мяча; code — что набрать колоколами (order) или зажечь (все звёзды), чтобы
+// переключилась группа fires, tune — песенка в награду; fuse — показывать фитили между зарядами; look — картина
+// позади (puzzle-draw.js). Провода от ламп к механизмам прокладываются сами (wires.js).
+// Для «Эха» (look: 'echo', echo.js): gong — гонг, r — радиус, tone — высота звука 0…3; rock — камень, углы pts прямо в поле.
+//
+// Чего здесь нет (parts), то складывает deals.js: у каждой головоломки после победы новая раздача. Механизмы, которые
+// мяч двигает сам (wheel, bolt, scales, а ещё tip, vane, flip, clock), — в shove.js.
 //
 // Как строить: проход для мяча — не уже клетки; ни одной щели в полклетки между неразбиваемыми деталями
 // (в неё мяч проваливается и дребезжит); из любой камеры есть выход вниз — ворота или дверь, которая
@@ -26,6 +38,29 @@
   const slide = (amp, f, ph = 0) => ({ type: 'slide', amp, f, ph });
   const shutter = (x, y, w, amp, f, ph, track) =>
     ({ ...bar('S', x, y, w, 20), motion: slide(amp, f, ph), track });
+  const wall = (x0, y0, x1, y1) => bar('S', (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0);
+  // Полка или пол на высоте y из кусков: [знак, до какого x]; точка — проём
+  const shelf = (y, x, ...runs) => runs.map(([sym, to]) => { const b = bar(sym, (x + to) / 2, y, to - x, 14); x = to; return b; }).filter(b => b.sym !== '.');
+  // Планка под углом. Стены тесных мест чуть скошены к выходу: мяч не топчется между ними, а выскальзывает.
+  const tilt = (x, y, len, deg) => ({ ...bar('S', x, y, len, 14), ang: deg * Math.PI / 180 });
+  const mirror = (x, y, len, deg, more) => ({ type: 'mirror', x, y, len, ang: deg * Math.PI / 180, ...more });
+  const door = (x, y, w, hue, more) => ({ type: 'bar', kind: 'door', x, y, w, h: 14, hue, ...more });
+  const bomb = (x, y, more) => ({ ...bar('*', x, y), regrow: 4, ...more });
+  const rad = deg => deg * Math.PI / 180;
+  const rock = (...pts) => ({ type: 'rock', pts });
+  // Уступ от x0 до x1 на высоте y: n камней стык в стык, каждый своей толщины (h — средняя); seed — какие именно
+  const ledge = (x0, x1, y, h, n, seed) => {
+    const q = (i, j) => AK.U.hash(i, j, seed), w = (x1 - x0) / n, joint = i => [x0 + w * (i + (i && i < n ? 0.3 * (q(i, 0) - 0.5) : 0)), y + 9 * (q(i, 1) - 0.5), h * 0.17];
+    return Array.from({ length: n }, (_, i) => {
+      const [a, ya, ha] = joint(i), [b, yb, hb] = joint(i + 1), l = b - a, u = y - h * (0.46 + 0.2 * q(i, 2)), d = y + h * (0.46 + 0.26 * q(i, 3)), s = 0.1 * (q(i, 4) - 0.5);
+      return rock(a, ya + ha, a, ya - ha, a + l * (0.26 + s), u, a + l * (0.7 + s), u + 2, b, yb - hb, b, yb + hb, a + l * (0.72 - s), d - 1.5, a + l * (0.28 - s), d);
+    });
+  };
+  const gong = (x, y, r, tone) => ({ type: 'gong', x, y, r, tone });
+  const machine = (gear, x, y, more) => ({ type: 'machine', gear, x, y, ...more });
+  const chute = (x, y, len, deg, group, turn) => ({ type: 'chute', x, y, len, ang: rad(deg), group, turn: rad(turn) });
+  const box = (kind, x, y, w, h, more) => ({ type: 'bar', kind, x, y, w, h, ...more });
+  AK.Parts = { X, Y, bar, gem, ring, slide, shutter, wall, shelf, tilt, mirror, door, bomb, rad, rock, ledge, gong, machine, chute, box };
   AK.Levels = [
     {
       // Маяк в три этапа снизу вверх и одна забава по пути.
@@ -36,16 +71,16 @@
       //    Взрыв слева и справа разбивает по паре сердец.
       // Бонусная звезда за кристалл в вертушке. Зелёный рубильник управляет мотором (группа d).
       // Из фонаря выход — ворота вниз в зал, из зала — ворота вниз во двор: мяч нигде не заперт.
-      title: 'Маяк', name: 'Ключи и порталы',
-      focus: { id: 'lighthouse', win: 'Маяк зажжён' },
-      hint: 'Бей по ключам у двери и в боковых шахтах',
+      title: 'Lighthouse', name: 'Keys and portals',
+      focus: { id: 'lighthouse', win: 'The lighthouse is lit' },
+      hint: 'Hit the keys by the door and in the side shafts',
       legend: {
         X: { kind: 'switch', fires: 'b', once: true },
         Y: { kind: 'switch', fires: 'd' }, // зелёный: малиновый цвет — у порталов
       },
       say: {
-        a: ['ЗАЛ ОТКРЫТ', 'Заведи мяч в проём и поверни его к рубильнику'],
-        b: ['ПОРТАЛЫ ГОРЯТ', 'Влети в воронку слева и бей по взрывным под сердцами'],
+        a: ['HALL OPEN', 'Get the ball inside and turn it to the switch'],
+        b: ['PORTALS LIT', 'Fly into the left funnel and hit the bombs under the hearts'],
       },
       rows: [
         '+K+SHHHHS+K+', //  0 чердаки с ключами · фонарь с сердцами
@@ -72,82 +107,307 @@
       ],
     },
     {
-      title: 'Близнецы', name: 'Встречные орбиты',
-      focus: { id: 'twins', win: 'Орбиты пробиты', timed: true },
-      hint: 'Целься в сердца и жди просвета между лопастями',
+      title: 'Twins', name: 'Opposite orbits',
+      focus: { id: 'twins', win: 'Orbits broken', timed: true },
+      hint: 'Wait for a gap between the blades. A hit pushes the ring or brakes it',
       hue: 0.52, spread: 0.31,
       rows: [
         'g++g....g++g',
         '.gg..cc..gg.',
       ],
-      parts: [
-        // Левое и правое кольца раскрываются в разном ритме. Стекло пропускает мяч.
-        ring(187, 284, 119, 6, 70, 0.79, 'a'),
-        ring(533, 284, 119, 6, 70, -0.97, 'c'),
-        ...[187, 533].flatMap(x => [
-          bar('H', x, 284, 54, 30), bar('g', x, 233, 64, 18), bar('g', x, 335, 64, 18),
-          bar('+', x - 61, 284, 26, 34), bar('+', x + 61, 284, 26, 34),
-        ]),
-        ring(360, 513, 76, 4, 59, 1.18, 'b'), gem(360, 513),
-        ...[1, -1].flatMap(s => [
-          bar('=', 360 + s * 243, 466, 70, 22), bar('g', 360 + s * 168, 466, 66, 22),
-          bar('g', 360 + s * 204, 494, 70, 22), bar('c', 360 + s * 280, 494, 64, 22),
-        ]),
-      ],
     },
     {
-      title: 'Шлюзы', name: 'Два ключа за створками',
-      focus: { id: 'locks', win: 'Шлюзы пройдены', timed: true },
-      hint: 'Пробей обе боковые шахты и открой центральную дверь',
+      // На чашках висят гири: чем крупнее и чем больше точек, тем тяжелее. Уравняй стороны — откроется дверь
+      title: 'Scales', name: 'Both sides alike',
+      focus: { id: 'locks', win: 'In perfect balance', timed: true },
+      hint: 'Break weights until both sides weigh the same',
       hue: 0.07, spread: 0.12,
-      say: { a: ['ШЛЮЗ ОТКРЫТ', 'Бей по взрывному под сердцами в центре'] },
+      say: { a: ['IN BALANCE', 'The middle door stays open while the scales are level'] },
+    },
+    {
+      title: 'Eclipse', name: 'Rings that you turn',
+      focus: { id: 'eclipse', win: 'The eclipse is over' },
+      hint: 'Hit a blade off its middle: the ring turns one notch. Line up the gaps',
+      hue: 0.76, spread: 0.2, speed: 540,
+    },
+    {
+      title: 'Mirrors', name: 'No road works twice',
+      focus: { id: 'mirrors', win: 'Every ray found its mark' },
+      hint: 'A mirror flips over after every shot. Plan two shots ahead',
+      hue: 0.55, spread: 0.2, speed: 540,
+    },
+    {
+      title: 'Fuse', name: 'Chain reaction',
+      focus: { id: 'fuse', win: 'The last spark got there', timed: true },
+      hint: 'Fire a bomb when the sparks run all the way to a heart',
+      hue: 0.04, spread: 0.1, speed: 540, fuse: true,
       parts: [
-        // Соседние створки идут с разной фазой. По бокам даже при полном ходе
-        // остаётся место для мяча. За дверью — короткий путь через взрывной.
-        bar('S', 245, 248, 22, 348), bar('S', 475, 248, 22, 348),
-        ...[125, 595].flatMap((x, i) => [
-          bar('K', x, 157, 64), bar('g', x - 70, 157, 60), bar('g', x + 70, 157, 60),
-          bar('=', x - 40, 100, 72), bar('=', x + 40, 100, 72),
-          shutter(x, 231, 68, 53, 1.72, i * 2.4, 'b'),
-          bar('g', x - 44, 294, 80, 18), bar('g', x + 44, 294, 80, 18),
-          shutter(x, 358, 68, 53, 1.72, i * 2.4 + 0.94, 'a'),
-        ]),
-        bar('H', 330, 116), bar('H', 390, 116), bar('*', 360, 168),
-        bar('D', 360, 232, 204), shutter(360, 310, 64, 48, 1.95, 0.6, 'b'),
-        gem(360, 390),
-        shutter(360, 472, 148, 166, 1.12, -0.9, 'c'),
-        bar('+', 68, 540, 66), bar('g', 151, 540, 90),
-        bar('g', 569, 540, 90), bar('+', 652, 540, 66),
+        ...shelf(204, 16, ['S', 704]),
+        ...[153, 298, 422, 567].map(x => wall(x - 8, 72, x + 8, 197)),
+        ...[80, 226, 360, 640].map(x => bar('H', x, 118)), gem(494, 118),
+        ...[80, 226, 360, 494, 640].map(x => bar('*', x, 176)),
+        bomb(153, 240, { motion: slide(96, 0.95), track: 'b' }),
+        bomb(360, 304), { type: 'rotor', x: 360, y: 304, r: 62, n: 2, len: 44, thick: 20, w: 0.75, kind: 'explosive', regrow: 4 },
+        { ...ring(360, 304, 62, 2, 44, 0.75, 'c'), offset: Math.PI / 2 },
+        bomb(567, 240, { motion: slide(96, 0.7, 1), track: 'b' }),
+        ...shelf(276, 456, ['S', 704]),
+        bomb(570, 312, { motion: slide(90, 1.15), track: 'a' }),
       ],
     },
     {
-      title: 'Затмение', name: 'Двойное кольцо и тормоза',
-      focus: { id: 'eclipse', win: 'Затмение снято', timed: true },
-      hint: 'Боковые рубильники тормозят кольца своего цвета',
-      hue: 0.76, spread: 0.2,
-      legend: { L: { kind: 'switch', fires: 'a' }, R: { kind: 'switch', fires: 'c' } },
-      say: {
-        a: ['ВНЕШНЕЕ КОЛЬЦО', 'Ещё один удар по голубой лампе запустит его снова'],
-        c: ['ВНУТРЕННЕЕ КОЛЬЦО', 'Ещё один удар по розовой лампе запустит его снова'],
-      },
+      title: 'Express', name: 'Armoured train',
+      focus: { id: 'express', win: 'End of the line', timed: true },
+      hint: 'Catch the hearts in the windows. A hit pushes the train or brakes it',
+      hue: 0.1, spread: 0.3, speed: 540,
+    },
+    {
+      title: 'Bells', name: 'Play the tune',
+      focus: { id: 'bells', win: 'The whole tower rings', timed: true },
+      hint: 'Ring the bells in the order of the notes. Only aimed shots count',
+      hue: 0.12, spread: 0.1, speed: 540, look: 'lights',
+      code: { order: [2, 3, 0, 1, 2], fires: 'a', tune: 'jingle', x: 360, y: 272 },
+      say: { a: ['THE BELFRY IS OPEN', 'Break the hearts above the beam'] },
       parts: [
-        // Мимо линии выстрела проходит поровну лопастей в секунду (8 × 0,64 = 5 × 1,024).
-        // Начальная фаза оставляет время долететь из внешнего окна во внутреннее.
-        ring(360, 291, 171, 8, 70, 0.64, 'a', 'a'),
-        { ...ring(360, 291, 94, 5, 53, -1.024, 'c', 'c'), offset: 1.08 },
-        bar('H', 335, 291, 42), bar('H', 385, 291, 42),
-        bar('g', 360, 242, 64, 16), bar('g', 360, 340, 64, 16),
-        ...[1, -1].flatMap(s => [
-          bar('c', 360 + s * 265, 141, 70), bar('g', 360 + s * 217, 180, 62),
-          bar('=', 360 + s * 285, 219, 66), bar('g', 360 + s * 246, 258, 64),
-          bar('g', 360 + s * 285, 297, 66), bar('+', 360 + s * 246, 336, 64),
-          bar(s < 0 ? 'L' : 'R', 360 + s * 255, 415, 78, 32),
-        ]),
-        // Кристалл движется сам. Точка встречи с ним и положение нижней
-        // заслонки зависят от времени полёта до двух разных высот.
-        { ...gem(360, 517), motion: slide(184, 1.17), track: 'b' },
-        shutter(360, 590, 140, 212, 1.42, 2.1, 'b'),
+        ...shelf(221, 16, ['S', 70], ['v', 130], ['S', 280], ['.', 440], ['S', 590], ['v', 650], ['S', 704]), door(360, 221, 160, 'a', { group: 'a' }),
+        { type: 'bell', bell: 0, x: 110, y: 228, l: 120, a: 0.34, f: 1.7, w: 54 },
+        { type: 'bell', bell: 1, x: 270, y: 228, l: 235, a: 0.33, f: 1.2, ph: 1, w: 54 },
+        { type: 'bell', bell: 2, x: 450, y: 228, l: 165, a: 0.4, f: 1.45, ph: 2, w: 54 },
+        { type: 'bell', bell: 3, x: 590, y: 228, l: 285, a: 0.23, f: 1.1, ph: 3, w: 54 },
+        bar('H', 180, 120), bar('H', 540, 120),
+        { ...gem(360, 152), motion: { type: 'swing', px: 360, py: 72, l: 80, a: 0.9, f: 2.1, ph: 0 } },
       ],
+    },
+    {
+      title: 'Wormholes', name: 'Where does it lead?',
+      focus: { id: 'wormholes', win: 'Out on the other side' },
+      hint: 'Nobody knows where a tunnel leads until you fly it. Every new one lets you aim again',
+      hue: 0.72, spread: 0.2, speed: 540,
+    },
+    {
+      title: 'Tides', name: 'Blue doors, orange doors',
+      focus: { id: 'tides', win: 'High water at the top' },
+      hint: 'Every lamp swaps the doors: blue open, orange shut, and back',
+      hue: 0.5, spread: 0.12, speed: 500, look: 'tide',
+      legend: { L: { kind: 'switch', fires: 'a', duo: 'ab' } },
+    },
+    {
+      title: 'Constellations', name: 'Light every star',
+      focus: { id: 'dipper', win: 'The sky is lit' },
+      hint: 'A shot flips a star and its neighbours. Light them all',
+      hue: 0.62, spread: 0.1, speed: 540,
+      code: { fires: 'a', tune: 'twinkle' },
+      say: { a: ['ALL STARS LIT', 'The North Star is open'] },
+      parts: [
+        // Не хватает двух звёзд, но если зажечь их, погаснет третья: её одну меняют удары по двум крайним.
+        ...[[80, 290], [185, 245], [275, 300], [365, 365], [385, 490], [545, 510], [585, 380]].map(([x, y], i) =>
+          ({ type: 'star', x, y, sky: i, links: [[1], [0, 2], [1, 3], [2, 4, 6], [3, 5], [4, 6], [5, 3]][i], lit: [1, 1, 1, 0, 1, 0, 1][i] })),
+        wall(566, 72, 580, 160), bar('H', 642, 110), door(642, 153, 124, 'a', { group: 'a' }),
+        { ...gem(360, 190), motion: slide(290, 0.9), track: 'b' },
+      ],
+    },
+    {
+      title: 'Kraken', name: 'Both eyes at once',
+      focus: { id: 'kraken', win: 'The Kraken goes down', timed: true },
+      hint: 'Light both eyes and the jaws stay open for a few seconds',
+      hue: 0.45, spread: 0.12, speed: 560, look: 'kraken',
+      legend: { L: { kind: 'switch', fires: 'a', hold: 10 }, R: { kind: 'switch', fires: 'b', hold: 10 } },
+      parts: [
+        ...[1, -1].flatMap(s => {
+          const at = (x, y, w, h, deg = 0) => ({ ...bar('S', 360 + s * x, y, w, h), ang: s * deg * Math.PI / 180 });
+          return [
+            // глазница открыта наружу: свет в неё — от зеркала сбоку или от рога
+            bar(s < 0 ? 'L' : 'R', 360 + s * 112, 200, 52, 30), at(110, 224, 132, 14), at(52, 169, 14, 94),
+            mirror(360 + s * 262, 200, 70, s * 45), mirror(360 + s * 286, 112, 70, s * 74),
+            // щёки и челюсть
+            at(104, 344, 14, 222), { ...bar('v', 360 + s * 78, 448, 38, 14) },
+            // щупальца качаются поперёк пути к зеркалам
+            ...[70, 126, 182].map(l => ({ ...bar('S', 0, 0, 16, 46), track: 'd', motion: { type: 'swing', px: 360 + s * 214, py: 300, l, a: 0.42, f: 1.5, ph: s } })),
+          ];
+        }),
+        door(360, 448, 118, 'e', { needs: 'ab' }),
+        bar('H', 300, 385), bar('H', 420, 385), bar('H', 360, 335),
+        // корона над глоткой: в неё ведёт только портал за средним сердцем
+        tilt(329, 107, 60, -12), tilt(391, 107, 60, 12), ...shelf(232, 316, ['S', 335], ['v', 385], ['S', 404]),
+        { type: 'portal', pair: 'p', x: 360, y: 282, r: 22, hue: 'c' }, { type: 'portal', pair: 'p', x: 360, y: 198, r: 22, hue: 'c' },
+        gem(360, 146),
+      ],
+    },
+    // ---------- Головоломки с машинами (gear.js) ----------
+    {
+      // Сердца сидят в формах под решётками: мяч к ним не попадёт, только лава. Кристалл — между жёлобами
+      title: 'Foundry', name: 'Where the lava goes',
+      focus: { id: 'foundry', win: 'Every mould is full', timed: true },
+      hint: 'The furnace pours by itself. Hit a chute from below to tip it',
+      hue: 0.04, spread: 0.1, speed: 540,
+    },
+    {
+      title: 'Safe', name: 'Line up the holes',
+      focus: { id: 'safe', win: 'The safe is cracked' },
+      hint: 'Hit the end of a bolt to slide it. Line up the holes',
+      hue: 0.58, spread: 0.1, speed: 540,
+    },
+    {
+      // Принтеры печатают друг другу стены: разбитый кирпич возвращается через redo секунд, так что бить надо дважды
+      // подряд. Сломан принтер — рассыпается всё, что он напечатал.
+      title: 'Print Shop', name: 'Two printers',
+      focus: { id: 'printers', win: 'Out of ink', timed: true },
+      hint: 'A printed wall comes back in seconds. Two quick shots break a printer',
+      hue: 0.5, spread: 0.3, speed: 540,
+      parts: [
+        machine('maker', 66, 330, { hp: 2, tint: [0.25, 1, 0.85], redo: 5, blocks: [[232, 214, 82, 16], [360, 214, 82, 16], [560, 330, 18, 76]] }),
+        machine('maker', 654, 330, { hp: 2, tint: [1, 0.5, 0.8], redo: 5, blocks: [[360, 184, 82, 16], [488, 214, 82, 16], [160, 330, 18, 76]] }),
+        wall(16, 278, 172, 290), wall(16, 370, 172, 382), wall(548, 278, 704, 290), wall(548, 370, 704, 382),
+        wall(177, 72, 189, 224), wall(274, 72, 318, 224), wall(402, 72, 446, 224), wall(531, 72, 543, 224),
+        ...[232, 360, 488].map(x => bar('H', x, 118)),
+        ring(360, 400, 74, 2, 60, 1.1, 'a'), gem(360, 400),
+      ],
+    },
+    {
+      // Три пушки по цепочке. Нижняя пробивает кладку до верхней левой, та бьёт вдоль потолка сквозь пять сердец в
+      // верхнюю правую, а правая — вниз, к последнему сердцу: снаряд прошибает ровно пять кирпичей, и столько их там и есть.
+      // Одна заслонка ходит поперёк шахты, другая — вверх-вниз поперёк верхнего хода.
+      // Нижней же пушкой берут кристалл из кладки посередине. Из верхнего хода вниз — ворота.
+      title: 'Battery', name: 'Three cannons',
+      focus: { id: 'battery', win: 'Full broadside', timed: true },
+      hint: 'Land in the cannon and aim. A shell goes through five bricks',
+      hue: 0.6, spread: 0.2, speed: 540,
+      parts: [
+        machine('cannon', 92, 590), machine('cannon', 92, 112), machine('cannon', 628, 112),
+        ...[242, 300, 358, 416, 474].map(x => bar('H', x, 112, 46)),
+        { ...bar('S', 176, 134, 16, 40), motion: { type: 'liss', ax: 0, ay: 22, fx: 1, fy: 1.4, px: 0, py: 0 }, track: 'd' },
+        shutter(106, 420, 56, 46, 1.1, 0, 'd'),
+        wall(168, 200, 326, 214), bar('v', 360, 207, 64, 14), wall(394, 200, 552, 214),
+        wall(168, 214, 182, 356), wall(538, 214, 552, 424), wall(552, 410, 704, 424),
+        ...[236, 270, 304].map(y => bar('%', 92, y, 148, 24)), ...[236, 270, 304, 338].map(y => bar('%', 628, y, 148, 24)),
+        bar('H', 628, 380, 60),
+        wall(268, 294, 452, 306), wall(440, 306, 452, 398), wall(326, 386, 440, 398),
+        ...[280, 304, 328].map(x => bar('%', x, 346, 18, 74)), gem(390, 346),
+      ],
+    },
+    {
+      // Сердца лежат на стальных полках: прямо не попасть, только по ветру
+      title: 'Tailwind', name: 'The ray bends',
+      focus: { id: 'tailwind', win: 'Fair winds' },
+      hint: 'The wind bends the ray. Hit the rim of the fan to turn it',
+      hue: 0.52, spread: 0.2, speed: 540,
+    },
+    {
+      // Щит сердца пробивает только заряженный мяч: сколько молний на щите — столько бамперов задеть, не коснувшись
+      // ничего другого. От бампера можно целиться снова, прямо в воздухе. Каждый бампер зажигает свою лампу; горят все —
+      // открыт ящик с кристаллом. Один бампер дважды подряд не заряжает, так что мяч надо перебрасывать между ними.
+      title: 'Pinball', name: 'Charge the ball',
+      focus: { id: 'pinball', win: 'Jackpot' },
+      hint: 'Shields break after bumpers: one bolt, one bumper. Aim again in the air',
+      hue: 0.8, spread: 0.3, speed: 540,
+      parts: [
+        machine('bumper', 150, 440, { hue: 0, r: 42, fires: 'a' }), machine('bumper', 570, 440, { hue: 1, r: 42, fires: 'b' }), machine('bumper', 360, 290, { hue: 2, r: 42, fires: 'c' }),
+        { ...bar('H', 66, 200, 64, 28), shield: 1 }, wall(16, 246, 150, 260),
+        { ...bar('H', 654, 200, 64, 28), shield: 2 }, wall(570, 246, 704, 260),
+        { ...bar('H', 360, 108, 64, 28), shield: 3 },
+        wall(300, 500, 312, 580), wall(408, 500, 420, 580), wall(300, 488, 420, 500), { ...door(360, 573, 96, 'c'), needs: 'abc' }, gem(360, 534),
+      ],
+    },
+    {
+      // Часовая башня: пять этажей, на каждом — заводная копия босса со своим секретом (tower.js, RULES). Башня идёт ко
+      // дну: пройден этаж — он уходит в море, сверху выезжает следующий. На первых четырёх спрятано по кристаллу, и
+      // звезда — за все четыре. Проиграл — продолжишь с того же этажа, но без звезды за чистую игру.
+      title: 'Clock Tower', name: 'Toy bosses',
+      focus: { id: 'clocktower', win: 'The clock strikes twelve' },
+      hint: 'Five floors, five wind-up bosses. Each has a secret',
+      floors: [
+        {
+          // Змей. Три бомбы: одна под потолком, но змей вьётся как раз перед ней; вторая в нише слева, туда мяч отразит
+          // правое зеркало; третья в углу за дверью, её открывает лампа справа — на несколько секунд. Там же кристалл.
+          // Подбитая бомба (to) вылетает на середину: змей бросится на неё и проглотит.
+          rule: 'serpent', name: 'EMBER SERPENT', hue: 0.08, spread: 0.12, speed: 540,
+          parts: [
+            { ...bar('*', 360, 100), treat: true, to: [360, 190] },
+            { ...bar('*', 52, 330), treat: true, to: [190, 300] }, wall(16, 352, 104, 366),
+            mirror(650, 330, 92, 45),
+            { ...bar('*', 92, 100), treat: true, to: [220, 200] }, gem(40, 100), wall(122, 72, 136, 170), door(69, 163, 106, 'a', { group: 'a' }),
+            { ...bar('X', 640, 128, 60, 28), hold: 8 },
+          ],
+        },
+        {
+          // Удильщик. Свет горит три секунды, потом темно, и луч прицела виден недалеко. Обе лампы сразу ослепляют его.
+          rule: 'angler', name: 'ABYSS ANGLER', hue: 0.55, spread: 0.1, speed: 550,
+          parts: [
+            { ...bar('X', 58, 330, 62, 28), hold: 10 }, { ...bar('x', 662, 330, 62, 28), hold: 10 },
+            wall(16, 398, 118, 412), wall(602, 398, 704, 412),
+            wall(84, 500, 186, 514), wall(262, 500, 328, 514), wall(392, 500, 458, 514), wall(534, 500, 636, 514),
+            gem(52, 108),
+          ],
+        },
+        {
+          // Горгона. Зеркала поворачивают лампы; её взгляд тянется за ракеткой.
+          rule: 'gorgon', name: 'CYBER GORGON', hue: 0.36, spread: 0.08, speed: 560,
+          parts: [
+            mirror(230, 520, 116, 0, { group: 'a', turn: 1 }), mirror(490, 520, 116, 0, { group: 'b', turn: 1 }),
+            { ...bar('X', 58, 250, 62, 28), aimed: true }, { ...bar('x', 662, 250, 62, 28), aimed: true },
+            gem(660, 108), wall(626, 142, 704, 156),
+          ],
+        },
+        {
+          // Феникс. Ни одной лампы: мяч загорается от птицы и пережигает верёвки (ropes.js), на которых висят полки. Сгорит
+          // птица — на верхнюю упадёт яйцо. Бортик верхней слева, нижней справа: пережги верёвку с другой стороны — яйцо
+          // скатится с полки на полку и в море. Дорогу можно готовить и заранее, пока птица жива.
+          rule: 'phoenix', name: 'AURORA PHOENIX', hue: 0.92, spread: 0.12, speed: 560,
+          parts: [
+            { ...bar('S', 270, 490, 208, 14), shelf: true, ropes: [126, 400, 78] }, { ...bar('S', 173, 472, 14, 22), shelf: true },
+            { ...bar('S', 500, 690, 208, 14), shelf: true, ropes: [486, 646, 78] }, { ...bar('S', 597, 672, 14, 22), shelf: true },
+            mirror(76, 446, 92, -45),
+            gem(60, 108),
+          ],
+        },
+        {
+          // Солнце. Планеты — бомбы для внешнего кольца, зеркало — для внутреннего: луч вернётся в само солнце.
+          rule: 'sun', name: 'CLOCKWORK SUN', hue: 0.1, spread: 0.08, speed: 580,
+          parts: [
+            mirror(238, 640, 116, 52, { group: 'a', turn: -52 * Math.PI / 180 }), mirror(482, 640, 116, -52, { group: 'b', turn: 52 * Math.PI / 180 }),
+            { ...bar('x', 662, 440, 62, 28), hold: 9 }, { ...bar('X', 58, 440, 62, 28), hold: 9 },
+          ],
+        },
+      ],
+    },
+    {
+      // Пещера без света (echo.js): видно только то, до чего дошёл звук, а дошёл он туда, куда долетит и мяч.
+      // Первый гонг виден от ракетки: он показывает левую нишу и второй гонг. Второй — верхний ход с сердцем за камнем
+      // и третий гонг. Из третьего видно сердце, спрятанное за сталактитом. Кристалл — в правом верхнем углу: до него
+      // есть прямой путь только из верхнего хода.
+      title: 'Echo', name: 'See with your ears',
+      focus: { id: 'echo', win: 'The whale wakes up', timed: true },
+      hint: 'You see only what sound can reach. Strike a gong and aim while it rings',
+      hue: 0.6, spread: 0.1, speed: 520, look: 'echo',
+      parts: [
+        // своды: левая ниша, кровля над ней, полка второго гонга
+        ...ledge(12, 158, 372, 32, 3, 1), ...ledge(12, 480, 232, 34, 7, 2), ...ledge(556, 708, 314, 32, 3, 3),
+        // сталактиты и карниз над вторым гонгом
+        rock(284, 72, 318, 72, 308, 112, 300, 138, 292, 118), ...ledge(560, 708, 152, 26, 3, 4),
+        gong(360, 372, 26, 0), gong(626, 234, 24, 1), gong(108, 152, 24, 2),
+        { ...bar('S', 200, 334, 14, 30), motion: { type: 'liss', ax: 0, ay: 42, fx: 1, fy: 2, px: 0, py: 0 }, track: 'd' },
+        bar('H', 640, 430), bar('H', 62, 298), bar('H', 410, 116), bar('H', 246, 104, 44), gem(662, 108),
+      ],
+    },
+    {
+      // Без мяча и без кирпичей: парад морских коньков под барабан, а ракетка стреляет (cavalry.js)
+      title: 'Sea Cavalry', name: 'No ball: the boat shoots',
+      focus: { id: 'cavalry', win: 'The parade is over' },
+      hint: 'No ball here: hold to shoot',
+      hue: 0.52, spread: 0.1, speed: 520, look: 'cavalry', parts: [],
+    },
+    {
+      // Одна огромная глыба, а в ней спит золотой морской конёк (geode.js)
+      title: 'The Geode', name: 'Someone sleeps inside',
+      focus: { id: 'geode', win: 'The seahorse swims free' },
+      hint: 'Break the boulder open. Cut a block loose and it falls whole',
+      hue: 0.72, spread: 0.1, speed: 540, look: 'geode', parts: [{ type: 'geode', x: 360, y: 336 }],
+    },
+    {
+      // Зеркальный шар в бальном зале затонувшего лайнера, а в шаре — чёрная дыра (disco.js)
+      title: 'Last Dance', name: 'While it plays, they dance',
+      focus: { id: 'disco', win: 'The liner is afloat' },
+      hint: 'Break the mirror ball and stop the music inside',
+      hue: 0.62, spread: 0.1, speed: 540, look: 'disco', parts: [],
     },
   ];
 })(window.AK);

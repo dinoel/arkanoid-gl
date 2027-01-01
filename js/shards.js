@@ -176,15 +176,22 @@
       q.area = Math.abs(P.signedArea(flat(q.v)));
       q.rad = Math.max(...q.v.map(p => Math.hypot(p.x - q.x, p.y - q.y)));
     }
+    for (const q of f.pieces) { q.tw = rng.range(-1, 1); q.view = null; } // tw — как кусок сидит в расколотом кирпиче (hurt-draw.js)
+    f.gone = 0; // какие куски уже вылетели, по биту на кусок
     return (k.frac = f);
   };
 
+  // Точка удара, чуть отодвинутая от края внутрь
+  function at(k, hx, hy) {
+    const e = planes(k.local), q = nearest(e, hx, hy), d = q.d - 2.5;
+    return d < 0 ? { x: hx + e[q.i].nx * d, y: hy + e[q.i].ny * d } : { x: hx, y: hy };
+  }
   // Удар в (hx, hy), от которого кирпич не развалился: открываются ближние к нему линии раскола — сперва у самого
-  // удара, дальше по цепочке. К последнему удару видно около 60% линий.
-  S.crack = function (k, hx, hy) {
-    const left = S.split(k, hx, hy).cuts.filter(c => !k.cracks.includes(c));
+  // удара, дальше по цепочке. К последнему удару видны почти все линии, у босса — около 60%.
+  S.crack = function (k, hx, hy, few) {
+    const left = S.split(k, hx, hy, few).cuts.filter(c => !k.cracks.includes(c));
     const ends = [[hx, hy]];
-    for (let n = Math.ceil(0.6 * k.frac.cuts.length / Math.max(1, k.maxHp - 1)); n > 0 && left.length; n--) {
+    for (let n = Math.ceil((k.boss || k.pz?.geo != null ? 0.6 : 0.9) * k.frac.cuts.length / Math.max(1, k.maxHp - 1)); n > 0 && left.length; n--) {
       let bi = 0, bd = Infinity;
       left.forEach((c, i) => {
         const e = c.length;
@@ -195,9 +202,28 @@
         }
       });
       const [c] = left.splice(bi, 1);
+      if (!c.hit) c.hit = ends.length === 1 ? at(k, hx, hy) : 1; // с первой трещиной — и вмятина от удара
       k.cracks.push(c);
       ends.push([c[0], c[1]], [c[c.length - 2], c[c.length - 1]]);
     }
+  };
+
+  // Расколот: остался один удар. У боссов, машин и глыбы — свои картинки
+  S.broken = k => k.hp === 1 && k.maxHp > 1 && k.cracks.length > 0 && !!k.frac && !k.boss && !k.gear?.k && k.pz?.geo == null;
+  // Остался один удар: из кирпича вылетает кусок — с края, ближний к удару, не больше OUT от всей площади. Из-под брони не
+  // вылетает. Возвращает кусок или null, если подходящего нет
+  const OUT = 0.3;
+  S.knock = function (k, hx, hy) {
+    const f = S.split(k, hx, hy), all = f.pieces.reduce((s, q) => s + q.area, 0);
+    let at = -1, bd = Infinity;
+    f.pieces.forEach((q, i) => {
+      if (f.gone & (1 << i) || q.area > OUT * all || !q.v.some(p => p.t >= 0) || (k.armor && q.v.some(p => p.t >= 0 && k.armor[p.t]))) return;
+      const d = q.v.reduce((m, p) => Math.min(m, Math.hypot(p.x - hx, p.y - hy)), Infinity) + 0.1 * Math.hypot(q.x - hx, q.y - hy);
+      if (d < bd) { bd = d; at = i; }
+    });
+    if (at < 0) return null;
+    f.gone |= 1 << at;
+    return f.pieces[at];
   };
 
   // ---------- Сетка осколка ----------
@@ -239,6 +265,25 @@
     return (k.cutter = { out, inn, bevels });
   }
   const depth = (p, x, y) => p.c - p.nx * x - p.ny * y;
+  // Треугольники подряд (по 8 чисел на вершину) — в вершины без повторов v и номера ix: соседние треугольники сходятся в
+  // одних и тех же точках, а осколков в кадре сотни. К вершине дописано направление на неё из середины кирпича (для R.shard)
+  const seen = new Map();
+  function weld(list) {
+    const v = [], ix = [];
+    seen.clear();
+    for (let i = 0; i < list.length; i += 8) {
+      const key = Math.round(list[i] * 500) * 1e6 + Math.round(list[i + 1] * 500); // в пределах детали остальное следует из места
+      let n = seen.get(key);
+      if (n === undefined) {
+        seen.set(key, n = v.length / 10);
+        const l = Math.hypot(list[i + 2], list[i + 3]) || 1;
+        for (let j = 0; j < 8; j++) v.push(list[i + j]);
+        v.push(list[i + 2] / l, list[i + 3] / l);
+      }
+      ix.push(n);
+    }
+    return { v: new Float32Array(v), ix: new Uint16Array(ix) };
+  }
   S.mesh = function (k, q) {
     const f = frame(k), n = f.out.length, parts = [], v = q.v, m = v.length;
     const face = [], bevel = Array.from({ length: n }, () => []);
@@ -267,8 +312,8 @@
         fan(src, (x, y) => onEdge(bevel[e], e, x, y));
       }
     }
-    if (face.length) parts.push({ part: 'face', i: -1, nx: 0, ny: 0, v: new Float32Array(face) });
-    bevel.forEach((b, i) => { if (b.length) parts.push({ part: 'bevel', i, nx: f.out[i].nx, ny: f.out[i].ny, v: new Float32Array(b) }); });
+    if (face.length) parts.push({ part: 'face', i: -1, nx: 0, ny: 0, ...weld(face) });
+    bevel.forEach((b, i) => { if (b.length) parts.push({ part: 'bevel', i, nx: f.out[i].nx, ny: f.out[i].ny, ...weld(b) }); });
     // скол: полоска вдоль излома, неровной ширины
     const w = CLEAR[k.kind] ? 1.1 : RIM, in2 = v.map((p, i) => {
       const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1, s = Math.min(w * (1 + 0.3 * Math.sin(i * 12.99 + q.x * 7.3)), l * 0.45) / l;
@@ -282,7 +327,7 @@
       const e = nearest(f.out, (a.x + b.x) / 2, (a.y + b.y) / 2).i, rim = [];
       const A = in2[i], B = in2[j];
       for (const [x, y] of [[a.x, a.y], [b.x, b.y], B, [a.x, a.y], B, A]) onEdge(rim, e, x, y);
-      parts.push({ part: 'rim', i: e, nx, ny, v: new Float32Array(rim) });
+      parts.push({ part: 'rim', i: e, nx, ny, ...weld(rim) });
     }
     return parts;
   };
