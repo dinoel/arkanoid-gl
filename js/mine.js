@@ -45,7 +45,7 @@
   const SPAWN_PAD = 30;            // новый ярус укладывается, когда верх плит опускается до T − SPAWN_PAD
   const PRUNE_T = 0.5;             // с между чистками списка кирпичей
   const PRUNE_Y = 1460;            // разбитые подвижные кирпичи, ушедшие так низко, из списка убираются
-  const DRAIN = 1.2;               // px/s: вода понемногу уходит (иначе только поднималась бы)
+  const DRAIN = 0.2, EBB = 9;      // px/s: вода понемногу уходит, а пока тонет разбитый корабль — быстрее: следующий встречаем почти при тихой воде
   const BEST_KEY = 'brick-tide.mineBest';
 
   function loadBest() {
@@ -238,7 +238,7 @@
         G.lv.c1 = U.hsl(hue, 0.7, 0.5); G.lv.c2 = U.hsl(hue + 0.08, 0.75, 0.55);
       }
       m.depth = depth;
-      if (AK.Water.on) AK.Water.add(-DRAIN * dt);
+      if (AK.Water.on) AK.Water.add(-(m.phase === 'sink' || m.phase === 'fork' ? EBB : DRAIN) * dt);
       fill(G, api);
       AK.Pods.step(G, dt, api);
       AK.Guns.step(G, dt, api);

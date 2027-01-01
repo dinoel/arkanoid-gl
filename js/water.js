@@ -15,6 +15,7 @@
   const NS = 64, SDX = (RX - L) / (NS - 1); // узлы кромки
   const DAMP = 0.965;            // затухание ряби за шаг сетки (60 Гц): за треть секунды — вдвое
   const GZ = 1500;               // ускорение падения капель, px/s²
+  const RISE = 40, RISE_SHIP = 6; // px/s: быстрее вода не прибывает; на корабле — совсем не спеша: там обвалы, а плиты висят низко
   const STEP = 1 / 120;          // обычный шаг физики; в замедлении он короче (game.js, SLOW)
   const RIP = STEP * 2;          // шаг сетки ряби
   const HULL_MASS = 0.15;        // какую долю силы плавучести ракетки вода получает обратно
@@ -246,9 +247,9 @@
     time += dt;
     const ebb = g.state === 'clear' && !g.geode && !g.disco; // конёк из жеоды ещё нырнёт
     if (ebb) Wt.levelT = H + 40;
-    const vmax = ebb ? 160 : Math.max(40, Wt.pull); // при сходе уровня вода уходит быстро
+    const vmax = ebb ? 160 : Math.max(RISE, Wt.pull); // при сходе уровня вода уходит быстро
     const to = ebb ? Wt.levelT : Math.max(YMAX, Wt.levelT - Wt.lift);
-    Wt.level += clamp((to - Wt.level) * (1 - Math.exp(-dt * (Wt.pull ? 7 : 2.5))), -vmax * dt, vmax * dt);
+    Wt.level += clamp((to - Wt.level) * (1 - Math.exp(-dt * (Wt.pull ? 7 : 2.5))), -(g.mine ? RISE_SHIP : vmax) * dt, vmax * dt);
     Wt.wet = Math.min(Wt.level, Wt.wet + 4 * dt); // полоса, откуда вода ушла, сохнет
     updateShore(dt);
     hull1 = -1;

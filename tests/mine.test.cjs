@@ -136,13 +136,14 @@ test('the last hit ends the run and keeps the depth as the record', () => {
   assert.equal(G.bricks.filter(k => k.alive).length, left);
 });
 
-test('in the mine the water seeps away instead of only rising', () => {
+test('the water under a ship rises gently however much falls in, seeps away in play and ebbs between ships', () => {
   const { AK, G, frames } = mine(14, false, { water: true });
-  const Wt = AK.Water;
-  Wt.add(120); // flood it
-  const lv = Wt.levelT;
-  frames(10);
-  assert.ok(Wt.levelT > lv + 5, `water target went down from ${lv.toFixed(0)} to ${Wt.levelT.toFixed(0)}`);
+  const Wt = AK.Water, y0 = Wt.level;
+  Wt.add(120); // as if half the ship fell in at once
+  frames(3);
+  assert.ok(y0 - Wt.level > 8 && y0 - Wt.level < 20, `${(y0 - Wt.level).toFixed(0)} px in three seconds`);
+  const lv = Wt.levelT; G.mine.phase = 'fork'; G.mine.wait = 99; frames(4);
+  assert.ok(Wt.levelT > lv + 25, `between ships it ebbs: from ${lv.toFixed(0)} to ${Wt.levelT.toFixed(0)}`);
 });
 
 // Brings the ship down to its bridge quickly (pieces keep being laid on the way)

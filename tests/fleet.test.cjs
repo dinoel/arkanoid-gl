@@ -71,6 +71,12 @@ test('перебил одну опору — отсек кренится на д
   assert.equal(m.hits, 0); assert.equal(G.paddle.bit, 0, 'ракетка стояла в стороне');
 });
 
+test('рухнувший отсек моря не поднимает, а разбитые игроком кирпичи — поднимают', () => {
+  const rise = fell => { const { AK, G, m, secs, cut } = ship('freighter', 4, { water: true }); secs(0.5, null, 600); const q = m.pods[0], n = q.bricks.length; let up = 0; const add = AK.Water.add; AK.Water.add = d => { if (d > 0) up += d; add(d); };
+    for (const k of fell ? q.beams : q.bricks) cut(k); secs(7, null, 600); return up / n; };
+  const own = rise(false), fell = rise(true); assert.ok(own > 1, 'на кирпич ' + own.toFixed(2)); assert.ok(fell < own * 0.35, `${fell.toFixed(2)} против ${own.toFixed(2)}`);
+});
+
 test('отсеки держатся друг за друга: сорвался верхний — рушатся и те, что под ним', () => {
   const { AK, G, m, secs, cut } = ship('ironclad', 9); secs(0.3, null, 360);
   const up = m.pods.find(q => q.kids.length); assert.ok(up, 'под кем-то кто-то висит'); const kids = up.kids.slice();

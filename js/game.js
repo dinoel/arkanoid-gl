@@ -74,7 +74,9 @@
   // и бонусы тонут медленно, их можно догнать. Пойманный осколок забирает WATER_CATCH px, а выловленный из воды —
   // ещё и свой объём. Взрыв выпаривает WATER_BOIL px.
   const PADDLE_DRAFT = 0, PADDLE_SINK = 14, PADDLE_KICK = 0.06, FLOAT_K = 70, FLOAT_C = 4.2;
-  const SHARD_VOL = 0.28, POOL_VOL = 0.35, WATER_CATCH = 0.5, WATER_BOIL = 8;
+  // На кораблях море поднимают только кирпичи, которые игрок разбил сам: рухнувший отсек и плиты, осыпавшиеся от рёва босса, уходят на
+  // дно (k.sunk) и дают лишь SUNK_VOL своего — иначе каждый обвал разом поднимал бы ракетку под самые плиты.
+  const SHARD_VOL = 0.28, POOL_VOL = 0.35, WATER_CATCH = 0.5, WATER_BOIL = 8, SUNK_VOL = 0.12;
   const SHARD_G_WET = 110, SHARD_DRAG_WET = 6, SHARD_DIVE = 0.4; // SHARD_DIVE — какую долю скорости оставляет удар о воду
   // Боссы (boss.js) стреляют в ракетку. Мяч и лазер снаряд сбивают (SHOT_PTS очков), вода гасит, а попавший
   // в ракетку оглушает её на STUN с: она еле ползёт за курсором (пружина STUN_K вместо обычной), и мяч легко
@@ -632,7 +634,7 @@
         hold: 0.05 * Math.min(1, el / (2 * k.rad)), hvx: bvx, hvy: bvy,
         a: k.ang, w: k.w + fx.range(-2.6, 2.6), r: Math.max(3, Math.sqrt(q.area / Math.PI) * 0.95), rad: q.rad,
         color: k.color, kind: k.kind, pts: Math.max(1, Math.round((SHARD_PTS[k.kind] || 10) * share)), share,
-        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * (G.puzzle ? POOL_VOL : SHARD_VOL)) / 100, 4) * AK.Voyage.tide(G),
+        age: 0, caught: false, loose: false, on: [], still: 0, sx: 0, sy: 0, vol: Math.min((q.area * (G.puzzle ? POOL_VOL : SHARD_VOL)) / 100, 4) * AK.Voyage.tide(G) * (k.sunk ? SUNK_VOL : 1),
       });
     }
     for (let i = 0, n = G.debris.length - SHARD_MAX; i < n; i++) { G.debris[i].loose = true; G.debris[i].still = 0; }
@@ -2025,7 +2027,7 @@
     },
     // Босс повержен — корабль рассыпается: кирпичи бьются как обычно (очки, золото, бонусы)
     wreck(k, loud) {
-      destroyBrick(k, rand(-200, 200), rand(-260, 40), 600, !loud);
+      k.sunk = true; destroyBrick(k, rand(-200, 200), rand(-260, 40), 600, !loud);
       sparks(k.x, k.y, 6, [1, 0.6, 0.3], 260);
     },
     // Корабль разбит: бонус и жизнь
@@ -2073,9 +2075,9 @@
       const pts = 400 * n * n; G.score += pts; popup(x, pts, n, [1, 0.8, 0.45], y);
       if (n > 1) AK.UI.banner(AK.T('{0} HOLDS DOWN', n), AK.T('They hung one on another'), 2);
     },
-    smash(k, vx, vy) { if (k.alive) { k.ghost = false; destroyBrick(k, vx, vy, 500, Math.random() < 0.6); } },
+    smash(k, vx, vy) { if (k.alive) { k.ghost = false; k.sunk = true; destroyBrick(k, vx, vy, 500, Math.random() < 0.6); } },
     drown(k) {
-      k.ghost = false; destroyBrick(k, k.vx * 0.3 + rand(-60, 60), -rand(40, 160), 420, true);
+      k.ghost = false; k.sunk = true; destroyBrick(k, k.vx * 0.3 + rand(-60, 60), -rand(40, 160), 420, true);
       if (Wt.on) { Wt.splash(k.x, surfAt(k.x), 0.7, 26); Wt.push(k.x, surfAt(k.x), 1.6, k.rad); }
     },
     // Отсек вошёл в воду всем весом
