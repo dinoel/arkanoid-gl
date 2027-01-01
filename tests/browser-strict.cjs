@@ -1,0 +1,56 @@
+'use strict';
+// node tests/browser-strict.cjs — вся игра (PART=ships, seas или puzzles — часть) на «строгой» видеокарте. Здесь рисует процессор: синус у него точный, а степень и корень от чуть
+// отрицательного числа сходят с рук. У телефонов не так: синус бывает −1,0005, pow от отрицательного — «не число» (NaN), и одна такая точка
+// через свечение заливала чёрным весь экран (так было с «Инкубатором»). Тест подменяет sin, cos, pow и sqrt в каждом шейдере на телефонные,
+// а «не число» красит пурпуром — и ищет пурпур на холсте: во всех морях, боях, головоломках и на всех кораблях.
+const assert = require('node:assert/strict');
+const withBrowser = require('./browser-launch.cjs');
+
+const PART = process.env.PART || '', part = name => !PART || PART === name;
+const STRICT = `(() => {
+  const P = WebGL2RenderingContext.prototype, source = P.shaderSource, NAN = 'uintBitsToFloat(0x7fc00000u)', K = '1.0005';
+  const each = f => 'vec2 ' + f('vec2', ['x', 'y']) + ' vec3 ' + f('vec3', ['x', 'y', 'z']) + ' vec4 ' + f('vec4', ['x', 'y', 'z', 'w']);
+  const HEAD = 'float xpow(float x, float y) { return x < 0.0 || (x == 0.0 && y <= 0.0) ? ' + NAN + ' : pow(x, y); } float xsqrt(float x) { return x < 0.0 ? ' + NAN + ' : sqrt(x); }'
+    + each((t, c) => 'xpow(' + t + ' x, ' + t + ' y) { return ' + t + '(' + c.map(i => 'xpow(x.' + i + ', y.' + i + ')').join(', ') + '); }') + each((t, c) => 'xsqrt(' + t + ' x) { return ' + t + '(' + c.map(i => 'xsqrt(x.' + i + ')').join(', ') + '); }')
+    + '\\n#define pow(x, y) xpow(x, y)\\n#define sqrt(x) xsqrt(x)\\n#define sin(x) (sin(x) * ' + K + ')\\n#define cos(x) (cos(x) * ' + K + ')\\n';
+  window.strict = 0;
+  P.shaderSource = function (s, t) {
+    if (/out vec4 o;/.test(t) && t.includes('precision highp float;')) { strict++; if (/sabotage/.test(location.hash)) t = t.replace('pow(max(x, 1e-5), y)', 'pow(x, y)').replace('clamp(col, 0.0, 30.0)', 'col'); t = t.replace('precision highp float;', () => 'precision highp float;\\n' + HEAD).replace(/void main\\(\\)/, 'void xmain()') + '\\nvoid main() { xmain(); float all = o.r + o.g + o.b + o.a; if (isnan(all) || isinf(all)) o = vec4(50.0, 0.0, 50.0, 1.0); }'; }
+    return source.call(this, s, t);
+  };
+})()`;
+
+withBrowser('strict' + PART, '/index.html', async ({ tab, evaluate, ready, sleep }) => {
+  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: STRICT });
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 270, height: 585, deviceScaleFactor: 1, mobile: true });
+  await ready('/index.html');
+  await evaluate("(() => { const L = localStorage; L.clear(); L.setItem('brick-tide.coached', 'true'); L.setItem('brick-tide.settings', JSON.stringify({ graphics: 'high', lang: 'ru' })); })()");
+  const open = async hash => {
+    await tab.send('Page.navigate', { url: new URL('/index.html?' + hash + '#' + hash, await evaluate('location.href')).href }); await sleep(300); await ready('/index.html');
+    assert.ok(await evaluate('strict') > 12, 'шейдеры подменены');
+    await evaluate(`(() => { const G = AK.G, up = G.update, draw = AK.Draw.frame; G.update = () => {}; AK.Draw.frame = () => {};
+      window.sim = secs => { for (let i = 0; i < secs * 60; i++) { const b = G.balls[0], p = G.paddle; G.lives = 3; G.dry = 0; if (b) { if (b.stuck) G.input.fire = true; G.input.active = true; G.input.x = b.x; if (b.y > p.y - 30 && b.vy > 0 && !b.grip) Object.assign(b, { y: p.y - 50, vy: -Math.abs(b.vy) }); } up.call(G, 1 / 60); } };
+      // сколько пурпурных точек, пока идут secs секунд; n — сколько кадров
+      window.see = (secs, n = 3) => { const gl = document.getElementById('gl').getContext('webgl2'), W = gl.canvas.width, H = gl.canvas.height, px = new Uint8Array(W * H * 4); let bad = 0, lit = 0; while (gl.getError());
+        for (let k = 0; k < n; k++) { sim(secs / n); draw.call(AK.Draw, G.time); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let i = 0; i < px.length; i += 4) { if (px[i] > 235 && px[i + 2] > 235 && px[i + 1] < 40) bad++; if (px[i] + px[i + 1] + px[i + 2] > 60) lit++; } } return { bad, lit: lit / n / (W * H), error: gl.getError() }; }; })()`);
+  };
+  const fails = [], /* lit — не чёрный ли экран; в «Эхо» темно по замыслу */ check = async (what, secs, n) => { const r = await evaluate(`see(${secs}, ${n || 3})`); if (r.bad || r.error || r.lit < 0.04) fails.push(what + ' ' + JSON.stringify(r)); };
+  const hive = async () => { await evaluate("AK.Fleet.kind = () => 'hive'; AK.play('mine', { seed: 9, level: 1, score: 0, lives: 3 })"); for (let i = 0; i < 200 && !await evaluate('AK.R.fleshArt(), AK.R.fleshReady'); i++) await sleep(100); };
+  // сам тест ловит ту самую ошибку: возвращаем её нарочно
+  if (part('ships')) { await open('sabotage'); await hive(); const r = await evaluate('see(3)'); assert.ok(r.bad > 50, 'прежняя ошибка видна: ' + JSON.stringify(r)); }
+  await open('clean');
+
+  if (part('ships')) for (const name of await evaluate('AK.Fleet.NAMES')) {
+    await evaluate(`(() => { AK.Fleet.kind = () => '${name}'; AK.play('mine', { seed: 9, level: 1, score: 0, lives: 3 }); })()`);
+    if (name === 'hive') await hive();
+    await check('корабль ' + name, 6, 4); await evaluate('AK.G.mine.scroll = AK.G.T - 60 - AK.G.mine.hullTop'); await check('рубка ' + name, 1); await evaluate('AK.G.mine.scroll = AK.G.T + 10 - AK.G.mine.hullTop'); await check('бой ' + name, 3);
+  }
+  if (part('seas')) for (let level = 1; level < 41; level += 3) { await evaluate(`AK.play('classic', { seed: 7, level: ${level}, score: 0, lives: 3 })`); await check('уровень ' + level, 3); }
+  if (part('seas')) for (const kind of await evaluate('Object.keys(AK.Boss.KINDS)')) { await evaluate(`AK.Boss.only = '${kind}'; AK.play('classic', { seed: 7, level: 4, score: 0, lives: 3 })`); await check('босс ' + kind, 9); }
+  await evaluate('AK.Boss.only = null');
+  if (part('puzzles')) for (let i = 0, n = await evaluate('AK.Levels.length'); i < n; i++) {
+    await evaluate(`AK.playPuzzle(${i})`); const big = await evaluate("AK.G.geode ? 'geode' : AK.G.disco ? 'disco' : ''"); if (big) for (let k = 0; k < 300 && !await evaluate(`AK.R.${big}Art(), AK.R.${big}Ready`); k++) await sleep(100);
+    await check('головоломка ' + (i + 1), 3);
+  }
+  assert.deepEqual(fails, []);
+});

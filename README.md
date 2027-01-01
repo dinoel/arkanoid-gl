@@ -1062,6 +1062,8 @@ node tests/browser-pals.cjs
 node tests/browser-shoal.cjs
 node tests/browser-voyage.cjs
 node tests/browser-fork.cjs
+node tests/browser-flesh.cjs
+node tests/browser-strict.cjs         # вся игра на «строгой» видеокарте: телефонные ошибки шейдеров, которых не видно на компьютере
 node tests/browser-boss.cjs
 ```
 
