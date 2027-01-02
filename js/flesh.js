@@ -5,7 +5,7 @@
 //     мякоть (meat) — батут (press): мяч утопает, тормозит, разворачивается по дуге и вылетает — туда же и так же быстро, как отскочил бы от
 //     стены. Ни на миг не замирает: сила ушла в мясо, оно вздулось с другой стороны и вернуло её;
 //     кость (bone), зуб (tooth) — твёрдые: сухой стук, кость трескается и держит дольше всех;
-//     слизь (slime) — мышца под слоем слизи: первый удар сбивает слой, и мяч DRAG_T с летит вяло и тянет нити; дальше — голая мышца;
+//     слизь (slime) — мышца под слоем слизи: первый удар только срывает слой — брызги, за мячом тянутся нити; дальше — голая мышца. Скорости не отнимает;
 //     рот (mouth) — глотает (sink): жуёт, раздувается и плюёт мяч в случайную сторону в SPIT раз быстрее обычного. Куда — видно: туда он
 //     поворачивает губы. Мяч весь в слизи, и там, куда ударится первым, остаётся клякса;
 //     нерв (nerve) — разряд по ближайшим клеткам органа: каждой по удару;
@@ -21,16 +21,14 @@
   const DENT = { t: 0.20, steep: 2, deep: 2, glide: 0.15 };         // мякоть: с на прямой удар; как круто тормозит; глубже стольких радиусов не уходит; какая доля скорости вдоль края остаётся в глубине
   const IN = 0.12, HOLD = 0.34, PUFF = 0.20;                             // рот, с: засасывает, жуёт, раздувается и целится
   const STEEP = 0.38, SPIT = 1.5, FAN = 1.15, SPAT = 1.5, CLEAR = 150;    // рот: не положе этого; во сколько раз быстрее обычного; рад: плюёт не дальше от прямой; с: сколько летит быстрее; px: столько перед ним без своего же органа
-  const DRAG_T = 1.1, DRAG = 0.5;                                        // слизь: с и какая доля скорости остаётся
   const SHOCK = 3, REACH = 118;                                          // нерв: скольких соседей бьёт и как далеко, px
   const WOB = 15, CALM = 3.6;                                            // желе: рад/с и как скоро успокоится
   const FALL = 760, MOST = 110, STRETCH = 130;                           // px/с²; капель разом; px: длиннее нить не тянется
   const SLIME = 0.42, SLIME_MAX = 3;                                     // с: насколько вязнет ракетка от капли; предел
-  const F = AK.Flesh = { IN, HOLD, PUFF, SPIT, SPAT, STEEP, DENT, DRAG_T, SHOCK, SLIME_MAX };
+  const F = AK.Flesh = { IN, HOLD, PUFF, SPIT, SPAT, STEEP, DENT, SHOCK, SLIME_MAX };
   const rand = (a, b) => a + (b - a) * Math.random();
   F.fresh = () => ({ sunk: [], goo: [], threads: [], fizz: [], smears: [], gore: AK.Gore.fresh(), idle: 2, air: 1, brewed: false, told: {} });
   F.soft = k => !!k.flesh && k.tissue !== 'tooth' && k.tissue !== 'bone';
-  F.drag = b => 1 - (1 - DRAG) * U.smooth(Math.min(1, b.gunk / 0.5));
   F.grip = p => (p.slime > 0 ? U.smooth(Math.min(1, p.slime / 0.8)) : 0);
   // Точка кирпича k: (x, y) — в его координатах
   const at = (k, x, y) => { const c = Math.cos(k.ang), s = Math.sin(k.ang); return [k.x + x * c - y * s, k.y + x * s + y * c]; };
@@ -52,7 +50,7 @@
     if (F.soft(k)) { dent(k, b, nx, ny, px, py); F.jolt(k, 0.10, nx, ny); ripple(G, k, 0.06); }
     const coat = k.coat;
     api.hurt(k, dmg, px, py, b.vx, b.vy, nx, ny, b);
-    if (coat) { b.vx *= DRAG; b.vy *= DRAG; b.gunk = DRAG_T; b.slimy = 1.6; stretch(f, k, b, px, py, 4); }
+    if (coat) { b.slimy = 1.4; stretch(f, k, b, px, py, 4); }
     if (t === 'nerve') shock(G, k, api);
     return false;
   };
@@ -220,7 +218,7 @@
     if (f.goo.length || f.fizz.length || f.smears.length || G.paddle.slime > 0) goo(G, dt, api);
     if (f.threads.length) threads(G, dt);
     if (live) AK.Gore.step(G, dt, api);
-    for (const b of G.balls) { if (b.slimy > 0) b.slimy -= dt; if (b.gunk > 0) b.gunk -= dt; if (b.gob || b.spat > 0) gob(G, b, dt, api); }
+    for (const b of G.balls) { if (b.slimy > 0) b.slimy -= dt; if (b.gob || b.spat > 0) gob(G, b, dt, api); }
     if (!live) return;
     const thump = beat(dt); if (thump) AK.Gore.throb(G);
     for (const q of m.pods) if (q.mode === 'hang' || q.mode === 'creak') for (const k of q.beams) if (k.alive && k.hp < k.maxHp && (k.leak = (k.leak ?? 0.3) - dt) <= 0) { const u = 1 - k.hp / k.maxHp, w = k.wounds && k.wounds[Math.floor(Math.random() * k.wounds.length)]; k.leak = rand(0.5, 1) * lerp(1.5, 0.16, u); if (w && k.y > G.T - 30) { const [x, y] = at(k, w[0], w[1]); F.bleed(G, x, y, 1, 0.3); } } // кровь капает

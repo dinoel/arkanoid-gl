@@ -376,7 +376,7 @@
   function regulate(b, dt, fall2) {
     if (b.pierce > 0) return; // снаряд пушки летит прямо и не тормозит
     const sp = Math.hypot(b.vx, b.vy) || 1;
-    const base = targetSpeed() * AK.Flow.up(G, b) * (b.gunk > 0 ? AK.Flesh.drag(b) : 1), tgt = fall2 ? base * (1 + WELL_BOOST * (1 - base * base / fall2)) : base;
+    const base = targetSpeed() * AK.Flow.up(G, b), tgt = fall2 ? base * (1 + WELL_BOOST * (1 - base * base / fall2)) : base;
     // Лишнюю скорость (толчок взрыва, удар подвижного кирпича) гасим быстрее, чем добираем недостающую:
     // разгон после удара выглядит естественно, а долгое торможение в полёте — нет.
     const ns = sp + (tgt - sp) * (1 - Math.exp(-dt * (sp > tgt && !(b.spat > 0) ? 5 : 1.8))); // выплюнутый ртом (flesh.js) летит быстро дольше

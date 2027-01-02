@@ -91,9 +91,9 @@ test('кость твёрдая: четыре удара, сухой стук и
   for (let i = 0; i < 3; i++) strike(o); assert.ok(!o.k.alive); assert.ok(o.heard.includes('boneBreak'));
 });
 
-test('слизь: первый удар сбивает только её, мяч вязнет на секунду; второй бьёт уже по голому мясу', () => {
-  const o = with_('slime'), full = strike(o); assert.equal(full.held, 0); assert.equal(o.k.coat, 0); assert.ok(!o.k.wounds, 'мясо цело'); assert.ok(speed(full.now) < speed(full.was) * 0.65, 'вязнет: ' + speed(full.now)); assert.ok(o.m.flesh.threads.length >= 3);
-  let t = 0; while (o.b.gunk > 0 && t < 200) { Object.assign(o.b, { x: 360, y: 500 }); o.step(1); t++; } assert.ok(t > 40 && t < 90, 'кадров: ' + t); for (let i = 0; i < 90; i++) { Object.assign(o.b, { x: 360, y: 500 }); o.step(1); } assert.ok(speed([o.b.vx, o.b.vy]) > speed(full.was) * 0.75, 'разогнался');
+test('слизь: первый удар только срывает её, второй бьёт уже по голому мясу; мяч при этом не тормозит', () => {
+  const o = with_('slime'), full = strike(o), { b } = o; assert.equal(full.held, 0); assert.equal(o.k.coat, 0); assert.ok(!o.k.wounds, 'мясо цело'); assert.ok(speed(full.now) > speed(full.was) * 0.75, 'не вязнет: ' + [speed(full.was), speed(full.now)]); assert.ok(o.m.flesh.threads.length >= 3 && b.slimy > 0.5, 'тянутся нити, мяч в слизи');
+  for (let i = 0; i < 90; i++) { Object.assign(b, { x: 360, y: 500 }); o.step(1); assert.ok(speed([b.vx, b.vy]) > o.G.targetSpeed() * 0.75, 'в полёте сам не тормозит'); } assert.ok(!(b.slimy > 0), 'слизь стекла');
   strike(o); assert.ok(o.k.wounds.length === 1, 'теперь ранено мясо'); strike(o); assert.ok(!o.k.alive);
 });
 
