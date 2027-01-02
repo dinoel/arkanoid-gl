@@ -27,7 +27,7 @@
   const SLIME = 0.42, SLIME_MAX = 3;                                     // с: насколько вязнет ракетка от капли; предел
   const F = AK.Flesh = { IN, HOLD, OUT, DRAG_T, SHOCK, SLIME_MAX };
   const rand = (a, b) => a + (b - a) * Math.random();
-  F.fresh = () => ({ sunk: [], goo: [], threads: [], fizz: [], smears: [], idle: 2, air: 1, brewed: false, told: {} });
+  F.fresh = () => ({ sunk: [], goo: [], threads: [], fizz: [], smears: [], gore: AK.Gore.fresh(), idle: 2, air: 1, brewed: false, told: {} });
   F.soft = k => !!k.flesh && k.tissue !== 'tooth' && k.tissue !== 'bone';
   F.drag = b => 1 - (1 - DRAG) * U.smooth(Math.min(1, b.gunk / 0.5));
   F.grip = p => (p.slime > 0 ? U.smooth(Math.min(1, p.slime / 0.8)) : 0);
@@ -95,8 +95,10 @@
   // ---------- Пуповина ----------
   // Кровь: n капель из (x, y)
   F.bleed = (G, x, y, n, power = 0.5, vx = 0, vy = 0) => F.spill(G, x, y, n, Math.min(0.75, power), vx, vy, 2);
+  // Одна капля с кончика струи
+  F.drip = (G, x, y, r, c) => { G.mine.flesh.goo.push({ x, y, vx: rand(-6, 6), vy: 90, r, t: 0, big: false, c }); };
   // Перебита: рвётся с хлюпаньем, кровь хлещет
-  F.sever = (G, k, api) => { const f = G.mine.flesh; if (!f) return; for (const u of [-0.35, 0, 0.35]) { const [x, y] = at(k, 0, u * 2 * k.ey); F.bleed(G, x, y, 9, 0.75, 0, 60); } api.sfx('rip', api.pan(k.x)); };
+  F.sever = (G, k, api) => { const f = G.mine.flesh; if (!f) return; if (k.hook) AK.Gore.root(G, k.hook.x, k.hook.y); for (const u of [-0.35, 0, 0.35]) { const [x, y] = at(k, 0, u * 2 * k.ey); F.bleed(G, x, y, 9, 0.75, 0, 60); } api.sfx('rip', api.pan(k.x)); };
 
   // ---------- Рот ----------
   // Засасывает мяч, жуёт и плюёт обратно — туда, откуда тот прилетел: путь до рта игрок уже видел, по нему мяч и вернётся
@@ -144,7 +146,7 @@
         continue;
       }
       const s = api.surfAt(d.x);
-      if (d.y > s) { d.dead = true; if (d.r > 4) { f.fizz.push({ x: d.x, y: s, t: 0, r: d.r, c: d.c }); api.drip(d.x, s); api.sfx('fizz', api.pan(d.x)); } }
+      if (d.y > s) { d.dead = true; if (d.c !== 3 && d.c !== 4) AK.Gore.stain(f.gore, d.x, s, d.r, d.c === 2 ? 2 : 0); if (d.r > 4) { f.fizz.push({ x: d.x, y: s, t: 0, r: d.r, c: d.c }); api.drip(d.x, s); api.sfx('fizz', api.pan(d.x)); } }
     }
     f.goo = f.goo.filter(d => !d.dead && d.y < 1500); if (f.fizz.length > 40) f.fizz.splice(0, f.fizz.length - 40);
     for (const q of f.smears) { q.t += dt; q.y += (26 * Math.exp(-q.t * 0.5) + 5) * dt; q.y0 += 9 * dt; } f.smears = f.smears.filter(q => q.t < 7);
@@ -177,6 +179,7 @@
   };
   F.burst = (G, k, vx, vy, quiet, api) => {
     const f = G.mine && G.mine.flesh; if (!f) return;
+    AK.Gore.open(G, k);
     const sac = k.tissue === 'bubble', dry = k.tissue === 'bone' || k.tissue === 'tooth', size = clamp(k.rad / 50, 0.5, 1.8);
     F.spill(G, k.x, k.y, k.hatched ? 7 : Math.round((sac ? 26 : dry ? 2 : 6) * size), k.hatched ? 0.5 : sac ? 1 : 0.6, vx, vy, k.flesh === 'egg' ? 1 : k.tissue === 'air' ? 4 : 0); if (k.flesh === 'egg' && !k.hatched) f.goo[f.goo.length - 1].grub = 0.1 + 0.9 * Math.random(); ripple(G, k, sac ? 0.16 : 0.1);
     if (!quiet) api.sfx(k.tissue === 'bone' ? 'boneBreak' : dry ? 'tooth' : sac ? 'sacPop' : 'splat', api.pan(k.x), 1);
@@ -199,6 +202,7 @@
     if (f.sunk.length) f.sunk = f.sunk.filter(q => { if (q.b.grip !== q) return false; if (!G.balls.includes(q.b)) return false; return !(q.soft ? pressed : sunk)(G, q, dt, api); });
     if (f.goo.length || f.fizz.length || f.smears.length || G.paddle.slime > 0) goo(G, dt, api);
     if (f.threads.length) threads(G, dt);
+    if (live) AK.Gore.step(G, dt, api);
     for (const b of G.balls) { if (b.slimy > 0) b.slimy -= dt; if (b.gunk > 0) b.gunk -= dt; }
     if (!live) return;
     const thump = beat(dt);

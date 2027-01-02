@@ -1,6 +1,6 @@
-# Стены тела живого корабля («Инкубатор»): желудок, кладка, лёгкие — три бесшовных листа 720 × 720 px поля.
+# Стены тела живого корабля («Инкубатор»): желудок, кладка, лёгкие — и рана изнутри: четыре бесшовных листа 720 × 720 px поля.
 # Запуск: python3 tools/flesh/body.py [папка для просмотра] → art/body.webp. Устроено как главный лист (tile.py): по рельефу считаются
-# затенение щелей и наклон, свет кладёт видеокарта (flesh-gl.js). В файле три квадрата подряд, в каждом четыре четверти: краска,
+# затенение щелей и наклон, свет кладёт видеокарта (flesh-gl.js). В файле четыре квадрата подряд, в каждом четыре четверти: краска,
 # наклон по x, наклон по y, маска (выше половины — то, что светится изнутри: желчь, яйцо, пузырёк лёгкого; ниже — кровь под кожей).
 import sys, os
 import numpy as np
@@ -121,19 +121,45 @@ def lungs():
     c = mix(c, np.where(blue[..., None] > 0.5, col(0.18, 0.10, 0.42), col(0.50, 0.03, 0.06)), np.clip(vn * 1.25, 0, 1) * (0.85 - 0.5 * br))
     glow = (1 - br) * smooth(0.35, 1.0, tip) * (0.35 + 0.65 * idn) * (1 - 0.7 * septa); return c * (0.95 + 0.06 * n3[..., None]) * (0.15 + 0.85 * ao[..., None]), h, np.where((glow > 0.12) & (vn < 0.35), 0.54 + 0.44 * glow, 0.46 * np.clip(vn, 0, 1))
 
+# ---------- Рана: рваное мясо изнутри — пучки волокон, оборванные поперёк, жир, плёнки, торчащие сосуды, сгустки ----------
+# В маске — не свечение, а «рваность»: по ней край раны расползается языками (flesh-gl.js gore)
+def gore():
+    rng = np.random.default_rng(11); nb = 12
+    u = xx / S + 52 * noise(430, 0.3, 101, 1, 0.9) + 15 * noise(170, 0.3, 102, 1, 0.8) + 3.4 * noise(56, 0.3, 103, 1, 0.8)
+    q = u / P * nb; ph = np.abs(q % 1.0 * 2 - 1); ib = np.floor(q).astype(int) % nb; off = rng.uniform(-1, 1, nb)[ib]; tone = rng.uniform(0, 1, nb)[ib]
+    bundle = np.sqrt(np.clip(1 - ph ** 2.5, 0, 1)) * (19 + 5 * off) + 7 * off * (1 - ph ** 4)
+    nf = nb * 7; fq = q * 7 + 0.35 * noise(70, 0.4, 104, 1, 1.5); fp = np.abs(fq % 1.0 * 2 - 1); fid = rng.uniform(0, 1, nf)[np.floor(fq).astype(int) % nf]
+    fib = np.sqrt(np.clip(1 - fp ** 2, 0, 1)); fine = (0.5 + 0.5 * np.sin(fq * 6.283 * 3 + 2.5 * noise(40, 0.4, 105))) * smooth(-0.4, 0.8, noise(60, 0.4, 121))
+    # пучки оборваны: у каждого волокна свой конец, за ним — провал
+    gap = warp(noise(112, 0.33, 106, 0.8, 1.4), 0 * xx, (fid - 0.5) * 62); torn = smooth(0.34, 0.50, gap); end = np.exp(-((gap - 0.34) / 0.10) ** 2)
+    pit = smooth(0.95, 1.5, noise(85, 0.35, 107)); h = bundle + 2.6 * fib * (0.5 + 0.9 * fid) + 0.8 * fine - 17 * torn - 15 * pit + 2.2 * end * fid + 1.5 * noise(24, 0.4, 108)
+    # жир — дольками по щелям, плёнки — белёсые перепонки поперёк
+    lob = noise(26, 0.25, 109); fatty = smooth(0.35, 1.0, noise(200, 0.4, 110)) * smooth(0.35, 0.8, ph) * (1 - pit); h += fatty * (5 + 4 * np.abs(lob))
+    web = np.exp(-(noise(105, 0.3, 111, 1, 1.8) / 0.045) ** 2) * smooth(-0.3, 0.6, noise(170, 0.4, 112)); h = h + 2.6 * web * (1 - fatty)
+    ring, hole, blue = (np.zeros((N, N), np.float32) for _ in range(3))
+    for _ in range(13): # перерезанные сосуды: валик и чёрное нутро
+        x, y = rng.random(2) * P; r = rng.uniform(8, 17); e = rng.uniform(0.6, 1.0); w = rng.uniform(0, 3.14); ix, dx, dy = patch(x, y, r * 1.7); a, b = dx * np.cos(w) + dy * np.sin(w), (-dx * np.sin(w) + dy * np.cos(w)) / e; d = np.sqrt(a * a + b * b) / r
+        d = d * (1 + 0.05 * np.sin(2 * np.arctan2(b, a) + x) + 0.035 * np.sin(3 * np.arctan2(b, a) + y)); k = np.exp(-((d - 0.80) / 0.20) ** 2); ring[ix] = np.maximum(ring[ix], k); hole[ix] = np.maximum(hole[ix], smooth(0.66, 0.50, d)); blue[ix] = np.where(d < 1.3, rng.random() < 0.35, blue[ix]); z = h[ix]; h[ix] = np.where(d < 1.3, z * smooth(0.95, 1.3, d) + (8 + 11 * k - 16 * smooth(0.66, 0.45, d)) * (1 - smooth(0.95, 1.3, d)), z)
+    clot = smooth(0.95, 1.5, noise(38, 0.3, 113)) * smooth(0.2, 0.9, noise(190, 0.4, 114)) * (1 - ring); h += 6 * clot
+    h = blur(h, 0.85); ao = shade(h, [(2.2, 0.8), (5, 0.95), (13, 1.0), (32, 0.9)]) ** 1.15; h = 0.82 * h; lift = smooth(-4, 26, h)
+    c = mix(col(0.30, 0.012, 0.014) + 0 * ao[..., None], col(0.66, 0.085, 0.060), lift * (0.55 + 0.45 * fib)); c = mix(c, col(0.55, 0.16, 0.13), 0.45 * tone * lift); c = mix(c, col(0.78, 0.34, 0.26), 0.55 * end * fid)
+    c = mix(c, col(0.80, 0.50, 0.26), 0.80 * fatty); c = mix(c, col(0.80, 0.56, 0.50), 0.55 * web * (1 - 0.5 * torn)); c = mix(c, np.where(blue[..., None] > 0.5, col(0.20, 0.09, 0.26), col(0.62, 0.11, 0.09)), ring); c = mix(c, col(0.016, 0.001, 0.003), np.maximum(hole, 0.55 * pit)); c = mix(c, col(0.13, 0.004, 0.010), 0.85 * clot)
+    w1, w2 = 26 * noise(120, 0.4, 115), 26 * noise(120, 0.4, 116); ridge = lambda lam, sd: 1 - np.clip(np.abs(noise(lam, 0.32, sd)) * 1.5, 0, 1); rag = warp(0.55 * ridge(120, 117) + 0.30 * ridge(52, 118) + 0.15 * ridge(23, 119), w1, w2)
+    rag = (rag - rag.mean()) / rag.std() * 0.21 + 0.5; return c * (0.94 + 0.07 * noise(9, 0.5, 120)[..., None]) * (0.10 + 0.90 * ao[..., None]), h, np.clip(rag, 0.02, 0.98)
+
 # ---------- Сложить ----------
 def half(a): return a.reshape(OUT, N // OUT, OUT, N // OUT, *a.shape[2:]).mean((1, 3))
 pack = lambda g: 0.5 + 0.5 * g / np.sqrt(1 + g * g); u8 = lambda a: (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
-only = os.environ.get('ONLY'); sheet = np.zeros((OUT * 2, OUT * 6, 3), np.uint8); views = {}
-for i, make in enumerate([stomach, brood, lungs]):
+only = os.environ.get('ONLY'); sheet = np.zeros((OUT * 2, OUT * 8, 3), np.uint8); views = {}
+for i, make in enumerate([stomach, brood, lungs, gore]):
     if only and make.__name__ != only: continue
     c, h, mask = make(); hh = half(h); d = 2 * P / OUT; sx, sy = (np.roll(hh, -1, 1) - np.roll(hh, 1, 1)) / d, (np.roll(hh, -1, 0) - np.roll(hh, 1, 0)) / d; x = i * OUT * 2
-    big = mask > 0.5; m = half(np.where(big, mask, 0)); w = half(big.astype(np.float32)); mk = np.where(w > 0.5, m / np.maximum(w, 1e-3), half(np.where(big, 0, mask)) / np.maximum(1 - w, 1e-3))
+    big = mask > 0.5 if make is not gore else np.ones_like(mask, bool); m = half(np.where(big, mask, 0)); w = half(big.astype(np.float32)); mk = np.where(w > 0.5, m / np.maximum(w, 1e-3), half(np.where(big, 0, mask)) / np.maximum(1 - w, 1e-3))
     sheet[:OUT, x:x + OUT] = u8(half(np.clip(c, 0, 1)) ** (1 / 2.2)); sheet[:OUT, x + OUT:x + 2 * OUT] = u8(pack(sx))[..., None]; sheet[OUT:, x:x + OUT] = u8(pack(sy))[..., None]; sheet[OUT:, x + OUT:x + 2 * OUT] = u8(mk)[..., None]; views[make.__name__] = x
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'); f = os.path.join(root, 'art', 'body.webp')
 Image.fromarray(sheet).save(f, quality=int(os.environ.get('Q', 46)), method=6); print('art/body.webp', os.path.getsize(f) // 1024, 'КБ')
 if len(sys.argv) > 1:                                        # посмотреть под светом
-    A = np.asarray(Image.open(f).convert('RGB')).astype(np.float32) / 255; un = lambda v: (lambda q: q / np.sqrt(np.maximum(1 - q * q, 0.02)))(v * 2 - 1); GLOW = dict(stomach=(0.75, 0.9, 0.08), brood=(1.0, 0.52, 0.12), lungs=(0.25, 0.75, 1.0))
+    A = np.asarray(Image.open(f).convert('RGB')).astype(np.float32) / 255; un = lambda v: (lambda q: q / np.sqrt(np.maximum(1 - q * q, 0.02)))(v * 2 - 1); GLOW = dict(stomach=(0.75, 0.9, 0.08), brood=(1.0, 0.52, 0.12), lungs=(0.25, 0.75, 1.0), gore=(0, 0, 0))
     for name, x in views.items():
         al = A[:OUT, x:x + OUT] ** 2.2; gx, gy, mk = un(A[:OUT, x + OUT:x + 2 * OUT, 0]), un(A[OUT:, x:x + OUT, 0]), A[OUT:, x + OUT:x + 2 * OUT, 0]; n = np.stack([-gx, -gy, np.ones_like(gx)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True); l = np.array([-0.5, -0.65, 0.6]); l /= np.linalg.norm(l); H = l + np.array([0, 0, 1.0]); H /= np.linalg.norm(H)
         im = al * (0.25 + 1.5 * np.clip(n @ l, 0, 1)[..., None]) + (np.clip(n @ H, 0, 1) ** 60)[..., None] * 0.45 + np.where(mk > 0.53, (mk - 0.5) * 0.8, 0)[..., None] * np.array(GLOW[name]) * 0.45

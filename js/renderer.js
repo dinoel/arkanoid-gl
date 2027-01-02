@@ -1237,6 +1237,13 @@ ${AK.FleshGL.LIB}
   };
   R.view = () => Array.from(view); // для тестов: где на холсте точка поля
   R.bodyWalls = () => !!flesh.painter?.walled(); // приехали ли стены желудка, кладки и лёгких
+  // Рана органа: четыре угла поля v (x, y на экране), lx0…ly1 — они же в координатах органа, slot — место на листе (gore.js)
+  R.gorePaint = (name, x, y, w, h, px) => { if (R.fleshReady) { flush(); flesh.painter.paint(name, x, y, w, h, px); } };
+  R.gore = (slot, v, lx0, ly0, lx1, ly1, sx, sy, beat, a, dry = 0) => { // dry — насколько подсохла вся разом
+    ensure(4); ce0 = sx; ce1 = sy; ce2 = dry; const c = nv, G = AK.Gore.T, u0 = (slot % 4) * G, v0 = (slot >> 2) * G;
+    for (let i = 0; i < 4; i++) { const x = i === 1 || i === 2, y = i > 1; vert(v[i * 2], v[i * 2 + 1], (u0 + (x ? G - 0.5 : 0.5)) / (G * 4), (v0 + (y ? G - 0.5 : 0.5)) / (G * 4), beat, a, x ? lx1 : lx0, y ? ly1 : ly0, 1014); }
+    for (const i of [0, 1, 2, 0, 2, 3]) idx[ni++] = c + i; ce0 = ce1 = ce2 = 0;
+  };
   R.meatHull = e => { if (!R.fleshReady || !setFrame) return; flesh.painter.walls(); flush(); e.time = setFrame.time; flesh.painter.hull(e, view, frameShake, u => { setFrame(u); waterUniforms(u); }); gl.useProgram(pMain.p); };
 
   R.resize = function (pw, ph) {

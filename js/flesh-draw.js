@@ -131,7 +131,8 @@
   Z.frame = (q, put, list, t, a) => {
     on(0.5); R.color(0.006, 0.002, 0.006, 0.34 * a); for (const e of list) put(q, e.wide, 4, 8);
     on(); R.lit(R.gi ? 1 : 0); tint(DEAD, 1.15); for (const e of list) put(q, e.wide, 0, 0, (v, n) => R.meatFlat(M.WEB, v, n, e.wide, q.ph * 90, q.ph * 51));
-    R.color(0.012, 0.003, 0.008, 0.62 * a); for (const e of list) put(q, e.bed, 0, 0);
+    R.color(0.012, 0.003, 0.008, 0.62 * a); for (const e of list) if (e.k.alive || !q.sore || !R.fleshReady) put(q, e.bed, 0, 0);
+    AK.GoreDraw.wound(q, t, a, AK.G.mine.scroll); // вместо сломанных клеток — рана
   };
   Z.drool = (q, t) => {
     const d = q.drool || (q.drool = Array.from({ length: Math.max(3, Math.round(q.hw / 22)) }, (_, i) => { const m = Math.max(3, Math.round(q.hw / 22)), x = (-0.82 + 1.64 * (i + 0.5 * own(i, q.x | 0)) / Math.max(1, m - 1)) * q.hw; let best = null; for (const k of q.bricks) if (!k.gun && k.flesh !== 'tooth' && Math.abs(k.bx - q.x - x) < k.ex * 0.7 && (!best || k.by > best.by)) best = k; return best && { k: best, x: x - (best.bx - q.x), l: 10 + 34 * own(i, 31) ** 2, p: own(i, 37), w: 1.6 + 1.8 * own(i, 41) }; }).filter(Boolean));
@@ -244,12 +245,12 @@
   const eyeOf = { look: null, phase: 2.3 }, balls = new Float32Array(9); let calm = 0;
   Z.hull = (g, t) => {
     const m = g.mine, K = AK.Fleet.KINDS[m.name], heart = m.pods.find(q => q.beat !== undefined && q.mode !== 'over'), P = AK.Flesh.pulse, beat = (heart ? 1 : 0.7) * Math.exp(-P.since * 4.5), alarm = m.phase === 'boss' ? 1 : 0;
-    calm += (alarm - calm) * 0.05; balls.fill(0);
+    calm += (alarm - calm) * 0.05; balls.fill(0); AK.GoreDraw.upload(g); AK.GoreDraw.sea(g, t);
     g.balls.slice(0, 3).forEach((b, i) => { if (!b.grip?.hide) balls.set([b.x, b.y, g.ablaze(b) ? 1.5 : 1], i * 3); });
-    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: P.breath * 0.95, skin: K.hull, balls, zones: AK.BodyDraw.zones(i ? m.old : m.body), cramp: AK.BodyDraw.cramp(i ? null : m.body) }); });
+    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: P.breath * 0.95, skin: K.hull, balls, zones: AK.BodyDraw.zones(i ? m.old : m.body), cramp: AK.BodyDraw.cramp(i ? null : m.body), stained: !i && m.flesh.gore.used }); });
     const top = m.hullTop + m.scroll, bow = m.bow + m.scroll;
     if (bow < -40) return;
-    AK.BodyDraw.under(g, t);
+    AK.BodyDraw.under(g, t); AK.GoreDraw.holes(g);
     worms(g, m, t, top, bow);
     // огромный глаз вместо рубки
     const ey = top + AK.Mine.BRIDGE_H / 2; if (ey > -140 && m.phase !== 'sink') { on(); if (m.phase === 'ship') look(g, eyeOf, null, 0, 360, ey, 104, t, 0, 0); else socket(360, ey, t); }

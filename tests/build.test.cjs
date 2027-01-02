@@ -47,7 +47,7 @@ test('сборка для Poki: состав, адреса, имя, размер
   assert.ok(rooms < 1.55e6, 'картинки зала легче 1,55 МБ, а они ' + rooms);
   // Живой корабль: лист плоти едет в режиме кораблей, пока идёт первый из них; стены желудка, кладки и лёгких — когда живой уже на экране
   const meat = list.find(f => f[0] === 'art/flesh.webp')[1].length; assert.ok(meat < 0.56e6, 'лист плоти легче 560 КБ, а он ' + meat);
-  const walls = list.find(f => f[0] === 'art/body.webp')[1].length; assert.ok(walls < 0.53e6, 'стены тела легче 530 КБ, а они ' + walls);
+  const walls = list.find(f => f[0] === 'art/body.webp')[1].length; assert.ok(walls < 0.68e6, 'стены тела и рана изнутри легче 680 КБ, а они ' + walls);
   // Моря и боссов играет транс (tracks.js), их оркестровые пьесы — запасные: записи, нужные только им, обычно никто не грузит
   const spare = ['harpsi', 'syn'], window = { AK: {} };
   require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'score.js'), 'utf8'), { window, AK: window.AK });

@@ -92,7 +92,7 @@
       if (k) {
         const w = k.wounds?.at(-1), [wx, wy] = w ? AK.Flesh.at(k, w[0], w[1]) : [k.x, k.y], dx = wx - l.x, dy = wy - sy - l.y, d = Math.hypot(dx, dy); want = Math.atan2(dy, dx) + 0.55 * Math.sin(l.t * 3.1 + l.n * 9) * Math.min(1, d / 60);
         if (d < 9 * l.s) { // на ране: свернулась и штопает
-          if (l.mode !== 'knit') { l.mode = 'knit'; l.knit = 0; } pace = 0; want = l.a + 2.4; l.knit += dt / KNIT; l.x += dx * Math.min(1, dt * 3); l.y += dy * Math.min(1, dt * 3);
+          if (l.mode !== 'knit') { l.mode = 'knit'; l.knit = 0; } pace = 0; want = l.a + 2.4; l.knit += dt / KNIT; AK.Gore.knit(k.pod, l.x, l.y, dt); l.x += dx * Math.min(1, dt * 3); l.y += dy * Math.min(1, dt * 3);
           if (l.knit >= 1) { l.knit = 0; k.hp = Math.min(k.maxHp, k.hp + 1); k.wounds?.pop(); k.healed = 1; AK.Flesh.jolt(k, 0.05); api.sfx('knit', api.pan(k.x)); if (++l.done >= FULL) { l.mode = 'dig'; continue; } }
         } else if (l.mode === 'knit' && d > 26 * l.s) l.mode = 'crawl';
       } else if (l.x < G.L + 40 || l.x > G.R - 40 || l.y + sy < G.T + 40) want = Math.atan2(300 - sy - l.y, 360 - l.x);

@@ -164,6 +164,7 @@
     ox = oy = 0;
     for (const q of m.pods) if (q.mode !== 'over' && m.phase !== 'sink') { const k = q.mode === 'fall' ? clamp(1 - q.t, 0, 1) : 1; if (k > 0) for (const h of q.hooks) hook(q, h, t, k); if (q.mode === 'creak') for (const h of q.hooks) if (q.last === h && !h.beam.alive) rig(q, h, t, 1, true); }
     links(m);
+    if (AK.Fleet.KINDS[m.name].live) AK.GoreDraw.flows(g, t);
     for (const q of m.pods) if (q.rope === 'gut' && q.mode !== 'over') Meat.drool(q, t);
     Meat.off();
   };
