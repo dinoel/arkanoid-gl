@@ -205,7 +205,7 @@
     if (live) AK.Gore.step(G, dt, api);
     for (const b of G.balls) { if (b.slimy > 0) b.slimy -= dt; if (b.gunk > 0) b.gunk -= dt; }
     if (!live) return;
-    const thump = beat(dt);
+    const thump = beat(dt); if (thump) AK.Gore.throb(G);
     for (const q of m.pods) if (q.mode === 'hang' || q.mode === 'creak') for (const k of q.beams) if (k.alive && k.hp < k.maxHp && (k.leak = (k.leak ?? 0.3) - dt) <= 0) { const u = 1 - k.hp / k.maxHp, w = k.wounds && k.wounds[Math.floor(Math.random() * k.wounds.length)]; k.leak = rand(0.5, 1) * lerp(1.5, 0.16, u); if (w && k.y > G.T - 30) { const [x, y] = at(k, w[0], w[1]); F.bleed(G, x, y, 1, 0.3); } } // кровь капает
     for (const k of G.bricks) if (k.jelly && k.alive) { const j = k.jelly; if (j.free && j.press > 0) j.press = Math.max(0, j.press - (12 + 9 * j.press) * dt); if (k.spark > 0) k.spark = Math.max(0, k.spark - 1.6 * dt); j.v += (-j.u * WOB * WOB - 2 * CALM * j.v) * dt; j.u = clamp(j.u + j.v * dt, -0.2, 0.2); }
     // само по себе: где-то забулькало, сердце стучит

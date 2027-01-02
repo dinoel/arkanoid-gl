@@ -56,3 +56,33 @@ test('мест на листе хватает, упавший орган сво�
   const o = hive(null); const seen = new Set(); for (let i = 0; i < 40; i++) { for (const q of o.m.pods) { const k = q.bricks.find(k => k.alive && k.flesh && !k.gun); if (k) o.G.destroyBrick(k, 0, 0, 300); if (q.sore) { assert.ok(q.sore.slot >= 0 && q.sore.slot < o.X.SLOTS); seen.add(q.sore.slot); } } const used = o.m.pods.filter(q => q.sore).map(q => q.sore.slot); assert.equal(new Set(used).size, used.length); o.m.scroll += 30; o.step(4); } assert.ok(seen.size > 1);
   const f = hive(null, 4, true, 'freighter'); for (const k of f.m.pods[0].bricks.slice(0, 4)) f.G.destroyBrick(k, 0, 0, 300); f.step(30); assert.ok(f.m.pods.every(q => !q.sore) && !f.S.used);
 });
+
+// Орган сорвался
+const cut = o => { const { G, q } = o; for (const k of q.beams) if (k.alive) G.destroyBrick(k, 0, 0, 300); };
+test('орган сорвался — на стене остаётся рана по его форме: она стоит на месте, а кусок падает; жилы рвутся, сначала хлещет, потом подсыхает', () => {
+  for (const zone of ['stomach', 'heart', 'brain']) {
+    const o = hive(zone), { q, m, S, X } = o; o.crack(3); o.step(60); const was = q.sore, all = q.bricks.filter(k => k.local && !k.gun), pts = all.map(k => X.at(q, k.bx - q.x, k.by - q.y)); assert.equal(S.scars.length, 0); cut(o); o.step(2);
+    assert.equal(q.mode, 'creak'); assert.equal(S.scars.length, 1, 'рана открывается, пока орган ещё скрипит'); const s = S.scars[0], w = s.sore; assert.equal(w, was, 'прежняя рана перешла на стену'); assert.equal(q.sore, null); assert.equal(w.cells.length, all.length); assert.ok(w.slot >= X.FIRST && w.slot <= X.LAST); assert.ok(s.ties.length > 5 && s.veins.length > 0);
+    o.step(45); assert.equal(q.mode, 'fall'); const x = s.x + s.dx, y = s.y + s.dy, fell = q.dy; let ties = s.ties.length, n = 0; for (let i = 0; i < 20; i++) { o.step(1); if (s.ties.length < ties) n++; ties = s.ties.length; } assert.ok(q.dy > fell + 20, 'падает'); assert.ok(s.x + s.dx === x && s.y + s.dy === y, 'рана не сдвинулась');
+    o.step(50); assert.equal(s.ties.length, 0, 'все жилы порвались'); void n; const deep = (px, py) => { const dx = px - s.x - s.dx, dy = py - s.y - s.dy, lx = dx * s.c + dy * s.s, ly = -dx * s.s + dy * s.c; return near(w, lx, ly); }; for (const [px, py] of pts) assert.ok(deep(px, py) > 6, `${zone}: глубоко там, где была клетка`);
+    const sum = () => w.taps.reduce((a, e) => a + e.f, 0), a = sum(); assert.ok(a > 1.5 && w.taps.length <= 12 && w.flaps.length <= 20, [a, w.taps.length, w.flaps.length]); m.scroll -= 300; o.step(60 * 20); assert.ok(sum() < a * 0.25, `${zone}: стихла ${a} → ${sum()}`); let wet = 0; for (let i = 1; i < w.px.length; i += 4) wet = Math.max(wet, w.px[i]); assert.ok(wet < 90, 'подсохла'); for (const v of w.d) assert.ok(Number.isFinite(v));
+  }
+});
+
+test('разбитый до последней клетки орган оставляет свою рану на стене; ушла вниз — место на листе свободно', () => {
+  const o = hive('brain'), { q, m, G, S } = o; o.crack(99); for (const k of q.bricks.slice()) if (k.alive) G.destroyBrick(k, 0, 0, 300); const s = q.sore, age = () => s.cells[0].t; o.step(3); assert.equal(S.scars.length, 1); assert.equal(S.scars[0].sore, s); assert.ok(!S.scars[0].ties.length && !S.scars[0].shred); const a = age(); o.step(60); assert.ok(age() > a + 0.9, 'та же рана, заново не открывается');
+  m.scroll += 1400; o.step(3); assert.equal(S.scars.length, 0);
+});
+
+test('сердце бьёт из порванных сосудов толчками, и всё слабее', () => {
+  const o = hive('heart'), { m, AK } = o, drops = () => { m.flesh.goo.length = 0; AK.Gore.throb(o.G); return m.flesh.goo.length; }; cut(o); o.step(60); const a = drops(); assert.ok(a >= 4, 'капель за удар ' + a); o.step(60 * 7); const b = drops(); assert.ok(b < a && b > 0, `${a} → ${b}`); o.step(60 * 3); assert.equal(drops(), 0);
+});
+
+test('рана на стене не меняет, как орган падает, и мяч её не чувствует; места разные, на других кораблях её нет', () => {
+  const path = bare => { const o = hive('stomach'), { q, AK } = o; if (bare) AK.Gore.tear = () => {}; cut(o); const L = []; for (let i = 0; i < 70; i++) { o.step(1); L.push([q.mode, q.dx.toFixed(3), q.dy.toFixed(3), q.a.toFixed(4)].join()); } return L; }; assert.deepEqual(path(false), path(true));
+  const o = hive('stomach'), { G, m, S, X } = o; for (const q of m.pods.slice()) for (const k of q.beams) if (k.alive) G.destroyBrick(k, 0, 0, 300); o.step(90); assert.ok(S.scars.length > 2); const slots = S.scars.map(s => s.sore.slot); assert.equal(new Set(slots).size, slots.length); assert.ok(slots.every(v => v >= X.FIRST && v <= X.LAST));
+  // корабль разбит, на подходе следующий: раны тонут вместе со старым
+  m.old = { top: m.hullTop, bow: m.bow, gore: S }; m.flesh = AK_fresh(o); assert.equal(X.scars(m).length, slots.length);
+  const f = hive(null, 4, true, 'freighter'); for (const k of f.q.beams) if (k.alive) f.G.destroyBrick(k, 0, 0, 300); f.step(60); assert.equal(f.S.scars.length, 0);
+});
+const AK_fresh = o => o.AK.Flesh.fresh();

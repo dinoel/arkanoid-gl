@@ -215,7 +215,7 @@
         if ((m.wait -= dt) <= 0 && !m.asked && (calm || m.wait < -PATIENCE)) { m.asked = true; if (!api.fork(AK.Fleet.fork(m.seed, m.ship + 1, m.name), name => { m.next = name; })) m.next = AK.Fleet.kind(m.seed, m.ship + 1, m.name); }
         if (m.next) {
           // следующий корабль — над разбитым, через полосу неба; разбитый уходит под воду
-          m.old = { top: m.hullTop, bow: m.bow, zones: m.body?.zones };
+          m.old = { top: m.hullTop, bow: m.bow, zones: m.body?.zones, gore: m.flesh.gore };
           ship(m, m.ship + 1, m.hullTop - SKY_GAP - m.up, m.next);
           m.phase = 'sink'; if (AK.Fleet.KINDS[m.name].live) AK.Trance?.soon('hive');
         }

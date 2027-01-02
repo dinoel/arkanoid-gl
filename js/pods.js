@@ -105,7 +105,7 @@
   // Сорвалась. late — через сколько, n — какая она по счёту в этом обвале
   function release(G, q, late, n, api) {
     if (q.mode !== 'hang') return;
-    q.mode = 'creak'; q.t = -late; q.n = n; q.last = q.last || q.hooks[0];
+    q.mode = 'creak'; q.t = -late; q.n = n; q.last = q.last || q.hooks[0]; AK.Gore.tear(G, q); // орган живого корабля вырывает из стены
     api.snapped(q.x + q.dx, q.y + q.dy + G.mine.scroll, q);
   }
   V.drop = (G, q, api) => release(G, q, 0, 1, api);
@@ -176,7 +176,7 @@
     for (const q of list) {
       if (q.mode === 'hang') {
         if (m.phase === 'ship') hang(G, q, dt, api);
-        else if (![...q.bricks, ...q.beams].some(k => k.alive)) { q.mode = 'fall'; q.t = 0; q.vx = q.vy = 0; q.w = (q.ph % 2 < 1 ? 1 : -1) * 0.35; } // плиты осыпались от рёва босса — и остов за ними
+        else if (![...q.bricks, ...q.beams].some(k => k.alive)) { AK.Gore.tear(G, q); q.mode = 'fall'; q.t = 0; q.vx = q.vy = 0; q.w = (q.ph % 2 < 1 ? 1 : -1) * 0.35; } // плиты осыпались от рёва босса — и остов за ними
       }
       else if (q.mode === 'creak') creak(G, q, dt, api);
       else if (q.mode === 'fall') fall(G, q, dt, api);

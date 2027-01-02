@@ -11,7 +11,7 @@
   const on = (k = 0.94, x = 0, y = 0) => { R.meat(true); R.lit(R.gi ? k : 0, x, y, 1); }, flat = () => R.lit(0), off = () => { R.meat(false); flat(); };
   const tint = (c, k, a = 0) => R.tint(c[0] * k, c[1] * k, c[2] * k, a);
   Z.off = off;
-  Z.kit = { on, flat, off, tint, own, fract, WORM, get strand() { return strand; }, get glob() { return glob; } }; // для body-draw.js
+  Z.kit = { get calm() { return calm; }, on, flat, off, tint, own, fract, WORM, get strand() { return strand; }, get glob() { return glob; }, stub: (x, y, a, len, c, ...o) => stub(x, y, a, len, VESSEL[c][0], ...o), root: (...a) => Z.root(...a), stumps: (...a) => Z.stumps(...a) }; // для body-draw.js
 
   // ---------- Слизь ----------
   const pts = new Float32Array(360);
@@ -129,6 +129,7 @@
   // ---------- Ткань между клетками и слюна ----------
   // put — точки подложки на экране (fleet-draw.js)
   Z.frame = (q, put, list, t, a) => {
+    if (q.torn) { list = list.filter(e => e.k.alive); if (!list.length) return; AK.GoreDraw.shred(q, t, AK.G.mine.scroll); } // рана осталась на стене, падает только живое
     on(0.5); R.color(0.006, 0.002, 0.006, 0.34 * a); for (const e of list) put(q, e.wide, 4, 8);
     on(); R.lit(R.gi ? 1 : 0); tint(DEAD, 1.15); for (const e of list) put(q, e.wide, 0, 0, (v, n) => R.meatFlat(M.WEB, v, n, e.wide, q.ph * 90, q.ph * 51));
     R.color(0.012, 0.003, 0.008, 0.62 * a); for (const e of list) if (e.k.alive || !q.sore || !R.fleshReady) put(q, e.bed, 0, 0);
@@ -202,15 +203,15 @@
     if (k.flash > 0) { R.color(1, 0.45, 0.35, 0.26 * k.flash, 1); R.soft(cx, cy, hw * 2.2); }
   };
   // Обрывок сосуда с веткой, которой он прирос: висит (d = 1) или торчит (d = −1), качается, из него капает
-  function stub(x, y, a, len, c, w, u, t, p, d) {
+  function stub(x, y, a, len, c, w, u, t, p, d, flow = 1, tone = 1) {
     const m = 9; branch(x, y, a + Math.PI, a + Math.PI - (p - 0.5) * 2.2 * d, w, 30 * u, p, BRANCH - 1, -1, t, p * 9, -d); let px = x, py = y, b = a;
     for (let s = 0; s < m; s++) { const v = s / (m - 1), e = BRANCH + s; pts[e * 3] = px; pts[e * 3 + 1] = py; pts[e * 3 + 2] = w * (1 - 0.25 * v); glow[e] = 0.15; b += (0.16 * Math.sin(t * 2.1 + p * 9 + v * 3) + 0.10 * (p - 0.5)) * v; px += Math.cos(b) * len / m; py += Math.sin(b) * len / m; }
-    tube(c, 1.1, BRANCH + m, glow); sprigs(c, 1); mouthOf(px, py, b, w * 0.72, c, u, t, p, 1);
+    tube(c, 1.1 * tone, BRANCH + m, glow); sprigs(c, tone); mouthOf(px, py, b, w * 0.72, c, u, t, p, flow);
   }
   // Что осталось от порванной: три обрывка на корпусе и три на органе
-  Z.stumps = (q, h, x0, y0, x1, y1, u, t) => {
+  Z.stumps = (q, h, x0, y0, x1, y1, u, t, part = 0, flow = 1) => { // part: 1 — только на корпусе, 2 — только на органе
     on(); const s0 = Math.abs(Math.round(h.x * 3)) % 97, hw = h.beam.ex;
-    VESSEL.forEach(([c, size], i) => { const p = own(i, s0); stub(x0 + (i - 1) * hw * 0.42, y0, Math.PI / 2 + (1 - i) * 0.3, (20 + 16 * p) * u, c, size * hw * 0.85, u, t, p, 1); stub(x1 + (i - 1) * hw * 0.42, y1, -Math.PI / 2 + q.a + (i - 1) * 0.8, (12 + 8 * p) * u, c, size * hw * 0.8, u, t, p, -1); }); off();
+    VESSEL.forEach(([c, size], i) => { const p = own(i, s0); if (part < 2) stub(x0 + (i - 1) * hw * 0.42, y0, Math.PI / 2 + (1 - i) * 0.3, (20 + 16 * p) * u, c, size * hw * 0.85, u, t, p, 1, flow, 0.5 + 0.5 * flow); if (part !== 1) stub(x1 + (i - 1) * hw * 0.42, y1, -Math.PI / 2 + q.a + (i - 1) * 0.8, (12 + 8 * p) * u, c, size * hw * 0.8, u, t, p, -1); }); off();
   };
   Z.gobbet = (x, y, a, u) => { on(); const c = Math.cos(a), s = Math.sin(a); tint(MEAT, 1); R.meatDisc(M.FLESH, x, y, c * 7 * u, s * 7 * u, -s * 4.6 * u, c * 4.6 * u, x - y); };
   // Откуда растёт: мясо корпуса вздулось воротником
@@ -247,16 +248,16 @@
     const m = g.mine, K = AK.Fleet.KINDS[m.name], heart = m.pods.find(q => q.beat !== undefined && q.mode !== 'over'), P = AK.Flesh.pulse, beat = (heart ? 1 : 0.7) * Math.exp(-P.since * 4.5), alarm = m.phase === 'boss' ? 1 : 0;
     calm += (alarm - calm) * 0.05; balls.fill(0); AK.GoreDraw.upload(g); AK.GoreDraw.sea(g, t);
     g.balls.slice(0, 3).forEach((b, i) => { if (!b.grip?.hide) balls.set([b.x, b.y, g.ablaze(b) ? 1.5 : 1], i * 3); });
-    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: P.breath * 0.95, skin: K.hull, balls, zones: AK.BodyDraw.zones(i ? m.old : m.body), cramp: AK.BodyDraw.cramp(i ? null : m.body), stained: !i && m.flesh.gore.used }); });
+    AK.Mine.hulls(m).forEach((h, i) => { if (h && h[1] > -60) R.meatHull({ scroll: m.scroll, top: h[0], bot: h[1], live: !i, alarm: calm, beat, breath: P.breath * 0.95, skin: K.hull, balls, zones: AK.BodyDraw.zones(i ? m.old : m.body), cramp: AK.BodyDraw.cramp(i ? null : m.body), stained: i ? !!m.old.gore?.used && !m.flesh.gore.used : m.flesh.gore.used }); });
     const top = m.hullTop + m.scroll, bow = m.bow + m.scroll;
-    if (bow < -40) return;
-    AK.BodyDraw.under(g, t); AK.GoreDraw.holes(g);
+    R.sunk(1); AK.GoreDraw.scars(g, t); if (bow < -40) { AK.GoreDraw.roots(g, t); R.sunk(0); return; } // новый ещё за краем, а старый тонет со своими ранами
+    AK.BodyDraw.under(g, t); AK.GoreDraw.holes(g); AK.GoreDraw.roots(g, t);
     worms(g, m, t, top, bow);
     // огромный глаз вместо рубки
     const ey = top + AK.Mine.BRIDGE_H / 2; if (ey > -140 && m.phase !== 'sink') { on(); if (m.phase === 'ship') look(g, eyeOf, null, 0, 360, ey, 104, t, 0, 0); else socket(360, ey, t); }
     on(); // снизу свисает слюна
     for (let i = 0; i < 12; i++) { const h = own(i, 71), x = g.L + (i + 0.2 + 0.6 * own(i, 72)) / 12 * (g.R - g.L); drip(x, bow - 17, 12 + 56 * h * h, 2 + 3.2 * own(i, 73), own(i, 74), t, 2 * Math.sin(t * 0.6 + i)); }
-    off();
+    off(); R.sunk(0);
   };
   // Глазница: глаз лопнул, из него вылетел босс. Рваные веки, внутри темно, тянутся нити
   function socket(x, y, t) {

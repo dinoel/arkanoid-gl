@@ -122,13 +122,13 @@
   // Крюк на корпусе, петля на вещи и обрывок, если подвеса больше нет
   function hook(q, h, t, a) {
     const u = q.rope === 'gut' ? AK.G.big ? 1.45 : 1 : scale(h.beam), m = q.metal, sy = AK.G.mine.scroll, x = h.x, y = h.y + sy;
-    metal();
-    if (q.rope === 'gut') Meat.root(x, y, u, a); else {
+    const wall = q.torn && q.torn.off; metal(); // орган вырвало: корни и верхние обрывки — уже часть раны на стене (gore-draw.js)
+    if (q.rope === 'gut') { if (!wall) Meat.root(x, y, u, a); } else {
       const at = (px, py) => [x + px * u, y - 5 * u + py * u]; R.color(0.02, 0.024, 0.032, a); R.poly(slab((px, py) => at(px + 1.5, py + 2.5), 15, 6.4, 3.5)); R.color(0.16 * m[0] + 0.06, 0.16 * m[1] + 0.065, 0.16 * m[2] + 0.075, a); R.poly(slab(at, 15, 6.4, 3.5)); R.color(0.28 * m[0] + 0.05, 0.28 * m[1] + 0.05, 0.28 * m[2] + 0.06, a); R.poly(slab((px, py) => at(px, py - 1.2), 13.6, 4.2, 2.8));
       for (const d of [-1, 1]) bolt(x + d * 10.5 * u, y - 5 * u, 1.9 * u); loop(x, y + 0.5 * u, 0, 4.4 * u, 4.8 * u, 2.8 * u, m, 0.9);
     }
     if (h.beam.alive || (q.mode === 'fall' && q.rope !== 'gut') || (q.mode === 'creak' && q.last === h)) return;
-    if (q.rope === 'gut') { Meat.stumps(q, h, x, y, q.x + q.dx + h.lx * q.c - h.ly * q.s, q.y + q.dy + h.lx * q.s + h.ly * q.c + sy, u, t); metal(); return; }
+    if (q.rope === 'gut') { Meat.stumps(q, h, x, y, q.x + q.dx + h.lx * q.c - h.ly * q.s, q.y + q.dy + h.lx * q.s + h.ly * q.c + sy, u, t, wall ? 2 : 0); metal(); return; }
     const w = 0.5 * Math.sin(t * 2.3 + h.x) * Math.exp(-0.2); for (let i = 1; i < 4; i++) PIECE[q.rope](x + Math.sin(w * i * 0.4) * i * 8 * u, y + i * 8.4 * u, -w * 0.4 * i, u, m, i % 2);
   }
   // Звенья, что сыплются в море
@@ -164,7 +164,7 @@
     ox = oy = 0;
     for (const q of m.pods) if (q.mode !== 'over' && m.phase !== 'sink') { const k = q.mode === 'fall' ? clamp(1 - q.t, 0, 1) : 1; if (k > 0) for (const h of q.hooks) hook(q, h, t, k); if (q.mode === 'creak') for (const h of q.hooks) if (q.last === h && !h.beam.alive) rig(q, h, t, 1, true); }
     links(m);
-    if (AK.Fleet.KINDS[m.name].live) AK.GoreDraw.flows(g, t);
+    if (AK.Fleet.KINDS[m.name].live) { R.sunk(1); AK.GoreDraw.flows(g, t); R.sunk(0); }
     for (const q of m.pods) if (q.rope === 'gut' && q.mode !== 'over') Meat.drool(q, t);
     Meat.off();
   };

@@ -1348,6 +1348,7 @@
   A.slurp = pan => { if (A.ready && gate('slurp', 0.06)) ladle('slurp', pan, 0.32); };                                // …и выплёвывается
   A.splat = (pan, v = 1) => { if (A.ready && gate('splat', 0.05)) ladle('splat', pan, 0.46 * v, { rate: 1.15 - 0.2 * v }); }; // рана, клетка лопнула
   A.rip = pan => { if (!A.ready || !gate('rip', 0.15)) return; ladle('rip', pan, 0.62); press(ctx.currentTime, 0.25); };
+  A.wrench = pan => { if (!A.ready || !gate('wrench', 0.25)) return; ladle('rip', pan, 0.58, { rate: 0.60, top: 1500 }); ladle('squelch', pan, 0.46, { rate: 0.72, t: 0.10, top: 1600 }); ladle('rip', pan, 0.30, { rate: 0.95, t: 0.22 }); press(ctx.currentTime, 0.3); }; // орган вырвало из стены с мясом
   A.moan = pan => { if (A.ready && gate('moan', 0.5)) ladle('moan', pan, 0.34, { top: 1100 }); };
   A.gash = (pan, v = 1) => { if (A.ready && gate('gash', 0.05)) ladle('splat', pan, 0.40 * v, { rate: 0.82 }); };                 // рана на сосуде
   A.cramp = pan => { if (A.ready && gate('cramp', 1)) ladle('cramp', pan, 0.50, { top: 1500 }); };

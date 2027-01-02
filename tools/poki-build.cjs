@@ -26,10 +26,16 @@ function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
     .flatMap(e => (e.isDirectory() ? files(path.join(dir, e.name)) : path.join(dir, e.name)));
 }
-// Пробелы вокруг знаков в шейдерах. Минус перед подстановкой не трогаем: число в ней может само быть с минусом
+// Шейдеры — и целые, и их общие части (flesh-gl.js, geode-gl.js) — без пробелов вокруг знаков, лишних нулей в числах (0.35 → .35, 1.0 → 1.)
+// и переводов строк. Строки с # не трогаем, как и перевод строки у подстановки: в ней может быть своя строка с #, — и после precision:
+// туда renderer.js сам вставляет #define. Минус перед подстановкой
+// тоже остаётся как есть: число в ней может само быть с минусом
+const GLSL = /`(?=#version|\s*(?:#define|uniform|const|float|vec[234]|mat[23]|in|out|struct)\s)[^`]*`/g;
 function tight(code) {
-  return code.replace(/`#version[^`]*`/g, shader => shader.split(/(\$\{[^}]*\})/).map((part, i) => (i % 2 ? part : part.split('\n').map(line => (line[0] === '#' ? line
-    : line.replace(/ *([=*/<>?:,;(){}&|]) */g, '$1').replace(/([\w)\].]) ([+-]) (?=[\w(])/g, '$1$2'))).join('\n'))).join(''));
+  const line = s => (s[0] === '#' ? s : s.replace(/ *([=*/<>?:,;(){}&|]) */g, '$1').replace(/([\w)\].]) ([+-]) (?=[\w(])/g, '$1$2')
+    .replace(/(^|[^\w.])0(\.\d*[1-9])/g, '$1$2').replace(/((?:^|[^\w.])\d+\.)0+(?![\w.])/g, '$1'));
+  const join = (a, b, edge) => a + (edge || a.endsWith('precision highp float;') || a.slice(a.lastIndexOf('\n') + 1)[0] === '#' || b[0] === '#' ? '\n' : /\w$/.test(a) && /^\w/.test(b) ? ' ' : '') + b;
+  return code.replace(GLSL, shader => shader.split(/(\$\{[^}]*\})/).map((part, i) => (i % 2 ? part : part.split('\n').map(line).reduce((a, b, n, all) => join(a, b, n === 1 || n === all.length - 1)))).join(''));
 }
 // В начале записи — подпись программы, которая её сжала (ID3); игре она не нужна, сам звук начинается за ней
 function untag(mp3) {

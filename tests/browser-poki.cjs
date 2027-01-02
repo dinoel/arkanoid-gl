@@ -166,6 +166,13 @@ withBrowser('poki', PAGE, async ({ base, tab, evaluate, ready, sleep, out }) => 
   await evaluate("document.querySelector('#settings [data-v=en]').click()");
   assert.match(await evaluate("document.getElementById('goClassic').textContent"), /PLAY/, 'язык меняется на лету');
 
+  // ---- Шейдеры ----
+  // Сборка ужимает их текст (tools/poki-build.cjs): у живого корабля, глыбы и зала с шаром они должны собраться так же, как у самой игры
+  await size(390, 844); const art = await evaluate(`(async () => { const wait = async f => { for (let i = 0; i < 300 && !f(); i++) await new Promise(r => setTimeout(r, 100)); return !!f(); }, out = {}, kind = AK.Fleet.kind;
+    AK.Fleet.kind = () => 'hive'; AK.play('mine', { seed: 4, level: 1, score: 0, lives: 3 }); out.flesh = await wait(() => (AK.R.fleshArt(), AK.R.fleshReady)); AK.Fleet.kind = kind;
+    for (const name of ['geode', 'disco']) { for (let i = AK.Levels.length; i-- > 0;) { AK.playPuzzle(i); if (AK.G[name]) break; } out[name] = !!AK.G[name] && await wait(() => (AK.R[name + 'Art'](), AK.R[name + 'Ready'])); } return out; })()`);
+  assert.deepEqual(art, { flesh: true, geode: true, disco: true });
+
   const events = (await evaluate('poki.log')).filter(e => e === 'start' || e === 'stop');
   assert.ok(events.every((e, i) => e !== events[i - 1]), 'одно событие дважды подряд не уходит');
   assert.deepEqual([...new Set(tab.outside)], ['https://game-cdn.poki.com/scripts/v2/poki-sdk.js'], 'в сеть игра ходит только за SDK');

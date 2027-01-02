@@ -16,11 +16,19 @@
   uniform sampler2D u_ma, u_mb; // краска; наклон по x и y, кровь под кожей, жижа в волдыре
   uniform mediump sampler2DArray u_wa, u_wb; uniform float u_walls, u_time; // стены тела — те же два листа, четвёртый — рана изнутри; приехали ли
   uniform sampler2D u_sore; // поля ран (gore.js): глубина, свежесть, кислота, плёнка
+  uniform float u_won, u_sunk; uniform vec4 u_shore[16]; // вода: есть ли, уходит ли под неё то, что рисуем (раны, черви и потёки на корпусе), y кромки в 64 узлах
   const vec3 GOO = vec3(0.34, 0.95, 0.12), KEY = vec3(-0.447, -0.745, 0.496), MID = vec3(-0.258, -0.431, 0.864); // свет сверху слева и середина между ним и глазом
   float pw(float x, float y) { return pow(max(x, 1e-5), y); } // синус на телефоне бывает чуть меньше −1, а степень от отрицательного — не число: оно расползлось бы чёрным на весь экран
   vec2 lean = vec2(0.0); // куда наклонена поверхность: с той стороны и берём свет
   vec2 un(vec2 v) { v = v * 2.0 - 1.0; return v / sqrt(max(1.0 - v * v, 0.03)); }
   float hm(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float shoreN(int i) { i = clamp(i, 0, 63); return u_shore[i >> 2][i & 3]; }
+  // Под водой гаснет и тает так же, как сам корпус (FS_HULL)
+  vec4 sunk(vec4 c) {
+    vec2 f = gl_FragCoord.xy / u_res; f.y = f.y * u_vy.x + u_vy.y; vec2 p = vec2(f.x, 1.0 - f.y) * vec2(720.0, 960.0); float s = clamp((p.x - 16.0) / 688.0, 0.0, 1.0) * 63.0; int i = int(s);
+    float d = p.y - mix(shoreN(i), shoreN(i + 1), smoothstep(0.0, 1.0, s - float(i))); if (d < -1.0) return c; float k = smoothstep(-1.0, 1.0, d);
+    c.rgb = mix(c.rgb, c.rgb * exp(-vec3(0.020, 0.008, 0.006) * d) * vec3(0.5, 0.8, 0.9), k); return c * (1.0 - k * (0.35 + 0.65 * smoothstep(0.0, 260.0, d)));
+  }
   // Свет мяча, который прошёл сквозь плоть: красный доходит дальше всех
   vec3 through() {
     vec2 f = gl_FragCoord.xy / u_res; f.y = f.y * u_vy.x + u_vy.y;
@@ -192,27 +200,28 @@
     glow = vec3(0.16, 0.62, 1.0) * (b.a * (0.05 + 1.05 * lit) + 0.10 * lit * (1.0 - r)) * (1.0 - hole) * (0.5 + a.g) + vec3(0.5, 0.9, 1.0) * b.a * b.a * lit * lit * 0.20 + vec3(0.35, 0.03, 0.05) * hole * 0.3 + through() * (v_col.rgb + 0.1);
     c += wet(normalize(vec3(d * (0.3 + r * r) - g * 0.25, 1.0)), d, 0.8); c *= 1.0 - 0.75 * smoothstep(0.86, 1.0, r); float k = cover(r); lean = n.xy; glow *= k; hue *= k; shine *= k; return vec4(c, 1.0) * k;
   }
-  // ---- Рана (gore.js). v_uv.xy — точка органа, v_col.xy — она же на листе полей, v_edge.xy — px на точку поля, v_col.z — удар сердца. Край рваный и вывернут,
+  // ---- Рана (gore.js). v_uv.xy — точка органа, v_col.xy — она же на листе полей, v_edge.xy — px на точку поля, v_col.z — удар сердца; v_edge.z — насколько подсохла вся разом, +2 — рана на стене: она глубже, край светлее. Край рваный и вывернут,
   // за ним обрыв — туда падает тень, — в глубине мокрое мясо, внизу стоит кровь или кислота. Старая рана темнеет и подсыхает, личинка затягивает её плёнкой
   float below(vec2 q) { return texture(u_sore, q).r * 80.0 - 48.0; }
   vec4 gore() {
-    vec2 p = v_uv.xy, q = v_col.xy, dx = dFdx(p), dy = dFdy(p), e = 1.0 / (v_edge.xy * 320.0); float px = max(length(dx), 1e-4), t = u_time; vec4 F = texture(u_sore, q); float d0 = F.r * 80.0 - 48.0; if (d0 < -40.0) return vec4(0.0);
+    vec2 p = v_uv.xy, q = v_col.xy, dx = dFdx(p), dy = dFdy(p), e = 1.0 / (v_edge.xy * vec2(320.0, 640.0)); float px = max(length(dx), 1e-4), t = u_time; vec4 F = texture(u_sore, q); float d0 = F.r * 80.0 - 48.0; if (d0 < -40.0) return vec4(0.0); float wall = step(1.5, v_edge.z), dry = v_edge.z - 2.0 * wall;
     vec3 a; vec4 b; if (u_walls > 0.5) { float lod = log2(px * 1.28); a = textureLod(u_wa, vec3(p / 400.0, 3.0), lod).rgb; b = textureLod(u_wb, vec3(p / 400.0, 3.0), lod); } else { a = texture(u_ma, p / 210.0).rgb * vec3(1.1, 0.5, 0.45); b = texture(u_mb, p / 210.0); b.b = a.g * 1.6; }
     vec2 up = vec2(below(q + vec2(5.0 * e.x, 0.0)) - d0, below(q + vec2(0.0, 5.0 * e.y)) - d0) / 5.0; float gl = length(up); up *= min(1.0, 1.0 / max(gl, 0.2)); // внутрь раны
-    float rag = b.b - 0.5, d = d0 + 42.0 * rag * smoothstep(30.0, 8.0, d0) + 3.0 * (a.g - 0.25), fresh = F.g * (1.0 - v_edge.z), acid = F.b, film = F.a * smoothstep(0.25, 0.75, F.a + 0.5 * rag);
-    float rise = smoothstep(-19.0, -11.0, d) * (1.0 - smoothstep(-9.0, -5.0, d)), drop = smoothstep(-6.0, 0.0, d) * (1.0 - smoothstep(8.0, 26.0, d)), in1 = smoothstep(-2.0, 4.0, d), deep = smoothstep(0.0, 24.0, d);
+    float rag = b.b - 0.5, d = d0 + 42.0 * rag * smoothstep(30.0, 8.0, d0) + 3.0 * (a.g - 0.25), fresh = F.g * (1.0 - dry), acid = F.b, film = F.a * smoothstep(0.25, 0.75, F.a + 0.5 * rag);
+    float rise = smoothstep(-19.0, -11.0, d) * (1.0 - smoothstep(-9.0, -5.0, d)), drop = smoothstep(-6.0, 0.0, d) * (1.0 - smoothstep(8.0, 26.0, d)), in1 = smoothstep(-2.0, 4.0, d), deep = smoothstep(0.0, 24.0, d), pit = wall * smoothstep(1.0, 24.0, d + 12.0 * rag);
     vec2 g = un(b.rg) * mix(0.45, 0.95, in1), s = -up * rise * 1.30 + up * drop * 1.70; vec2 k0 = s - g; k0 = vec2(dot(k0, dx), -dot(k0, dy)) / px; k0 *= 1.0 - 0.6 * film;
     vec3 n = normalize(vec3(k0, 0.85)); float sh = clamp(dot(n, KEY) / KEY.z, 0.04, 1.9);
     float dusk = 0.0, pool = 0.0, brim = 0.0; if (in1 > 0.0) { dusk = in1 * smoothstep(6.0, -10.0, below(q + vec2(-0.5, -0.86) * 21.0 * e) + 30.0 * rag); float lower = below(q + vec2(0.0, 15.0) * e) + 36.0 * rag + 1.5 * sin(p.x * 0.13 + t * 1.1); pool = in1 * smoothstep(5.0, 1.0, lower) * (0.35 + 0.65 * fresh); brim = in1 * smoothstep(8.0, 5.0, lower) * smoothstep(1.5, 4.5, lower); }
     // край — кожа органа, дальше сырое мясо; подсохшее — бурое
-    vec3 raw = a * mix(vec3(0.50, 0.34, 0.33), vec3(1.05, 0.55, 0.52), fresh), skin = mix(vec3(0.62, 0.29, 0.36), vec3(0.86, 0.17, 0.16), smoothstep(-12.0, -2.0, d)) * (0.50 + 1.1 * a.g) * mix(0.66, 1.0, fresh);
+    vec3 raw = a * mix(vec3(0.50, 0.34, 0.33), vec3(1.05, 0.55, 0.52), fresh), skin = mix(vec3(0.62, 0.29, 0.36), vec3(0.86, 0.17, 0.16), smoothstep(-12.0, -2.0, d)) * (0.50 + 1.1 * a.g) * mix(0.66, 1.0, fresh) * (1.0 + 0.34 * wall);
     vec3 c = mix(skin, raw * mix(1.05, 0.30, deep), in1); c *= (0.20 + 0.95 * sh) * (1.0 - 0.82 * dusk);
-    float vat = acid * smoothstep(0.30, 0.55, acid + 0.9 * rag); vec3 sea = mix(vec3(0.150, 0.002, 0.005), vec3(0.06, 0.15, 0.015), vat); c = mix(c, sea * (0.5 + 0.8 * sh), 0.88 * pool); c = mix(c, c * vec3(0.55, 0.85, 0.30) + vec3(0.02, 0.05, 0.0), 0.6 * vat * in1 * (1.0 - pool));
+    c *= 1.0 - 0.66 * pit; float vat = acid * smoothstep(0.30, 0.55, acid + 0.9 * rag); vec3 sea = mix(vec3(0.150, 0.002, 0.005), vec3(0.06, 0.15, 0.015), vat); c = mix(c, sea * (0.5 + 0.8 * sh), 0.88 * pool); c = mix(c, c * vec3(0.55, 0.85, 0.30) + vec3(0.02, 0.05, 0.0), 0.6 * vat * in1 * (1.0 - pool));
     c = mix(c, (vec3(0.50, 0.40, 0.33) * (0.5 + 0.9 * abs(rag)) + vec3(0.22, 0.03, 0.03) * smoothstep(0.10, 0.0, abs(rag))) * (0.30 + 0.75 * sh), 0.85 * film * in1);
-    float slick = mix(0.30, 1.0, fresh) * (1.0 - 0.7 * dusk) * (1.0 - 0.55 * deep * (1.0 - pool)) + 0.9 * film; vec2 flatter = k0 * mix(0.55, 0.16, pool) + 0.10 * pool * vec2(sin(p.x * 0.21 + t * 1.7), cos(p.y * 0.19 - t * 1.3)); c += wet(normalize(vec3(flatter, 1.0)), vec2(0.0), slick);
+    float slick = mix(0.30, 1.0, fresh) * (1.0 - 0.7 * dusk) * (1.0 - 0.55 * deep * (1.0 - pool)) * (1.0 - 0.45 * pit) + 0.9 * film; vec2 flatter = k0 * mix(0.55, 0.16, pool) + 0.10 * pool * vec2(sin(p.x * 0.21 + t * 1.7), cos(p.y * 0.19 - t * 1.3)); c += wet(normalize(vec3(flatter, 1.0)), vec2(0.0), slick);
     c += vec3(0.55, 0.42, 0.40) * brim * fresh * (0.25 + 0.75 * smoothstep(0.0, 0.25, rag)) * 0.55 + vec3(0.30, 0.13, 0.14) * rise * pw(max(dot(n, MID), 0.0), 9.0) * (0.4 + fresh);
-    float beat = v_col.z * fresh; glow = (vec3(0.34, 0.012, 0.010) * (0.10 + 0.55 * beat) * in1 * (1.0 - deep * 0.5) + GOO * vat * (0.34 * pool + 0.05 * in1) * (0.5 + 0.5 * fresh)) * (1.0 - film) + through() * mix(vec3(0.5, 0.2, 0.2), vec3(0.8, 0.14, 0.12), in1) * (1.0 - 0.5 * deep);
-    float body = smoothstep(-19.5, -15.5, d), halo = 0.62 * smoothstep(-38.0, -16.0, d0 + 16.0 * rag) * (0.45 + 0.55 * fresh), k = max(body, halo) * v_col.a; c = mix(vec3(0.050, 0.004, 0.007), c, body); glow *= body; hue *= body; shine *= body; lean = n.xy * body; glow *= k; hue *= k; shine *= k; return vec4(c, 1.0) * k;
+    c /= 1.0 + 1.1 * wall * max(lum(c) - 0.16, 0.0); // у вспышки и лампы светлый край не выгорает
+    float beat = v_col.z * fresh; glow = (vec3(0.34, 0.012, 0.010) * (0.10 + 0.55 * beat) * in1 * (1.0 - deep * 0.5) + GOO * vat * (0.34 * pool + 0.05 * in1) * (0.5 + 0.5 * fresh)) * (1.0 - film) + through() * mix(vec3(0.5, 0.2, 0.2), vec3(0.8, 0.14, 0.12), in1) * (1.0 - 0.5 * deep) * (1.0 - 0.5 * pit);
+    float body = smoothstep(-19.5, -15.5, d), halo = mix(0.62, 0.80, wall) * smoothstep(-38.0, -16.0, d0 + 16.0 * rag) * mix(0.45 + 0.55 * fresh, 1.0, wall), k = max(body, halo) * v_col.a; c = mix(vec3(0.050, 0.004, 0.007), c, body); glow *= body; hue *= body; shine *= body; lean = n.xy * body; glow *= k; hue *= k; shine *= k; return vec4(c, 1.0) * k;
   }
   // ---- Ткань между клетками: её почти всю закрывают клетки, поэтому она простая
   vec4 web() { vec3 a = texture(u_ma, v_uv.xy / 250.0).rgb; return vec4(a * a * v_col.rgb * 2.4 + vec3(0.030, 0.008, 0.016), 1.0); }
@@ -361,10 +370,10 @@
     A.walls = () => { if (asked++) return; open(WALLS).then(img => { if (!gl.isContextLost()) walls.push(...unpack(draft(img), E, 4, true)); }).catch(e => { console.warn('No walls of the body:', e.message); }); };
     A.walled = () => walls.length > 0;
     let blank = null; const empty = () => { if (!blank) { blank = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, blank); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); } return blank; };
-    // Поля ран — листом 4 × 4, карта потёков; обе меняются на ходу
+    // Поля ран — листом 4 × 8, карта потёков; обе меняются на ходу
     AK.Gore.gen = (AK.Gore.gen || 0) + 1; // новый холст — поля прислать заново
     const live = {}, board = (name, w, h) => { const t = live[name] = gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(w * h * 4)); for (const [a, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.REPEAT], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, v); };
-    A.paint = (name, x, y, w, h, px) => { const G = AK.Gore; if (!live[name]) board(name, ...(name === 'sore' ? [G.T * 4, G.T * 4] : [G.W, G.H])); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, live[name]); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindTexture(gl.TEXTURE_2D, live.sore || null); };
+    A.paint = (name, x, y, w, h, px) => { const G = AK.Gore; if (!live[name]) board(name, ...(name === 'sore' ? [G.T * 4, G.T * G.ROWS] : [G.W, G.H])); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, live[name]); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindTexture(gl.TEXTURE_2D, live.sore || null); };
     A.hang = u => { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, live.sore || null); gl.uniform1i(u.u_sore, 15); bind(8, tex[0]); bind(9, tex[1]); gl.uniform1i(u.u_ma, 8); gl.uniform1i(u.u_mb, 9); for (const k of [0, 1]) { gl.activeTexture(gl.TEXTURE10 + k); gl.bindTexture(gl.TEXTURE_2D_ARRAY, walls[k] || empty()); } gl.uniform1i(u.u_wa, 10); gl.uniform1i(u.u_wb, 11); gl.uniform1f(u.u_walls, walls.length ? 1 : 0); };
     // Корпус e: { scroll, top, bot, live, alarm, beat, breath, skin, balls, time, zones, cramp }; set(u) — общие параметры кадра
     A.hull = (e, view, shake, set) => {

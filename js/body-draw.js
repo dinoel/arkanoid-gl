@@ -46,7 +46,7 @@
       if (w.wait > 0) continue; const q = w.q, a = Math.max(0, Math.floor(w.mode === 'out' ? 0 : q.n - w.shown)), b = w.mode === 'out' ? Math.ceil(w.shown) : q.n, from = w.mode === 'in' ? a : 0; if (b - from < 2) continue;
       if (w.mode !== 'crawl') { flat(); R.color(0.014, 0.002, 0.006, 0.95); R.soft(w.hx, w.hy + sy, q.w * 2.4); R.oval(w.hx, w.hy + sy, q.w * 1.5, 0, 0, q.w * 1.15); }
       flat(); for (let j = from; j < b; j += q.w > 3 ? 2 : 3) { const p = w.path[j]; R.color(0.008, 0.001, 0.005, 0.30); R.soft(p[0] + q.w * 0.7, p[1] + sy + q.w * 1.1, q.w * 2.1); } // тень на стене
-      on(); R.tint(q.col[0], q.col[1], q.col[2], 0.24); body(w, q, sy, from, b, M.WORM);
+      on(); const z = 1 - 0.42 * K.calm; R.tint(q.col[0] * z, q.col[1] * z, q.col[2] * z, 0.24 * z * z); body(w, q, sy, from, b, M.WORM); // в бою у глаза прожекторы ярче — черви не должны выгорать
     }
     // личинки — той же породы, только жирные; ползут поверх стены, но под органами их не видно — поэтому рисуем в over
     off();
