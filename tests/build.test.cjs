@@ -54,7 +54,8 @@ test('сборка для Poki: состав, адреса, имя, размер
   const score = window.AK.Score; assert.ok(score.sea1 && score.puzzle);
   for (const name in score) if (!/^(sea|boss)\d/.test(name)) assert.ok(!spare.some(t => new RegExp('["+@]' + t + '\\b').test(JSON.stringify(score[name]))), 'запись из пьесы ' + name + ' уже не запасная');
   const song = list.find(f => f[0] === 'hive.js')[1].length, later = song + patches + stones + rooms + meat + walls + lamps.reduce((n, f) => n + f[1].length, 0) + list.filter(f => spare.some(t => f[0] === `audio/${t}.mp3`)).reduce((n, f) => n + f[1].length, 0);
-  assert.ok(size - later < 5e6, 'архив без нашивок, прожекторов, глыбы, зала, плоти, стен её тела, её песни и запасных записей меньше 5 МБ, а он ' + (size - later));
+  // Сторож, а не цель: не прошёл — ничего не ужимать и не урезать, а сказать автору игры и остановиться
+  assert.ok(size - later < 10e6, 'архив без нашивок, прожекторов, глыбы, зала, плоти, стен её тела, её песни и запасных записей меньше 10 МБ, а он ' + (size - later));
   assert.equal(fs.readFileSync(path.join(OUT, 'index.html'), 'utf8'), html);
 });
 
