@@ -379,7 +379,7 @@
     const base = targetSpeed() * AK.Flow.up(G, b) * (b.gunk > 0 ? AK.Flesh.drag(b) : 1), tgt = fall2 ? base * (1 + WELL_BOOST * (1 - base * base / fall2)) : base;
     // Лишнюю скорость (толчок взрыва, удар подвижного кирпича) гасим быстрее, чем добираем недостающую:
     // разгон после удара выглядит естественно, а долгое торможение в полёте — нет.
-    const ns = sp + (tgt - sp) * (1 - Math.exp(-dt * (sp > tgt ? 5 : 1.8)));
+    const ns = sp + (tgt - sp) * (1 - Math.exp(-dt * (sp > tgt && !(b.spat > 0) ? 5 : 1.8))); // выплюнутый ртом (flesh.js) летит быстро дольше
     b.vx *= ns / sp; b.vy *= ns / sp;
     if (b.precise || b.sure) return;
     const minVy = ns * AK.Flow.climb(G, b);
@@ -1050,6 +1050,12 @@
   const SEEK_W = 2.4; // рад/с
   const DAZED = 0.4;  // насколько мяч подкручивает к сердцу оглушённого босса (escort.js)
   const ga = [0, 0];
+  // точка хвоста — раз в STEP времени игры: в замедлении хвост той же длины; b.tt — сколько прошло с последней
+  function tail(b, dt) {
+    b.tt += dt; if (b.tt <= STEP * 0.999) return;
+    b.tt = Math.max(0, b.tt - STEP); b.trail.push(b.x - b.vx * b.tt, b.y - b.vy * b.tt);
+    if (b.trail.length > 36) b.trail.splice(0, 2);
+  }
   function updateBall(b, dt) {
     const p = G.paddle;
     if (b.stuck && b.held) { if (AK.Sticky.ride(G, b, dt)) launch(b); return; } // прилип (sticky.js)
@@ -1060,7 +1066,8 @@
     }
     if (b.bub) { AK.Pals.float(G, b, dt); return; } // едет в пузыре
     if (b.grip) { // в каменной ладони Колосса или в пушке
-      b.x = b.grip.x; b.y = b.grip.y; b.vx = b.vy = b.w = 0; b.trail.length = 0; G.dry = 0;
+      b.x = b.grip.x; b.y = b.grip.y; G.dry = 0;
+      if (b.grip.soft) { b.vx = b.grip.wx; b.vy = b.grip.wy; b.ang += b.w * dt; tail(b, dt); } else { b.vx = b.vy = b.w = 0; b.trail.length = 0; } // в мякоти живого корабля мяч не замирает (flesh.js)
       return;
     }
     if (b.pass && (b.pass.t -= dt) <= 0) b.pass = null;
@@ -1101,13 +1108,7 @@
     b.ang += b.w * dt;
     regulate(b, dt, fall2);
     AK.Flow.unjam(G, b, dt);
-    // точка хвоста — раз в STEP времени игры: в замедлении хвост той же длины; b.tt — сколько прошло с последней
-    b.tt += dt;
-    if (b.tt > STEP * 0.999) {
-      b.tt = Math.max(0, b.tt - STEP);
-      b.trail.push(b.x - b.vx * b.tt, b.y - b.vy * b.tt);
-      if (b.trail.length > 36) b.trail.splice(0, 2);
-    }
+    tail(b, dt);
     ballWater(b, dt);
     // пламя огненного мяча — ровным потоком, а не случайными клочьями
     if (ablaze(b)) {
@@ -2125,7 +2126,7 @@
     speed: () => targetSpeed(), arc: (x0, y0, x1, y1, col) => AK.Bumper.arc(G, x0, y0, x1, y1, col), flash: k => AK.Lamps.flash(G, k),
     crack(k, x, y) { const [hx, hy] = toBrick(k, x, y), had = k.cracks.length; AK.Shards.crack(k, hx, hy, G.debris.length > SHARD_CROWD); crumbs(k, k.cracks.slice(had), 2, (k.x - x) * 2, 0); puff(x, y, k.color, 13, 0.4, 2); },
     grab(b, at) { at.hand = at; b.grip = at; b.pass = null; if (b.sure) b.sure = b.straight = false; },
-    toss(b, vx, vy) { b.grip = null; b.vx = vx; b.vy = vy; b.trail.length = 0; },
+    toss(b, vx, vy, flying) { b.grip = null; b.vx = vx; b.vy = vy; if (!flying) b.trail.length = 0; },
     hurt: (k, dmg, x, y, vx, vy, nx, ny, b) => damageBrick(k, dmg, x, y, vx, vy, 500, nx, ny, b),
     // ---- Пушки (guns.js) ----
     pop(x, y) { AK.Blast.boom(G, x, y, 0.55, 'bomb', [0.4, 0.8, 1]); sparks(x, y, 14, [1, 0.8, 0.5], 360); sfx('explode', pan(x)); G.score += 100; popup(x, 100, 1, [1, 0.8, 0.5], y); },

@@ -37,15 +37,17 @@
   };
   // Возвращает, сколько точек; сами они — в V
   function form(k, t, show) {
-    const v = fine(k), n = v.length / 2, j = AK.Flesh.soft(k) ? k.jelly : null, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = !AK.Flesh.soft(k) ? 0 : k.tissue === 'air' ? 0.055 * (k.air || 0) : k.tissue === 'meat' ? 0.045 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null;
+    const v = fine(k), n = v.length / 2, j = AK.Flesh.soft(k) ? k.jelly : null, u = j ? j.u : 0, c = Math.cos(k.ang), s = Math.sin(k.ang), b = !AK.Flesh.soft(k) ? 0 : k.tissue === 'air' ? 0.055 * (k.air || 0) : k.tissue === 'meat' ? 0.045 : 0.024 * Math.sin(t * 1.6 + (k.bx + k.by) * 0.012 + k.phase * 0.2), cd = u ? Math.cos(j.d) : 0, sd = u ? Math.sin(j.d) : 0, p = j && j.press > 0 ? j : null, hump = j && j.boing ? j : null, far = p && k.tissue === 'meat' ? p.press : 0, puff = 0.17 * (k.puff || 0);
     for (let i = 0; i < n; i++) {
-      let x = v[i * 2], y = v[i * 2 + 1], q = 1 + b;
+      let x = v[i * 2], y = v[i * 2 + 1], q = 1 + b + puff;
       if (u) { const l = Math.hypot(x, y) || 1, e = (x * cd + y * sd) / l; q += u * (2 * e * e - 1); }
       x *= q * show; y *= q * show;
       if (p) { // мяч вдавил: под ним — ямка по его форме, по краям — валик
         const dx = x - p.px, dy = y - p.py, h = dx * p.nx + dy * p.ny, e = Math.abs(-dx * p.ny + dy * p.nx), r = p.br + 2.5;
         if (h > -p.br * 2.2) { if (e < r) { const d = p.press - p.br + Math.sqrt(r * r - e * e); if (d + h > 0) { x -= p.nx * (d + h); y -= p.ny * (d + h); } } else { const g = (e - p.br * 1.5) / (p.br * 0.65), a = Math.max(0, p.press) * 0.34 * Math.exp(-g * g); x += p.nx * a; y += p.ny * a; } }
+        if (far && h < -k.rad * 0.5) { const w = smooth(clamp((-h / k.rad - 0.5) / 0.7, 0, 1)) * Math.exp(-((e / (k.rad * 0.85)) ** 2)), a = Math.min(far * 0.62, 15) * w; x -= p.nx * a; y -= p.ny * a; } // сила ушла вглубь: с другой стороны клетка вздулась
       }
+      if (hump) { const dx = x - hump.px, dy = y - hump.py, h = dx * hump.nx + dy * hump.ny, e = -dx * hump.ny + dy * hump.nx, a = -hump.press * 1.5 * Math.exp(-((e / (hump.br * 1.5)) ** 2)) * smooth(clamp(1 + h / (hump.br * 1.6), 0, 1)); x += hump.nx * a; y += hump.ny * a; } // распрямилось вслед мячу
       V[i * 2] = k.x + x * c - y * s; V[i * 2 + 1] = k.y + x * s + y * c;
     }
     return n;
@@ -68,7 +70,7 @@
       if (k.tissue === 'air') { lobe(k, n, hurt); return true; }
       const T = k.tissue, w = k.wounds && k.wounds[k.wounds.length - 1], torn = T === 'slime' ? Math.max(0, 1 - k.hp / (k.maxHp - 1)) : hurt; let x = 0, y = 0;
       if (w && torn > 0) { [x, y] = AK.Flesh.at(k, w[0], w[1]); x = (x - k.x) / k.rad; y = (y - k.y) / k.rad; const l = Math.hypot(x, y); if (l > 0.45) { x *= 0.45 / l; y *= 0.45 / l; } }
-      const b = beatOf(k, t), c = k.color, e = 1 + 0.9 * k.flash; on(0.94, x * 7, y * 7); R.tint(c[0] * e, c[1] * e, c[2] * e, torn > 0 && T !== 'mouth' ? 0.62 + 0.55 * torn : 0);
+      const b = beatOf(k, t), c = k.color, e = 1 + (T === 'meat' || T === 'mouth' ? 0.3 : 0.9) * k.flash; on(0.94, x * 7, y * 7); R.tint(c[0] * e, c[1] * e, c[2] * e, torn > 0 && T !== 'mouth' ? 0.62 + 0.55 * torn : 0);
       R.meatPoly(T === 'nerve' ? M.NERVE : T === 'muscle' || T === 'heart' ? M.MUSCLE : M.FLESH, V, n, T === 'muscle' || T === 'heart' ? along(k) : fine(k), k.x, k.y, k.phase * 83, k.phase * 137, T === 'nerve' ? k.spark || 0 : f === 'heart' ? 1.6 * b + 0.3 : b);
       if (T === 'mouth') maw(g, k, t, show, true);
       if (k.coat) coat(k, n, t);
@@ -100,12 +102,13 @@
   const along = k => { if (k.along) return k.along; const v = fine(k), a = axis(k)[0] + 0.5 * (own(k.phase * 999 | 0, 77) - 0.5), c = Math.cos(a), s = Math.sin(a), o = new Float32Array(v.length); for (let i = 0; i < v.length; i += 2) { o[i] = v[i] * c + v[i + 1] * s; o[i + 1] = -v[i] * s + v[i + 1] * c; } return (k.along = o); };
   function maw(g, k, t, show, back) {
     const [a0, l, w] = axis(k), a = a0 + k.ang, c = Math.cos(a), s = Math.sin(a), F = AK.Flesh, q = g.mine.flesh.sunk.find(q => q.k === k); let open = 0.30 + 0.05 * Math.sin(t * 2.1 + k.phase);
-    if (q) open = q.t < F.IN ? 1 : q.out ? 1.05 : 0.50 + 0.30 * Math.cos((q.t - F.IN) / 0.17 * TAU); else for (const b of g.balls) if (!b.stuck) open = Math.max(open, 0.30 + 0.68 * smooth(clamp(1 - (Math.hypot(b.x - k.x, b.y - k.y) - 46) / 120, 0, 1)));
+    const z = q ? q.puff : 0; if (q) open = q.t < F.IN ? 1 : lerp(0.50 + 0.30 * Math.cos((q.t - F.IN) / 0.17 * TAU), 0.92, z); else for (const b of g.balls) if (!b.stuck) open = Math.max(open, 0.30 + 0.68 * smooth(clamp(1 - (Math.hypot(b.x - k.x, b.y - k.y) - 46) / 120, 0, 1)));
     if (back) k.gape = (k.gape ?? open) + (open - (k.gape ?? open)) * 0.35;
-    const L = l * 0.74 * show, H = Math.min(w * 0.66, L) * k.gape * show, at = (u, v) => [k.x + (u * c - v * s), k.y + (u * s + v * c)];
+    // собрался плюнуть: губы сжались трубочкой и повернулись туда, куда полетит мяч
+    const r0 = Math.min(w * 0.72, 21), L = lerp(l * 0.74, r0, z) * show, H = lerp(Math.min(w * 0.66, l * 0.74 * show) * k.gape, r0 * 0.94, z) * show, ox = k.x + (q ? q.goX * k.rad * 0.36 * z : 0), oy = k.y + (q ? q.goY * k.rad * 0.36 * z : 0), at = (u, v) => [ox + (u * c - v * s), oy + (u * s + v * c)];
     if (back) {
-      flat(); R.color(0.022, 0.003, 0.008, 1); R.oval(k.x, k.y, c * L, s * L, -s * H, c * H); R.color(0.55, 0.05, 0.05, 0.35 + 0.15 * Math.sin(t * 3 + k.phase), 1); R.soft(k.x, k.y, Math.min(L, H * 1.6));
-      on(); const n = 29; for (let i = 0; i < n; i++) { const b = i / (n - 1) * TAU, [x, y] = at((L + 2) * Math.cos(b), (H + 2) * Math.sin(b)); pts[i * 3] = x; pts[i * 3 + 1] = y; pts[i * 3 + 2] = (3.4 + 1.1 * Math.sin(b * 5 + k.phase)) * show; } tint([0.86, 0.34, 0.36], 1); R.meatStrip(M.FLESH, pts, n, k.phase * 40);
+      flat(); R.color(0.022, 0.003, 0.008, 1); R.oval(ox, oy, c * L, s * L, -s * H, c * H); R.color(0.55, 0.05, 0.05, 0.35 + 0.15 * Math.sin(t * 3 + k.phase), 1); R.soft(ox, oy, Math.min(L, H * 1.6));
+      on(); const n = 29; for (let i = 0; i < n; i++) { const b = i / (n - 1) * TAU, [x, y] = at((L + 2) * Math.cos(b), (H + 2) * Math.sin(b)); pts[i * 3] = x; pts[i * 3 + 1] = y; pts[i * 3 + 2] = (3.4 + 1.1 * Math.sin(b * 5 + k.phase) + 3.4 * z * (1 + 0.16 * Math.sin(b * 9))) * show; } tint([0.86, 0.34, 0.36], 1); R.meatStrip(M.FLESH, pts, n, k.phase * 40);
     }
     on(); const m = Math.max(4, Math.round(L / 7.5)), tooth = new Float32Array(8);
     for (const d of [-1, 1]) for (let i = 0; i < m; i++) { // два ряда зубов, вразбежку
@@ -324,11 +327,19 @@
   };
   // Поверх мяча: утонул — по краям его держат губы слизи, вылетел — на нём клочья. Сам мяч всегда видно
   Z.film = g => {
-    for (const q of g.mine.flesh.sunk) { // во рту: зубы поверх мяча, а капли показывают, куда плюнет
-      if (q.soft) { const e = clamp((q.k.jelly?.press || 0) / (q.b.r * 1.5), 0, 1), b = q.b; if (q.k.alive && e > 0.1) { on(); tint(q.k.color, 0.9); for (const d of [-1, 1]) R.meatDisc(M.FLESH, q.cx - q.uy * d * b.r * 1.16 - q.ux * 3, q.cy + q.ux * d * b.r * 1.16 - q.uy * 3, -q.uy * 7 * e, q.ux * 7 * e, q.ux * 5 * e, q.uy * 5 * e, d * 40); } } else if (q.k.alive) maw(g, q.k, g.time, 1, false);
-      const u = clamp((q.t - 0.04) / (q.soft ? 0.12 : 0.25), 0, 1); on(); for (let i = 0; i < 6; i++) { const e = fract(i / 6 + g.time * 1.5), d = 20 + 118 * e; glob(q.cx + q.goX * d, q.cy + q.goY * d, 4.6 * u * (1 - 0.55 * e), q.goX, q.goY, 1.9, GOO, Math.min(1, 3 * (1 - e))); }
+    for (const q of g.mine.flesh.sunk) { // в мясе мяч держат складки по бокам, во рту — зубы поверх него
+      if (q.soft) { const e = clamp((q.k.jelly?.press || 0) / (q.b.r * 1.5), 0, 1), b = q.b; if (q.k.alive && e > 0.1) { on(); tint(q.k.color, 0.9); for (const d of [-1, 1]) R.meatDisc(M.FLESH, q.cx - q.uy * d * b.r * 1.16 - q.ux * 3, q.cy + q.ux * d * b.r * 1.16 - q.uy * 3, -q.uy * 7 * e, q.ux * 7 * e, q.ux * 5 * e, q.uy * 5 * e, d * 40); } continue; }
+      if (!q.k.alive) continue; maw(g, q.k, g.time, 1, false);
+      if (q.puff > 0.05) { on(); const a = q.puff, x = q.k.x + q.goX * q.k.rad * 0.36 * a, y = q.k.y + q.goY * q.k.rad * 0.36 * a; for (let i = 0; i < 5; i++) { const e = fract(i / 5 + g.time * 2.1), d = q.k.rad * 0.5 + 74 * e; glob(x + q.goX * d + 3 * Math.sin(i * 2 + g.time * 9), y + q.goY * d, 4.2 * a * (1 - 0.6 * e), q.goX, q.goY, 1.9, GOO, Math.min(1, 3 * (1 - e))); } } // брызжет слюной туда, куда плюнет
     }
-    for (const b of g.balls) if (b.slimy > 0 && !b.stuck) { const a = Math.min(1, b.slimy), v = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / v, uy = b.vy / v; on(); for (const [d, s, r] of [[-0.75, 0.5, 0.40], [-0.95, -0.35, 0.34], [-1.7, 0.15, 0.24], [0.05, -0.9, 0.24]]) glob(b.x + (ux * d - uy * s) * b.r, b.y + (uy * d + ux * s) * b.r, b.r * r * a, ux, uy, 1.6); }
+    for (const b of g.balls) if (b.slimy > 0 && !b.stuck) {
+      const a = Math.min(1, b.slimy), v = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / v, uy = b.vy / v, full = b.gob ? 1 : 0; on();
+      if (full) { // только что изо рта: весь в слизи, за ним тянется хвост
+        const n = 9; for (let i = 0; i < n; i++) { const u = i / (n - 1), d = b.r * (0.2 + 5.6 * u), o = 3.4 * u * Math.sin(u * 7 - g.time * 21); pts[i * 3] = b.x - ux * d - uy * o; pts[i * 3 + 1] = b.y - uy * d + ux * o; pts[i * 3 + 2] = b.r * 0.92 * (1 - u) ** 0.8 * (1 + 0.16 * Math.sin(u * 15 - g.time * 17)) + 0.5; } tint(GOO, 1, 0.9); R.meatStrip(M.SLIME, pts, n, 7);
+        for (let i = 0; i < 4; i++) { const w = g.time * 9 + i * 1.57; glob(b.x + Math.cos(w) * b.r * 0.86, b.y + Math.sin(w) * b.r * 0.86, b.r * 0.34, ux, uy, 1.4); }
+      }
+      for (const [d, s, r] of [[-0.75, 0.5, 0.40], [-0.95, -0.35, 0.34], [-1.7, 0.15, 0.24], [0.05, -0.9, 0.24]]) glob(b.x + (ux * d - uy * s) * b.r, b.y + (uy * d + ux * s) * b.r, b.r * r * a, ux, uy, 1.6);
+    }
     off();
   };
   // Ошмёток

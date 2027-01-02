@@ -101,6 +101,8 @@
     const fx = (x - 16) / CELL - 0.5, i = Math.floor(fx), u = fx - i, j = row(y); for (const [c, w] of [[i, 1 - u], [i + 1, u]]) if (c >= 0 && c < W && w > 0.05) { const p = j * W + c, m = acid ? S.a : S.b; m[p] = Math.min(1, m[p] + v * w); S.wet[p] = Math.max(S.wet[p], Math.min(1, w * 1.6)); }
     S.used = true;
   }
+  // Клякса слизи на стене корпуса (координаты корабля)
+  X.blot = (G, x, y) => { const S = G.mine.flesh.gore; for (let i = 0; i < 34; i++) { const a = rand(0, 6.28), r = 24 * Math.random() ** 1.4, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r * 0.85; daub(S, px, py, rand(0.5, 1), true); if (i % 7 === 0) for (let e = 1, m = rand(4, 13); e < m; e++) daub(S, px + Math.sin(e + i), py + e * CELL, 0.6 * (1 - e / m) + 0.15, true); } };
   const at = (q, x, y) => [q.x + q.dx + x * q.c - y * q.s, q.y + q.dy + x * q.s + y * q.c];
   X.at = at;
   function splash(G, q, k, acid, flow) { // лопнула: брызги на стене вокруг

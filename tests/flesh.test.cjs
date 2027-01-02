@@ -7,7 +7,7 @@ const { game } = require('./headless.cjs');
 const STEP = 1 / 60;
 function hive(seed = 6, big = true, zone = null) { // zone — с какой части тела начать (body.js)
   const AK = game(seed, { water: true }), G = AK.G, heard = [], said = [];
-  for (const n of ['squish', 'slurp', 'splat', 'sacPop', 'tooth', 'bone', 'boneBreak', 'nerve', 'chew', 'gash', 'rip', 'moan', 'chainSnap', 'groan', 'throb', 'breath', 'bowel', 'plip', 'fizz', 'brick', 'brickBreak']) AK.A[n] = () => heard.push(n);
+  for (const n of ['squish', 'slurp', 'plop', 'puffUp', 'spew', 'splat', 'sacPop', 'tooth', 'bone', 'boneBreak', 'nerve', 'chew', 'gash', 'rip', 'moan', 'chainSnap', 'groan', 'throb', 'breath', 'bowel', 'plip', 'fizz', 'brick', 'brickBreak']) AK.A[n] = () => heard.push(n);
   AK.UI.banner = s => said.push(s); AK.Body.from = zone && { ship: 'hive', zone }; AK.Fleet.kind = () => 'hive'; G.big = big; G.newGame(seed, false, 1, 'mine');
   const m = G.mine, b = G.balls[0], p = G.paddle; m.guns.next = 1e9;
   const step = n => { for (let i = 0; i < n; i++) { G.lives = 3; G.state = 'play'; G.dry = 0; G.update(STEP); } };
@@ -54,13 +54,19 @@ test('мышца пружинит: мяч отскакивает сразу, в 
   assert.ok(o.k.jelly.press > 0 && o.k.wounds.length === 1); o.rest(20); assert.equal(o.k.jelly.press, 0, 'вмятина расправилась'); assert.ok(o.heard.includes('splat') && !o.heard.includes('brick'));
 });
 
-test('в мякоти мяч утопает целиком, ранит её в глубине и вылетает туда, куда отскочил бы от стены, с прежней скоростью', () => {
+test('мякоть — батут: мяч утопает, разворачивается и вылетает туда же и так же быстро, как от стены; не замирает и не дёргается', () => {
   const o = with_('meat'), { b, k } = o; Object.assign(b, { stuck: false, x: k.x - 6, y: k.y + k.ey + b.r + 20, vx: 180, vy: -600, w: 0, keen: 0, volt: 0 }); const hp = k.hp; for (let i = 0; i < 20 && !b.grip; i++) o.step(1);
-  const g = b.grip; assert.ok(g && g.k === k && g.soft, 'увяз'); assert.equal(k.hp, hp, 'пока только коснулся'); const v = Math.hypot(g.vx, g.vy), go = [g.goX, g.goY]; let t = 0, deep = 0, at = null;
-  while (b.grip && t < 60) { o.step(1); t++; deep = Math.max(deep, k.jelly.press); if (at === null && k.hp < hp) at = k.jelly.press; }
-  assert.ok(deep > b.r * 1.3, 'глубина ' + deep); assert.ok(at > b.r, 'ранена в глубине: ' + at); assert.equal(k.hp, hp - 1); assert.ok(t > 12 && t < 27, 'держала кадров: ' + t);
-  const sp = speed([b.vx, b.vy]); assert.ok(Math.abs(sp / v - 1) < 0.1, 'скорость та же'); assert.ok((b.vx * go[0] + b.vy * go[1]) / sp > 0.99, 'куда показывали капли, туда и вылетел'); assert.ok(b.vy > 0);
-  for (const n of ['squish', 'slurp', 'splat']) assert.ok(o.heard.includes(n), n); assert.ok(o.m.flesh.threads.length > 0);
+  const g = b.grip; assert.ok(g && g.k === k && g.soft, 'увяз'); assert.equal(k.hp, hp, 'пока только коснулся'); const v = Math.hypot(g.vx, g.vy); let t = 0, deep = 0, at = null, still = 0, x = b.x, y = b.y; const V = [];
+  while (b.grip && t < 60) { o.step(1); t++; deep = Math.max(deep, k.jelly.press); if (at === null && k.hp < hp) at = k.jelly.press; const d = Math.hypot(b.x - x, b.y - y) * 60; V.push(d); still = d < 15 ? still + 1 : 0; assert.ok(still < 3, 'замер: ' + V.map(Math.round)); assert.ok(d < v * 1.3, 'рывок: ' + V.map(Math.round)); x = b.x; y = b.y; }
+  assert.ok(deep > b.r * 1.3, 'глубина ' + deep); assert.ok(at > b.r, 'ранена в глубине: ' + at); assert.equal(k.hp, hp - 1); assert.ok(t > 7 && t < 15, 'внутри кадров: ' + t); assert.ok(V[0] > v * 0.5 && V.at(-1) > v * 0.5, 'у края быстро, в глубине медленно: ' + V.map(Math.round)); assert.ok(b.trail.length > 4, 'хвост цел');
+  const sp = speed([b.vx, b.vy]); assert.ok(Math.abs(sp / v - 1) < 0.1, 'скорость та же'); assert.ok((b.vx * g.vx + b.vy * g.vy) / sp / v > 0.99, 'туда, куда отскочил бы от стены'); assert.ok(b.vy > 0);
+  for (const n of ['squish', 'plop', 'splat']) assert.ok(o.heard.includes(n), n); assert.ok(o.m.flesh.threads.length > 0); o.rest(60); assert.equal(k.jelly.press, 0, 'распрямилась');
+});
+
+test('мякоть: чем положе удар, тем мельче и короче; вылез не внутри соседней клетки', () => {
+  const dive = vx => { const o = with_('meat'), { b, k } = o; Object.assign(b, { stuck: false, x: k.x - vx * 0.06, y: k.y + k.ey + b.r + 24, vx, vy: -Math.sqrt(470 * 470 - vx * vx), w: 0 }); let deep = 0, t = 0, was = null; for (let i = 0; i < 50; i++) { o.step(1); if (b.grip?.soft) { was = was || b.grip; t++; deep = Math.max(deep, was.D); } else if (was) break; } return was && { deep, T: was.T, b, o, k }; };
+  const a = dive(20), c = dive(300); assert.ok(a && c); assert.ok(c.deep < a.deep * 0.9 && c.T < a.T, [a.deep, c.deep, a.T, c.T]);
+  for (const r of [a, c]) for (const q of r.o.G.bricks) if (q.alive && q !== r.k) assert.ok(!r.o.AK.P.circleVsPoly(r.b.x, r.b.y, r.b.r - 2, q.world, q.orient), 'внутри соседа');
 });
 
 test('пуповины: вместе держат половину того, что держат клетки органа, и каждая — от 6 до 15 ударов', () => {
@@ -91,14 +97,20 @@ test('слизь: первый удар сбивает только её, мяч
   strike(o); assert.ok(o.k.wounds.length === 1, 'теперь ранено мясо'); strike(o); assert.ok(!o.k.alive);
 });
 
-test('рот глотает, жуёт и плюёт мяч туда, откуда тот прилетел', () => {
-  for (const vx of [180, -320, 0]) {
-    const o = with_('mouth', k => k.hp > 1 && k.ex > 28), r = strike(o, vx); assert.ok(r.held > 28 && r.held < 46, 'держал кадров: ' + r.held); assert.equal(r.lost, 1);
-    const cos = -(r.was[0] * r.now[0] + r.was[1] * r.now[1]) / speed(r.was) / speed(r.now); assert.ok(cos > 0.985, `прилетел ${r.was}, плюнул ${r.now}`); assert.ok(r.now[1] > 0);
-    for (const n of ['squish', 'chew', 'slurp']) assert.ok(o.heard.includes(n), n);
+test('рот глотает, жуёт, раздувается и плюёт мяч в полтора раза быстрее — в случайную сторону, но не вбок и не в свой орган', () => {
+  const ways = []; for (let n = 0; n < 24; n++) {
+    const o = with_('mouth', k => k.hp > 1 && k.ex > 28), { b, k, F } = o, hp = k.hp; F.spill(o.G, 60, 60, n * 3 % 17 + n); o.m.flesh.goo.length = 0; /* сид один — сдвигаем случай */ Object.assign(b, { stuck: false, x: k.x, y: k.y + k.ey + b.r + 12, vx: 90, vy: -460, w: 0 }); for (let i = 0; i < 20 && !b.grip; i++) o.step(1); const g = b.grip; assert.ok(g && g.k === k && !g.soft, 'проглотил'); let t = 0, puff = 0, go = null; while (b.grip && t < 90) { o.step(1); t++; if (g.puff > 0.9) { puff++; go = [g.goX, g.goY]; } }
+    assert.ok(t > 34 && t < 54, 'держал кадров: ' + t); assert.ok(puff > 2, 'раздулся перед плевком'); assert.equal(k.hp, hp - 1); const v = speed([b.vx, b.vy]), norm = () => o.G.targetSpeed() * o.AK.Flow.up(o.G, b); assert.ok(v > norm() * 1.35 && v < norm() * 1.55, 'быстрее: ' + v / norm());
+    const x = b.vx / v, y = b.vy / v; assert.ok(x * go[0] + y * go[1] > 0.99, 'куда повернул губы, туда и плюнул'); assert.ok(Math.abs(y) >= F.STEEP - 0.03, 'не вбок: ' + y); ways.push(x); assert.ok(b.gob && b.slimy > 1, 'в слизи'); for (const q of k.pod.bricks) if (q.alive && q !== k) assert.ok(!o.AK.P.circleVsPoly(b.x + x * 20, b.y + y * 20, b.r - 2, q.world, q.orient), 'в свой орган');
+    for (const n of ['squish', 'chew', 'puffUp', 'spew']) assert.ok(o.heard.includes(n), n);
+    if (n === 0) { const at = []; for (let i = 0; i < 66; i++) { if (b.y > 640 || b.y < 500) Object.assign(b, { x: 360, y: 560 }); b.gob = null; o.step(1); at.push(speed([b.vx, b.vy]) / norm()); } assert.ok(at[10] > 1.2 && at.at(-1) < 1.15, 'за секунду возвращается к обычной: ' + [at[10], at.at(-1)]); }
   }
-  // летел почти вбок — плюнет чуть круче, чтобы мяч не застрял между стенками
-  const o = with_('mouth', k => k.hp > 1 && k.ex > 28); Object.assign(o.b, { stuck: false, x: o.k.x - o.k.ex - o.b.r - 20, y: o.k.y, vx: 640, vy: 4, w: 0 }); let was = false; for (let i = 0; i < 90; i++) { o.step(1); if (o.b.grip) was = true; else if (was) break; } if (was) assert.ok(Math.abs(o.b.vy) / speed([o.b.vx, o.b.vy]) > 0.3, [o.b.vx, o.b.vy]);
+  assert.ok(Math.min(...ways) < -0.15 && Math.max(...ways) > 0.15, 'в разные стороны: ' + ways.map(v => v.toFixed(1)));
+});
+
+test('мяч изо рта обо что первым ударится, там и клякса; ракетку это не пачкает', () => {
+  const o = with_('mouth'), { b, m, G, p } = o; Object.assign(b, { stuck: false, x: 100, y: 640, vx: -600, vy: -330, spat: 1, slimy: 2, gob: [-0.876, -0.482] }); const n = m.flesh.smears.length; for (let i = 0; i < 20 && b.gob; i++) o.step(1); assert.equal(b.gob, null); assert.ok(m.flesh.smears.length > n && o.heard.includes('splat')); assert.ok(b.slimy < 1);
+  p.slime = 0; Object.assign(b, { x: p.x, y: p.y - 60, vx: 60, vy: 600, spat: 1, slimy: 2, gob: [0.1, 0.995] }); m.flesh.goo.length = 0; for (let i = 0; i < 12; i++) o.step(1); assert.equal(b.gob, null); assert.ok(!(p.slime > 0), 'ракетка не вязнет'); void G;
 });
 
 test('нерв бьёт разрядом по ближайшим клеткам своего органа, а чужих не трогает', () => {

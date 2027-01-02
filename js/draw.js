@@ -146,7 +146,7 @@
   // Мяч как лампа над кирпичами: в темноте (lamps.js) свет из-за спины первого ряда до второго не доходит, и стена была бы
   // видна одной строкой
   function torch(g, b, dark) {
-    const s = b.lamp || (b.lamp = { r: 7, ang: 0, half: Math.PI, soft: 1, col: [0, 0, 0], over: true }), fire = g.ablaze(b), e = 15 * dark;
+    const s = b.lamp || (b.lamp = { r: 7, ang: 0, half: Math.PI, soft: 1, col: [0, 0, 0], over: true }), fire = g.ablaze(b), e = 15 * dark * (1 - 0.85 * (b.grip?.dim || 0)); // утонул в плоти (flesh.js) — светит изнутри, а не слепит
     s.x = b.x; s.y = b.y; s.col[0] = (fire ? 1.3 : 0.8) * e; s.col[1] = (fire ? 0.68 : 0.94) * e; s.col[2] = (fire ? 0.26 : 1.05) * e;
     return s;
   }
@@ -233,8 +233,8 @@
     const kl = AK.S.ballLight + 0.42 * R.dark * (1 - 0.65 * R.solo); // в темноте он светит, что бы ни стояло в настройках
     for (const b of g.balls) {
       if (b.grip?.hide) continue; // в стволе пушки
-      const fire = g.ablaze(b);
-      const er = (fire ? E_FIRE : E_BALL * 0.85) * kl, eg = (fire ? E_FIRE * 0.55 : E_BALL * 0.92) * kl, eb = (fire ? E_FIRE * 0.22 : E_BALL) * kl;
+      const fire = g.ablaze(b), ke = kl * (1 - 0.72 * (b.grip?.dim || 0));
+      const er = (fire ? E_FIRE : E_BALL * 0.85) * ke, eg = (fire ? E_FIRE * 0.55 : E_BALL * 0.92) * ke, eb = (fire ? E_FIRE * 0.22 : E_BALL) * ke;
       const [x, y] = ahead(g, b);
       if (R.giLight(x, y, b.r, er, eg, eb, true)) continue;
       R.color(er, eg, eb, 1);
